@@ -14,7 +14,7 @@ The page does not create accounts. Email magic-link sign-in sets `shouldCreateUs
 ## Runtime dependencies
 
 - Supabase project: `axeudbiyabdqtdvjjhns`
-- Browser SDK: pinned `@supabase/supabase-js@2.119.2` UMD build, loaded from jsDelivr with Subresource Integrity.
+- Browser SDK: same-origin `./supabase.js`, served by the existing MCP `/oauth/supabase.js` route from the installed `@supabase/supabase-js@2.116.0` UMD bundle. No third-party CDN or external SRI fetch is required.
 - Only the project's publishable key is present in the browser bundle. It is not a secret.
 
 ## Verification

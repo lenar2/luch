@@ -10,6 +10,7 @@ The website now starts with **one real, traceable founder-environment task**, ra
 - `assets/proof.css` contains page-specific responsive layouts; `assets/experience.js` handles accessible mobile navigation.
 - **34 public HTML routes:** initial 32 (EN/RU and effective legacy routes) plus `/en/case/` and `/ru/case/`.
 - Effective legal documents, public support and detailed technical onboarding remain under `/privacy/`, `/terms/`, `/security/`, `/support/` and `/docs/get-started/`.
+- `media/auth-ux-v1/` contains the owner-facing Supabase OAuth consent page, its pinned browser SDK integration and a static contract test; the public page is `/media/auth-ux-v1/consent.html`.
 
 ## Build
 

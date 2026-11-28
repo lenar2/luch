@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light">
+<title>Подтверждение доступа · LUCH</title>
+<link rel="stylesheet" href="/media/auth-ux-v1/consent.css">
+<script src="/media/auth-ux-v1/vendor/supabase-2.119.2.js" defer></script>
+<script src="/media/auth-ux-v1/consent.js" defer></script>
+</head>
+<body>
+<main class="page"><section class="card" aria-labelledby="page-title">
+<div class="brand"><span class="brand-mark" aria-hidden="true">✦</span><span>LUCH</span></div>
+<p class="eyebrow">БЕЗОПАСНОЕ ПОДКЛЮЧЕНИЕ</p>
+<h1 id="page-title">Подтверждение доступа</h1>
+<p class="lead">Приложение запрашивает разрешение на подключение к вашему аккаунту LUCH.</p>
+<section id="loading-panel" class="panel" aria-live="polite"><span class="spinner" aria-hidden="true"></span>Проверяем запрос авторизации…</section>
+<section id="login-panel" class="panel" hidden aria-labelledby="login-title">
+<h2 id="login-title">Войдите в LUCH</h2>
+<p class="muted">Используйте существующий аккаунт. Эта страница не создаёт новые учётные записи.</p>
+<form id="login-form" novalidate>
+<label for="login-email">Электронная почта</label><input id="login-email" name="email" type="email" autocomplete="username" inputmode="email" required>
+<label for="login-password">Пароль</label><input id="login-password" name="password" type="password" autocomplete="current-password" required>
+<button id="login-button" class="primary" type="submit">Войти</button>
+</form>
+<div class="separator"><span>или</span></div>
+<form id="magic-form" novalidate>
+<label for="magic-email">Войти по ссылке из письма</label><input id="magic-email" name="email" type="email" autocomplete="email" inputmode="email" required>
+<button id="magic-button" class="secondary" type="submit">Отправить ссылку для входа</button>
+</form>
+<p class="hint">Ссылка отправляется только для уже существующего аккаунта LUCH.</p>
+</section>
+<section id="consent-panel" class="panel" hidden aria-labelledby="client-name">
+<div class="account-line"><span class="account-dot" aria-hidden="true"></span><span>Вы вошли как <strong id="user-email"></strong></span></div>
+<h2 id="client-name"></h2>
+<p class="muted">Это приложение запрашивает следующие разрешения для вашего аккаунта LUCH.</p>
+<div class="detail-card"><h3>Запрашиваемые разрешения</h3><ul id="scope-list" class="scope-list"></ul></div>
+<div class="detail-card"><h3>Адрес возврата</h3><code id="redirect-uri" class="redirect-uri"></code></div>
+<div class="actions"><button id="approve-button" class="primary" type="button">Разрешить доступ</button><button id="deny-button" class="secondary" type="button">Отклонить</button></div>
+<p class="hint">Подтверждение произойдёт только после нажатия «Разрешить доступ». Если вы не начинали подключение в Codex, выберите «Отклонить».</p>
+</section>
+<p id="status" class="status" role="status" aria-live="polite" hidden></p>
+<footer>LUCH · Авторизация через Supabase</footer>
+</section></main>
+</body></html>

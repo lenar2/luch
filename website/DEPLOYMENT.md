@@ -51,3 +51,12 @@ The first consent-page publication populated the static website volume but not t
 - Corrected the page to load same-origin `./supabase.js`. The live MCP route already serves `/oauth/supabase.js` from `/app/node_modules/@supabase/supabase-js/dist/umd/supabase.js`; verified package version `2.116.0` and the required `getAuthorizationDetails`, `approveAuthorization`, and `denyAuthorization` symbols in that bundle.
 - This removes the third-party CDN and SRI dependency. Keep the LUCH visual identity redesign separate; it is intentionally deferred until OAuth works.
 - Required post-deployment verification: HTML and same-origin SDK both return HTTP 200 from the actual Codex MCP route; fresh browser load shows the login/consent controls rather than the library-load error; owner completes OAuth; Codex receives callback; authenticated `server_device_list` succeeds. Until the final steps pass, OAuth E2E remains open.
+
+
+## Post-deployment browser verification — 2026-11-29
+
+- Live Codex route `https://api.lenarsalimov.ru/browser-bridge-v1/oauth/consent` returned HTTP 200 for the consent HTML, local Supabase SDK, consent JS and CSS. The HTML SHA-256 matched the deployed runtime file. The SDK response was 218,318 bytes and contained the OAuth SDK methods `getAuthorizationDetails`, `approveAuthorization`, and `denyAuthorization`.
+- Reloaded the existing Opera consent tab after deployment. The prior `Не загрузилась библиотека авторизации` error disappeared; the page proceeded to the authorization lookup and displayed `authorization not found`. This confirms the local SDK is now loaded and executing.
+- Read-only Supabase Auth lookup for the tab's authorization request showed client `Codex`, scopes `openid email profile offline_access`, a loopback `127.0.0.1` callback, status `expired`, and no `approved_at`. No owner consent or authorization code was issued. The remaining screen state is an expired/stale OAuth request, not a missing SDK or missing consent file.
+- Next step is to restart the LUCH connection from Codex to obtain a fresh authorization request, then verify the consent details and owner approval, callback receipt, and authenticated MCP tool call. The visual identity refresh remains deferred.
+- The updated consent source and manifest are recorded in the same branch; the 16-assertion static contract test passed on the AWS runtime.

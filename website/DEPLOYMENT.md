@@ -42,3 +42,12 @@ The first consent-page publication populated the static website volume but not t
 - The shared mount also made the exact assets visible in `luch-aws-standby-20261016` and `luch-aws-mcp-canary`; their SHA-256 readbacks matched.
 - Public smoke tests after deployment: `https://api.lenarsalimov.ru/browser-bridge-v1/oauth/consent` → HTTP 200 `text/html`; `/oauth/consent.js` → HTTP 200 `application/javascript`; `/oauth/consent.css` → HTTP 200 `text/css`. Public responses matched the three exact expected SHA-256 hashes. `node --check /media/auth-ux-v1/consent.js` passed inside the active container.
 - No container restart was required; `luch-aws-public-20261016` remained running with restart count 0. No OAuth authorization was initiated, no consent granted, and no token issued by this static-asset repair. A fresh owner-initiated OAuth flow, callback, token refresh and authenticated MCP tool calls remain to be verified.
+
+
+## Consent browser SDK loading correction — 2026-11-29
+
+- Opera reproduced a visible `Не загрузилась библиотека авторизации` state even after the consent HTML/JS/CSS were present on the live MCP mount.
+- Root cause: the HTML loaded Supabase JS from jsDelivr with an external SRI dependency. The browser did not expose `window.supabase`, so the consent UI stopped before authentication. This was a browser-side dependency failure, distinct from the already-fixed filesystem `ENOENT`.
+- Corrected the page to load same-origin `./supabase.js`. The live MCP route already serves `/oauth/supabase.js` from `/app/node_modules/@supabase/supabase-js/dist/umd/supabase.js`; verified package version `2.116.0` and the required `getAuthorizationDetails`, `approveAuthorization`, and `denyAuthorization` symbols in that bundle.
+- This removes the third-party CDN and SRI dependency. Keep the LUCH visual identity redesign separate; it is intentionally deferred until OAuth works.
+- Required post-deployment verification: HTML and same-origin SDK both return HTTP 200 from the actual Codex MCP route; fresh browser load shows the login/consent controls rather than the library-load error; owner completes OAuth; Codex receives callback; authenticated `server_device_list` succeeds. Until the final steps pass, OAuth E2E remains open.

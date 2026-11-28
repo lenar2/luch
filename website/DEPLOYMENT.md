@@ -30,3 +30,15 @@ The publication described above is a **historical 2026-11-05 R3.1 record**. The 
 - Static contract test: **PASS, 16 assertions**; `node --check consent.js` and test syntax check pass. Supabase JS UMD SDK `2.119.2` exposes `getAuthorizationDetails`, `approveAuthorization` and `denyAuthorization`; downloaded CDN SRI matches the pinned hash.
 - Public HTTPS smoke checks: consent HTML, JS and CSS all return HTTP 200 with expected content types and security/cache headers. The existing MCP endpoint still returns its expected unauthenticated HTTP 401 challenge; protected-resource metadata and Supabase OIDC discovery return HTTP 200. `api.lenarsalimov.ru` remains the Audio2Text Payments API.
 - **Not yet verified:** a fresh owner-initiated Codex OAuth flow, explicit owner consent, callback receipt, token refresh and successful authenticated MCP tool calls. No consent was granted and no access token was issued by this deployment work.
+
+
+## Runtime OAuth consent mount correction — 2026-11-28
+
+The first consent-page publication populated the static website volume but not the separate `/media` bind mount consumed by the live Browser Bridge MCP process. The process therefore continued returning `ENOENT: no such file or directory, open '/media/auth-ux-v1/consent.html'` even though `https://luch.lenarsalimov.ru/media/auth-ux-v1/consent.html` was HTTP 200.
+
+- Confirmed live route: `api.lenarsalimov.ru/browser-bridge-v1/*` → AWS Caddy → `luch-aws-public-20261016` container port 9253. Its `/media` bind mount is `/opt/luch-reserve/src/luch-media`, distinct from the static website's volume.
+- Corrected the **runtime** mount on AWS EC2 instance `i-0b04d742f0a624bfa` (us-east-1): installed `consent.html`, `consent.js`, and `consent.css` into `/opt/luch-reserve/src/luch-media/auth-ux-v1/`, owner UID/GID 1001, directory mode 0755, files mode 0644. Source was fetched from the already-published public HTTPS assets and each SHA-256 was checked before installation.
+- Runtime file hashes: HTML `8d0b3aaea3325df19897cc7f5ae8c010a465bc7fdcf98f8d3b9273b1c96b8837`; JS `25789ab0d7a3a2a4d19c1051995bebebc8bc574235e8c03908e16e131df12182`; CSS `467879bcfea91899302f9b7492d29e94f45583c13a0977b34a4fe18d3d6794f9`.
+- The shared mount also made the exact assets visible in `luch-aws-standby-20261016` and `luch-aws-mcp-canary`; their SHA-256 readbacks matched.
+- Public smoke tests after deployment: `https://api.lenarsalimov.ru/browser-bridge-v1/oauth/consent` → HTTP 200 `text/html`; `/oauth/consent.js` → HTTP 200 `application/javascript`; `/oauth/consent.css` → HTTP 200 `text/css`. Public responses matched the three exact expected SHA-256 hashes. `node --check /media/auth-ux-v1/consent.js` passed inside the active container.
+- No container restart was required; `luch-aws-public-20261016` remained running with restart count 0. No OAuth authorization was initiated, no consent granted, and no token issued by this static-asset repair. A fresh owner-initiated OAuth flow, callback, token refresh and authenticated MCP tool calls remain to be verified.

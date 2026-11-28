@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light">
+  <title>Подтверждение доступа · LUCH</title>
+  <link rel="stylesheet" href="./consent.css">
+  <script defer src="./supabase.js"></script>
+  <script defer src="./consent.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="brand">
+      <span class="brand-mark" aria-hidden="true">L</span>
+      <div><strong>LUCH</strong><span>Ваши инструменты. Ваш выбор.</span></div>
+    </header>
+    <section class="card" aria-labelledby="page-title">
+      <p class="eyebrow">БЕЗОПАСНОЕ ПОДКЛЮЧЕНИЕ</p>
+      <h1 id="page-title">Подтверждение доступа</h1>
+      <p class="intro">Проверьте, какое приложение запрашивает доступ к вашему аккаунту LUCH и какие данные ему нужны.</p>
+      <div id="status" class="status" role="status" aria-live="polite">Проверяем запрос авторизации…</div>
+      <section id="login-panel" hidden aria-labelledby="login-title">
+        <h2 id="login-title">Войдите в свой аккаунт LUCH</h2>
+        <p class="muted">Авторизацию может подтвердить только владелец аккаунта. Введите данные существующего аккаунта. Новая учётная запись здесь не создаётся.</p>
+        <form id="password-form" class="form">
+          <label for="email">Электронная почта</label>
+          <input id="email" name="email" type="email" autocomplete="username" required maxlength="320">
+          <label for="password">Пароль</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required>
+          <button id="password-submit" class="button primary" type="submit">Войти и продолжить</button>
+        </form>
+        <div class="separator"><span>или</span></div>
+        <form id="magic-form" class="form">
+          <button id="magic-submit" class="button secondary" type="submit">Получить ссылку для входа на почту</button>
+          <p class="hint">Ссылка вернёт вас к этому же запросу. Регистрация нового аккаунта отключена.</p>
+        </form>
+      </section>
+      <section id="consent-panel" hidden aria-labelledby="request-title">
+        <div class="app-heading">
+          <div class="app-icon" aria-hidden="true">↗</div>
+          <div><p class="eyebrow">ПРИЛОЖЕНИЕ</p><h2 id="request-title">—</h2></div>
+        </div>
+        <p id="signed-in-as" class="signed-in"></p>
+        <div class="detail">
+          <span class="detail-label">Адрес возврата после авторизации</span>
+          <code id="redirect-uri">—</code>
+        </div>
+        <div class="detail">
+          <span class="detail-label">Запрашиваемые разрешения</span>
+          <ul id="scope-list" class="scope-list"></ul>
+        </div>
+        <p class="notice">Эти разрешения относятся к входу и поддержанию OAuth-сессии. Они сами по себе не предоставляют приложению неограниченный доступ к серверам, файлам или устройствам: права на инструменты LUCH проверяются отдельно.</p>
+        <p class="question">Вы сами начали подключение этого приложения и доверяете указанному адресу возврата?</p>
+        <div class="actions">
+          <button id="approve-button" class="button primary" type="button">Разрешить доступ</button>
+          <button id="deny-button" class="button secondary" type="button">Отклонить</button>
+        </div>
+      </section>
+    </section>
+    <footer>Не подтверждайте запрос, если не узнаёте приложение или адрес возврата. LUCH не попросит сообщать пароль или код авторизации в чате.</footer>
+  </main>
+</body>
+</html>

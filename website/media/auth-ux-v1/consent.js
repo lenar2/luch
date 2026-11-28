@@ -1,24 +1,203 @@
-/* LUCH OAuth consent UI v1. The sb_publishable_* key is public by design. Never use a secret/service_role key here. */
-(() => {
-"use strict";
-const SUPABASE_URL="https://axeudbiyabdqtdvjjhns.supabase.co";
-const SUPABASE_PUBLISHABLE_KEY="sb_publishable_CBbHhvFV_GyfgAxIkEcD-w_3PV-Z8yU";
-const $=id=>document.getElementById(id);
-const scopeLabels={openid:"Подтверждение вашей личности.",email:"Доступ к адресу электронной почты аккаунта.",profile:"Доступ к базовой информации профиля.",offline_access:"Возможность обновлять сессию без повторного входа."};
-let client=null,authorizationId=null,details=null,user=null,busy=false;
-function status(message,kind="info"){const e=$("status");e.textContent=message;e.dataset.kind=kind;e.hidden=false;}
-function clearStatus(){const e=$("status");e.textContent="";e.hidden=true;delete e.dataset.kind;}
-function setBusy(v){busy=v;["login-button","magic-button","approve-button","deny-button"].forEach(id=>{const e=$(id);if(e)e.disabled=v;});document.body.setAttribute("aria-busy",v?"true":"false");}
-function showLogin(){$("loading-panel").hidden=true;$("consent-panel").hidden=true;$("login-panel").hidden=false;}
-function safeRedirect(raw,expected=null){if(typeof raw!=="string"||!raw)throw new Error("Сервер не вернул адрес возврата приложения.");const target=new URL(raw);if(!["http:","https:"].includes(target.protocol))throw new Error("Недопустимый протокол адреса возврата.");if(expected){const registered=new URL(expected);if(target.origin!==registered.origin||target.pathname!==registered.pathname)throw new Error("Адрес возврата не совпадает с зарегистрированным адресом приложения.");}return target.href;}
-function renderScopes(raw){const list=$("scope-list");list.replaceChildren();const scopes=String(raw||"").trim().split(/\s+/).filter(Boolean);if(!scopes.length)throw new Error("Сервер не передал список разрешений. Подтверждение заблокировано.");for(const scope of scopes){const li=document.createElement("li"),code=document.createElement("code"),desc=document.createElement("span");code.textContent=scope;desc.textContent=scopeLabels[scope]||"Дополнительное разрешение, указанное приложением.";li.append(code,desc);list.append(li);}}
-function renderConsent(d,u){if(!d?.client?.name||!d.redirect_uri)throw new Error("Запрос авторизации неполный. Подтверждение заблокировано.");$("loading-panel").hidden=true;$("login-panel").hidden=true;$("consent-panel").hidden=false;$("client-name").textContent=d.client.name;$("user-email").textContent=u?.email||"аккаунт LUCH";$("redirect-uri").textContent=d.redirect_uri;renderScopes(d.scope);}
-async function loadDetails(){const {data,error}=await client.auth.oauth.getAuthorizationDetails(authorizationId);if(error){const m=String(error.message||"");if(/expired|invalid.*authorization|not found/i.test(m))throw new Error("Запрос авторизации истёк или недействителен. Вернитесь в Codex и начните подключение заново.");throw new Error("Не удалось прочитать запрос авторизации LUCH: "+m);}if(data&&!Object.prototype.hasOwnProperty.call(data,"authorization_id")&&data.redirect_url){window.location.replace(safeRedirect(data.redirect_url));return;}if(!data?.authorization_id)throw new Error("Supabase не подтвердил активный запрос. Начните подключение заново в Codex.");details=data;renderConsent(data,user);}
-async function refreshSession(){const {data,error}=await client.auth.getUser();if(!data?.user){showLogin();if(error?.status>=500)status("Не удалось проверить сессию. Проверьте соединение и попробуйте войти ещё раз.","error");return;}user=data.user;await loadDetails();}
-async function passwordLogin(e){e.preventDefault();if(busy)return;const email=$("login-email").value.trim(),password=$("login-password").value;if(!email||!password){status("Введите почту и пароль существующего аккаунта LUCH.","error");return;}setBusy(true);clearStatus();try{const {data,error}=await client.auth.signInWithPassword({email,password});if(error||!data?.user)throw new Error("Не удалось войти. Проверьте электронную почту и пароль аккаунта LUCH.");user=data.user;$("login-password").value="";await loadDetails();}catch(err){status(err.message||"Не удалось выполнить вход.","error");}finally{setBusy(false);}}
-async function magicLink(e){e.preventDefault();if(busy)return;const email=$("magic-email").value.trim();if(!email){status("Введите почту существующего аккаунта LUCH.","error");return;}setBusy(true);clearStatus();try{const {error}=await client.auth.signInWithOtp({email,options:{shouldCreateUser:false,emailRedirectTo:window.location.href}});if(error)throw error;status("Ссылка для входа отправлена. Откройте письмо и перейдите по ссылке в этом же браузере. Новая учётная запись не создаётся.","success");}catch(err){status(err.message||"Не удалось отправить ссылку для входа.","error");}finally{setBusy(false);}}
-async function decide(approve){if(busy||!authorizationId||!details)return;setBusy(true);clearStatus();try{const method=approve?"approveAuthorization":"denyAuthorization";const {data,error}=await client.auth.oauth[method](authorizationId);if(error)throw error;window.location.assign(safeRedirect(data?.redirect_url,details.redirect_uri));}catch(err){status(err.message||"Не удалось обработать решение. Запрос не подтверждён.","error");setBusy(false);}}
-async function boot(){authorizationId=new URLSearchParams(window.location.search).get("authorization_id");if(!authorizationId||authorizationId.length>512)throw new Error("В адресе отсутствует корректный идентификатор запроса. Вернитесь в Codex и начните подключение заново.");if(!window.supabase?.createClient)throw new Error("Не удалось загрузить библиотеку авторизации LUCH.");client=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:"pkce"}});await refreshSession();}
-$("login-form").addEventListener("submit",passwordLogin);$("magic-form").addEventListener("submit",magicLink);$("approve-button").addEventListener("click",()=>decide(true));$("deny-button").addEventListener("click",()=>decide(false));
-boot().catch(err=>{$("loading-panel").hidden=true;status(err.message||"Не удалось открыть запрос авторизации.","error");});
-})();
+(function () {
+  "use strict";
+  var SUPABASE_URL = "https://axeudbiyabdqtdvjjhns.supabase.co";
+  var SUPABASE_PUBLISHABLE_KEY = "sb_publishable_CBbHhvFV_GyfgAxIkEcD-w_3PV-Z8yU";
+  var params = new URLSearchParams(window.location.search);
+  var authorizationId = params.get("authorization_id");
+  var client = null;
+  var authorization = null;
+  var busy = false;
+  var el = {
+    status: document.getElementById("status"),
+    login: document.getElementById("login-panel"),
+    consent: document.getElementById("consent-panel"),
+    passwordForm: document.getElementById("password-form"),
+    magicForm: document.getElementById("magic-form"),
+    email: document.getElementById("email"),
+    password: document.getElementById("password"),
+    passwordSubmit: document.getElementById("password-submit"),
+    magicSubmit: document.getElementById("magic-submit"),
+    approve: document.getElementById("approve-button"),
+    deny: document.getElementById("deny-button"),
+    appName: document.getElementById("request-title"),
+    user: document.getElementById("signed-in-as"),
+    redirect: document.getElementById("redirect-uri"),
+    scopes: document.getElementById("scope-list")
+  };
+  function setStatus(message, kind) {
+    el.status.textContent = message;
+    el.status.className = "status" + (kind ? " status-" + kind : "");
+    el.status.hidden = !message;
+  }
+  function setBusy(value) {
+    busy = value;
+    [el.passwordSubmit, el.magicSubmit, el.approve, el.deny].forEach(function (button) {
+      if (button) button.disabled = value;
+    });
+  }
+  function returnUrl() {
+    var url = new URL(window.location.pathname, window.location.origin);
+    url.searchParams.set("authorization_id", authorizationId);
+    return url.toString();
+  }
+  function showLogin(message) {
+    el.login.hidden = false;
+    el.consent.hidden = true;
+    if (message) setStatus(message, "info");
+  }
+  function scopeDescription(scope) {
+    var labels = {
+      openid: "openid — подтверждение идентификатора пользователя",
+      email: "email — доступ к адресу электронной почты",
+      profile: "profile — базовые сведения профиля",
+      offline_access: "offline_access — возможность обновлять сессию без повторного входа"
+    };
+    return labels[scope] || (scope + " — дополнительное разрешение; проверьте его назначение");
+  }
+  function renderAuthorization(details, user) {
+    var app = details.client || {};
+    var appName = app.name || app.client_name || "Неизвестное приложение";
+    var redirectUri = details.redirect_uri || "";
+    if (!redirectUri) throw new Error("В запросе отсутствует зарегистрированный адрес возврата.");
+    el.appName.textContent = appName;
+    el.user.textContent = "Вы вошли как " + (user.email || "владелец аккаунта LUCH");
+    el.redirect.textContent = redirectUri;
+    el.scopes.replaceChildren();
+    var scopes = typeof details.scope === "string"
+      ? details.scope.trim().split(/\s+/).filter(Boolean)
+      : (Array.isArray(details.scopes) ? details.scopes : []);
+    if (!scopes.length) scopes = ["(сервер не указал список разрешений)"];
+    scopes.forEach(function (scope) {
+      var item = document.createElement("li");
+      item.textContent = scopeDescription(scope);
+      el.scopes.appendChild(item);
+    });
+    el.login.hidden = true;
+    el.consent.hidden = false;
+    setStatus("Запрос проверен. Решение остаётся за вами.", "info");
+  }
+  function redirectToRegisteredClient(returnTo, registeredUri) {
+    if (typeof returnTo !== "string" || !returnTo || typeof registeredUri !== "string" || !registeredUri) {
+      throw new Error("Сервер авторизации не вернул проверяемый адрес возврата.");
+    }
+    var target = new URL(returnTo);
+    var registered = new URL(registeredUri);
+    if (target.protocol !== registered.protocol ||
+        target.host !== registered.host ||
+        target.pathname !== registered.pathname) {
+      throw new Error("Адрес возврата не совпадает с зарегистрированным адресом приложения. Перенаправление остановлено.");
+    }
+    window.location.assign(target.toString());
+  }
+  async function loadAuthorization() {
+    var userResult = await client.auth.getUser();
+    if (userResult.error || !userResult.data || !userResult.data.user) {
+      showLogin("Войдите в аккаунт LUCH, чтобы проверить запрос.");
+      return;
+    }
+    var result = await client.auth.oauth.getAuthorizationDetails(authorizationId);
+    if (result.error) throw result.error;
+    if (!result.data) throw new Error("Сервер не вернул сведения о запросе авторизации.");
+    var details = result.data;
+    if (!Object.prototype.hasOwnProperty.call(details, "authorization_id")) {
+      if (details.redirect_url && details.redirect_uri) {
+        redirectToRegisteredClient(details.redirect_url, details.redirect_uri);
+        return;
+      }
+      throw new Error("Не удалось подтвердить состояние ранее выданного согласия.");
+    }
+    authorization = details;
+    renderAuthorization(details, userResult.data.user);
+  }
+  async function handlePassword(event) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setStatus("Проверяем данные аккаунта…", "info");
+    try {
+      var result = await client.auth.signInWithPassword({
+        email: el.email.value.trim(),
+        password: el.password.value
+      });
+      el.password.value = "";
+      if (result.error) throw result.error;
+      await loadAuthorization();
+    } catch (error) {
+      setStatus("Не удалось войти: " + (error && error.message ? error.message : "ошибка авторизации"), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function handleMagicLink(event) {
+    event.preventDefault();
+    if (busy) return;
+    if (!el.email.value.trim()) {
+      el.email.focus();
+      setStatus("Сначала укажите адрес электронной почты.", "error");
+      return;
+    }
+    setBusy(true);
+    setStatus("Отправляем одноразовую ссылку для входа…", "info");
+    try {
+      var result = await client.auth.signInWithOtp({
+        email: el.email.value.trim(),
+        options: {
+          emailRedirectTo: returnUrl(),
+          shouldCreateUser: false
+        }
+      });
+      if (result.error) throw result.error;
+      setStatus("Если этот адрес зарегистрирован в LUCH, на него отправлена ссылка. Откройте её в этом же браузере, чтобы вернуться к запросу.", "info");
+    } catch (error) {
+      setStatus("Не удалось отправить ссылку: " + (error && error.message ? error.message : "ошибка авторизации"), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function decide(approve) {
+    if (busy || !authorization) return;
+    setBusy(true);
+    setStatus(approve ? "Передаём ваше согласие серверу LUCH…" : "Передаём отказ серверу LUCH…", "info");
+    try {
+      var result = approve
+        ? await client.auth.oauth.approveAuthorization(authorizationId)
+        : await client.auth.oauth.denyAuthorization(authorizationId);
+      if (result.error) throw result.error;
+      if (!result.data || !result.data.redirect_url) {
+        throw new Error("Сервер не вернул адрес завершения авторизации.");
+      }
+      redirectToRegisteredClient(result.data.redirect_url, authorization.redirect_uri);
+    } catch (error) {
+      setStatus("Не удалось завершить запрос: " + (error && error.message ? error.message : "ошибка сервера"), "error");
+      setBusy(false);
+    }
+  }
+  async function init() {
+    if (!authorizationId) throw new Error("В адресе отсутствует authorization_id. Начните подключение из Codex ещё раз.");
+    if (!window.supabase || typeof window.supabase.createClient !== "function") {
+      throw new Error("Не загрузилась библиотека авторизации. Обновите страницу или попробуйте позже.");
+    }
+    client = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+      auth: {
+        autoRefreshToken: true,
+        persistSession: true,
+        detectSessionInUrl: true,
+        flowType: "pkce"
+      }
+    });
+    var sessionResult = await client.auth.getSession();
+    if (sessionResult.error) throw sessionResult.error;
+    if (!sessionResult.data || !sessionResult.data.session) {
+      showLogin("Для продолжения войдите в существующий аккаунт LUCH.");
+      return;
+    }
+    await loadAuthorization();
+  }
+  el.passwordForm.addEventListener("submit", handlePassword);
+  el.magicForm.addEventListener("submit", handleMagicLink);
+  el.approve.addEventListener("click", function () { decide(true); });
+  el.deny.addEventListener("click", function () { decide(false); });
+  init().catch(function (error) {
+    setStatus(error && error.message ? error.message : "Не удалось проверить запрос авторизации.", "error");
+  });
+}());

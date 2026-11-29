@@ -100,6 +100,7 @@ with tempfile.TemporaryDirectory() as d:
   assert call(status_path,req,a,ac)[0] == 202
   view,job = job_state(req["id"])
   assert job["state"] == "done" and job["receipt"]["ready"] is False
+  assert isinstance(job["created"], int) and job["created"] > 0
   assert view["tools_connected"] and "PRIVATE_OTHER_ROUTE" not in json.dumps(view)
   assert call(status_path,req,a,ac)[1]["state"] == "done" and client.calls == 1
   assert call("agent/send",{"id":req["id"],"message":req["tool"]},a,ac)[0] == 409

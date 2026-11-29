@@ -471,12 +471,29 @@ async function refreshAgent(){
  text('agent-blocked',ready?al('Only verified replies are shown. No automatic resend.','Показываются только подтверждённые ответы. Без автоматического повтора.'):statusReady?al('You can check your route with separate consent. Messages are unavailable.','Можно проверить свой маршрут с отдельного согласия. Отправка сообщений недоступна.'):a.authorized?al('Your access remains authorized. You can revoke it even when disconnected.','Разрешение действует. Его можно отозвать даже без подключения.'):al('Personal connection required.','Требуется личное подключение.'));
  $('agent-input').placeholder=ready?al('Message Agent 001','Сообщение Agent 001'):al('Chat unavailable','Чат недоступен');
  const panel=$('agent-dialogue');panel.replaceChildren();
- if(!ready){const p=document.createElement('p');p.textContent=a.authorized?al('The chat connection is unavailable. Saved results below are historical.','Чат сейчас недоступен. Сохранённые результаты ниже относятся к прошлым запросам.'):al('Private conversation is not available to public accounts.','Личный чат недоступен публичным аккаунтам.');panel.append(p);}
+ const latestStatusJob=[...a.jobs].reverse().find(j=>j.tool);
+ if(!ready){
+  const p=document.createElement('p');
+  p.textContent=a.authorized
+   ?(a.status_configured
+     ?al('The Agent 001 chat is unavailable. Route checks are separate observations.','Чат Agent 001 недоступен. Проверки маршрута показываются как отдельные наблюдения.')
+     :al('The chat connection is unavailable. Saved results below are previous observations.','Чат сейчас недоступен. Ниже показаны предыдущие результаты.'))
+   :al('Private conversation is not available to public accounts.','Личный чат недоступен публичным аккаунтам.');
+  panel.append(p);
+ }
  for(const j of a.jobs){
   const u=document.createElement('p');u.textContent=al('You: ','Вы: ')+j.message;panel.append(u);
   const r=document.createElement('p');
   if(j.tool){
-   r.textContent=j.state==='done'?(j.receipt?al('Observed route status: ','Наблюдавшийся статус маршрута: ')+(j.receipt.ready?al('Ready','Готов'):al('Unavailable','Недоступен'))+' · '+j.receipt.request_id:al('Receipt revoked','Доступ к квитанции отозван')):j.state==='pending'?al('Checking route status…','Проверяется статус маршрута…'):al('No verified route status.','Нет подтверждённого статуса маршрута.');
+   const when=j.created?new Date(j.created*1000).toLocaleString(lang==='ru'?'ru-RU':'en-GB',{dateStyle:'medium',timeStyle:'short'}):'';
+   const label=latestStatusJob&&latestStatusJob.id===j.id
+    ?al('Latest route observation','Последнее наблюдение маршрута')
+    :al('Earlier route observation','Предыдущее наблюдение маршрута');
+   const stamp=when?' · '+when:'';
+   r.textContent=j.state==='done'
+    ?(j.receipt?label+stamp+' · '+al('Observed route status: ','Наблюдавшийся статус маршрута: ')+(j.receipt.ready?al('Ready','Готов'):al('Unavailable','Недоступен'))+' · '+j.receipt.request_id:label+stamp+' · '+al('Receipt revoked','Доступ к квитанции отозван'))
+    :j.state==='pending'?al('Checking route status…','Проверяется статус маршрута…')
+    :label+stamp+' · '+al('No verified route status.','Нет подтверждённого статуса маршрута.');
   }else{
    r.textContent=j.state==='done'?'ChatGPT: '+j.reply:j.state==='pending'?al('Awaiting real response…','Ожидается настоящий ответ…'):al('No verified reply. Check before sending again.','Нет подтверждённого ответа. Проверьте перед новой отправкой.');
   }

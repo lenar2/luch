@@ -76,7 +76,7 @@ def view(c,uid):
     g=c.execute("SELECT active FROM agent_grants WHERE user_id=?",(uid,)).fetchone()
     # Consent survives a provider outage; the owner must still be able to revoke it.
     active=bool(_is_owner(uid) and g and g["active"])
-    rows=c.execute("SELECT id,message,state,reply FROM agent_jobs WHERE user_id=? ORDER BY created DESC,rowid DESC LIMIT 20",(uid,)).fetchall() if active else []
+    rows=c.execute("SELECT id,message,state,reply,created FROM agent_jobs WHERE user_id=? ORDER BY created DESC,rowid DESC LIMIT 20",(uid,)).fetchall() if active else []
     results = [dict(row) for row in reversed(rows)]
     connected = False
     for job in results:

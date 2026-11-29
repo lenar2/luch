@@ -15,6 +15,8 @@ const ONLINE_MS = 90_000;
 const JOB_WAIT_MS = 55_000;
 const JOB_POLL_MS = 250;
 const DEVICE_TOKEN_BYTES = 32;
+const MAX_ATTACHMENT_BYTES = 2_097_152;
+const MAX_ATTACHMENT_BASE64 = Math.ceil(MAX_ATTACHMENT_BYTES/3)*4;
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -24,14 +26,14 @@ const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
 const READ_OPS = new Set([
   "read_text","inspect_page","get_links","get_headings","get_forms","get_tables",
   "get_selection","query_elements","find_text","accessibility_snapshot","hit_test",
-  "get_element","scroll_position","screenshot","tab_info","window_info","list_open_tabs",,
+  "get_element","scroll_position","screenshot","tab_info","window_info","list_open_tabs",
  "get_document_info","get_viewport","get_images","get_media","get_buttons","get_inputs","get_labels","get_attributes","get_computed_style","get_rect","get_visibility","get_form_values","get_element_state","get_ancestors","get_descendants","get_shadow_elements","get_iframes","get_dom_statistics","get_selected_html","get_performance","get_resources","get_active_element","list_windows","get_zoom","get_tab_language","get_tab_details","get_browser_capabilities","downloads_list","wait_for_url","wait_for_load"
 ]);
 const INTERACT_OPS = new Set([
   "focus","hover","scroll_into_view","scroll","scroll_to","fill","insert_text",
   "type_text","select_option","check_element","click","click_at","double_click",
   "click_accessible","navigate","reload","back","forward","activate_tab","close_tab",
-  "new_tab","new_window","window_set",,
+  "new_tab","new_window","window_set","attach_files",
  "blur","clear_field","append_text","insert_at_cursor","select_text","set_selection_range","toggle_details","open_details","close_details","submit_form","reset_form","scroll_element","scroll_element_to","set_range_value","duplicate_tab","pin_tab","unpin_tab","mute_tab","unmute_tab","move_tab","discard_tab","set_zoom","press_key","key_chord","download_url"
 ]);
 const POINTER_OPS = new Set(["pointer_move","pointer_click","pointer_double_click","pointer_drag","pointer_wheel"]);
@@ -48,7 +50,7 @@ const title = (op:string) => ({
   focus:"Focus element", hover:"Hover element", scroll_into_view:"Scroll element into view",
   scroll:"Scroll page", scroll_to:"Scroll to position", fill:"Fill field", insert_text:"Insert text",
   type_text:"Type text", select_option:"Select option", check_element:"Check element",
-  click:"Click element", click_at:"Click coordinates", double_click:"Double click",
+  attach_files:"Attach prepared files", click:"Click element", click_at:"Click coordinates", double_click:"Double click",
   click_accessible:"Click accessible element", navigate:"Navigate tab", reload:"Reload tab",
   back:"Go back", forward:"Go forward", activate_tab:"Activate tab", close_tab:"Close tab",
   new_tab:"Open new tab", new_window:"Open new window", window_set:"Set window",
@@ -59,6 +61,13 @@ const title = (op:string) => ({
 
 const field = {
   targetId: z.string().min(1).max(200),
+  origin: z.string().url().max(2048),
+  files: z.array(z.object({
+    name:z.string().min(1).max(255),
+    mimeType:z.string().max(127).optional(),
+    dataBase64:z.string().max(MAX_ATTACHMENT_BASE64),
+    sha256:z.string().regex(/^[a-f0-9]{64}$/),
+  }).strict()).min(1).max(128),
   deviceId: z.string().uuid().optional(),
   selector: z.string().min(1).max(500),
   text: z.string().max(10_000),
@@ -99,6 +108,8 @@ function schemaFor(op:string) {
     case "read_text": case "get_element": case "focus": case "hover": case "scroll_into_view":
     case "query_elements": case "click": case "double_click": case "click_accessible":
       add("selector", true); break;
+    case "attach_files":
+      add("selector",true);add("origin",true);add("files",true);break;
     case "fill": case "insert_text": case "type_text":
       add("selector", true); add("text", true); break;
     case "find_text": add("text", true); break;
@@ -238,6 +249,17 @@ async function validateTarget(userId:string,device:any,op:string,args:any) {
   const g=await currentGrant(userId,device.id,args.targetId);
   if(READ_OPS.has(op) && g.scope!=="read" && g.scope!=="interact") throw new Error("READ_APPROVAL_REQUIRED");
   if(INTERACT_OPS.has(op) && g.scope!=="interact") throw new Error("INTERACTION_APPROVAL_REQUIRED");
+  if(op==="attach_files"){
+    if(args.origin!==g.origin)throw new Error("ATTACHMENT_DESTINATION_MISMATCH");
+    let total=0;
+    for(const f of args.files||[]){
+      const b=f.dataBase64;
+      if(typeof b!=="string"||b.length%4!==0||!(/^[A-Za-z0-9+/]*={0,2}$/.test(b)))
+        throw new Error("ATTACHMENT_INVALID_BASE64");
+      total+=b.length/4*3-(b.endsWith("==")?2:b.endsWith("=")?1:0);
+      if(total>MAX_ATTACHMENT_BYTES)throw new Error("ATTACHMENT_TRANSPORT_SIZE_EXCEEDED");
+    }
+  }
   if(POINTER_SCOPE.has(op) && (!g.precise_cursor || g.scope!=="interact")) throw new Error("PRECISE_CURSOR_APPROVAL_REQUIRED");
   return g;
 }
@@ -263,7 +285,7 @@ async function enqueueAndWait(userId:string,device:any,toolName:string,op:string
     throw new Error("BROWSER_JOB_TIMEOUT");
   } finally {
     // Keep only a tiny audit trail; result payloads are cleared after the MCP call.
-    await admin.from("p029_browser_jobs").update({result:null}).eq("id",jobId).eq("user_id",userId);
+    await admin.from("p029_browser_jobs").update({result:null,...(op==="attach_files"?{args:{}}:{})}).eq("id",jobId).eq("user_id",userId);
   }
 }
 function toolResult(result:any) {
@@ -284,7 +306,7 @@ function toolResult(result:any) {
 }
 
 function userMcpServer(userId:string) {
-  const server=new McpServer({name:"LUCH Browser Companion",version:"0.8.5"});
+  const server=new McpServer({name:"LUCH Browser Companion",version:"0.8.10"});
   server.registerTool("browser_companion_status",{
     title:"Browser Companion status",
     description:"Show the signed-in user's paired LUCH Browser Companion devices and online state. Does not expose page contents.",
@@ -371,13 +393,15 @@ function userMcpServer(userId:string) {
   const browserToolOps=[...ALL_OPS].filter((x)=>x!=="list_open_tabs");
   for(const op of browserToolOps) {
     const toolName=`browser_${op}`;
-    const description=`${title(op)} in a tab the user explicitly approved in the LUCH Browser Companion extension. Find target IDs with browser_list_approved_tabs (no all-tabs access needed). Read requires the tab's Read grant; interaction requires a separate Interaction grant; precise pointer actions require additional per-tab cursor permission. Never assume a target or ask for all-tabs metadata as a workaround.`;
+    const description=op==="attach_files"
+      ?"Attach bytes from an independently authorized prepared file to one file input on the exact authorized destination origin. The owner enables attachments once in Companion settings. Supply filename, MIME type, base64 bytes and SHA-256 for each file; never pass a local path or request unauthorized file access. A receipt verifies attachment, not server upload."
+      :`${title(op)} in a tab the user explicitly approved in the LUCH Browser Companion extension. Find target IDs with browser_list_approved_tabs (no all-tabs access needed). Read requires the tab's Read grant; interaction requires a separate Interaction grant; precise pointer actions require additional per-tab cursor permission. Never assume a target or ask for all-tabs metadata as a workaround.`;
     const readOnly=READ_OPS.has(op);
     server.registerTool(toolName,{
       title:title(op),
       description,
       inputSchema:schemaFor(op),
-      annotations:{readOnlyHint:readOnly,destructiveHint:["close_tab","navigate","new_window","window_set"].includes(op),idempotentHint:["read_text","inspect_page","get_links","get_headings","get_forms","get_tables","get_selection","query_elements","find_text","accessibility_snapshot","hit_test","get_element","scroll_position","tab_info","window_info","list_open_tabs","reload","back","forward"].includes(op),openWorldHint:["navigate","new_tab","new_window","click","click_at","click_accessible","pointer_click","pointer_double_click","pointer_drag"].includes(op)}
+      annotations:{readOnlyHint:readOnly,destructiveHint:["close_tab","navigate","new_window","window_set"].includes(op),idempotentHint:["read_text","inspect_page","get_links","get_headings","get_forms","get_tables","get_selection","query_elements","find_text","accessibility_snapshot","hit_test","get_element","scroll_position","tab_info","window_info","list_open_tabs","reload","back","forward"].includes(op),openWorldHint:["attach_files","navigate","new_tab","new_window","click","click_at","click_accessible","pointer_click","pointer_double_click","pointer_drag"].includes(op)}
     },async(args:any)=>{
       const device=await chooseDevice(userId,args.deviceId,true);
       const grant=await validateTarget(userId,device,op,args);
@@ -471,7 +495,9 @@ async function extensionHandler(req:Request) {
       if(error||!pending?.[0]) break;
       const job=pending[0];
       const {data:claimed,error:claimError}=await admin.from("p029_browser_jobs").update({
-        status:"claimed",claimed_at:nowIso(),lease_until:new Date(Date.now()+60_000).toISOString()
+        status:"claimed",claimed_at:nowIso(),lease_until:new Date(Date.now()+60_000).toISOString(),
+        // Transfer bytes are single-delivery data, not a persistent audit record.
+        ...(job.op==="attach_files"?{args:{}}:{})
       }).eq("id",job.id).eq("device_id",device.id).eq("user_id",device.user_id).eq("status","pending")
         .select("id,op,target_id,args,tool_name").maybeSingle();
       if(claimError||!claimed) continue;
@@ -479,7 +505,7 @@ async function extensionHandler(req:Request) {
       // accepts camelCase targetId. Without this mapping every grant fails.
       out.push({
         id:claimed.id, op:claimed.op, targetId:claimed.target_id,
-        args:claimed.args, toolName:claimed.tool_name,
+        args:claimed.op==="attach_files"?job.args:claimed.args, toolName:claimed.tool_name,
       });
     }
     return json({ok:true,jobs:out});

@@ -48,7 +48,7 @@ test('global paired pointer uses Chrome debugger without extra tab approval, and
   if(url.endsWith('/health'))return {ok:true,json:async()=>({ok:true,paired:true})};
   if(url.endsWith('/extension/grants')){grants=JSON.parse(init.body).grants;return {ok:true,json:async()=>({ok:true})}}
   if(url.endsWith('/extension/tab-overview'))return {ok:true,json:async()=>({ok:true})};
-  if(url.endsWith('/extension/jobs')){const fresh=jobs.splice(0);return {ok:true,json:async()=>({ok:true,jobs:fresh})}};
+  if(new URL(url).pathname.endsWith('/extension/jobs')){const fresh=jobs.splice(0);return {ok:true,json:async()=>({ok:true,jobs:fresh})}};
   if(url.endsWith('/extension/result')){results.push(JSON.parse(init.body));return {ok:true,json:async()=>({ok:true})}};
   throw new Error('fetch route unexpected '+url);
  }

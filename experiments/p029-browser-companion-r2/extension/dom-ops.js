@@ -6,10 +6,32 @@ function luchDomExecutor({op,args={},expectedOrigin}){
  const clean=s=>String(s??'').slice(0,400);
  const snippet=s=>String(s??'').replace(/\s+/g,' ').trim().slice(0,280);
  const url=()=>location.href;
+ const protectedValue=el=>el?.closest?.('input[type="password"],input[type="file"],input[type="hidden"],[data-luch-no-ai],[autocomplete="current-password"],[autocomplete="new-password"],[autocomplete="one-time-code"]');
+ const textOf=el=>{
+  if(!el||protectedValue(el))return '';
+  if(el.tagName==='INPUT'||el.tagName==='TEXTAREA')return String(el.value??'');
+  if(el.tagName==='SELECT')return Array.from(el.selectedOptions||[]).map(o=>o.label||o.textContent||o.value).join('\n');
+  return String(el.innerText??el.textContent??'');
+ };
+ const visible=el=>{
+  if(!el||el.hidden||el.closest?.('[hidden],[inert]'))return false;
+  if(typeof el.checkVisibility==='function')return el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
+  if(typeof getComputedStyle==='function'){
+   const s=getComputedStyle(el);if(s.display==='none'||s.visibility==='hidden'||s.visibility==='collapse'||Number(s.opacity)===0)return false;
+  }
+  return typeof el.getClientRects!=='function'||el.getClientRects().length>0;
+ };
+ // Keep hidden matches available, but never let collapsed navigation and
+ // closed menus displace the controls that the user can currently see.
+ const visibleFirst=nodes=>{
+  const shown=[],hidden=[];
+  for(const el of Array.from(nodes))(visible(el)?shown:hidden).push(el);
+  return [...shown,...hidden];
+ };
  const describe=el=>el?({tag:el.tagName?.toLowerCase()||'',role:clean(el.getAttribute?.('role')||''),
-  text:snippet(el.innerText||el.textContent||''),id:clean(el.id||''),name:clean(el.getAttribute?.('name')||''),
+  text:snippet(textOf(el)),id:clean(el.id||''),name:clean(el.getAttribute?.('name')||''),
   label:clean(el.getAttribute?.('aria-label')||''),href:clean(el.href||''),
-  type:clean(el.getAttribute?.('type')||'')}):null;
+  type:clean(el.getAttribute?.('type')||''),visible:visible(el)}):null;
  const safe=(s,limit=300)=>String(s??'').slice(0,limit);
  const selector=String(args.selector??'').slice(0,500);
  const target=()=>{
@@ -34,30 +56,40 @@ function luchDomExecutor({op,args={},expectedOrigin}){
  };
  const result=(data)=>({ok:true,source:'USER_CONSENTED_TAB',url:url(),data});
  const scrollReturn=()=>({scrollX:Math.round(window.scrollX),scrollY:Math.round(window.scrollY)});
+ const formField=f=>({tag:f.tagName.toLowerCase(),type:safe(f.type),id:safe(f.id),name:safe(f.name),required:!!f.required,
+  ...(!protectedValue(f)?{value:safe(f.value??textOf(f),1000)}:{}),
+  ...(['checkbox','radio'].includes(f.type)?{checked:!!f.checked}:{}),visible:visible(f)});
+ const formFields=nodes=>visibleFirst(nodes).filter(f=>['INPUT','TEXTAREA','SELECT'].includes(f.tagName)&&f.type!=='password'&&!f.closest?.('[data-luch-no-ai]')).slice(0,MAX_ITEMS).map(formField);
+ const formsOfPage=()=>{
+  const forms=visibleFirst(document.querySelectorAll('form')).slice(0,30).map(e=>({id:safe(e.id),action:safe(e.action,1024),fields:formFields(e.elements||e.querySelectorAll('input,textarea,select'))}));
+  const unowned=Array.from(document.querySelectorAll('input,textarea,select')).filter(f=>!f.form&&!f.closest?.('form'));
+  if(unowned.length)forms.push({id:'',action:'',unowned:true,fields:formFields(unowned)});
+  return forms;
+ };
  try{
   // Recheck inside the actual webpage immediately before any DOM operation.
   // The target may have navigated after the worker inspected the tab.
   if(expectedOrigin&&location.origin!==expectedOrigin)throw Error('TAB_ORIGIN_CHANGED_BEFORE_ACTION');
  if(op==='read_text'){
    const el=selector?target():document.body;allowedElement(el);
-   return result({text:String(el?.innerText||'').slice(0,MAX_TEXT),title:safe(document.title,180)});
+   return result({text:textOf(el).slice(0,MAX_TEXT),title:safe(document.title,180)});
  }
  if(op==='inspect_page'){
    const headings=Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6')).slice(0,MAX_ITEMS).map(e=>({level:e.tagName.toLowerCase(),text:snippet(e.innerText)}));
    const links=Array.from(document.querySelectorAll('a[href]')).slice(0,MAX_ITEMS).map(e=>({text:snippet(e.innerText),href:safe(e.href,1024)}));
-   const forms=Array.from(document.querySelectorAll('form')).slice(0,20).map(e=>({id:safe(e.id),action:safe(e.action,1024),fields:Array.from(e.querySelectorAll('input,textarea,select')).slice(0,35).map(f=>({tag:f.tagName.toLowerCase(),type:safe(f.type),name:safe(f.name),required:!!f.required})).filter(f=>f.type!=='password')}));
+   const forms=formsOfPage();
    const tables=Array.from(document.querySelectorAll('table')).slice(0,20).map(e=>({rows:Math.min(e.rows?.length||0,9999),text:snippet(e.innerText).slice(0,400)}));
    return result({title:safe(document.title,180),description:safe(document.querySelector('meta[name="description"]')?.content,400),headings,links,forms,tables,selection:safe(window.getSelection?.()?.toString(),2000)});
  }
  if(op==='get_links')return result(Array.from(document.querySelectorAll('a[href]')).slice(0,MAX_ITEMS).map(e=>({text:snippet(e.innerText),href:safe(e.href,1024)})));
  if(op==='get_headings')return result(Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6')).slice(0,MAX_ITEMS).map(e=>({level:e.tagName.toLowerCase(),text:snippet(e.innerText)})));
- if(op==='get_forms')return result(Array.from(document.querySelectorAll('form')).slice(0,30).map(e=>({id:safe(e.id),action:safe(e.action,1024),fields:Array.from(e.querySelectorAll('input,textarea,select')).slice(0,35).filter(f=>f.type!=='password').map(f=>({tag:f.tagName.toLowerCase(),type:safe(f.type),name:safe(f.name),required:!!f.required}))})));
+ if(op==='get_forms')return result(formsOfPage());
  if(op==='get_tables')return result(Array.from(document.querySelectorAll('table')).slice(0,MAX_ITEMS).map(e=>({rows:e.rows?.length||0,text:snippet(e.innerText).slice(0,500)})));
  if(op==='get_selection')return result(safe(window.getSelection?.()?.toString(),MAX_TEXT));
  if(op==='query_elements'){
    if(!selector)throw new Error('SELECTOR_REQUIRED');
    let found;try{found=document.querySelectorAll(selector)}catch{throw new Error('INVALID_SELECTOR')}
-   return result(Array.from(found).slice(0,MAX_ITEMS).map(describe).filter(Boolean));
+   return result(visibleFirst(found).slice(0,MAX_ITEMS).map(describe).filter(Boolean));
  }
  if(op==='find_text'){
   const needle=safe(args.text,500).trim();if(!needle)throw new Error('TEXT_REQUIRED');
@@ -67,7 +99,38 @@ function luchDomExecutor({op,args={},expectedOrigin}){
   return result({count:matches.length,matches});
  }
  if(op==='accessibility_snapshot'){
-  return result(Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6,a,button,input,textarea,select,[role]')).slice(0,200).filter(e=>e.type!=='password').map(describe).filter(Boolean));
+  return result(visibleFirst(document.querySelectorAll('h1,h2,h3,h4,h5,h6,a,button,input,textarea,select,[role]')).filter(e=>e.type!=='password').slice(0,200).map(describe).filter(Boolean));
+ }
+ if(op==='resolve_pointer_target'){
+  // Internal selector-to-point step for the worker's existing native input
+  // permission. No click is dispatched here, and no grant is created.
+  let el,x,y,hit;
+  if(selector){
+   el=actionGuard(target());
+   const action=el.closest?.('button,a,input,select,[role="button"],[role="link"]')||el;
+   actionGuard(action);
+   if(action.disabled)throw Error('ELEMENT_DISABLED');
+   action.scrollIntoView?.({block:'center',inline:'center',behavior:'instant'});
+   const rects=Array.from(action.getClientRects?.()||[]);
+   const points=[];
+   for(const r of rects){
+    const left=Math.max(0,r.left),right=Math.min(window.innerWidth,r.right),top=Math.max(0,r.top),bottom=Math.min(window.innerHeight,r.bottom);
+    if(right<=left||bottom<=top)continue;
+    for(const [px,py] of [[.5,.5],[.25,.5],[.75,.5],[.5,.25],[.5,.75]])points.push({x:left+(right-left)*px,y:top+(bottom-top)*py});
+   }
+   if(!points.length)throw Error('ELEMENT_NOT_VISIBLE');
+   for(const p of points){
+    const candidate=document.elementFromPoint(p.x,p.y);
+    if(candidate&&(candidate===action||action.contains?.(candidate))){x=p.x;y=p.y;hit=candidate;break}
+   }
+   if(!hit)throw Error('ELEMENT_COVERED');
+  }else{
+   x=Number(args.x);y=Number(args.y);
+   if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||y<0||x>=window.innerWidth||y>=window.innerHeight)throw Error('POINTER_OUTSIDE_VIEWPORT');
+   el=hit=document.elementFromPoint(x,y);
+  }
+  actionGuard(hit);
+  return result({x,y,element:describe(el),hit:describe(hit)});
  }
  if(op==='verify_pointer_target'){
   const x=Number(args.x),y=Number(args.y);
@@ -129,15 +192,18 @@ function luchDomExecutor({op,args={},expectedOrigin}){
 self.luchDomExecutor=luchDomExecutor;
 
 
-// Prepared-file transfer is intentionally a separate capability, never a
-// generic click/fill of a protected file field. The browser receives only
-// bytes already provided by an independently authorized file source.
+// Prepared bytes use the existing interaction grant. Keep this inline
+// transport bound aligned with the relay and broker; it is not a file-type
+// restriction. The worker exposes it in get_browser_capabilities.
+self.LUCH_ATTACHMENT_MAX_BYTES=25*1024*1024;
 async function luchVerifyPreparedFiles(files) {
- const MAX_BYTES=2097152;
+ const MAX_BYTES=self.LUCH_ATTACHMENT_MAX_BYTES;
  if(!Array.isArray(files)||!files.length||files.length>128)
   throw Error('ATTACHMENT_FILES_REQUIRED');
  let total=0;
- const result=[];
+ const prepared=[];
+ // Validate the whole batch and its decoded size before allocating or
+ // hashing bytes. A large valid file must not be reported as bad base64.
  for(const item of files){
   if(!item||typeof item!=='object'||Array.isArray(item))
    throw Error('ATTACHMENT_INVALID');
@@ -147,26 +213,31 @@ async function luchVerifyPreparedFiles(files) {
   if(typeof mimeType!=='string'||mimeType.length>127||
      (mimeType!==''&&!/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(mimeType)))
    throw Error('ATTACHMENT_INVALID_MIME');
-  if(typeof dataBase64!=='string'||dataBase64.length>Math.ceil(MAX_BYTES/3)*4||
-     dataBase64.length%4!==0||!/^[A-Za-z0-9+/]*={0,2}$/.test(dataBase64))
+  if(typeof dataBase64!=='string'||dataBase64.length%4!==0)
    throw Error('ATTACHMENT_INVALID_BASE64');
+  const size=dataBase64.length/4*3-(dataBase64.endsWith('==')?2:dataBase64.endsWith('=')?1:0);
+  total+=size;
+  if(total>MAX_BYTES)throw Error('ATTACHMENT_TRANSPORT_SIZE_EXCEEDED');
+  if(!/^[A-Za-z0-9+/]*={0,2}$/.test(dataBase64))throw Error('ATTACHMENT_INVALID_BASE64');
   if(typeof sha256!=='string'||!/^[a-f0-9]{64}$/.test(sha256))
    throw Error('ATTACHMENT_INVALID_DIGEST');
+  prepared.push({name,mimeType:mimeType.toLowerCase(),dataBase64,sha256,size});
+ }
+ for(const item of prepared){
+  const {dataBase64,sha256,size}=item;
   let raw;
   try{raw=atob(dataBase64)}catch{throw Error('ATTACHMENT_INVALID_BASE64')}
-  if(btoa(raw)!==dataBase64)throw Error('ATTACHMENT_INVALID_BASE64');
-  total+=raw.length;
-  if(total>MAX_BYTES)throw Error('ATTACHMENT_TRANSPORT_SIZE_EXCEEDED');
-  const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));
+  if(raw.length!==size||btoa(raw)!==dataBase64)throw Error('ATTACHMENT_INVALID_BASE64');
+  const bytes=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
   const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
   if(digest!==sha256)throw Error('ATTACHMENT_DIGEST_MISMATCH');
-  result.push({name,mimeType:mimeType.toLowerCase(),dataBase64,sha256,size:bytes.length});
  }
- return result;
+ return prepared;
 }
 
-// Runs only after the worker has validated the owner's attachment grant,
-// live target grant, exact destination origin and digest of every payload.
+// Runs after the worker validates the live interaction grant, destination
+// origin and digest of every payload.
 // No local paths, file-system API, native debugger file selection, or
 // arbitrary executable page code are accepted by this operation.
 function luchAttachPreparedFiles({selector,files,expectedOrigin}) {
@@ -186,7 +257,8 @@ function luchAttachPreparedFiles({selector,files,expectedOrigin}) {
   for(const item of files){
    const raw=atob(item.dataBase64);
    if(raw.length!==item.size)throw Error('ATTACHMENT_SIZE_MISMATCH');
-   const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));
+   const bytes=new Uint8Array(raw.length);
+   for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
    transfer.items.add(new File([bytes],item.name,{type:item.mimeType}));
   }
   // All files are constructed before the input is changed; no partial attach.

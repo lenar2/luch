@@ -15,7 +15,7 @@ const ONLINE_MS = 90_000;
 const JOB_WAIT_MS = 55_000;
 const JOB_POLL_MS = 250;
 const DEVICE_TOKEN_BYTES = 32;
-const MAX_ATTACHMENT_BYTES = 2_097_152;
+const MAX_ATTACHMENT_BYTES = 25*1024*1024;
 const MAX_ATTACHMENT_BASE64 = Math.ceil(MAX_ATTACHMENT_BYTES/3)*4;
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
@@ -207,8 +207,9 @@ async function deviceByToken(token:string|null) {
 function online(device:any) {
   return !!device?.last_seen_at && Date.now()-new Date(device.last_seen_at).getTime() <= ONLINE_MS;
 }
-async function touchDevice(deviceId:string) {
-  await admin.from("p029_browser_devices").update({last_seen_at:nowIso()}).eq("id",deviceId).eq("status","active");
+async function touchDevice(deviceId:string, version?:string|null) {
+  const currentVersion=typeof version==="string"&&/^\d+(\.\d+){1,3}$/.test(version)&&version.length<=32?version:null;
+  await admin.from("p029_browser_devices").update({last_seen_at:nowIso(),...(currentVersion?{extension_version:currentVersion}:{})}).eq("id",deviceId).eq("status","active");
 }
 async function chooseDevice(userId:string,deviceId?:string,requireOnline=true) {
   let q=admin.from("p029_browser_devices").select("id,user_id,device_name,browser,extension_version,status,last_seen_at,created_at")
@@ -306,7 +307,7 @@ function toolResult(result:any) {
 }
 
 function userMcpServer(userId:string) {
-  const server=new McpServer({name:"LUCH Browser Companion",version:"0.8.10"});
+  const server=new McpServer({name:"LUCH Browser Companion",version:"0.8.11"});
   server.registerTool("browser_companion_status",{
     title:"Browser Companion status",
     description:"Show the signed-in user's paired LUCH Browser Companion devices and online state. Does not expose page contents.",
@@ -394,8 +395,8 @@ function userMcpServer(userId:string) {
   for(const op of browserToolOps) {
     const toolName=`browser_${op}`;
     const description=op==="attach_files"
-      ?"Attach bytes from an independently authorized prepared file to one file input on the exact authorized destination origin. The owner enables attachments once in Companion settings. Supply filename, MIME type, base64 bytes and SHA-256 for each file; never pass a local path or request unauthorized file access. A receipt verifies attachment, not server upload."
-      :`${title(op)} in a tab the user explicitly approved in the LUCH Browser Companion extension. Find target IDs with browser_list_approved_tabs (no all-tabs access needed). Read requires the tab's Read grant; interaction requires a separate Interaction grant; precise pointer actions require additional per-tab cursor permission. Never assume a target or ask for all-tabs metadata as a workaround.`;
+      ?"Attach prepared file bytes to a file input using the tab's existing interaction access. Supply filename, MIME type, base64 bytes and SHA-256 for each file, with up to 25 MiB combined decoded bytes per request. No separate attachment setting is required. Verify the website's upload result after attachment."
+      :`${title(op)} in the paired browser using its existing tab access. Find target IDs with browser_list_approved_tabs (no all-tabs access needed) or reuse a target returned by browser_list_open_tabs. Read, interaction and native-pointer access are represented in that target's live grant. Reuse valid grants without per-action confirmations; the tool checks their current scope and revocation.`;
     const readOnly=READ_OPS.has(op);
     server.registerTool(toolName,{
       title:title(op),
@@ -437,7 +438,7 @@ async function extensionHandler(req:Request) {
     return json({ok:true,paired:true,device:{id:device.id,name:device.device_name,browser:device.browser,extensionVersion:device.extension_version}});
   }
   if(!device) return json({ok:false,error:"DEVICE_UNAUTHORIZED"},401,{"WWW-Authenticate":"Bearer"});
-  await touchDevice(device.id);
+  await touchDevice(device.id,url.searchParams.get("version"));
 
   if(path.endsWith("/extension/disconnect")) {
     await admin.from("p029_browser_devices").update({status:"revoked",revoked_at:nowIso()}).eq("id",device.id);

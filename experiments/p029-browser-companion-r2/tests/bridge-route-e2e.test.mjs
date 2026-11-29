@@ -50,6 +50,18 @@ test('real browser bridge route converts authorized tab AI click to a delivered 
   await ext('/extension/result','POST',{jobId:jobs[0].id,result:{ok:true,data:{clicked:true,element:{tag:'button'}}}},token);
   const done=await pending;
   assert.equal(done.status,200);assert.equal(done.body.result.clicked,true);
+  // Screenshot output may exceed the former 560 KB broker ceiling. Reject
+  // an oversized result without losing its job, then accept a smaller one.
+  const shotPending=routeCompanionRequest('/v1/screenshot',{browser:'chrome',targetId},adapter);
+  let shotJobs=(await ext('/extension/jobs','GET',undefined,token)).result.jobs;
+  for(let i=0;!shotJobs.length&&i<20;i++){await new Promise(r=>setTimeout(r,15));shotJobs=(await ext('/extension/jobs','GET',undefined,token)).result.jobs}
+  assert.equal(shotJobs.length,1);assert.equal(shotJobs[0].op,'screenshot');
+  const oversized=await ext('/extension/result','POST',{jobId:shotJobs[0].id,result:{ok:true,data:{dataUrl:'data:image/jpeg;base64,'+'A'.repeat(900_001)}}},token);
+  assert.equal(oversized.status,413);assert.equal(oversized.result.error,'RESULT_TOO_LARGE');
+  const accepted=await ext('/extension/result','POST',{jobId:shotJobs[0].id,result:{ok:true,data:{dataUrl:'data:image/jpeg;base64,'+'A'.repeat(600_000)}}},token);
+  assert.equal(accepted.status,200);
+  const shotDone=await shotPending;
+  assert.equal(shotDone.status,200);assert.equal(shotDone.body.format,'jpeg');assert.equal(shotDone.body.data.length,600_000);
   await ext('/extension/grants','POST',{grants:[]},token);
   const revoked=await routeCompanionRequest('/v1/click',{browser:'chrome',targetId,selector:'#safe'},adapter);
   assert.equal(revoked.status,409);

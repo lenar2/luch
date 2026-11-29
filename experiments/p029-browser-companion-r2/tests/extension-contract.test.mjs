@@ -14,7 +14,7 @@ const html=fs.readFileSync(path.join(ext,'popup.html'),'utf8');
 const popup=fs.readFileSync(path.join(ext,'popup.js'),'utf8');
 
 test('public identity is LUCH Browser Companion without QA and uses MV3',()=>{
- assert.equal(man.name,'LUCH Browser Companion');assert.equal(man.version,'0.8.10');
+ assert.equal(man.name,'LUCH Browser Companion');assert.equal(man.version,'0.8.11');
  assert.equal(man.manifest_version,3);
  assert.ok(!JSON.stringify({manifest:man,html}).includes('QA'));
  assert.ok(html.includes('id="revoke"')&&html.includes('id="disconnect"')&&html.includes('id="interact"'));
@@ -69,7 +69,7 @@ test('grants through service worker, isolated tab, broker error rollback, revoke
   if(url.endsWith('/pair'))return {ok:true,json:async()=>({ok:true,token})};
   if(url.endsWith('/health')){healthReads++;assert.equal(init.headers.Authorization,'Bearer '+token);if(healthDown)throw Error('NetworkError');return {ok:true,json:async()=>({ok:true,paired:!cloudRevoked,authorizedTabs:remoteGrants.length})}}
   if(url.endsWith('/extension/tab-overview'))return{ok:true,json:async()=>({ok:true,shared:false})};
-  if(url.endsWith('/extension/jobs')){jobReads++;return {ok:true,json:async()=>({ok:true,jobs:[]})}}
+  if(new URL(url).pathname.endsWith('/extension/jobs')){jobReads++;return {ok:true,json:async()=>({ok:true,jobs:[]})}}
   if(url.endsWith('/extension/grants')){
    if(failGrants)throw Error('BROKER_UNREACHABLE');
    remoteGrants=JSON.parse(init.body).grants;return{ok:true,json:async()=>({ok:true})};

@@ -446,6 +446,7 @@ function renderActivity(){
 let agentEpoch=0,agentTimer=null,agentBusy=false,agentRetry=null;
 function al(en,ru){return lang==='ru'?ru:en}
 function clearAgent(){
+ $('agent-core-status').hidden=true;
  agentEpoch++;clearTimeout(agentTimer);agentRetry=null;agentBusy=false;
  $('agent-dialogue').replaceChildren();$('agent-input').value='';$('agent-input').disabled=true;
  $('agent-send').disabled=true;$('agent-grant').hidden=true;$('agent-revoke').hidden=true;
@@ -458,21 +459,34 @@ async function refreshAgent(){
  try{a=await request('agent')}catch{a={configured:false,authorized:false,jobs:[]}}
  if(epoch!==agentEpoch||!state.authenticated||state.username!==user)return;
  const pending=a.jobs.some(j=>j.state==='pending'),ready=a.configured&&a.authorized;
+ $('agent-core-status').hidden=!ready;
+ $('agent-core-status').disabled=pending||agentBusy;
+ text('agent-core-status',al('Check Agent 001 connection','Проверить подключение Agent 001'));
  $('agent-input').disabled=!ready||pending||agentBusy;$('agent-send').disabled=$('agent-input').disabled;
  $('agent-grant').hidden=!a.configured||a.authorized;$('agent-revoke').hidden=!a.authorized;
  text('agent-grant',al('Authorize private chat','Разрешить личный чат'));
  text('agent-revoke',al('Revoke private chat','Отозвать доступ'));
  text('agent-state-label',ready?al('Private route authorized','Личный маршрут разрешён'):al('Not connected','Не подключён'));
- text('agent-blocked',ready?al('Real replies only. No automatic resend. Core tools not connected.','Только настоящие ответы. Без автоматического повтора. Инструменты Core не подключены.'):al('Personal connection required.','Требуется личное подключение.'));
+ text('agent-blocked',ready?al('Real replies only. No automatic resend. Core status requires separate consent.','Только настоящие ответы. Без автоматического повтора. Для проверки Core нужно отдельное разрешение.'):al('Personal connection required.','Требуется личное подключение.'));
  $('agent-input').placeholder=ready?al('Message Agent 001','Сообщение Agent 001'):al('Chat unavailable','Чат недоступен');
  const panel=$('agent-dialogue');panel.replaceChildren();
  if(!ready){const p=document.createElement('p');p.textContent=al('Private conversation is not available to public accounts.','Личный чат недоступен публичным аккаунтам.');panel.append(p);}
  for(const j of a.jobs){
   const u=document.createElement('p');u.textContent=al('You: ','Вы: ')+j.message;panel.append(u);
-  const r=document.createElement('p');r.textContent=j.state==='done'?'ChatGPT: '+j.reply:j.state==='pending'?al('Awaiting real response…','Ожидается настоящий ответ…'):al('No verified reply. Check before sending again.','Нет подтверждённого ответа. Проверьте перед новой отправкой.');panel.append(r);
+  const r=document.createElement('p');r.textContent=j.state==='done'&&j.tool?(j.receipt?j.tool+' · '+j.receipt.request_id+' · '+(j.receipt.ready?al('Ready','Готов'):al('Unavailable','Недоступен')):al('Receipt revoked','Доступ к квитанции отозван')):j.state==='done'?'ChatGPT: '+j.reply:j.state==='pending'?al('Awaiting real response…','Ожидается настоящий ответ…'):al('No verified reply. Check before sending again.','Нет подтверждённого ответа. Проверьте перед новой отправкой.');panel.append(r);
  }
  if(pending)agentTimer=setTimeout(refreshAgent,2000);
 }
+$('agent-core-status').addEventListener('click',async()=>{
+ if(agentBusy||!confirm(al('Allow one read of your Agent 001 connection status?', 'Разрешить один раз прочитать состояние подключения Agent 001?')))return;
+ const epoch=agentEpoch;
+ agentBusy=true;$('agent-core-status').disabled=true;
+ try{
+  const id=crypto.randomUUID().replaceAll('-','');
+  await request('agent/core-status',{id,tool:'chat_bridge_status',consent:true});
+ }catch(e){if(epoch===agentEpoch)showToast(e.message)}
+ finally{if(epoch===agentEpoch){agentBusy=false;await refreshAgent()}}
+});
 $('agent-grant').addEventListener('click',async()=>{
  if(!confirm(al('Allow this workspace to send messages to your bound private ChatGPT conversation?','Разрешить отправку сообщений в привязанный личный чат ChatGPT?')))return;
  try{await request('agent/grant',{consent:true});await refreshAgent()}catch(e){showToast(e.message)}

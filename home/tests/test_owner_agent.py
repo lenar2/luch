@@ -27,7 +27,8 @@ with tempfile.TemporaryDirectory() as d:
   # Simulate only the private socket boundary; no real ChatGPT called.
   m.agent.configured=lambda uid:uid==m.agent.OWNER
   started=threading.Event();release=threading.Event();calls=[]
-  def fake(message,rid):
+  def fake(message,rid,uid,generation):
+   assert uid == m.agent.OWNER and generation > 0
    calls.append(rid);started.set();release.wait(5);return "SYNTHETIC TEST REPLY"
   m.agent.transport=fake
   assert call("agent")[0]==401
@@ -65,6 +66,52 @@ with tempfile.TemporaryDirectory() as d:
   with m.connect_db() as c:c.execute("INSERT INTO agent_jobs VALUES(?,?,?,'pending',NULL,?)",("e"*32,m.agent.OWNER,"interrupted",int(time.time())))
   m.initialize()
   with m.connect_db() as c:assert c.execute("SELECT state FROM agent_jobs WHERE id=?",("e"*32,)).fetchone()["state"]=="failed"
+  # HTTP session, CSRF and database are real. Only the provider is synthetic.
+  status_path = "agent/core-status"
+  req = {"id":"1"*32, "tool":"chat_bridge_status", "consent":True}
+  def job_state(request_id):
+   for _ in range(100):
+    view = call("agent", session=a)[1]
+    job = next(r for r in view["jobs"] if r["id"] == request_id)
+    if job["state"] != "pending":
+     return view,job
+    time.sleep(.02)
+   raise AssertionError("pending job did not finish")
+  assert call(status_path,req,b,bc)[0] == 403
+  assert call(status_path,dict(req, consent=False),a,ac)[0] == 400
+  assert call(status_path,dict(req, tool="other"),a,ac)[0] == 400
+  assert call(status_path,req,a,ac)[0] == 202
+  view,job = job_state(req["id"])
+  assert job["state"] == "failed" and not view["tools_connected"]
+  class BoundClient:
+   owner_id = m.agent.OWNER
+   calls = 0
+   def call_tool(self,name,args):
+    assert name == "chat_bridge_status" and args == {}
+    self.calls += 1
+    started.set()
+    assert release.wait(4)
+    return {"ok": True,"routes":[{"url":m.agent.THREAD,"thread":"P029-LUCH-HOME-AGENT-001","ready":False},
+                                  {"url":"PRIVATE_OTHER_ROUTE"}]}
+  client = BoundClient()
+  m.agent.owner_core_client = client
+  req["id"] = "2"*32
+  assert call(status_path,req,a,ac)[0] == 202
+  view,job = job_state(req["id"])
+  assert job["state"] == "done" and job["receipt"]["ready"] is False
+  assert view["tools_connected"] and "PRIVATE_OTHER_ROUTE" not in json.dumps(view)
+  assert call(status_path,req,a,ac)[1]["state"] == "done" and client.calls == 1
+  assert call("agent/send",{"id":req["id"],"message":req["tool"]},a,ac)[0] == 409
+  req["id"] = "3"*32
+  started.clear();release.clear()
+  assert call(status_path,req,a,ac)[0] == 202 and started.wait(2)
+  assert call("agent/revoke",{},a,ac)[0] == 200
+  assert call(status_path,req,a,ac)[0] == 403
+  assert call("agent/grant",{"consent":True},a,ac)[0] == 200
+  release.set();time.sleep(.2)
+  view,job = job_state(req["id"])
+  assert job["state"] == "failed" and not job["receipt"] and not view["tools_connected"]
+  assert call(status_path,req,a,ac)[0] == 409
   assert call("logout",{},a,ac)[0]==200
   assert call("agent",session=a)[0]==401
   print(json.dumps({"status":"PASS","owner_only":True,"csrf":True,"duplicate_no_replay":True,"revocation_discards_late_reply":True,"interrupted_no_replay":True,"model_e2e":False,"transport":"synthetic"}))

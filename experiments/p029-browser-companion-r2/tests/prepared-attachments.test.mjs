@@ -12,8 +12,8 @@ const makeFile=(data='synthetic attachment',name='test.txt',mimeType='text/plain
  const bytes=Buffer.from(data);
  return {name,mimeType,dataBase64:bytes.toString('base64'),sha256:crypto.createHash('sha256').update(bytes).digest('hex')};
 };
-function verifier(){
- const ctx=vm.createContext({crypto:crypto.webcrypto,atob,btoa});
+function verifier(overrides={}){
+ const ctx=vm.createContext({crypto:crypto.webcrypto,atob,btoa,...overrides});
  ctx.self=ctx;vm.runInContext(dom,ctx);
  return ctx;
 }
@@ -23,14 +23,34 @@ test('prepared attachment verifies exact binary bytes, supports multiple files a
  assert.equal(actual[0].size,4);assert.equal(actual[0].sha256,a.sha256);
  assert.equal(actual[1].size,0);assert.equal(actual[1].sha256,b.sha256);
 });
-test('prepared attachment rejects invalid names, base64, digest and oversized transport',async()=>{
+test('prepared attachment rejects invalid names, base64 and digest',async()=>{
  const c=verifier(),f=makeFile();
  for(const name of ['../bad','a/b','a\\b','..','bad\nname'])
   await assert.rejects(c.luchVerifyPreparedFiles([{...f,name}]),/ATTACHMENT_INVALID_FILENAME/);
  await assert.rejects(c.luchVerifyPreparedFiles([{...f,dataBase64:'!not-valid!'}]),/ATTACHMENT_INVALID_BASE64/);
  await assert.rejects(c.luchVerifyPreparedFiles([{...f,sha256:'0'.repeat(64)}]),/ATTACHMENT_DIGEST_MISMATCH/);
- const half=makeFile(Buffer.alloc(1_100_000,1));
+ await assert.rejects(c.luchVerifyPreparedFiles([{...makeFile(Buffer.from([0])),dataBase64:'AB=='}]),/ATTACHMENT_INVALID_BASE64/);
+});
+test('prepared attachment supports ordinary large images and the 25 MiB transport boundary',async()=>{
+ const c=verifier();
+ assert.equal(c.LUCH_ATTACHMENT_MAX_BYTES,25*1024*1024);
+ const image=makeFile(Buffer.alloc(6*1024*1024,165),'large-image.png','image/png');
+ const imageResult=await c.luchVerifyPreparedFiles([image]);
+ assert.equal(imageResult[0].size,6*1024*1024);
+ assert.equal(imageResult[0].sha256,image.sha256);
+ const boundary=makeFile(Buffer.alloc(c.LUCH_ATTACHMENT_MAX_BYTES,17),'boundary.bin','application/octet-stream');
+ const boundaryResult=await c.luchVerifyPreparedFiles([boundary]);
+ assert.equal(boundaryResult[0].size,c.LUCH_ATTACHMENT_MAX_BYTES);
+ assert.equal(boundaryResult[0].sha256,boundary.sha256);
+});
+test('oversized file and batch fail before decoding and use a size error',async()=>{
+ let decodeCalls=0;
+ const c=verifier({atob:s=>{decodeCalls++;return atob(s)}});
+ const half=makeFile(Buffer.alloc(13*1024*1024,1));
  await assert.rejects(c.luchVerifyPreparedFiles([half,half]),/ATTACHMENT_TRANSPORT_SIZE_EXCEEDED/);
+ const large=makeFile(Buffer.alloc(c.LUCH_ATTACHMENT_MAX_BYTES+1,1));
+ await assert.rejects(c.luchVerifyPreparedFiles([large]),/ATTACHMENT_TRANSPORT_SIZE_EXCEEDED/);
+ assert.equal(decodeCalls,0);
 });
 function createWorker(){
  const tab={id:10,url:origin+'/form',title:'Synthetic',windowId:1,status:'complete',active:true,index:0};
@@ -56,14 +76,12 @@ function createWorker(){
  context.self=context;context.importScripts=()=>{};
  vm.runInContext(dom,context);vm.runInContext(worker,context);
  const run=(args={})=>{context.job={targetId:'ext:10:syntheticgrant',op:'attach_files',args:{selector:'#upload',origin,files:[makeFile()],...args}};return vm.runInContext('performJob(job)',context)};
- const setting=(enabled,senderUrl=popup)=>new Promise(resolve=>handlers.msg({op:'set-prepared-attachments',enabled},{id:chrome.runtime.id,url:senderUrl},resolve));
- return {storage,context,chrome,tab,calls,run,setting};
+ return {storage,context,chrome,tab,calls,run};
 }
-test('worker permits repeated attachments under one explicit owner setting, with no path access',async()=>{
+test('worker permits attachments under the existing interaction grant without an extra setting',async()=>{
  const e=createWorker();
- assert.equal((await e.run()).error,'PREPARED_ATTACHMENT_ACCESS_NOT_ENABLED');
- assert.equal((await e.setting(true,'https://example.test')).error,'OWNER_SETTINGS_UI_REQUIRED');
- assert.equal((await e.setting(true)).ok,true);
+ // An obsolete default from 0.8.10 must not keep an authorized tab blocked.
+ e.storage.local.preparedAttachmentsEnabled=false;
  assert.equal((await e.run()).ok,true);
  assert.equal((await e.run({files:[makeFile('second')]})).ok,true);
  assert.equal(e.calls.length,2);
@@ -71,12 +89,12 @@ test('worker permits repeated attachments under one explicit owner setting, with
   assert.equal(c.target.tabId,10);assert.equal(c.func.name,'luchAttachPreparedFiles');
   assert.equal(c.args[0].expectedOrigin,origin);
  }
- assert.equal((await e.setting(false)).ok,true);
- assert.equal((await e.run()).error,'PREPARED_ATTACHMENT_ACCESS_NOT_ENABLED');
+ e.storage.session.grants[10].scope='read';
+ assert.equal((await e.run()).error,'INTERACTION_APPROVAL_REQUIRED');
  assert.equal(e.calls.length,2);
 });
 test('worker denies cross-origin, read-only, stale-grant and invalid payload attachment',async()=>{
- const e=createWorker();await e.setting(true);
+ const e=createWorker();
  assert.equal((await e.run({origin:'https://different.example'})).error,'ATTACHMENT_DESTINATION_MISMATCH');
  assert.equal((await e.run({files:[{...makeFile(),sha256:'0'.repeat(64)}]})).error,'ATTACHMENT_DIGEST_MISMATCH');
  e.storage.session.grants[10].scope='read';

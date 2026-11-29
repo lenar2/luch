@@ -2,7 +2,10 @@ import http from 'node:http';
 import {randomBytes,createHash,timingSafeEqual} from 'node:crypto';
 import {readFileSync,existsSync} from 'node:fs';
 
-const MAX_BODY=3_000_000, MAX_GRANTS=500, MAX_OVERVIEW_TABS=500, SESSION_IDLE_MS=120_000;
+const MAX_ATTACHMENT_BYTES=25*1024*1024;
+const MAX_ATTACHMENT_ARGS=Math.ceil(MAX_ATTACHMENT_BYTES/3)*4+128*1024;
+const MAX_RESULT_BYTES=900_000;
+const MAX_BODY=MAX_ATTACHMENT_ARGS+4096, MAX_GRANTS=500, MAX_OVERVIEW_TABS=500, SESSION_IDLE_MS=120_000;
 // The heartbeat is an internal live-connection check, not a user permission expiry.
 const READ_OPS=new Set(['read_text','inspect_page','get_links','get_headings','get_forms','get_tables','get_selection','query_elements','find_text','accessibility_snapshot','hit_test','get_element','scroll_position','screenshot','tab_info','window_info','list_open_tabs','get_document_info','get_viewport','get_images','get_media','get_buttons','get_inputs','get_labels','get_attributes','get_computed_style','get_rect','get_visibility','get_form_values','get_element_state','get_ancestors','get_descendants','get_shadow_elements','get_iframes','get_dom_statistics','get_selected_html','get_performance','get_resources','get_active_element','list_windows','get_zoom','get_tab_language','get_tab_details','get_browser_capabilities','downloads_list','wait_for_url','wait_for_load']);
 const INTERACT_OPS=new Set(['focus','hover','scroll_into_view','scroll','scroll_to','fill','insert_text','type_text','select_option','check_element','click','click_at','double_click','click_accessible','navigate','reload','back','forward','activate_tab','close_tab','new_tab','new_window','window_set','pointer_move','pointer_click','pointer_double_click','pointer_drag','pointer_wheel','blur','clear_field','append_text','insert_at_cursor','select_text','set_selection_range','toggle_details','open_details','close_details','submit_form','reset_form','scroll_element','scroll_element_to','set_range_value','duplicate_tab','pin_tab','unpin_tab','mute_tab','unmute_tab','move_tab','discard_tab','set_zoom','press_key','key_chord','download_url','attach_files']);
@@ -150,17 +153,19 @@ return json(res,200,{ok:true,code:currentPairCode,validForSeconds:300});
     }
     if(req.method==='POST'&&url.pathname==='/extension/result'){
      const {jobId,result}=await readJSON(req);if(typeof jobId!=='string'||!jobs.has(jobId))return json(res,404,errorCode('JOB_NOT_FOUND'),origin);
-     const job=jobs.get(jobId);jobs.delete(jobId);
-     if(!grantedTabs().some(g=>g.targetId===job.targetId)){settle(jobId,errorCode('GRANT_REVOKED'));return json(res,403,errorCode('GRANT_REVOKED'),origin)}
+     const job=jobs.get(jobId);
+     if(!grantedTabs().some(g=>g.targetId===job.targetId)){jobs.delete(jobId);settle(jobId,errorCode('GRANT_REVOKED'));return json(res,403,errorCode('GRANT_REVOKED'),origin)}
      if(!result||typeof result.ok!=='boolean')return json(res,400,errorCode('INVALID_RESULT'),origin);
      let data=null;
      if(result.ok&&result.data!==undefined){
       const serialized=JSON.stringify(result.data);
-      if(serialized.length>560000)return json(res,413,errorCode('RESULT_TOO_LARGE'),origin);
+      if(Buffer.byteLength(serialized,'utf8')>MAX_RESULT_BYTES)return json(res,413,errorCode('RESULT_TOO_LARGE'),origin);
       data=result.data;
      }
      const safe=result.ok?{ok:true,text:String(result.text||'').slice(0,65536),title:String(result.title||'').slice(0,180),data}:errorCode(String(result.error||'EXECUTION_FAILED').slice(0,80));
-     settle(jobId,safe);return json(res,200,{ok:true},origin);
+     // A rejected result can be retried with a smaller payload for the same
+     // already-delivered job; do not lose it before validation succeeds.
+     jobs.delete(jobId);settle(jobId,safe);return json(res,200,{ok:true},origin);
     }
     return json(res,404,errorCode('UNKNOWN_EXTENSION_ROUTE'),origin);
    }
@@ -190,7 +195,7 @@ return json(res,200,{ok:true,code:currentPairCode,validForSeconds:300});
      if(op.startsWith('pointer_')&&grant.preciseCursor!==true)return json(res,403,errorCode('PRECISE_CURSOR_APPROVAL_REQUIRED'));
      const args=legacyText?{}:body.args;
      if(args!==undefined&&(typeof args!=='object'||args===null||Array.isArray(args)))return json(res,400,errorCode('INVALID_ACTION_ARGS'));
-     if(JSON.stringify(args||{}).length>(op==='attach_files'?2_850_000:30000))return json(res,400,errorCode('ACTION_ARGS_TOO_LARGE'));
+     if(JSON.stringify(args||{}).length>(op==='attach_files'?MAX_ATTACHMENT_ARGS:30000))return json(res,400,errorCode('ACTION_ARGS_TOO_LARGE'));
      if(pending.size>=8)return json(res,429,errorCode('BUSY'));
      const id=randomBytes(12).toString('hex');
      const job={id,targetId,kind:legacyText?'read_text':'action',op,args:args||{},delivered:false};

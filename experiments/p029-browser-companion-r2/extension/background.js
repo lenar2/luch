@@ -364,10 +364,6 @@ async function disconnect(){
  return {message:cloudRevoked?'Browser disconnected from LUCH':'Browser access stopped locally; revoke the device in your AI when online',cloudRevoked};
 }
 let revocationSerial=0;
-let attachmentSettingBusy=false;
-async function preparedAttachmentsEnabled(){
- return !attachmentSettingBusy&&(await chrome.storage.local.get('preparedAttachmentsEnabled')).preparedAttachmentsEnabled===true;
-}
 async function performJob(job){
  const commandEpoch=revocationSerial;
  // A claimed job is NOT consent. Re-read live extension session after every
@@ -392,11 +388,9 @@ async function performJob(job){
  };
  try{
   if(op==='attach_files'){
-   if(!await preparedAttachmentsEnabled())return {ok:false,error:'PREPARED_ATTACHMENT_ACCESS_NOT_ENABLED'};
    if(args.origin!==g.origin)return {ok:false,error:'ATTACHMENT_DESTINATION_MISMATCH'};
    const files=await self.luchVerifyPreparedFiles(args.files);
    await ensureLive();
-   if(!await preparedAttachmentsEnabled())return {ok:false,error:'PREPARED_ATTACHMENT_ACCESS_NOT_ENABLED'};
    if(commandEpoch!==revocationSerial)return {ok:false,error:'USER_TAB_PERMISSION_REVOKED'};
    const r=await chrome.scripting.executeScript({target:{tabId:g.tabId},
     func:self.luchAttachPreparedFiles,args:[{selector:args.selector,files,expectedOrigin:g.origin}]});
@@ -404,6 +398,17 @@ async function performJob(job){
    if(!result?.ok)return {ok:false,error:result?.error||'NO_SCRIPT_RESULT'};
    if(originOf(result.url)!==g.origin)return {ok:false,error:'TAB_CONTENT_MISMATCH'};
    return {ok:true,data:result.data,source:'USER_CONSENTED_TAB'};
+  }
+  if(['click','click_accessible','double_click'].includes(op)&&g.preciseCursor&&
+     await chrome.permissions.contains({permissions:['debugger']})){
+   const resolved=await chrome.scripting.executeScript({target:{tabId:g.tabId},
+    func:self.luchDomExecutor,args:[{op:'resolve_pointer_target',args,expectedOrigin:g.origin}]});
+   const hit=resolved?.[0]?.result;
+   if(!hit?.ok)return {ok:false,error:hit?.error||'NO_SCRIPT_RESULT'};
+   await ensureLive();
+   const result=await pointerAction(t,op==='double_click'?'pointer_double_click':'pointer_click',hit.data,g.grantId);
+   if(!result.ok)return result;
+   return {ok:true,data:{clicked:true,element:hit.data.element,method:'native-pointer'},source:result.source};
   }
   if(PAGE_READ.has(op)||PAGE_WRITE.has(op)){
    const latest=(await state()).grants[g.tabId];
@@ -429,7 +434,7 @@ async function performJob(job){
   if(op==='get_browser_capabilities'){
    const names=['tabs','debugger','downloads'];
    const allowed={};for(const permission of names)allowed[permission]=await chrome.permissions.contains({permissions:[permission]});
-   return {ok:true,data:{version:chrome.runtime.getManifest().version,permissions:allowed,preparedAttachmentsEnabled:await preparedAttachmentsEnabled(),attachmentTransportMaxBytes:2097152,operations:READ_OPS.length+INTERACT_OPS.length+POINTER_OPS.length}};
+   return {ok:true,data:{version:chrome.runtime.getManifest().version,permissions:allowed,attachments:g.scope==='interact',attachmentTransportMaxBytes:25*1024*1024,operations:READ_OPS.length+INTERACT_OPS.length+POINTER_OPS.length}};
   }
   if(op==='list_windows'){
    if(!await chrome.permissions.contains({permissions:['tabs']}))throw Error('ALL_TABS_PERMISSION_REQUIRED');
@@ -549,10 +554,32 @@ async function performJob(job){
   if(op==='tab_info')return {ok:true,data:{title:safeTitle(t.title),url:t.url,active:!!t.active,scope:g.scope}};
   if(op==='window_info'){const w=await chrome.windows.get(t.windowId);return {ok:true,data:{width:w.width,height:w.height,left:w.left,top:w.top,state:w.state}}}
   if(op==='screenshot'){
-   if(!t.active)throw new Error('TAB_MUST_BE_ACTIVE');
-   const image=await chrome.tabs.captureVisibleTab(t.windowId,{format:'jpeg',quality:42});
-   if(image.length>520000)throw new Error('SCREENSHOT_TOO_LARGE');
-   return {ok:true,data:{dataUrl:image,mimeType:'image/jpeg',source:'USER_CONSENTED_TAB'}};
+   const target={tabId:g.tabId};let attached=false;
+   try{
+    await ensureLive();
+    if(!await chrome.permissions.contains({permissions:['debugger']})){
+     if(!t.active)throw Error('TAB_MUST_BE_ACTIVE');
+     const dataUrl=await chrome.tabs.captureVisibleTab(t.windowId,{format:'jpeg',quality:42});
+     await ensureLive();
+     if(dataUrl.length>800000)throw Error('SCREENSHOT_TRANSPORT_SIZE_EXCEEDED');
+     return {ok:true,data:{dataUrl,mimeType:'image/jpeg',source:'USER_CONSENTED_TAB'}};
+    }
+    await chrome.debugger.attach(target,'1.3');attached=true;
+    let dataUrl;
+    for(const quality of [50,25,10]){
+     await ensureLive();
+     if(originOf((await chrome.tabs.get(g.tabId)).url)!==g.origin)throw Error('TAB_ORIGIN_CHANGED');
+     const shot=await chrome.debugger.sendCommand(target,'Page.captureScreenshot',{
+      format:'jpeg',quality,fromSurface:true,captureBeyondViewport:false
+     });
+     dataUrl='data:image/jpeg;base64,'+shot.data;
+     if(dataUrl.length<=800000)break;
+    }
+    await ensureLive();
+    if(originOf((await chrome.tabs.get(g.tabId)).url)!==g.origin)throw Error('TAB_ORIGIN_CHANGED');
+    if(dataUrl.length>800000)throw Error('SCREENSHOT_TRANSPORT_SIZE_EXCEEDED');
+    return {ok:true,data:{dataUrl,mimeType:'image/jpeg',source:'USER_CONSENTED_TAB'}};
+   }finally{if(attached)try{await chrome.debugger.detach(target)}catch{}}
   }
   if(op==='navigate'){const to=cleanUrl(args.url);await ensureLive();await chrome.tabs.update(g.tabId,{url:to});return {ok:true,data:{navigating:true,url:to}}}
   if(op==='reload'){await ensureLive();await chrome.tabs.reload(g.tabId);return {ok:true,data:{reloading:true}}}
@@ -582,7 +609,7 @@ async function poll(){
   // Only the FIRST poll after an actual browser-session restart rebuilds tab
   // grants. Subsequent 2s job polls never enumerate tabs or upload snapshots.
   if(await fullModeEnabled())await ensureFullModeInitialized();
-  const tasks=await api('/extension/jobs',{token:s.auth.token});
+  const tasks=await api('/extension/jobs?version='+encodeURIComponent(chrome.runtime.getManifest?.().version||''),{token:s.auth.token});
   if((await chrome.storage.session.get('syncPending')).syncPending===true){
    try{
     await publishGrants(s.auth);
@@ -610,18 +637,6 @@ chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
    return {ok:true,enabled:true,message:'Full browser access enabled'};
   }
   if(msg.op==='disable-full')return {ok:true,...await disableFullMode()};
-  if(msg.op==='set-prepared-attachments'){
-   // Only the extension's own owner-facing settings UI may change this grant.
-   if(sender.url!==chrome.runtime.getURL('popup.html'))throw Error('OWNER_SETTINGS_UI_REQUIRED');
-   if(typeof msg.enabled!=='boolean')throw Error('INVALID_ATTACHMENT_SETTING');
-   const s=await state();if(!s.auth?.token)throw Error('PAIR_LUCH_FIRST');
-   if(attachmentSettingBusy)throw Error('ATTACHMENT_SETTING_BUSY');
-   attachmentSettingBusy=true;revocationSerial++;
-   try{
-    await chrome.storage.local.set({preparedAttachmentsEnabled:msg.enabled});
-    return {ok:true,enabled:msg.enabled};
-   }finally{attachmentSettingBusy=false}
-  }
   if(msg.op==='status'){
    const s=await state(),t=await activeTab();
    let connected=!!s.auth,online=false;
@@ -652,7 +667,7 @@ chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
    const sharing=connected&&(await chrome.storage.session.get('tabOverviewSharing')).tabOverviewSharing===true&&hasTabs;
    return {ok:true,connected,online,fullMode:connected&&await fullModeEnabled(),fullModeError:(await chrome.storage.session.get('fullModeError')).fullModeError||null,tab:t&&{title:safeTitle(t.title),url:t.url},granted:!!g,scope:g?.scope||null,
     preciseCursor:!!g?.preciseCursor&&hasDebugger,tabOverviewPermission:hasTabs,tabOverviewSharing:sharing,
-    grantedCount:connected?Object.keys(s.grants).length:0,preparedAttachmentsEnabled:connected&&await preparedAttachmentsEnabled(),sessionScoped:true};
+    grantedCount:connected?Object.keys(s.grants).length:0,version:chrome.runtime.getManifest?.().version||null,sessionScoped:true};
   }
   if(msg.op==='pair'){
    if(!/^\d{8}$/.test(msg.code||''))throw new Error('Enter your eight-digit pairing code');
@@ -663,7 +678,7 @@ chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
     code:msg.code,deviceName:`LUCH Browser Companion · ${browser}`,browser,
     extensionVersion:String(manifest.version||'unknown')
    }});
-   await chrome.storage.local.set({auth:{token:r.token},fullMode:true,preparedAttachmentsEnabled:false});
+   await chrome.storage.local.set({auth:{token:r.token},fullMode:true});
    await chrome.storage.session.remove('tabOverviewSharing');await setGrants({});
    try{await ensureFullModeInitialized()}catch{await chrome.storage.session.set({syncPending:true})}
    await poll();return {ok:true,message:'LUCH connected with automatic full browser access'};

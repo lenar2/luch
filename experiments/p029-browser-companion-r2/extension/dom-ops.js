@@ -127,3 +127,83 @@ function luchDomExecutor({op,args={},expectedOrigin}){
  }catch(e){return {ok:false,error:safe(e?.message||'DOM_ACTION_FAILED',100)}}
 }
 self.luchDomExecutor=luchDomExecutor;
+
+
+// Prepared-file transfer is intentionally a separate capability, never a
+// generic click/fill of a protected file field. The browser receives only
+// bytes already provided by an independently authorized file source.
+async function luchVerifyPreparedFiles(files) {
+ const MAX_BYTES=2097152;
+ if(!Array.isArray(files)||!files.length||files.length>128)
+  throw Error('ATTACHMENT_FILES_REQUIRED');
+ let total=0;
+ const result=[];
+ for(const item of files){
+  if(!item||typeof item!=='object'||Array.isArray(item))
+   throw Error('ATTACHMENT_INVALID');
+  const {name,mimeType='',dataBase64,sha256}=item;
+  if(typeof name!=='string'||!name||name.length>255||name==='.'||name==='..'||
+     /[\/\\\x00-\x1f\x7f]/.test(name))throw Error('ATTACHMENT_INVALID_FILENAME');
+  if(typeof mimeType!=='string'||mimeType.length>127||
+     (mimeType!==''&&!/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(mimeType)))
+   throw Error('ATTACHMENT_INVALID_MIME');
+  if(typeof dataBase64!=='string'||dataBase64.length>Math.ceil(MAX_BYTES/3)*4||
+     dataBase64.length%4!==0||!/^[A-Za-z0-9+/]*={0,2}$/.test(dataBase64))
+   throw Error('ATTACHMENT_INVALID_BASE64');
+  if(typeof sha256!=='string'||!/^[a-f0-9]{64}$/.test(sha256))
+   throw Error('ATTACHMENT_INVALID_DIGEST');
+  let raw;
+  try{raw=atob(dataBase64)}catch{throw Error('ATTACHMENT_INVALID_BASE64')}
+  if(btoa(raw)!==dataBase64)throw Error('ATTACHMENT_INVALID_BASE64');
+  total+=raw.length;
+  if(total>MAX_BYTES)throw Error('ATTACHMENT_TRANSPORT_SIZE_EXCEEDED');
+  const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));
+  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
+  if(digest!==sha256)throw Error('ATTACHMENT_DIGEST_MISMATCH');
+  result.push({name,mimeType:mimeType.toLowerCase(),dataBase64,sha256,size:bytes.length});
+ }
+ return result;
+}
+
+// Runs only after the worker has validated the owner's attachment grant,
+// live target grant, exact destination origin and digest of every payload.
+// No local paths, file-system API, native debugger file selection, or
+// arbitrary executable page code are accepted by this operation.
+function luchAttachPreparedFiles({selector,files,expectedOrigin}) {
+ try{
+  if(typeof expectedOrigin!=='string'||location.origin!==expectedOrigin)
+   throw Error('TAB_ORIGIN_CHANGED_BEFORE_ACTION');
+  if(typeof selector!=='string'||!selector||selector.length>500)
+   throw Error('SELECTOR_REQUIRED');
+  let matches;try{matches=document.querySelectorAll(selector)}catch{throw Error('INVALID_SELECTOR')}
+  if(matches.length!==1)throw Error(matches.length?'ATTACHMENT_TARGET_AMBIGUOUS':'ELEMENT_NOT_FOUND');
+  const input=matches[0];
+  if(input.tagName!=='INPUT'||input.type!=='file')throw Error('FILE_INPUT_REQUIRED');
+  if(input.disabled||input.closest('[data-luch-no-ai]'))throw Error('ATTACHMENT_TARGET_UNAVAILABLE');
+  if(!Array.isArray(files)||!files.length||(!input.multiple&&files.length!==1))
+   throw Error('ATTACHMENT_MULTIPLE_NOT_ACCEPTED');
+  const transfer=new DataTransfer();
+  for(const item of files){
+   const raw=atob(item.dataBase64);
+   if(raw.length!==item.size)throw Error('ATTACHMENT_SIZE_MISMATCH');
+   const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));
+   transfer.items.add(new File([bytes],item.name,{type:item.mimeType}));
+  }
+  // All files are constructed before the input is changed; no partial attach.
+  input.files=transfer.files;
+  const selected=Array.from(input.files||[]);
+  if(selected.length!==files.length||selected.some((f,i)=>
+   f.name!==files[i].name||f.size!==files[i].size||f.type!==files[i].mimeType))
+   throw Error('ATTACHMENT_READBACK_MISMATCH');
+  const receipt=files.map(({name,mimeType,size,sha256})=>({name,mimeType,size,sha256}));
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  input.dispatchEvent(new Event('change',{bubbles:true}));
+  // Some sites immediately consume the files and clear the input. Report
+  // that honestly; this receipt is not a claim that a server accepted them.
+  return {ok:true,url:location.href,data:{attached:true,files:receipt,
+   selectionRetained:input.files?.length===files.length,
+   serverUploadVerified:false}};
+ }catch(e){return {ok:false,error:String(e?.message||'ATTACHMENT_FAILED').slice(0,120)}}
+}
+self.luchVerifyPreparedFiles=luchVerifyPreparedFiles;
+self.luchAttachPreparedFiles=luchAttachPreparedFiles;

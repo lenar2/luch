@@ -70,7 +70,7 @@ export function makeConsentedTabAdapter({brokerUrl=DEFAULT_BASE,bridgeTokenFile,
   return {ok:true,text:String(result.text||'').slice(0,65536),source:'USER_CONSENTED_TAB',targetId};
  }
  const READ=new Set(['read_text','inspect_page','get_links','get_headings','get_forms','get_tables','get_selection','query_elements','find_text','accessibility_snapshot','hit_test','get_element','scroll_position','screenshot','tab_info','window_info','list_open_tabs']);
- const INTERACT=new Set(['focus','hover','scroll_into_view','scroll','scroll_to','fill','insert_text','type_text','select_option','check_element','click','click_at','double_click','click_accessible','navigate','reload','back','forward','activate_tab','close_tab','new_tab','new_window','window_set','pointer_move','pointer_click','pointer_double_click','pointer_drag','pointer_wheel']);
+ const INTERACT=new Set(['focus','hover','scroll_into_view','scroll','scroll_to','fill','insert_text','type_text','select_option','check_element','click','click_at','double_click','click_accessible','navigate','reload','back','forward','activate_tab','close_tab','new_tab','new_window','window_set','pointer_move','pointer_click','pointer_double_click','pointer_drag','pointer_wheel','attach_files']);
  async function runAuthorizedAction({targetId,op,args={}}={}){
   if(typeof targetId!=='string'||!TARGET.test(targetId))throw new BrowserCompanionError('WRONG_PROFILE');
   if(!READ.has(op)&&!INTERACT.has(op))throw new BrowserCompanionError('ACTION_NOT_ALLOWED');

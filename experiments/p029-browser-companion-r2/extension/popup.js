@@ -67,6 +67,9 @@ const strings={
   offlineIntro:'LUCH is reconnecting. You do not need to connect your account again.',
   connectedReadyIntro:'Your AI can work in ordinary browser tabs without repeated approvals in LUCH.',
   fullFooter:'LUCH works in ordinary browser tabs until you pause or disconnect. Your AI can receive information from the pages it accesses.',
+  attachmentHeading:'Prepared file attachments',
+  attachmentDescription:'Allow your paired AI to attach file data it already has permission to access, on authorized websites. This does not grant access to new local files. Enable once; no confirmation per attachment.',
+  attachmentEnable:'Allow prepared file attachments',attachmentDisable:'Stop prepared file attachments',
   permissionDenied:'Chrome permission was not granted.',
   error:'Something went wrong.',codePlaceholder:'••••••••'
  },
@@ -136,11 +139,15 @@ const strings={
   offlineIntro:'LUCH восстанавливает соединение. Подключать аккаунт заново не нужно.',
   connectedReadyIntro:'ИИ работает с обычными вкладками, кнопками и полями — без запросов на каждое действие.',
   fullFooter:'ЛУЧ работает с обычными вкладками до приостановки или отключения. Данные открытых ИИ страниц могут передаваться этому ИИ.',
+  attachmentHeading:'Прикрепление подготовленных файлов',
+  attachmentDescription:'Разрешите подключённому ИИ прикреплять файлы, к которым у него уже есть доступ, на разрешённых сайтах. Это не открывает доступ к новым локальным файлам. Разрешение действует постоянно, без подтверждения каждой загрузки.',
+  attachmentEnable:'Разрешить прикрепление файлов',attachmentDisable:'Отключить прикрепление файлов',
   permissionDenied:'Разрешение Chrome не предоставлено.',
   error:'Произошла ошибка.',codePlaceholder:'••••••••'
  }
 };
 // English is the product default; explicit user selections are persisted.
+let attachmentsEnabled=false;
 let lang=localStorage.getItem('luch_locale')||'en';
 if(!strings[lang])lang='en';
 const t=key=>strings[lang][key];
@@ -161,6 +168,7 @@ function setTexts(){
   'permission-description':'permissionDescription','permission-footnote':'permissionFootnote',
   'ready-kicker':'readyKicker','ready-heading':'readyHeading','ready-description':'readyDescription',
   'ready-prompt':'readyPrompt','offline-heading':'offlineHeading','offline-description':'offlineDescription',
+  'attachment-heading':'attachmentHeading','attachment-description':'attachmentDescription',
   'cursor-heading':'cursorHeading',
   'cursor-explain':'cursorExplain','enable-cursor':'enableCursor','disable-cursor':'disableCursor'
  };
@@ -222,6 +230,10 @@ async function refresh(){
   $('interact').hidden=!!r.fullMode;$('interact').disabled=!online;
   $('revoke').hidden=!r.fullMode;
   $('pair').disabled=$('pairCode').value.length!==8;
+  attachmentsEnabled=connected&&r.preparedAttachmentsEnabled===true;
+  $('attachment-toggle').textContent=t(attachmentsEnabled?'attachmentDisable':'attachmentEnable');
+  $('attachment-toggle').setAttribute('aria-pressed',String(attachmentsEnabled));
+  $('attachment-toggle').disabled=!connected;
   $('enable-cursor').hidden=true;
   $('enable-cursor').disabled=!online||!(r.granted&&r.scope==='interact');
   $('disable-cursor').hidden=true;$('disable-cursor').disabled=true;
@@ -272,6 +284,12 @@ act('grant',()=>({op:'grant-active'}));
 act('interact',()=>({op:'enable-full'}));
 act('revoke',()=>({op:'disable-full'}));
 act('disconnect',()=>({op:'disconnect'}));
+$('attachment-toggle').addEventListener('click',async()=>{
+ $('attachment-toggle').disabled=true;
+ try{await call({op:'set-prepared-attachments',enabled:!attachmentsEnabled});$('feedback').textContent='';}
+ catch(e){$('feedback').textContent=friendlyError(e.message)}
+ finally{await refresh()}
+});
 const showTabList=tabs=>{
  const list=$('tab-list');list.replaceChildren();
  for(const tab of tabs){

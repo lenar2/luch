@@ -14,7 +14,7 @@ test('Original LUCH green logo and feature count are in the initial browser popu
  assert.match(html,/<html lang="en">/);
  assert.match(html,/src="assets\/luch-brand-r22.svg"/);
  assert.match(html,/id="brand-name">LUCH<\/strong>/);
- assert.match(html,/id="feature-count">100<\/strong>/);
+ assert.match(html,/id="feature-count">101<\/strong>/);
  for(const id of ['cap-read','cap-navigate','cap-interact','cap-capture'])assert.ok(html.includes('id="'+id+'"'));
  assert.match(css,/--ink:#143c43/);
  assert.match(css,/--canvas:#f4f8f6/);

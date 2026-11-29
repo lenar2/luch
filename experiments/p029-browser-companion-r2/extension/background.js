@@ -17,7 +17,7 @@ const INTERACT_OPS=Object.freeze([
  'focus','hover','scroll_into_view','scroll','scroll_to','fill','insert_text',
  'type_text','select_option','check_element','click','click_at','double_click',
  'click_accessible','navigate','reload','back','forward','activate_tab',
- 'close_tab','new_tab','new_window','window_set',
+ 'close_tab','new_tab','new_window','window_set','attach_files',
  'blur','clear_field','append_text','insert_at_cursor','select_text','set_selection_range','toggle_details','open_details','close_details','submit_form','reset_form','scroll_element','scroll_element_to','set_range_value','duplicate_tab','pin_tab','unpin_tab','mute_tab','unmute_tab','move_tab','discard_tab','set_zoom','press_key','key_chord','download_url'
 ]);
 const EXTENDED_DOM=new Set(["get_document_info", "get_viewport", "get_images", "get_media", "get_buttons", "get_inputs", "get_labels", "get_attributes", "get_computed_style", "get_rect", "get_visibility", "get_form_values", "get_element_state", "get_ancestors", "get_descendants", "get_shadow_elements", "get_iframes", "get_dom_statistics", "get_selected_html", "get_performance", "get_resources", "get_active_element", "blur", "clear_field", "append_text", "insert_at_cursor", "select_text", "set_selection_range", "toggle_details", "open_details", "close_details", "submit_form", "reset_form", "scroll_element", "scroll_element_to", "set_range_value"]);
@@ -26,7 +26,7 @@ const POINTER_OPS=Object.freeze(['pointer_move','pointer_click','pointer_double_
 const POINTER=new Set(POINTER_OPS);
 const READ=new Set(READ_OPS), INTERACT=new Set([...INTERACT_OPS,...POINTER_OPS]);
 const PAGE_READ=new Set(READ_OPS.filter(x=>!['screenshot','tab_info','window_info','list_open_tabs',...BROWSER_EXTRAS].includes(x)));
-const PAGE_WRITE=new Set(INTERACT_OPS.filter(x=>!['navigate','reload','back','forward','activate_tab','close_tab','new_tab','new_window','window_set',...BROWSER_EXTRAS].includes(x)));
+const PAGE_WRITE=new Set(INTERACT_OPS.filter(x=>!['navigate','reload','back','forward','activate_tab','close_tab','new_tab','new_window','window_set','attach_files',...BROWSER_EXTRAS].includes(x)));
 let working=false;
 const now=()=>Date.now();
 const originOf=url=>{try{const u=new URL(url);return u.protocol==='http:'||u.protocol==='https:'?u.origin:null}catch{return null}};
@@ -358,12 +358,16 @@ async function disconnect(){
  const s=await state();let cloudRevoked=!s.auth;
  // Stop locally FIRST, so a queued browser command cannot begin while the
  // remote token is being invalidated. Never claim remote revoke on outage.
- await Promise.all([chrome.storage.local.remove('auth'),chrome.storage.local.remove('fullMode'),chrome.storage.session.remove('grants'),chrome.storage.session.remove('ownedTabs'),chrome.storage.session.remove('tabOverviewSharing')]);
+ await Promise.all([chrome.storage.local.remove('auth'),chrome.storage.local.remove('preparedAttachmentsEnabled'),chrome.storage.local.remove('fullMode'),chrome.storage.session.remove('grants'),chrome.storage.session.remove('ownedTabs'),chrome.storage.session.remove('tabOverviewSharing')]);
  await setGrants({});
  if(s.auth){try{await api('/extension/disconnect',{method:'POST',token:s.auth.token});cloudRevoked=true}catch{}}
  return {message:cloudRevoked?'Browser disconnected from LUCH':'Browser access stopped locally; revoke the device in your AI when online',cloudRevoked};
 }
 let revocationSerial=0;
+let attachmentSettingBusy=false;
+async function preparedAttachmentsEnabled(){
+ return !attachmentSettingBusy&&(await chrome.storage.local.get('preparedAttachmentsEnabled')).preparedAttachmentsEnabled===true;
+}
 async function performJob(job){
  const commandEpoch=revocationSerial;
  // A claimed job is NOT consent. Re-read live extension session after every
@@ -387,6 +391,20 @@ async function performJob(job){
    throw Error('USER_TAB_PERMISSION_REVOKED');
  };
  try{
+  if(op==='attach_files'){
+   if(!await preparedAttachmentsEnabled())return {ok:false,error:'PREPARED_ATTACHMENT_ACCESS_NOT_ENABLED'};
+   if(args.origin!==g.origin)return {ok:false,error:'ATTACHMENT_DESTINATION_MISMATCH'};
+   const files=await self.luchVerifyPreparedFiles(args.files);
+   await ensureLive();
+   if(!await preparedAttachmentsEnabled())return {ok:false,error:'PREPARED_ATTACHMENT_ACCESS_NOT_ENABLED'};
+   if(commandEpoch!==revocationSerial)return {ok:false,error:'USER_TAB_PERMISSION_REVOKED'};
+   const r=await chrome.scripting.executeScript({target:{tabId:g.tabId},
+    func:self.luchAttachPreparedFiles,args:[{selector:args.selector,files,expectedOrigin:g.origin}]});
+   const result=r?.[0]?.result;
+   if(!result?.ok)return {ok:false,error:result?.error||'NO_SCRIPT_RESULT'};
+   if(originOf(result.url)!==g.origin)return {ok:false,error:'TAB_CONTENT_MISMATCH'};
+   return {ok:true,data:result.data,source:'USER_CONSENTED_TAB'};
+  }
   if(PAGE_READ.has(op)||PAGE_WRITE.has(op)){
    const latest=(await state()).grants[g.tabId];
    if(!latest||latest.grantId!==g.grantId||latest.origin!==g.origin||
@@ -411,7 +429,7 @@ async function performJob(job){
   if(op==='get_browser_capabilities'){
    const names=['tabs','debugger','downloads'];
    const allowed={};for(const permission of names)allowed[permission]=await chrome.permissions.contains({permissions:[permission]});
-   return {ok:true,data:{version:chrome.runtime.getManifest().version,permissions:allowed,operations:READ_OPS.length+INTERACT_OPS.length+POINTER_OPS.length}};
+   return {ok:true,data:{version:chrome.runtime.getManifest().version,permissions:allowed,preparedAttachmentsEnabled:await preparedAttachmentsEnabled(),attachmentTransportMaxBytes:2097152,operations:READ_OPS.length+INTERACT_OPS.length+POINTER_OPS.length}};
   }
   if(op==='list_windows'){
    if(!await chrome.permissions.contains({permissions:['tabs']}))throw Error('ALL_TABS_PERMISSION_REQUIRED');
@@ -592,6 +610,18 @@ chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
    return {ok:true,enabled:true,message:'Full browser access enabled'};
   }
   if(msg.op==='disable-full')return {ok:true,...await disableFullMode()};
+  if(msg.op==='set-prepared-attachments'){
+   // Only the extension's own owner-facing settings UI may change this grant.
+   if(sender.url!==chrome.runtime.getURL('popup.html'))throw Error('OWNER_SETTINGS_UI_REQUIRED');
+   if(typeof msg.enabled!=='boolean')throw Error('INVALID_ATTACHMENT_SETTING');
+   const s=await state();if(!s.auth?.token)throw Error('PAIR_LUCH_FIRST');
+   if(attachmentSettingBusy)throw Error('ATTACHMENT_SETTING_BUSY');
+   attachmentSettingBusy=true;revocationSerial++;
+   try{
+    await chrome.storage.local.set({preparedAttachmentsEnabled:msg.enabled});
+    return {ok:true,enabled:msg.enabled};
+   }finally{attachmentSettingBusy=false}
+  }
   if(msg.op==='status'){
    const s=await state(),t=await activeTab();
    let connected=!!s.auth,online=false;
@@ -603,13 +633,13 @@ chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
       // Explicit server-side revocation is permanent; network failures are
       // NOT. Never delete a paired user's credentials because of a timeout.
       connected=false;
-      await Promise.all([chrome.storage.local.remove('auth'),chrome.storage.session.remove('grants'),chrome.storage.session.remove('tabOverviewSharing')]);
+      await Promise.all([chrome.storage.local.remove('auth'),chrome.storage.local.remove('preparedAttachmentsEnabled'),chrome.storage.session.remove('grants'),chrome.storage.session.remove('tabOverviewSharing')]);
       await setGrants({});
      }
     }catch(e){
      if(String(e.message||e).includes('DEVICE_UNAUTHORIZED')){
       connected=false;
-      await Promise.all([chrome.storage.local.remove('auth'),chrome.storage.session.remove('grants'),chrome.storage.session.remove('tabOverviewSharing')]);
+      await Promise.all([chrome.storage.local.remove('auth'),chrome.storage.local.remove('preparedAttachmentsEnabled'),chrome.storage.session.remove('grants'),chrome.storage.session.remove('tabOverviewSharing')]);
       await setGrants({});
      }
      // Transient outage, 5xx, invalid JSON and timeout: preserve the
@@ -622,7 +652,7 @@ chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
    const sharing=connected&&(await chrome.storage.session.get('tabOverviewSharing')).tabOverviewSharing===true&&hasTabs;
    return {ok:true,connected,online,fullMode:connected&&await fullModeEnabled(),fullModeError:(await chrome.storage.session.get('fullModeError')).fullModeError||null,tab:t&&{title:safeTitle(t.title),url:t.url},granted:!!g,scope:g?.scope||null,
     preciseCursor:!!g?.preciseCursor&&hasDebugger,tabOverviewPermission:hasTabs,tabOverviewSharing:sharing,
-    grantedCount:connected?Object.keys(s.grants).length:0,sessionScoped:true};
+    grantedCount:connected?Object.keys(s.grants).length:0,preparedAttachmentsEnabled:connected&&await preparedAttachmentsEnabled(),sessionScoped:true};
   }
   if(msg.op==='pair'){
    if(!/^\d{8}$/.test(msg.code||''))throw new Error('Enter your eight-digit pairing code');
@@ -633,7 +663,7 @@ chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
     code:msg.code,deviceName:`LUCH Browser Companion · ${browser}`,browser,
     extensionVersion:String(manifest.version||'unknown')
    }});
-   await chrome.storage.local.set({auth:{token:r.token},fullMode:true});
+   await chrome.storage.local.set({auth:{token:r.token},fullMode:true,preparedAttachmentsEnabled:false});
    await chrome.storage.session.remove('tabOverviewSharing');await setGrants({});
    try{await ensureFullModeInitialized()}catch{await chrome.storage.session.set({syncPending:true})}
    await poll();return {ok:true,message:'LUCH connected with automatic full browser access'};

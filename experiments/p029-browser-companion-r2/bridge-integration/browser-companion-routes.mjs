@@ -34,7 +34,7 @@ const EXT_INTERACT=new Set([
  'click_accessible','navigate','reload','back','forward','activate_tab',
  'close_tab','new_tab','new_window','window_set',
  'pointer_move','pointer_click','pointer_double_click','pointer_drag','pointer_wheel',
- 'blur','clear_field','append_text','insert_at_cursor','select_text','set_selection_range','toggle_details','open_details','close_details','submit_form','reset_form','scroll_element','scroll_element_to','set_range_value','duplicate_tab','pin_tab','unpin_tab','mute_tab','unmute_tab','move_tab','discard_tab','set_zoom','press_key','key_chord','download_url'
+ 'blur','clear_field','append_text','insert_at_cursor','select_text','set_selection_range','toggle_details','open_details','close_details','submit_form','reset_form','scroll_element','scroll_element_to','set_range_value','duplicate_tab','pin_tab','unpin_tab','mute_tab','unmute_tab','move_tab','discard_tab','set_zoom','press_key','key_chord','download_url','attach_files'
 ]);
 export const EXTENSION_ACTIONS=Object.freeze({read:[...EXT_READ],interact:[...EXT_INTERACT]});
 const SAFE=new Set([...Object.keys(MAPPING),GENERIC_ACTION]);

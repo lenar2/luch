@@ -12,7 +12,7 @@ STATUS_TOOL = "chat_bridge_status"
 
 def owner_route_status(uid, request_id, generation):
     client = owner_core_client
-    if client is None or client.owner_id != uid:
+    if not _bound_status_client(client, uid):
         raise ValueError("Owner Core connection unavailable")
     status = client.call_tool(STATUS_TOOL, {})
     if status.get("ok") is not True or not isinstance(status.get("routes"), list):
@@ -26,8 +26,24 @@ def owner_route_status(uid, request_id, generation):
             "thread_url": THREAD, "ready": matches[0]["ready"]}
 
 lock=threading.RLock()
+def _is_owner(uid):
+    return bool(OWNER and uid == OWNER)
+
 def configured(uid):
-    return bool(OWNER and uid==OWNER and SOCKET and len(KEY)>=32 and pathlib.Path(SOCKET).is_socket())
+    # A socket and key alone do not establish a verifiable model transport.
+    return bool(_is_owner(uid) and SOCKET and len(KEY) >= 32
+                and pathlib.Path(SOCKET).is_socket()
+                and callable(getattr(owner_reply_verifier, "verify_response", None)))
+
+def _bound_status_client(client, uid):
+    return bool(_is_owner(uid) and getattr(client, "owner_id", None) == uid
+                and callable(getattr(client, "call_tool", None)))
+
+def status_configured(uid):
+    return _bound_status_client(owner_core_client, uid)
+
+def capability_available(uid, tool=None):
+    return status_configured(uid) if tool == STATUS_TOOL else configured(uid)
 def initialize(c):
     c.executescript("""
     CREATE TABLE IF NOT EXISTS agent_grants(user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, active INTEGER NOT NULL, generation INTEGER NOT NULL);
@@ -56,8 +72,10 @@ def transport(message,rid,uid,generation):
         h.close()
 def view(c,uid):
     setup=configured(uid)
+    status_setup=status_configured(uid)
     g=c.execute("SELECT active FROM agent_grants WHERE user_id=?",(uid,)).fetchone()
-    active=bool(setup and g and g["active"])
+    # Consent survives a provider outage; the owner must still be able to revoke it.
+    active=bool(_is_owner(uid) and g and g["active"])
     rows=c.execute("SELECT id,message,state,reply FROM agent_jobs WHERE user_id=? ORDER BY created DESC,rowid DESC LIMIT 20",(uid,)).fetchall() if active else []
     results = [dict(row) for row in reversed(rows)]
     connected = False
@@ -67,13 +85,14 @@ def view(c,uid):
             job["tool"] = STATUS_TOOL
             job["receipt"] = json.loads(status["receipt"]) if status["receipt"] else None
             connected |= bool(job["receipt"])
-    return {"configured":setup,"authorized":active,"jobs":results,"tools_connected":connected}
+    return {"configured":setup,"status_configured":status_setup,"authorized":active,
+            "jobs":results,"tools_connected":bool(status_setup and connected)}
 def execute(connect,uid,rid,message,generation,tool=None):
     receipt = None
     try:
         with lock,connect() as c:
             g=c.execute("SELECT active,generation FROM agent_grants WHERE user_id=?",(uid,)).fetchone()
-            admitted=bool(configured(uid) and g and g["active"] and g["generation"]==generation)
+            admitted=bool(capability_available(uid, tool) and g and g["active"] and g["generation"]==generation)
         reply = None
         if admitted and tool == STATUS_TOOL:
             receipt = owner_route_status(uid, rid, generation)
@@ -96,9 +115,10 @@ def post(c,uid,path,data,connect,limited):
             c.execute("UPDATE agent_jobs SET state='failed',reply=NULL WHERE user_id=? AND state='pending'",(uid,))
             c.execute("UPDATE agent_status_requests SET receipt=NULL WHERE user_id=?", (uid,))
             c.commit();return 200,{"ok":True}
-        if not configured(uid):return err(503,"Personal model connection not configured.")
         if path.endswith("/grant"):
             if set(data)!={"consent"} or data["consent"] is not True:return err(400,"Explicit consent required.")
+            if not (configured(uid) or status_configured(uid)):
+                return err(503,"Personal connection not configured.")
             c.execute("INSERT INTO agent_grants VALUES(?,1,1) ON CONFLICT(user_id) DO UPDATE SET active=1,generation=generation+1 WHERE active=0",(uid,))
             c.commit();return 200,{"ok":True}
         g=c.execute("SELECT active,generation FROM agent_grants WHERE user_id=?",(uid,)).fetchone()
@@ -118,6 +138,8 @@ def post(c,uid,path,data,connect,limited):
                 return err(409,"Request ID conflict.")
             if old["message"]!=message:return err(409,"Request ID conflict.")
             return 200,{"ok":True,"id":rid,"state":old["state"]}
+        if not capability_available(uid, tool):
+            return err(503,"Owner Core connection unavailable." if tool else "Personal model connection not configured.")
         if c.execute("SELECT 1 FROM agent_jobs WHERE user_id=? AND state='pending'",(uid,)).fetchone():return err(409,"Previous request pending.")
         if limited("agent:"+uid,10,3600):return err(429,"Message limit reached.")
         c.execute("INSERT INTO agent_jobs VALUES(?,?,?,'pending',NULL,?)",(rid,uid,message,int(time.time())))

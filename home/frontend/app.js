@@ -459,21 +459,28 @@ async function refreshAgent(){
  try{a=await request('agent')}catch{a={configured:false,authorized:false,jobs:[]}}
  if(epoch!==agentEpoch||!state.authenticated||state.username!==user)return;
  const pending=a.jobs.some(j=>j.state==='pending'),ready=a.configured&&a.authorized;
- $('agent-core-status').hidden=!ready;
+ const statusReady=a.status_configured&&a.authorized;
+ $('agent-core-status').hidden=!statusReady;
  $('agent-core-status').disabled=pending||agentBusy;
  text('agent-core-status',al('Check Agent 001 connection','Проверить подключение Agent 001'));
  $('agent-input').disabled=!ready||pending||agentBusy;$('agent-send').disabled=$('agent-input').disabled;
- $('agent-grant').hidden=!a.configured||a.authorized;$('agent-revoke').hidden=!a.authorized;
- text('agent-grant',al('Authorize private chat','Разрешить личный чат'));
- text('agent-revoke',al('Revoke private chat','Отозвать доступ'));
- text('agent-state-label',ready?al('Private route authorized','Личный маршрут разрешён'):al('Not connected','Не подключён'));
- text('agent-blocked',ready?al('Real replies only. No automatic resend. Core status requires separate consent.','Только настоящие ответы. Без автоматического повтора. Для проверки Core нужно отдельное разрешение.'):al('Personal connection required.','Требуется личное подключение.'));
+ $('agent-grant').hidden=!(a.configured||a.status_configured)||a.authorized;$('agent-revoke').hidden=!a.authorized;
+ text('agent-grant',al('Authorize personal agent','Разрешить личного помощника'));
+ text('agent-revoke',al('Revoke agent access','Отозвать доступ'));
+ text('agent-state-label',ready?al('Chat authorized · reply not guaranteed','Чат разрешён · ответ не гарантирован'):statusReady?al('Status check available · chat unavailable','Проверка доступна · чат недоступен'):a.authorized?al('Authorized · connection unavailable','Доступ разрешён · подключения нет'):al('Not connected','Не подключён'));
+ text('agent-blocked',ready?al('Only verified replies are shown. No automatic resend.','Показываются только подтверждённые ответы. Без автоматического повтора.'):statusReady?al('You can check your route with separate consent. Messages are unavailable.','Можно проверить свой маршрут с отдельного согласия. Отправка сообщений недоступна.'):a.authorized?al('Your access remains authorized. You can revoke it even when disconnected.','Разрешение действует. Его можно отозвать даже без подключения.'):al('Personal connection required.','Требуется личное подключение.'));
  $('agent-input').placeholder=ready?al('Message Agent 001','Сообщение Agent 001'):al('Chat unavailable','Чат недоступен');
  const panel=$('agent-dialogue');panel.replaceChildren();
- if(!ready){const p=document.createElement('p');p.textContent=al('Private conversation is not available to public accounts.','Личный чат недоступен публичным аккаунтам.');panel.append(p);}
+ if(!ready){const p=document.createElement('p');p.textContent=a.authorized?al('The chat connection is unavailable. Saved results below are historical.','Чат сейчас недоступен. Сохранённые результаты ниже относятся к прошлым запросам.'):al('Private conversation is not available to public accounts.','Личный чат недоступен публичным аккаунтам.');panel.append(p);}
  for(const j of a.jobs){
   const u=document.createElement('p');u.textContent=al('You: ','Вы: ')+j.message;panel.append(u);
-  const r=document.createElement('p');r.textContent=j.state==='done'&&j.tool?(j.receipt?j.tool+' · '+j.receipt.request_id+' · '+(j.receipt.ready?al('Ready','Готов'):al('Unavailable','Недоступен')):al('Receipt revoked','Доступ к квитанции отозван')):j.state==='done'?'ChatGPT: '+j.reply:j.state==='pending'?al('Awaiting real response…','Ожидается настоящий ответ…'):al('No verified reply. Check before sending again.','Нет подтверждённого ответа. Проверьте перед новой отправкой.');panel.append(r);
+  const r=document.createElement('p');
+  if(j.tool){
+   r.textContent=j.state==='done'?(j.receipt?al('Observed route status: ','Наблюдавшийся статус маршрута: ')+(j.receipt.ready?al('Ready','Готов'):al('Unavailable','Недоступен'))+' · '+j.receipt.request_id:al('Receipt revoked','Доступ к квитанции отозван')):j.state==='pending'?al('Checking route status…','Проверяется статус маршрута…'):al('No verified route status.','Нет подтверждённого статуса маршрута.');
+  }else{
+   r.textContent=j.state==='done'?'ChatGPT: '+j.reply:j.state==='pending'?al('Awaiting real response…','Ожидается настоящий ответ…'):al('No verified reply. Check before sending again.','Нет подтверждённого ответа. Проверьте перед новой отправкой.');
+  }
+  panel.append(r);
  }
  if(pending)agentTimer=setTimeout(refreshAgent,2000);
 }
@@ -488,7 +495,7 @@ $('agent-core-status').addEventListener('click',async()=>{
  finally{if(epoch===agentEpoch){agentBusy=false;await refreshAgent()}}
 });
 $('agent-grant').addEventListener('click',async()=>{
- if(!confirm(al('Allow this workspace to send messages to your bound private ChatGPT conversation?','Разрешить отправку сообщений в привязанный личный чат ChatGPT?')))return;
+ if(!confirm(al('Authorize this workspace to use your bound private Agent 001 chat when available, and check its route only with separate consent?','Разрешить этому пространству использовать привязанный личный чат Agent 001, когда он доступен, и проверять его маршрут только с отдельного согласия?')))return;
  try{await request('agent/grant',{consent:true});await refreshAgent()}catch(e){showToast(e.message)}
 });
 $('agent-revoke').addEventListener('click',async()=>{

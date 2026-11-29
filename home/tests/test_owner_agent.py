@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory() as d:
    calls.append(rid);started.set();release.wait(5);return "SYNTHETIC TEST REPLY"
   m.agent.transport=fake
   assert call("agent")[0]==401
-  assert call("agent",session=b)[1]=={"configured":False,"authorized":False,"jobs":[],"tools_connected":False}
+  assert call("agent",session=b)[1]=={"configured":False,"status_configured":False,"authorized":False,"jobs":[],"tools_connected":False}
   assert call("agent/grant",{"consent":True},b,bc)[0]==403
   assert call("agent/grant",{"consent":True},a,"wrong")[0]==403
   assert call("agent/grant",{"consent":1},a,ac)[0]==400
@@ -80,9 +80,10 @@ with tempfile.TemporaryDirectory() as d:
   assert call(status_path,req,b,bc)[0] == 403
   assert call(status_path,dict(req, consent=False),a,ac)[0] == 400
   assert call(status_path,dict(req, tool="other"),a,ac)[0] == 400
-  assert call(status_path,req,a,ac)[0] == 202
-  view,job = job_state(req["id"])
-  assert job["state"] == "failed" and not view["tools_connected"]
+  assert call(status_path,req,a,ac)[0] == 503
+  view = call("agent",session=a)[1]
+  assert not view["status_configured"] and not view["tools_connected"]
+  assert all(job["id"] != req["id"] for job in view["jobs"])
   class BoundClient:
    owner_id = m.agent.OWNER
    calls = 0

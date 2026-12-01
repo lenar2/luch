@@ -1,0 +1,15 @@
+/* Native persistent panel: shared pairing and controls, responsive at narrow widths. */
+html,body{width:100%;max-width:none;min-height:100%;max-height:none;overflow-y:auto}
+body{min-width:0}
+.app{width:100%;max-width:520px;margin:0 auto;padding:18px 16px 22px}
+.heading{gap:9px}
+.brand-logo{width:54px;height:54px}
+.brand{gap:10px}
+.brand strong{font-size:25px}
+.brand span{font-size:8px;white-space:normal;overflow-wrap:anywhere}
+.hero h1{font-size:21px}
+.actions{flex-wrap:wrap}
+.actions input{min-width:110px}
+#pair{flex:1}
+.panel-workspace{display:block;margin:14px 0 0;padding:12px;border:1px solid var(--line);border-radius:9px;text-align:center;background:var(--paper);font-size:12px}
+@media (max-width:300px){.app{padding:14px 10px}.brand-logo{width:44px;height:44px}.brand strong{font-size:21px}#locale{width:49px}.capability-list{grid-template-columns:1fr}}

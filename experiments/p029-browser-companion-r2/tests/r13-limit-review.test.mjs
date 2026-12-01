@@ -18,7 +18,7 @@ function createWorker(tabCount=125){
  }]));
  const handlers={},storage={local:{auth:{token:'TEST_TOKEN'}},session:{}},sends=[],apiCalls=[];
  const persistence=(scope)=>({
-  async get(key){return {[key]:storage[scope][key]}},
+  async get(key){return Object.fromEntries((Array.isArray(key)?key:[key]).map(k=>[k,storage[scope][k]]))},
   async set(data){Object.assign(storage[scope],data)},
   async remove(key){for(const k of (Array.isArray(key)?key:[key]))delete storage[scope][k]}
  });
@@ -178,4 +178,25 @@ test('pause cancels pending tab-event flush and does not recreate grants',async(
  await new Promise(resolve=>setTimeout(resolve,260));
  assert.equal((await env.message('status')).fullMode,false);
  assert.equal(Object.keys(env.storage.session.grants).length,0);
+});
+test('pairing epoch invalidates stale full-mode cache once and Pause clears it',async()=>{
+ const env=createWorker(3);
+ env.storage.local.fullMode=true;
+ env.storage.local.auth.pairingEpoch='first-owner-session';
+ await vm.runInContext('poll()',env.context);
+ assert.equal(env.storage.session.fullModeInitializedEpoch,'first-owner-session');
+ let queries=0;const old=env.chrome.tabs.query;
+ env.chrome.tabs.query=async q=>{queries++;return old(q)};
+ env.storage.local.auth={token:'TEST_TOKEN_2',pairingEpoch:'second-owner-session'};
+ env.storage.session.grants={};
+ await vm.runInContext('poll()',env.context);
+ assert.equal(env.storage.session.fullModeInitializedEpoch,'second-owner-session');
+ assert.equal(Object.keys(env.storage.session.grants).length,3);
+ assert.ok(queries>0);
+ const after=queries;
+ await vm.runInContext('poll()',env.context);
+ assert.equal(queries,after,'new pairing must not cause recurring scans');
+ assert.equal((await env.message('disable-full')).ok,true);
+ assert.equal(env.storage.session.fullModeInitializedEpoch,undefined);
+ assert.equal(env.storage.session.fullModeInitialized,undefined);
 });

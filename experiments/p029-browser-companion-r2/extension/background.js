@@ -229,7 +229,7 @@ async function refreshFullGrants(){
  await setGrants(grants);
  // Mark local initialization BEFORE external network calls. Temporary outages
  // must not cause another full 500-tab scan on every lightweight job poll.
- await chrome.storage.session.set({fullModeInitialized:true,tabOverviewSharing:true});
+ await chrome.storage.session.set({fullModeInitialized:true,fullModeInitializedEpoch:s.auth.pairingEpoch||'legacy',tabOverviewSharing:true});
  try{
   await publishGrants(s.auth,grants);
   await publishTabOverview(s.auth);
@@ -243,7 +243,10 @@ async function refreshFullGrants(){
 let initializationPromise=null;
 async function ensureFullModeInitialized(){
  if(!await fullModeEnabled())return false;
- if((await chrome.storage.session.get('fullModeInitialized')).fullModeInitialized===true)return true;
+ const auth=(await chrome.storage.local.get('auth')).auth;
+ if(!auth?.token)return false;
+ const cached=await chrome.storage.session.get(['fullModeInitialized','fullModeInitializedEpoch']);
+ if(cached.fullModeInitialized===true&&cached.fullModeInitializedEpoch===(auth.pairingEpoch||'legacy'))return true;
  if(!initializationPromise)initializationPromise=refreshFullGrants().finally(()=>{initializationPromise=null});
  return initializationPromise;
 }
@@ -316,7 +319,7 @@ async function disableFullMode(){
  const s=await state();
  await chrome.storage.session.remove('tabOverviewSharing');
  await chrome.storage.session.remove('fullModeError');
- await chrome.storage.session.remove('fullModeInitialized');
+ await chrome.storage.session.remove(['fullModeInitialized','fullModeInitializedEpoch']);
  await setGrants({});
  try{await Promise.all([publishGrants(s.auth,{}),publishTabOverview(s.auth)])}
  catch{await chrome.storage.session.set({syncPending:true});return {message:'Full browser automation stopped locally; cloud sync pending',pendingSync:true}}
@@ -358,7 +361,7 @@ async function disconnect(){
  const s=await state();let cloudRevoked=!s.auth;
  // Stop locally FIRST, so a queued browser command cannot begin while the
  // remote token is being invalidated. Never claim remote revoke on outage.
- await Promise.all([chrome.storage.local.remove('auth'),chrome.storage.local.remove('preparedAttachmentsEnabled'),chrome.storage.local.remove('fullMode'),chrome.storage.session.remove('grants'),chrome.storage.session.remove('ownedTabs'),chrome.storage.session.remove('tabOverviewSharing')]);
+ await Promise.all([chrome.storage.local.remove('auth'),chrome.storage.local.remove('preparedAttachmentsEnabled'),chrome.storage.local.remove('fullMode'),chrome.storage.session.remove('grants'),chrome.storage.session.remove('ownedTabs'),chrome.storage.session.remove(['tabOverviewSharing','fullModeInitialized','fullModeInitializedEpoch','fullModeError','syncPending'])]);
  await setGrants({});
  if(s.auth){try{await api('/extension/disconnect',{method:'POST',token:s.auth.token});cloudRevoked=true}catch{}}
  return {message:cloudRevoked?'Browser disconnected from LUCH':'Browser access stopped locally; revoke the device in your AI when online',cloudRevoked};
@@ -648,13 +651,13 @@ chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
       // Explicit server-side revocation is permanent; network failures are
       // NOT. Never delete a paired user's credentials because of a timeout.
       connected=false;
-      await Promise.all([chrome.storage.local.remove('auth'),chrome.storage.local.remove('preparedAttachmentsEnabled'),chrome.storage.session.remove('grants'),chrome.storage.session.remove('tabOverviewSharing')]);
+      await Promise.all([chrome.storage.local.remove('auth'),chrome.storage.local.remove('preparedAttachmentsEnabled'),chrome.storage.session.remove('grants'),chrome.storage.session.remove(['tabOverviewSharing','fullModeInitialized','fullModeInitializedEpoch','fullModeError','syncPending'])]);
       await setGrants({});
      }
     }catch(e){
      if(String(e.message||e).includes('DEVICE_UNAUTHORIZED')){
       connected=false;
-      await Promise.all([chrome.storage.local.remove('auth'),chrome.storage.local.remove('preparedAttachmentsEnabled'),chrome.storage.session.remove('grants'),chrome.storage.session.remove('tabOverviewSharing')]);
+      await Promise.all([chrome.storage.local.remove('auth'),chrome.storage.local.remove('preparedAttachmentsEnabled'),chrome.storage.session.remove('grants'),chrome.storage.session.remove(['tabOverviewSharing','fullModeInitialized','fullModeInitializedEpoch','fullModeError','syncPending'])]);
       await setGrants({});
      }
      // Transient outage, 5xx, invalid JSON and timeout: preserve the
@@ -673,13 +676,13 @@ chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
    if(!/^\d{8}$/.test(msg.code||''))throw new Error('Enter your eight-digit pairing code');
    const manifest=chrome.runtime.getManifest?.()||{};
    const ua=typeof navigator!=='undefined'?String(navigator.userAgent||''):'';
-   const browser=/OPR\//.test(ua)?'opera':'chrome';
+   const browser=/OPR\//.test(ua)?'opera':/Edg\//.test(ua)?'edge':'chrome';
    const r=await api('/pair',{method:'POST',data:{
     code:msg.code,deviceName:`LUCH Browser Companion · ${browser}`,browser,
     extensionVersion:String(manifest.version||'unknown')
    }});
-   await chrome.storage.local.set({auth:{token:r.token},fullMode:true});
-   await chrome.storage.session.remove('tabOverviewSharing');await setGrants({});
+   await chrome.storage.local.set({auth:{token:r.token,pairingEpoch:makeNonce()},fullMode:true});
+   await chrome.storage.session.remove(['tabOverviewSharing','fullModeInitialized','fullModeInitializedEpoch','fullModeError','syncPending']);await setGrants({});
    try{await ensureFullModeInitialized()}catch{await chrome.storage.session.set({syncPending:true})}
    await poll();return {ok:true,message:'LUCH connected with automatic full browser access'};
   }

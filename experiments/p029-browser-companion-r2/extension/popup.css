@@ -109,3 +109,14 @@ body.is-connected #footer{display:block}
 .capability-list li b{font-weight:620;overflow-wrap:break-word}
 body.is-connected .capabilities{display:none}
 @media (max-width:375px){.capability-list{column-gap:9px}.capability-list li{font-size:9.5px}}
+
+/* Free beta and separate future agent, not a payment prompt. */
+.beta-offering{display:grid;gap:8px;margin:0 0 16px}
+.beta-mode,.agent-mode{border:1px solid var(--line);border-radius:9px;padding:10px 12px}
+.beta-mode{background:#e8f4ec}
+.agent-mode{background:var(--paper)}
+.beta-offering strong{font-size:12px;display:block;margin:0 0 4px;color:var(--ink-strong)}
+.beta-offering span,.beta-offering small{font-size:10px;display:block;line-height:1.55;color:var(--muted)}
+.beta-panel-button{background:#143c43;color:white;width:100%;margin-top:2px}
+
+.agent-mode a{display:inline-block;margin-top:8px;font-size:11px;font-weight:650}

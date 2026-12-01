@@ -9,11 +9,11 @@ BASE=['manifest.json','background.js','dom-ops.js','extended-dom-ops.js','popup.
       'assets/luch-brand-r22.svg','assets/luch-ray-mark.svg','_locales/en/messages.json','_locales/ru/messages.json',
       'panel.css','panel-runtime.js']
 def build(browser,version,out):
-    if browser not in ('chrome','opera','edge'): raise ValueError('unsupported target '+browser)
+    if browser not in ('chrome','opera','edge','brave','yandex'): raise ValueError('unsupported target '+browser)
     files={n:(EXT/n).read_bytes() for n in BASE}
     manifest=json.loads(files['manifest.json'])
     manifest['version']=version
-    if browser in ('chrome','edge'):
+    if browser in ('chrome','edge','brave','yandex'):
         manifest['permissions'].append('sidePanel')
         manifest['side_panel']={'default_path':'panel.html'}
     else:
@@ -21,12 +21,11 @@ def build(browser,version,out):
     files['manifest.json']=(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n').encode()
     html=files['popup.html'].decode()
     html=html.replace('<link rel="stylesheet" href="popup.css">','<link rel="stylesheet" href="popup.css">\n  <link rel="stylesheet" href="panel.css">',1)
-    html=html.replace('<footer>','<a class="panel-workspace" id="panel-workspace" href="https://luch.lenarsalimov.ru/home/" target="_blank" rel="noopener noreferrer">Open LUCH workspace</a>\n  <footer>',1)
+    html=html.replace('<footer>','<a class="panel-workspace" id="panel-workspace" href="https://luch.lenarsalimov.ru/en/connect/" target="_blank" rel="noopener noreferrer">Connect your AI · setup guide</a>\n  <footer>',1)
     html=html.replace('<script src="popup.js"></script>','<script src="popup.js"></script>\n<script src="panel-runtime.js"></script>',1)
-    html=html.replace('<footer>','<a class="panel-workspace" id="panel-account" href="https://luch.lenarsalimov.ru/home/" target="_blank" rel="noopener noreferrer">Manage account</a>\n  <footer>',1)
     files['panel.html']=html.encode()
     out.mkdir(parents=True,exist_ok=True)
-    target=out/f'LUCH-Browser-Companion-{browser}-v{version}-candidate.zip'
+    target=out/f'LUCH-Browser-Companion-{browser}-v{version}-FREE-BETA.zip'
     with zipfile.ZipFile(target,'w') as z:
         for name,value in sorted(files.items()):
             info=zipfile.ZipInfo(name,date_time=(2026,12,1,0,0,0));info.create_system=3;info.external_attr=0o100644<<16
@@ -43,4 +42,4 @@ def build(browser,version,out):
     return target
 if __name__=='__main__':
     out=Path(sys.argv[1]) if len(sys.argv)>1 else ROOT/'dist'
-    for b in ('chrome','opera','edge'):build(b,'0.8.12',out)
+    for b in ('chrome','opera','edge','brave','yandex'):build(b,'0.8.12',out)

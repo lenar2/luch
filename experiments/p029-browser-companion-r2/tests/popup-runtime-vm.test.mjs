@@ -101,3 +101,15 @@ test('0.8.7 no optional Chrome permission prompts or per-action confirmation han
  assert.equal(prompts,0);
  assert.ok(calls.includes('list-open-tabs'));
 });
+
+test('both LUCH Browser and own Agent are free now, agent is beta only',()=>{
+ const {item}=popup('en');
+ assert.equal(item('beta-free-title').textContent,'LUCH Browser · Free');
+ assert.match(item('beta-agent-title').textContent,/Free beta/);
+ assert.equal(item('beta-agent-link').textContent,'Try LUCH Agent');
+ assert.match(item('beta-agent-desc').textContent,/personal account linking is still in development/);
+ const ru=popup('ru-RU',{},'ru').item;
+ assert.equal(ru('beta-free-title').textContent,'LUCH Browser · Бесплатно');
+ assert.equal(ru('beta-agent-title').textContent,'LUCH Agent · Бесплатная бета');
+ assert.match(ru('beta-agent-desc').textContent,/бесплатно/);
+});

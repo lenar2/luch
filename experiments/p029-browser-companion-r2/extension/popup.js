@@ -257,7 +257,7 @@ function act(id,make){
  });
 }
 $('locale').addEventListener('change',event=>{
- lang=event.target.value;localStorage.setItem('luch_locale',lang);setTexts();refresh();
+ lang=event.target.value;localStorage.setItem('luch_locale',lang);setTexts();renderBetaOffer();refresh();
 });
 $('pairCode').addEventListener('input',()=>{
  const clean=$('pairCode').value.replace(/[^0-9]/g,'').slice(0,8);
@@ -297,5 +297,29 @@ $('list-tabs').addEventListener('click',async()=>{
  }catch(e){$('feedback').textContent=friendlyError(e.message)}
 });
 
-setTexts();$('status').textContent=t('working');refresh();
+const nativePanelButton=$('open-native-panel');
+const panelHint=$('panel-hint');
+const betaPanelIsOpen=typeof location!=='undefined'&&location.pathname.endsWith('/panel.html');
+let currentPanelWindow=null;
+const panelApi=chrome.sidePanel;
+function renderBetaOffer(){
+ const ru=lang==='ru';
+ $('beta-free-title').textContent=ru?'LUCH Browser · Бесплатно':'LUCH Browser · Free';
+ $('beta-free-desc').textContent=ru?'Подключите свой поддерживаемый ИИ. Расширение и боковая панель бесплатны.':'Use your own supported AI. The browser extension and side panel are free.';
+ $('beta-agent-title').textContent=ru?'LUCH Agent · Бесплатная бета':'LUCH Agent · Free beta';
+ $('beta-agent-desc').textContent=ru?'Попробуйте собственного ИИ-агента LUCH бесплатно в бета-режиме. Исследования доступны в Telegram; привязка личного аккаунта ещё в разработке.':"Try LUCH’s own agent free during beta. Public research is available in Telegram; personal account linking is still in development.";
+ $('beta-agent-link').textContent=ru?'Попробовать LUCH Agent':'Try LUCH Agent';
+ nativePanelButton.textContent=ru?'Открыть боковую панель':'Open side panel';
+ nativePanelButton.hidden=betaPanelIsOpen||!panelApi?.open||currentPanelWindow===null;
+ panelHint.hidden=betaPanelIsOpen||!!panelApi?.open;
+ panelHint.textContent=ru?'Откройте LUCH через встроенную боковую панель браузера, если она поддерживается.':'Open LUCH in the browser’s native sidebar if supported.';
+}
+nativePanelButton.addEventListener('click',()=>{
+ if(!panelApi?.open||currentPanelWindow===null)return;
+ panelApi.open({windowId:currentPanelWindow}).catch(()=>{panelHint.hidden=false;panelHint.textContent=lang==='ru'?'Откройте LUCH в меню боковой панели браузера.':'Open LUCH from the browser’s side panel menu.'});
+});
+if(panelApi?.open&&chrome.windows?.getCurrent){
+ chrome.windows.getCurrent().then(w=>{currentPanelWindow=w.id;renderBetaOffer()}).catch(()=>{});
+}
+setTexts();renderBetaOffer();$('status').textContent=t('working');refresh();
 setInterval(refresh,10000);

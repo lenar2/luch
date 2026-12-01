@@ -23,6 +23,7 @@ def build(browser,version,out):
     html=html.replace('<link rel="stylesheet" href="popup.css">','<link rel="stylesheet" href="popup.css">\n  <link rel="stylesheet" href="panel.css">',1)
     html=html.replace('<footer>','<a class="panel-workspace" id="panel-workspace" href="https://luch.lenarsalimov.ru/home/" target="_blank" rel="noopener noreferrer">Open LUCH workspace</a>\n  <footer>',1)
     html=html.replace('<script src="popup.js"></script>','<script src="popup.js"></script>\n<script src="panel-runtime.js"></script>',1)
+    html=html.replace('<footer>','<a class="panel-workspace" id="panel-account" href="https://luch.lenarsalimov.ru/home/" target="_blank" rel="noopener noreferrer">Manage account</a>\n  <footer>',1)
     files['panel.html']=html.encode()
     out.mkdir(parents=True,exist_ok=True)
     target=out/f'LUCH-Browser-Companion-{browser}-v{version}-candidate.zip'

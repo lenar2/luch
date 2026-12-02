@@ -40,4 +40,4 @@ LUCH можно использовать из привычного ИИ-чата
 
 Начните без изменения данных: *«Сравни эти две открытые страницы и покажи, откуда взял вывод».*
 
-[Выбрать ИИ](START_HERE.ru.md) · [Все возможности](CAPABILITIES.ru.md) · [Приватность](https://luch.lenarsalimov.ru/privacy/) · [Помощь](https://luch.lenarsalimov.ru/support/)
+[Выбрать ИИ](START_HERE.ru.md) · [Все возможности](CAPABILITIES.ru.md) · [Приватность](https://luchone.com/privacy/) · [Помощь](https://luchone.com/support/)

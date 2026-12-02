@@ -5,7 +5,8 @@ from html import escape
 from human_pages import render as human_render
 import re, hashlib
 P=Path(__file__).resolve().parent
-BRAND="https://luch.lenarsalimov.ru"
+BRAND="https://luchone.com"
+LEGACY_PUBLIC_ORIGIN="https://luch.lenarsalimov.ru"
 GITHUB="https://github.com/lenar2/luch"
 LINKS={
 "chatgpt":"https://github.com/lenar2/luch/blob/main/docs/CHATGPT_CONNECT.md",
@@ -137,6 +138,7 @@ def logo(lang):return f'<a class="logo" href="/{lang}/" aria-label="LUCH"><img s
 def head(lang,slug,title,desc,canonical=None):
  url=canonical or (f"/{lang}/"+(slug+"/" if slug else ""))
  hreflang=f'<link rel="alternate" hreflang="ru" href="{BRAND}/ru/{slug+"/" if slug else ""}"><link rel="alternate" hreflang="en" href="{BRAND}/en/{slug+"/" if slug else ""}">'
+ if canonical and slug in ("security","support","docs/get-started"): hreflang=""
  return f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f9f7f1"><title>{escape(title)} — LUCH</title><meta name="description" content="{escape(desc,quote=True)}"><link rel="canonical" href="{BRAND}{url}">{hreflang}<link rel="icon" type="image/svg+xml" href="/assets/luch-ray.svg"><link rel="stylesheet" href="/assets/experience.css"><link rel="stylesheet" href="/assets/proof.css"><script defer src="/assets/experience.js"></script></head><body><a class="skip" href="#main">{LOC[lang]["skip"]}</a>'
 def header(lang,slug=""):
  d=LOC[lang];links=[("work",f"/{lang}/#work"),("story",f"/{lang}/case/"),("tools",f"/{lang}/platform/")]
@@ -203,7 +205,13 @@ def subpage(lang,slug):
   html+=f'<section class="faq"><div class="wrap"><h2>{"Ещё два вопроса" if ru else "Two more questions"}</h2>'+''.join(f'<details><summary>{q}</summary><p>{a}</p></details>' for q,a in faqs)+'</div></section>'
  return html+cta(lang)+'</main>'+footer(lang)
 def legacy(lang,slug,content):
- if 'class="legacy"' in content and 'experience.css' in content: return content
+ if 'class="legacy"' in content and 'experience.css' in content:
+  prefix, sep, body=content.partition("</head>")
+  if not sep: raise RuntimeError("No legacy head: "+slug)
+  prefix=prefix.replace(LEGACY_PUBLIC_ORIGIN,BRAND)
+  if slug in ("security","support","docs/get-started"):
+   prefix=re.sub(r'<link rel="alternate" hreflang="(?:en|ru)" href="[^"]+">',"",prefix)
+  return prefix+sep+body
  src=re.search(r'<main[^>]*>(.*?)</main>',content,re.S|re.I)
  if not src: raise RuntimeError('No legacy main: '+slug)
  body=src.group(1)
@@ -224,6 +232,7 @@ def main():
  write("index.html",home("en").replace(f'<link rel="canonical" href="{BRAND}/en/">',f'<link rel="canonical" href="{BRAND}/">'))
  for slug,raw in original.items():write(f"{slug}/index.html",legacy("en",slug,raw))
  urls=["/","/en/","/ru/"]+[f"/{l}/{k}/" for l in ("en","ru") for k in PAGE]+[f"/{l}/case/" for l in ("en","ru")]+[f"/{k}/" for k in original]
+ write("robots.txt",f"User-agent: *\nAllow: /\nSitemap: {BRAND}/sitemap.xml\n")
  write("sitemap.xml",'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+''.join(f'<url><loc>{BRAND}{u}</loc></url>\n' for u in urls)+'</urlset>\n')
  files=sorted([f for f in P.rglob("*") if f.is_file() and f.name!="MANIFEST.sha256" and ".git" not in f.parts and "__pycache__" not in f.parts and f.suffix!=".pyc"])
  write("MANIFEST.sha256",''.join(f'{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.relative_to(P)}\n' for f in files))

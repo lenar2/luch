@@ -307,7 +307,7 @@ function renderBetaOffer(){
  $('beta-free-title').textContent=ru?'LUCH Browser · Бесплатно':'LUCH Browser · Free';
  $('beta-free-desc').textContent=ru?'Подключите свой поддерживаемый ИИ. Расширение и боковая панель бесплатны.':'Use your own supported AI. The browser extension and side panel are free.';
  $('beta-agent-title').textContent=ru?'LUCH Agent · Бесплатная бета':'LUCH Agent · Free beta';
- $('beta-agent-desc').textContent=ru?'Попробуйте собственного ИИ-агента LUCH бесплатно в бета-режиме. Исследования доступны в Telegram; привязка личного аккаунта ещё в разработке.':"Try LUCH’s own agent free during beta. Public research is available in Telegram; personal account linking is still in development.";
+ $('beta-agent-desc').textContent=ru?'Поручайте LUCH Agent задачи текстом, голосом, скриншотами и документами в Telegram. Бесплатная бета. Подключение аккаунта — /connect; подключение новых устройств ещё проверяется.':"Send text, voice, screenshots or documents to LUCH Agent in Telegram. Free beta. Link your supported LUCH account with /connect; new-device setup is still being verified.";
  $('beta-agent-link').textContent=ru?'Попробовать LUCH Agent':'Try LUCH Agent';
  nativePanelButton.textContent=ru?'Открыть боковую панель':'Open side panel';
  nativePanelButton.hidden=betaPanelIsOpen||!panelApi?.open||currentPanelWindow===null;

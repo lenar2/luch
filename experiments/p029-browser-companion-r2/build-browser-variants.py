@@ -21,6 +21,16 @@ def build(browser,version,out):
     files['manifest.json']=(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n').encode()
     html=files['popup.html'].decode()
     html=html.replace('<link rel="stylesheet" href="popup.css">','<link rel="stylesheet" href="popup.css">\n  <link rel="stylesheet" href="panel.css">',1)
+    quickstart='''<section class="panel-quickstart" aria-label="Agent quick start">
+    <h2 id="quick-title">Delegate a task</h2>
+    <p id="quick-message">Send text, voice or a file in Telegram.</p>
+    <p id="quick-public">Public information via web search.</p>
+    <dl><dt>/connect</dt><dd id="quick-connect">Link your LUCH account</dd>
+      <dt>/devices</dt><dd id="quick-devices">Connected devices</dd>
+      <dt>/account</dt><dd id="quick-account">Free beta balance</dd></dl>
+    <small id="quick-note">Personal computer actions require a connected device.</small>
+    </section>'''
+    html=html.replace('<footer>',quickstart+'\n  <footer>',1)
     html=html.replace('<footer>','<a class="panel-workspace" id="panel-workspace" href="https://luch.lenarsalimov.ru/en/connect/" target="_blank" rel="noopener noreferrer">Connect your AI · setup guide</a>\n  <footer>',1)
     html=html.replace('<script src="popup.js"></script>','<script src="popup.js"></script>\n<script src="panel-runtime.js"></script>',1)
     files['panel.html']=html.encode()
@@ -42,4 +52,4 @@ def build(browser,version,out):
     return target
 if __name__=='__main__':
     out=Path(sys.argv[1]) if len(sys.argv)>1 else ROOT/'dist'
-    for b in ('chrome','opera','edge','brave','yandex'):build(b,'0.8.12',out)
+    for b in ('chrome','opera','edge','brave','yandex'):build(b,'0.8.13',out)

@@ -8,9 +8,9 @@ BASE=SourceFileLoader('chromium_builder',str(ROOT/'build-browser-variants.py')).
 def replace(text,old,new):
     if old not in text: raise RuntimeError('Source contract changed: '+old[:100])
     return text.replace(old,new)
-def build(out):
+def build(out,version='0.8.13'):
     with tempfile.TemporaryDirectory() as d:
-        parent=BASE.build('opera','0.8.12',Path(d))
+        parent=BASE.build('opera',version,Path(d))
         with zipfile.ZipFile(parent) as z: files={n:z.read(n) for n in z.namelist()}
     m=json.loads(files['manifest.json'])
     m.pop('minimum_chrome_version',None)
@@ -55,7 +55,7 @@ webext.runtime.sendMessage({op:'capabilities'}).then(r=>{if(r?.ok&&Number.isInte
         html=files[n].decode().replace('<strong id="feature-count">101</strong>','<strong id="feature-count">93</strong>')
         files[n]=html.encode()
     out.mkdir(parents=True,exist_ok=True)
-    target=out/'LUCH-Browser-Companion-firefox-v0.8.12-FREE-BETA-candidate.zip'
+    target=out/f'LUCH-Browser-Companion-firefox-v{version}-FREE-BETA-candidate.zip'
     with zipfile.ZipFile(target,'w') as z:
         for name,value in sorted(files.items()):
             info=zipfile.ZipInfo(name,date_time=(2026,12,2,0,0,0));info.create_system=3;info.external_attr=0o100644<<16

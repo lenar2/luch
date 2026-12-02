@@ -1,0 +1,68 @@
+// Actual Studio script executed in Node with test-only DOM/fetch/sessionStorage fixtures.
+// This is not a browser, Home auth, OAuth or Core integration test.
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const crypto=require('node:crypto').webcrypto;
+const source=fs.readFileSync(path.join(__dirname,'../frontend/studio.js'),'utf8');
+const html=fs.readFileSync(path.join(__dirname,'../frontend/studio.html'),'utf8');
+const storage=new Map(),apps=[],calls=[],checks=[];
+let lostPost=false,lostGet=false,loseBefore=false,invalid=false,account='a';
+function check(label,condition){assert.ok(condition,label);checks.push(label);}
+function element(){return {value:'',textContent:'',hidden:false,disabled:false,dataset:{},children:[],handlers:{},focus(){},replaceChildren(){this.children=[];},append(x){this.children.push(x);},addEventListener(k,f){this.handlers[k]=f;}};}
+function setup(){
+ const nodes=Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],element()]));
+ const translations=[...html.matchAll(/data-t="([^"]+)"[^>]*>([^<]*)/g)].map(m=>({...element(),dataset:{t:m[1]},textContent:m[2]}));
+ nodes.scope.value='files_read';
+ const response=(status,data)=>({ok:status<300,status,json:async()=>structuredClone(data)});
+ const fetch=async(url,opts)=>{
+  const route=url.replace('/home/api/',''),method=opts.method||'GET';calls.push({route,method,account,body:opts.body?JSON.parse(opts.body):null});
+  if(route==='state')return response(200,{ok:true,authenticated:true,csrf:'test'});
+  if(route==='studio'){
+   if(lostGet){lostGet=false;throw new Error('injected readback failure');}
+   return response(200,{ok:true,account_key:account,apps:apps.filter(x=>x.owner===account)});
+  }
+  const body=JSON.parse(opts.body);
+  if(route==='studio/configure'){
+   const a=apps.find(x=>x.id===body.id&&x.owner===account);if(!a)return response(404,{ok:false});Object.assign(a,body);return response(200,{ok:true,id:a.id});
+  }
+  if(route==='studio/register'){
+   if(loseBefore){loseBefore=false;throw new Error('injected before commit');}
+   if(invalid){invalid=false;return response(400,{ok:false,error:'invalid_redirect'});}
+   let a=apps.find(x=>x.intent_key===body.intent_key&&x.owner===account);
+   if(!a){a={...body,id:String(apps.length+1),owner:account};apps.push(a);}
+   if(lostPost){lostPost=false;throw new Error('injected response loss after commit');}
+   return response(201,{ok:true,id:a.id});
+  }
+  throw Error('unexpected route '+route);
+ };
+ const sessionStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
+ const ctx=vm.createContext({document:{getElementById:id=>nodes[id],querySelectorAll:()=>translations,createElement:()=>element(),documentElement:{}},location:{search:''},URLSearchParams,crypto,Uint8Array,fetch,sessionStorage,console});
+ vm.runInContext(source,ctx);return nodes;
+}
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+async function form(n,name='Reader'){n.name.value=name;n.redirect.value='https://example.com/callback';n.description.value='Demo';await n.form.handlers.submit({preventDefault(){}});}
+const registers=()=>calls.filter(x=>x.route==='studio/register');
+(async()=>{
+ let n=setup();await tick();check('workspace visible',n.workspace.hidden===false);
+ await form(n);check('normal create',apps.length===1&&n['preview-name'].textContent==='Reader'&&n.status.textContent==='Private draft saved.');
+ await form(n,'Updated');check('edit does not create',apps.length===1&&registers().length===1&&n['preview-name'].textContent==='Updated');
+ n.new.handlers.click();lostGet=true;await form(n,'GET fails');
+ check('known committed POST + failed GET distinguished',apps.length===2&&n.status.textContent.startsWith('Draft saved.')&&n.save.disabled);
+ let before=registers().length;await n.recover.handlers.click();check('known commit readback only',registers().length===before&&n['preview-name'].textContent==='GET fails'&&!n.save.disabled);
+ n.new.handlers.click();lostPost=true;await form(n,'POST reply lost');
+ check('unknown outcome keeps exact pending intent',apps.length===3&&storage.size===1&&n.new.disabled&&n.status.textContent.startsWith('Save outcome unknown.'));
+ before=registers().length;await form(n,'Should not submit');check('blocked double submit while unresolved',registers().length===before);
+ n=setup();await tick();check('reload restores original pending form',n.name.value==='POST reply lost'&&n.save.disabled);
+ await n.recover.handlers.click();check('readback finds commit without repeat POST',registers().length===before&&apps.length===3&&storage.size===0&&n['preview-name'].textContent==='POST reply lost');
+ n.new.handlers.click();await form(n,'POST reply lost');check('intentional identical new draft allowed',apps.length===4&&registers().at(-1).body.intent_key!==registers().at(-2).body.intent_key);
+ n.new.handlers.click();loseBefore=true;await form(n,'Before commit');let pendingKey=registers().at(-1).body.intent_key;
+ check('precommit failure stores intent with no row',apps.length===4&&storage.size===1);
+ let callStart=calls.length;await n.recover.handlers.click();check('explicit retry first reads then reuses exact key',apps.length===5&&calls[callStart].route==='studio'&&registers().at(-1).body.intent_key===pendingKey);
+ n.new.handlers.click();invalid=true;await form(n,'Bad request');check('definite validation rejection can be corrected',apps.length===5&&storage.size===0&&!n.save.disabled&&n.status.textContent.startsWith('Check the exact'));
+ n.new.handlers.click();lostPost=true;await form(n,'Account A pending');account='b';n=setup();await tick();check('different account cannot restore A intent',n.name.value===''&&!n.save.disabled&&n.apps.children.length===0);
+ account='a';n=setup();await tick();check('A pending preserved separately',n.name.value==='Account A pending'&&n.save.disabled);await n.recover.handlers.click();
+ check('recovered pending cleared',storage.size===0);
+ console.log(JSON.stringify({passed:checks.length,checks,mode:'actual JS in Node; DOM/fetch fixtures, not browser'},null,2));
+})().catch(e=>{console.error(e);process.exitCode=1;});

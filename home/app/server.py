@@ -15,6 +15,10 @@ import importlib.util
 _agent_spec=importlib.util.spec_from_file_location('owner_agent',pathlib.Path(__file__).with_name('owner_agent.py'))
 agent=importlib.util.module_from_spec(_agent_spec)
 _agent_spec.loader.exec_module(agent)
+_core_spec=importlib.util.spec_from_file_location('account_core',pathlib.Path(__file__).with_name('account_core.py'))
+account_core=importlib.util.module_from_spec(_core_spec)
+_core_spec.loader.exec_module(account_core)
+
 HERE = pathlib.Path(__file__).resolve().parent.parent
 WWW = HERE / "frontend"
 DB = pathlib.Path(os.environ.get("LUCH_HOME_DB", "/state/home.sqlite"))
@@ -75,6 +79,7 @@ def initialize():
         CREATE INDEX IF NOT EXISTS activity_by_user ON activity(user_id, at DESC);
         """)
         agent.initialize(c)
+        account_core.initialize(c)
         cols={row["name"] for row in c.execute("PRAGMA table_info(users)").fetchall()}
         if "recovery_digest" not in cols:
             c.execute("ALTER TABLE users ADD COLUMN recovery_digest TEXT")
@@ -91,6 +96,8 @@ def prune_expired_records(now=None):
     with connect_db() as c:
         c.execute("DELETE FROM sessions WHERE expires < ?",(now,))
         cutoff=now-RETENTION_SECONDS
+        c.commit()
+        account_core.prune(c,now,cutoff)
         c.execute("DELETE FROM checks WHERE at < ?",(cutoff,))
         c.execute("DELETE FROM activity WHERE at < ?",(cutoff,))
         c.execute("DELETE FROM agent_jobs WHERE created < ? AND state != 'pending'",(cutoff,))
@@ -405,6 +412,25 @@ class Handler(BaseHTTPRequestHandler):
                   "js":"application/javascript; charset=utf-8","svg":"image/svg+xml"}
             data=f.read_bytes()
             return self.send_payload(200,mime[name.split(".")[-1]],data)
+        if path == "/api/core/callback":
+            if self.command!="GET":return self.problem(405,"GET required.")
+            with connect_db() as c:
+                session=self.session(c)
+            query=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query,keep_blank_values=True)
+            valid=session and len(query.get("state",[]))==1 and len(query.get("code",[]))==1 and "error" not in query
+            ok=bool(valid and account_core.complete(connect_db,session["uid"],session["digest"],query["state"][0],query["code"][0]))
+            self.send_response(303)
+            self.send_header("Location","/home/?core="+("linked" if ok else "not-connected")+"#assistants")
+            self.send_header("Cache-Control","no-store")
+            self.send_header("Referrer-Policy","no-referrer")
+            self.send_header("Content-Length","0")
+            self.end_headers()
+            return
+        if path == "/api/core":
+            with connect_db() as c:
+                session=self.session(c)
+                if not session:return self.problem(401,"Sign in to continue.")
+                return self.json(200,account_core.view(c,session["uid"],session["digest"]))
         if path == "/api/agent":
             with connect_db() as c:
                 s=self.session(c)
@@ -429,7 +455,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path=urllib.parse.urlsplit(self.path).path
-        if path not in ("/api/register","/api/login","/api/logout","/api/delete-account","/api/consent","/api/revoke","/api/check","/api/recovery/reset","/api/recovery/rotate","/api/agent/grant","/api/agent/revoke","/api/agent/send","/api/agent/core-status"):
+        if path not in ("/api/register","/api/login","/api/logout","/api/delete-account","/api/consent","/api/revoke","/api/check","/api/recovery/reset","/api/recovery/rotate","/api/agent/grant","/api/agent/revoke","/api/agent/send","/api/agent/core-status","/api/core/link","/api/core/devices","/api/core/revoke"):
             return self.problem(404,"Not found.")
         if not self.check_origin():
             return self.problem(403,"Request origin not authorized.")
@@ -450,12 +476,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self.problem(401,"Sign in to continue.")
             if not hmac.compare_digest(self.headers.get("X-LUCH-CSRF",""),s["csrf"]):
                 return self.problem(403,"Session validation failed. Refresh and try again.")
+            if path.startswith("/api/core/"):
+                uid,sid=s["uid"],s["digest"]
+                if path.endswith("/link"):status,payload=account_core.start(c,uid,sid,data)
+                elif path.endswith("/devices"):status,payload=account_core.task(c,uid,sid,data,connect_db,limited)
+                elif data:status,payload=400,{"error":"Unexpected fields."}
+                else:status,payload=account_core.revoke(c,uid)
+                return self.json(status,payload)
             if path.startswith("/api/agent/"):
                 status,payload=agent.post(c,s["uid"],path,data,connect_db,limited)
                 return self.json(status,payload)
             if path == "/api/logout":
                 with c:
                     c.execute("DELETE FROM sessions WHERE digest=?",(s["digest"],))
+                account_core.logout(s["uid"],s["digest"])
                 return self.json(200,{"ok":True},
                     "luch_home_sid=; Path=/home; HttpOnly; Secure; SameSite=Lax; Max-Age=0")
             if path == "/api/delete-account":
@@ -463,6 +497,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.problem(400,"Enter your exact username to delete the account.")
                 with c:
                     c.execute("DELETE FROM users WHERE id=?",(s["uid"],))
+                account_core.remove_account(s["uid"])
                 return self.json(200,{"ok":True,"deleted":True},
                     "luch_home_sid=; Path=/home; HttpOnly; Secure; SameSite=Lax; Max-Age=0")
             if path == "/api/recovery/rotate":
@@ -559,6 +594,7 @@ class Handler(BaseHTTPRequestHandler):
                 if updated!=1:return self.problem(403,"Recovery code has been used.")
                 c.execute("DELETE FROM sessions WHERE user_id=?",(user["id"],))
                 add_event(c,user["id"],"ACCOUNT_RECOVERED","Password reset; old sessions and recovery code revoked.")
+        account_core.remove_account(user["id"])
         return self.json(200,{"ok":True,"reset":True})
 
     def auth(self,path,data,ip):

@@ -1,0 +1,237 @@
+"""Home-side adapter for existing LUCH Auth and public Core (R93).
+Session credentials remain in memory; SQLite stores only grants/results.
+"""
+import base64, hashlib, importlib.util, json, os, pathlib, re, secrets, threading, time
+import urllib.parse, urllib.request
+_spec=importlib.util.spec_from_file_location("home_core_mcp",pathlib.Path(__file__).with_name("core_mcp.py"))
+mcp=importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(mcp)
+ISSUER="https://axeudbiyabdqtdvjjhns.supabase.co/auth/v1"
+REDIRECT="https://luch.lenarsalimov.ru/home/api/core/callback"
+CLIENT_ID=os.environ.get("LUCH_HOME_OAUTH_CLIENT_ID","")
+TELEGRAM_CLIENT="7651f929-e797-447b-afbd-771059dc1849"
+TTL=600
+lock=threading.RLock()
+pending={}
+sessions={}
+
+def configured():
+    return bool(CLIENT_ID!=TELEGRAM_CLIENT and re.fullmatch(r"[a-fA-F0-9-]{36}",CLIENT_ID))
+
+def initialize(c):
+    c.executescript("""
+    CREATE TABLE IF NOT EXISTS home_core_links(
+        user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        subject TEXT UNIQUE, generation INTEGER NOT NULL, active INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS home_core_jobs(
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        id TEXT NOT NULL, generation INTEGER NOT NULL, state TEXT NOT NULL,
+        created INTEGER NOT NULL, result TEXT, PRIMARY KEY(user_id,id));
+    """)
+    c.execute("UPDATE home_core_jobs SET state='unknown' WHERE state='pending'")
+
+def _alive(c,uid,sid):
+    return bool(c.execute("SELECT 1 FROM sessions WHERE digest=? AND user_id=? AND expires>=?",(sid,uid,int(time.time()))).fetchone())
+
+def _sweep():
+    now=time.time()
+    for key,v in list(pending.items()):
+        if v["expires"]<=now:pending.pop(key,None)
+    for key,v in list(sessions.items()):
+        if v["expires"]<=now:sessions.pop(key,None)
+
+def _forget(uid,sid=None):
+    for k,v in list(pending.items()):
+        if v["uid"]==uid and (sid is None or v["sid"]==sid):pending.pop(k,None)
+    for k in list(sessions):
+        if k[0]==uid and (sid is None or k[1]==sid):sessions.pop(k,None)
+
+def logout(uid,sid):
+    with lock:_forget(uid,sid)
+
+def remove_account(uid):
+    with lock:_forget(uid)
+
+def prune(c,now,cutoff):
+    with lock:
+        _sweep()
+        for uid,sid in list(sessions):
+            if not _alive(c,uid,sid):sessions.pop((uid,sid),None)
+    c.execute("DELETE FROM home_core_jobs WHERE created<? AND state!='pending'",(cutoff,))
+
+def _digest(s):return hashlib.sha256(s.encode()).hexdigest()
+def _b64(b):return base64.urlsafe_b64encode(b).decode().rstrip("=")
+
+def _json_request(url,form=None,token=None):
+    headers={"Accept":"application/json"}
+    if token:headers["Authorization"]="Bearer "+token
+    body=None
+    if form is not None:
+        body=urllib.parse.urlencode(form).encode()
+        headers["Content-Type"]="application/x-www-form-urlencoded"
+    try:
+        with mcp.OPENER.open(urllib.request.Request(url,body,headers),timeout=15) as response:
+            raw=response.read(1024*1024+1)
+            if len(raw)>1024*1024:raise ValueError("response too large")
+            data=json.loads(raw)
+            if not isinstance(data,dict):raise ValueError("invalid response")
+            return data
+    except Exception:raise ValueError("Core authorization unavailable") from None
+
+def _exchange(code,verifier):
+    # Issuer UserInfo authenticates the bearer; Core independently verifies it.
+    d=_json_request(ISSUER+"/oauth/token",{"grant_type":"authorization_code","code":code,
+        "client_id":CLIENT_ID,"redirect_uri":REDIRECT,"code_verifier":verifier})
+    token=d.get("access_token")
+    if not isinstance(token,str) or not token or any(ord(x)<33 for x in token):
+        raise ValueError("Invalid token")
+    info=_json_request(ISSUER+"/oauth/userinfo",token=token)
+    sub=info.get("sub")
+    if not isinstance(sub,str) or not sub or len(sub)>128:raise ValueError("Missing subject")
+    try:
+        part=token.split(".")[1]
+        claims=json.loads(base64.urlsafe_b64decode(part+"="*((-len(part))%4)))
+        aud=claims.get("aud");now=time.time()
+        expires=min(float(d["expires_in"])+now,float(claims["exp"]))
+        if (claims.get("iss")!=ISSUER or claims.get("client_id")!=CLIENT_ID or claims.get("sub")!=sub
+            or not (aud==mcp.ENDPOINTS["public"] or aud==[mcp.ENDPOINTS["public"]]) or expires<=now):
+            raise ValueError("Token identity mismatch")
+    except Exception:raise ValueError("Token identity mismatch") from None
+    return sub,token,expires
+
+def _discover(token):
+    client=mcp.MCP(mcp.ENDPOINTS["public"],token)
+    client.init()
+    rows=client.tool_descriptors()
+    class Snapshot:
+        url=client.url
+        def tool_descriptors(self):return rows
+    enabled=set(mcp.public_account_tools(Snapshot()))
+    return client,{"observed_at":int(time.time()),"tools":[{"name":r["name"],"available":r["name"] in enabled} for r in rows]}
+
+def start(c,uid,sid,data):
+    if data!={}:return 400,{"error":"Unexpected fields."}
+    if not configured():return 503,{"error":"Home Core OAuth client not configured."}
+    with lock:
+        _sweep()
+        if not _alive(c,uid,sid):return 401,{"error":"Sign in again."}
+        state=secrets.token_urlsafe(32);verifier=secrets.token_urlsafe(48)
+        for k,v in list(pending.items()):
+            if v["uid"]==uid:pending.pop(k,None)
+        pending[_digest(state)]={"uid":uid,"sid":sid,"verifier":verifier,"expires":time.time()+TTL}
+    url=ISSUER+"/oauth/authorize?"+urllib.parse.urlencode({
+        "client_id":CLIENT_ID,"redirect_uri":REDIRECT,"response_type":"code",
+        "scope":"openid email profile","state":state,
+        "code_challenge":_b64(hashlib.sha256(verifier.encode()).digest()),
+        "code_challenge_method":"S256"})
+    return 200,{"ok":True,"authorization_url":url}
+
+def complete(connect,uid,sid,state,code):
+    if not configured() or not re.fullmatch(r"[A-Za-z0-9_-]{43}",state or "") or not code or len(code)>2048:
+        return False
+    key=_digest(state)
+    with lock:
+        _sweep()
+        p=pending.get(key)
+        if not p or (p["uid"],p["sid"])!=(uid,sid) or p.get("exchanging"):return False
+        p["exchanging"]=True
+    try:
+        sub,token,expires=_exchange(code,p["verifier"])
+        _,catalog=_discover(token)
+        with lock,connect() as c:
+            if pending.get(key) is not p or p["expires"]<=time.time() or not _alive(c,uid,sid):return False
+            old=c.execute("SELECT subject,generation FROM home_core_links WHERE user_id=?",(uid,)).fetchone()
+            if old and old["subject"] and old["subject"]!=sub:return False
+            if c.execute("SELECT 1 FROM home_core_links WHERE subject=? AND user_id!=?",(sub,uid)).fetchone():return False
+            gen=old["generation"]+1 if old else 1
+            c.execute("INSERT INTO home_core_links VALUES(?,?,?,1) ON CONFLICT(user_id) DO UPDATE SET subject=excluded.subject,generation=excluded.generation,active=1",(uid,sub,gen))
+            c.execute("UPDATE home_core_jobs SET state='unknown',result=NULL WHERE user_id=? AND state='pending'",(uid,))
+            c.commit()
+            _forget(uid)
+            sessions[(uid,sid)]={"subject":sub,"generation":gen,"token":token,"expires":expires,"catalog":catalog}
+            return True
+    except Exception:return False
+    finally:
+        with lock:pending.pop(key,None)
+
+def _binding(c,uid,sid):
+    _sweep()
+    b=sessions.get((uid,sid))
+    row=c.execute("SELECT subject,generation,active FROM home_core_links WHERE user_id=?",(uid,)).fetchone()
+    if not row or not row["active"] or not b or row["subject"]!=b["subject"] or row["generation"]!=b["generation"] or not _alive(c,uid,sid):return row,None
+    return row,b
+
+def view(c,uid,sid):
+    with lock:
+        row,b=_binding(c,uid,sid)
+        rows=c.execute("SELECT id,state,created,result FROM home_core_jobs WHERE user_id=? ORDER BY created DESC,rowid DESC LIMIT 20",(uid,)).fetchall() if b else []
+        jobs=[{"id":r["id"],"state":r["state"],"created":r["created"],"result":json.loads(r["result"]) if r["result"] else None} for r in rows]
+        return {"configured":configured(),"linked":bool(row and row["active"]),"session_ready":bool(b),
+                "catalog":b["catalog"] if b else None,"jobs":list(reversed(jobs))}
+
+def revoke(c,uid):
+    with lock:
+        _forget(uid)
+        c.execute("UPDATE home_core_links SET active=0,subject=NULL,generation=generation+1 WHERE user_id=?",(uid,))
+        c.execute("UPDATE home_core_jobs SET state='revoked',result=NULL WHERE user_id=?",(uid,))
+        c.commit()
+    return 200,{"ok":True}
+
+def _inventory(data):
+    if not isinstance(data,dict) or data.get("ok") is False:raise ValueError("Invalid inventory")
+    rows=data.get("devices")
+    if not isinstance(rows,list):raise ValueError("Invalid inventory")
+    devices=[]
+    for row in rows:
+        if not isinstance(row,dict):raise ValueError("Invalid device")
+        name=row.get("deviceName") or row.get("name")
+        if not isinstance(name,str) or not name:raise ValueError("Invalid device name")
+        online=row.get("online")
+        if type(online) is not bool:raise ValueError("Invalid device status")
+        kind=row.get("executorKind") or row.get("kind") or ""
+        devices.append({"name":name[:160],"kind":kind[:80] if isinstance(kind,str) else "","online":online})
+    return {"tool":"device_list","observed_at":int(time.time()),"devices":devices,"count":len(devices)}
+
+def execute(connect,uid,sid,rid,generation):
+    with lock,connect() as c:
+        _,b=_binding(c,uid,sid)
+        if not b or b["generation"]!=generation:
+            c.execute("UPDATE home_core_jobs SET state='unknown' WHERE user_id=? AND id=? AND generation=? AND state='pending'",(uid,rid,generation))
+            return
+    result=None;final="failed";catalog=None
+    try:
+        client,catalog=_discover(b["token"])
+        if any(t["name"]=="device_list" and t["available"] for t in catalog["tools"]):
+            with lock,connect() as c:
+                _,current=_binding(c,uid,sid)
+                if current is not b:raise ValueError("Permission changed")
+            final="unknown"
+            result=_inventory(client.call("device_list",{}))
+            final="done"
+    except Exception:pass
+    with lock,connect() as c:
+        _,current=_binding(c,uid,sid)
+        if current is not b:
+            c.execute("UPDATE home_core_jobs SET state='unknown',result=NULL WHERE user_id=? AND id=? AND generation=? AND state='pending'",(uid,rid,generation))
+            return
+        if catalog is not None:b["catalog"]=catalog
+        c.execute("UPDATE home_core_jobs SET state=?,result=? WHERE user_id=? AND id=? AND generation=? AND state='pending'",
+                  (final,json.dumps(result) if result is not None else None,uid,rid,generation))
+
+def task(c,uid,sid,data,connect,limited):
+    if set(data)!={"id","consent"} or data.get("consent") is not True or not isinstance(data.get("id"),str) or not re.fullmatch(r"[a-f0-9]{32}",data["id"]):
+        return 400,{"error":"Explicit device inventory consent required."}
+    rid=data["id"]
+    with lock:
+        _,b=_binding(c,uid,sid)
+        if not b:return 403,{"error":"Connect your Core account first."}
+        old=c.execute("SELECT generation,state FROM home_core_jobs WHERE user_id=? AND id=?",(uid,rid)).fetchone()
+        if old:
+            if old["generation"]!=b["generation"]:return 409,{"error":"Request belongs to an earlier permission."}
+            return 200,{"ok":True,"id":rid,"state":old["state"]}
+        if c.execute("SELECT 1 FROM home_core_jobs WHERE user_id=? AND state='pending'",(uid,)).fetchone():return 409,{"error":"Previous request pending."}
+        gen=b["generation"]
+        c.execute("INSERT INTO home_core_jobs VALUES(?,?,?,'pending',?,NULL)",(uid,rid,gen,int(time.time())))
+        c.commit()
+        threading.Thread(target=execute,args=(connect,uid,sid,rid,gen),daemon=True).start()
+    return 202,{"ok":True,"id":rid,"state":"pending"}

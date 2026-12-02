@@ -531,13 +531,83 @@ $('agent-send').addEventListener('click',async()=>{
  finally{if(state.username===user&&state.csrf===csrf&&state.authenticated){agentBusy=false;await refreshAgent()}}
 });
 
+let coreEpoch=0,coreTimer=null,coreBusy=false,coreRetry=null;
+function clearCore(){
+ coreEpoch++;clearTimeout(coreTimer);coreBusy=false;coreRetry=null;
+ $('home-core-link').hidden=true;$('home-core-read').hidden=true;$('home-core-revoke').hidden=true;
+ $('home-core-catalog').hidden=true;$('home-core-tools').replaceChildren();$('home-core-history').replaceChildren();
+ text('home-core-state',al('Not connected.','Не подключён.'));text('home-core-note','');
+}
+function coreIdentity(){return state.authenticated?state.username+':'+state.csrf:null}
+function renderCore(v){
+ const active=Boolean(v.session_ready), linked=Boolean(v.linked), configured=Boolean(v.configured);
+ const catalog=v.catalog?.tools||[], jobs=v.jobs||[], processing=jobs.some(j=>j.state==='pending');
+ const canRead=active;
+ $('home-core-link').hidden=!configured||active;
+ $('home-core-read').hidden=!canRead;
+ $('home-core-revoke').hidden=!linked;
+ $('home-core-link').disabled=coreBusy;$('home-core-read').disabled=coreBusy||processing;
+ text('home-core-link',linked?al('Reconnect my LUCH account','Переподключить мой аккаунт LUCH'):al('Connect my LUCH account','Подключить мой аккаунт LUCH'));
+ text('home-core-read',al('Read my devices','Получить список моих устройств'));
+ text('home-core-revoke',al('Disconnect from Home','Отключить от Home'));
+ text('home-core-state',active?al('Account connected in this session.','Аккаунт подключён в этой сессии.'):linked?al('Account link saved; reconnect to use Core.','Связь с аккаунтом сохранена; подключитесь заново.'):configured?al('Connect your own LUCH account.','Подключите собственный аккаунт LUCH.'):al('Home OAuth client is not available yet.','OAuth-подключение Home пока недоступно.'));
+ text('home-core-note',active?al('One explicit click reads your device inventory. The catalogue is a recorded observation, not permission to run every tool. Disconnect removes this Home session’s access and saved results. Model chat is separate.','Одно явное нажатие читает список ваших устройств. Каталог — наблюдение, а не разрешение на запуск всех инструментов. Отключение отзывает доступ Home и удаляет сохранённые результаты. Чат с моделью подключается отдельно.'):al('No owner credentials or shared ChatGPT session are used.','Учётные данные владельца платформы и общий чат ChatGPT не используются.'));
+ $('home-core-catalog').hidden=!active||!v.catalog;
+ const tools=$('home-core-tools');tools.replaceChildren();
+ if(active&&v.catalog){
+  text('home-core-count',catalog.filter(t=>t.available).length+'/'+catalog.length+' · '+al('available in observed catalogue','доступно в наблюдаемом каталоге')+' · '+formatDate(v.catalog.observed_at));
+  for(const t of catalog){const li=document.createElement('li');li.textContent=t.name+' — '+(t.available?al('available','доступен'):al('not available','недоступен'));tools.append(li);}
+ }
+ const history=$('home-core-history');history.replaceChildren();
+ for(const j of jobs){
+  const row=document.createElement('div');row.className='agent-history-row';
+  const p=document.createElement('p');p.textContent=formatDate(j.created)+' · '+al('Device inventory','Список устройств')+' · '+({pending:al('Running','Выполняется'),done:al('Completed','Выполнено'),unknown:al('Outcome not verified','Результат не подтверждён'),failed:al('Unavailable','Недоступно'),revoked:al('Access revoked','Доступ отозван')}[j.state]||j.state);
+  row.append(p);
+  if(j.result){
+   const q=document.createElement('p');q.textContent=al('Recorded devices: ','Устройств в сохранённом результате: ')+j.result.count;row.append(q);
+   const ul=document.createElement('ul');
+   for(const device of j.result.devices){const li=document.createElement('li');li.textContent=device.name+' · '+(device.online?al('online','в сети'):al('offline','не в сети'));ul.append(li);}
+   row.append(ul);
+  }
+  history.append(row);
+ }
+ return processing;
+}
+async function refreshCore(){
+ const identity=coreIdentity();if(!identity){clearCore();return}
+ const epoch=++coreEpoch;clearTimeout(coreTimer);
+ try{
+  const v=await request('core');if(epoch!==coreEpoch||coreIdentity()!==identity)return;
+  if(renderCore(v))coreTimer=setTimeout(refreshCore,1800);
+ }catch(e){if(epoch!==coreEpoch||coreIdentity()!==identity)return;$('home-core-read').disabled=true;text('home-core-state',al('Unable to verify connection.','Не удалось проверить подключение.'));}
+}
+async function coreAction(action,body){
+ if(coreBusy||!coreIdentity())return;
+ const identity=coreIdentity();coreBusy=true;$('home-core-link').disabled=true;$('home-core-read').disabled=true;
+ try{
+  const v=await request('core/'+action,body);
+  if(coreIdentity()!==identity)return;
+  if(action==='link'){const u=new URL(v.authorization_url);if(u.protocol!=='https:'||u.hostname!=='axeudbiyabdqtdvjjhns.supabase.co'||u.pathname!=='/auth/v1/oauth/authorize')throw new Error('Invalid authorization route');location.assign(u.href);return;}
+  if(action==='devices')coreRetry=null;
+  if(action==='revoke'){clearCore();}
+ }catch(e){if(coreIdentity()===identity){if(action==='devices'&&[400,401,403,409,429].includes(e.status))coreRetry=null;showToast(e.message||tx('error'));}}
+ finally{if(coreIdentity()===identity){coreBusy=false;refreshCore();}}
+}
+$('home-core-link').addEventListener('click',()=>coreAction('link',{}));
+$('home-core-read').addEventListener('click',()=>{
+ if(coreBusy)return;
+ const id=coreRetry||Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+ coreRetry=id;coreAction('devices',{id,consent:true});
+});
+$('home-core-revoke').addEventListener('click',()=>coreAction('revoke',{}));
+
 function render(){
  const signed=Boolean(state.authenticated);
  $('guest').hidden=signed;$('workspace').hidden=!signed;
  $('side-nav').hidden=!signed;$('user-chip').hidden=!signed;$('logout').hidden=!signed;
  document.body.classList.toggle('signed-in',signed);
  if(!signed){
-  clearAgent();
+  clearAgent();clearCore();
   $('guest').hidden=false;
   $('pre-auth-panel').hidden=false;$('auth-card').hidden=true;
   $('activity-list').replaceChildren();$('saved-results').replaceChildren();
@@ -565,12 +635,12 @@ function render(){
  const matchingResult=activeOrigin&&!choosing?ownChecks.find(c=>c.origin===activeOrigin)?.result:null;
  displayResult(matchingResult||null);renderAttemptNotice();
  showPage(page);
- refreshAgent();
+ refreshAgent();refreshCore();
 }
 async function refresh(){
  try{
   const next=await request('state');
-  if(!next.authenticated||state.username!==next.username||state.csrf!==next.csrf){clearAgent();lastResult=null;selectingOtherSite=false;failedAttempt=null;}
+  if(!next.authenticated||state.username!==next.username||state.csrf!==next.csrf){clearAgent();clearCore();lastResult=null;selectingOtherSite=false;failedAttempt=null;}
   state=next;render();
  }
  catch(e){showToast(tx('cannotConnect'))}

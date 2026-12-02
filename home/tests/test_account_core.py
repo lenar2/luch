@@ -1,0 +1,154 @@
+"""R93 loopback integration: actual Home HTTP + SQLite + OAuth/MCP fixture.
+No external credentials, real provider, or production claim.
+"""
+import base64, hashlib, importlib.util, json, pathlib, tempfile, threading, time
+import urllib.parse as u
+import urllib.request as q
+import urllib.error
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+spec=importlib.util.spec_from_file_location("home",pathlib.Path(__file__).resolve().parents[1]/"app/server.py")
+m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+core=m.account_core
+core.CLIENT_ID="11111111-2222-4333-8444-555555555555"
+codes={};tokens={};calls=[];provider_events=[]
+available={"a":True,"b":True}
+entered=threading.Event();release=threading.Event();block=[False]
+class Fixture(BaseHTTPRequestHandler):
+ def log_message(self,*a):pass
+ def reply(self,status,data,headers={}):
+  raw=json.dumps(data).encode()
+  self.send_response(status);self.send_header("Content-Type","application/json")
+  self.send_header("Content-Length",str(len(raw)))
+  for k,v in headers.items():self.send_header(k,v)
+  self.end_headers();self.wfile.write(raw)
+ def do_GET(self):
+  token=self.headers.get("Authorization","").removeprefix("Bearer ")
+  if self.path!="/oauth/userinfo" or token not in tokens:return self.reply(401,{})
+  self.reply(200,{"sub":tokens[token]})
+ def do_POST(self):
+  raw=self.rfile.read(int(self.headers.get("Content-Length",0)))
+  if self.path=="/oauth/token":
+   f=u.parse_qs(raw.decode());code=f.get("code",[""])[0];entry=codes.pop(code,None)
+   if not entry:return self.reply(400,{})
+   sub,challenge,aud=entry
+   ver=f.get("code_verifier",[""])[0]
+   if core._b64(hashlib.sha256(ver.encode()).digest())!=challenge or f.get("client_id")!=[core.CLIENT_ID] or f.get("redirect_uri")!=[core.REDIRECT]:return self.reply(400,{})
+   claim={"iss":core.ISSUER,"aud":aud,"client_id":core.CLIENT_ID,"sub":sub,"exp":int(time.time())+600}
+   token="fixture."+core._b64(json.dumps(claim).encode())+".fixture"
+   tokens[token]=sub;provider_events.append(("exchange",sub))
+   return self.reply(200,{"access_token":token,"expires_in":600})
+  token=self.headers.get("Authorization","").removeprefix("Bearer ")
+  if self.path!="/mcp" or token not in tokens:return self.reply(401,{})
+  sub=tokens[token];d=json.loads(raw);method=d["method"];provider_events.append((method,sub))
+  if method=="initialize":result={"protocolVersion":"2025-03-26"}
+  elif self.headers.get("Mcp-Session-Id")!="fixture-"+sub:return self.reply(400,{})
+  elif method=="notifications/initialized":return self.reply(202,{})
+  elif method=="tools/list":
+   cursor=d.get("params",{}).get("cursor")
+   result={"tools":[{"name":"device_list","_meta":{"luch/availability":"AVAILABLE" if available[sub] else "UNAVAILABLE","luch/enabled":available[sub]}}],"nextCursor":"page2"} if not cursor else {"tools":[{"name":"fixture_future_tool","_meta":{"luch/availability":"UNAVAILABLE","luch/enabled":False}}]}
+  elif method=="tools/call":
+   assert d["params"]=={"name":"device_list","arguments":{}}
+   calls.append(sub)
+   if block[0]:entered.set();release.wait(8)
+   result={"structuredContent":{"ok":True,"devices":[{"deviceName":sub+"-device","online":True,"executorKind":"mac","secret":"never-return"}]}}
+  else:return self.reply(400,{})
+  self.reply(200,{"jsonrpc":"2.0","id":d["id"],"result":result},{"Mcp-Session-Id":"fixture-"+sub})
+fixture=ThreadingHTTPServer(("127.0.0.1",0),Fixture)
+threading.Thread(target=fixture.serve_forever,daemon=True).start()
+core.ISSUER="http://127.0.0.1:"+str(fixture.server_address[1])
+core.mcp.ENDPOINTS["public"]=core.ISSUER+"/mcp"
+class NoRedirect(q.HTTPRedirectHandler):
+ def redirect_request(self,*a,**kw):return None
+opener=q.build_opener(NoRedirect())
+checks=[]
+def check(name,condition):
+ assert condition,name
+ checks.append(name)
+with tempfile.TemporaryDirectory() as d:
+ m.DB=pathlib.Path(d)/"home.sqlite";m.initialize()
+ server=m.BoundedServer(("127.0.0.1",0),m.Handler)
+ threading.Thread(target=server.serve_forever,daemon=True).start()
+ root="http://127.0.0.1:"+str(server.server_address[1])
+ def req(path,data=None,session=None,csrf=None,method=None,origin=None):
+  h={"Origin":origin or m.PUBLIC_ORIGIN,"Sec-Fetch-Site":"same-origin","Content-Type":"application/json"}
+  if session:h["Cookie"]=session
+  if csrf:h["X-LUCH-CSRF"]=csrf
+  r=q.Request(root+path,data=None if data is None else json.dumps(data).encode(),headers=h,method=method)
+  try:
+   with opener.open(r,timeout=12) as res:
+    raw=res.read();return res.status,json.loads(raw) if raw else {},dict(res.headers)
+  except urllib.error.HTTPError as e:
+   raw=e.read();return e.code,json.loads(raw) if raw else {},dict(e.headers)
+ def user(name):
+  d={"username":name,"password":"Fixture-Only-Password-123","accepted_terms":True}
+  assert req("/api/register",d)[0]==200
+  d.pop("accepted_terms");status,body,headers=req("/api/login",d)
+  assert status==200
+  sid=headers["Set-Cookie"].split(";")[0]
+  return sid,req("/api/state",session=sid)[1]["csrf"]
+ def begin(sid,csrf,sub,code,aud=None):
+  status,p,_=req("/api/core/link",{},sid,csrf);assert status==200
+  query=u.parse_qs(u.urlsplit(p["authorization_url"]).query)
+  assert query["code_challenge_method"]==["S256"] and query["client_id"]==[core.CLIENT_ID]
+  codes[code]=(sub,query["code_challenge"][0],aud or core.mcp.ENDPOINTS["public"])
+  return "/api/core/callback?"+u.urlencode({"state":query["state"][0],"code":code})
+ def view(sid):return req("/api/core",session=sid)[1]
+ def task(sid,csrf,rid):return req("/api/core/devices",{"id":rid,"consent":True},sid,csrf)
+ def wait(sid,rid):
+  for _ in range(100):
+   rows=[j for j in view(sid)["jobs"] if j["id"]==rid]
+   if rows and rows[0]["state"]!="pending":return rows[0]
+   time.sleep(.04)
+  raise AssertionError("pending timeout")
+ a,ac=user("fixturea");b,bc=user("fixtureb")
+ check("anonymous_status",req("/api/core")[0]==401)
+ check("csrf",req("/api/core/link",{},a)[0]==403)
+ check("origin",req("/api/core/link",{},a,ac,origin="https://invalid.example")[0]==403)
+ check("not_linked",task(a,ac,"1"*32)[0]==403)
+ prev=core.CLIENT_ID;core.CLIENT_ID=""
+ check("unavailable_client",req("/api/core/link",{},a,ac)[0]==503)
+ core.CLIENT_ID=core.TELEGRAM_CLIENT
+ check("telegram_client_rejected",req("/api/core/link",{},a,ac)[0]==503)
+ core.CLIENT_ID=prev
+ cb=begin(a,ac,"a","code-a")
+ check("callback_head_no_exchange",req(cb,session=a,method="HEAD")[0]==405 and not provider_events)
+ check("wrong_session_callback",req(cb,session=b)[2]["Location"].find("not-connected")>=0 and not provider_events)
+ check("oauth_callback",req(cb,session=a)[2]["Location"].find("core=linked")>=0)
+ check("callback_replay",req(cb,session=a)[2]["Location"].find("not-connected")>=0)
+ v=view(a)
+ check("full_observed_catalog",v["session_ready"] and [t["available"] for t in v["catalog"]["tools"]]==[True,False])
+ check("no_token_in_view","fixture." not in json.dumps(v))
+ check("consent_required",req("/api/core/devices",{"id":"1"*32,"consent":False},a,ac)[0]==400)
+ check("accepted_task",task(a,ac,"1"*32)[0]==202)
+ j=wait(a,"1"*32)
+ check("read_result",j["state"]=="done" and j["result"]["devices"]==[{"name":"a-device","kind":"mac","online":True}])
+ check("idempotent",task(a,ac,"1"*32)[0]==200 and calls==["a"])
+ check("no_cross_account_history",view(b)["jobs"]==[] and not view(b)["linked"])
+ cb=begin(b,bc,"a","code-same")
+ check("duplicate_subject_denied","not-connected" in req(cb,session=b)[2]["Location"])
+ cb=begin(b,bc,"b","code-bad-aud","https://wrong.example")
+ check("audience_denied","not-connected" in req(cb,session=b)[2]["Location"])
+ cb=begin(b,bc,"b","code-b")
+ check("second_account_link","core=linked" in req(cb,session=b)[2]["Location"])
+ check("second_account_task",task(b,bc,"1"*32)[0]==202 and wait(b,"1"*32)["result"]["devices"][0]["name"]=="b-device")
+ available["a"]=False
+ check("fresh_discovery_task",task(a,ac,"2"*32)[0]==202)
+ check("disabled_at_provider",wait(a,"2"*32)["state"]=="failed" and calls==["a","b"])
+ # Fresh discovery must recover without a new login when availability returns.
+ available["a"]=True
+ check("recovered_without_relink",task(a,ac,"5"*32)[0]==202 and wait(a,"5"*32)["state"]=="done")
+ block[0]=True
+ check("inflight_accepted",task(a,ac,"3"*32)[0]==202 and entered.wait(5))
+ check("disconnect",req("/api/core/revoke",{},a,ac)[0]==200)
+ release.set();block[0]=False;time.sleep(.25)
+ check("revoked_no_history",not view(a)["session_ready"] and view(a)["jobs"]==[])
+ check("revoked_no_task",task(a,ac,"4"*32)[0]==403)
+ check("other_account_intact",view(b)["session_ready"] and view(b)["jobs"][0]["result"]["devices"][0]["name"]=="b-device")
+ with m.connect_db() as c:
+  rows=c.execute("SELECT state,result FROM home_core_jobs WHERE id=?",("3"*32,)).fetchall()
+  check("late_result_not_persisted",len(rows)==1 and rows[0]["state"]=="revoked" and rows[0]["result"] is None)
+ check("logout",req("/api/logout",{},b,bc)[0]==200 and req("/api/core",session=b)[0]==401)
+ check("no_bearer_persisted",all(b"fixture." not in p.read_bytes() for p in pathlib.Path(d).glob("home.sqlite*")))
+ server.shutdown()
+fixture.shutdown()
+print(json.dumps({"pass":len(checks),"checks":checks,"device_calls":calls,"provider_fixture":True},ensure_ascii=False))

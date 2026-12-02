@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#143c43"><title>LUCH Agent</title><link rel="stylesheet" href="panel-chat.css"></head>
+<body>
+<header class="top">
+ <div class="brand"><img src="assets/icon-48.png" alt="" width="34" height="34"><div><strong>LUCH Agent</strong><small id="beta">Free beta</small></div></div>
+ <div class="tools"><button id="settings-toggle" title="Browser settings" aria-label="Browser settings">⚙</button><select id="lang" aria-label="Language"><option value="en">EN</option><option value="ru">RU</option></select></div>
+</header>
+<section class="account">
+ <span id="account-status">Sign in to LUCH</span><button id="sign-in" class="subtle">Sign in</button><button id="sign-out" class="subtle" hidden>Sign out</button>
+ <small id="balance"></small>
+</section>
+<section id="browser-settings" hidden><div class="settings-head"><strong id="settings-title">Browser connection</strong><button id="close-settings" aria-label="Close settings">×</button></div><iframe title="LUCH Browser settings" src="popup.html"></iframe></section>
+<main id="messages" role="log" aria-live="polite">
+ <div id="welcome" class="welcome"><img src="assets/icon-128.png" width="52" height="52" alt=""><h1 id="welcome-title">What can I do for you?</h1><p id="welcome-text">Ask a question, explore the web, or delegate a task in your connected browser.</p><div class="suggestions"><button data-prompt="weather" id="suggest-weather">Weather</button><button data-prompt="research" id="suggest-research">Research</button><button data-prompt="browser" id="suggest-browser">Browser task</button></div></div>
+</main>
+<footer class="composer-wrap"><div id="notice" role="status" aria-live="polite"></div><form id="composer"><div id="attachment-chip" hidden><span id="attachment-name"></span><button id="remove-attachment" type="button" aria-label="Remove file">×</button></div>
+ <textarea id="message" placeholder="Ask or delegate a task…" rows="2" aria-label="Your message"></textarea>
+ <div class="actions"><button id="attach" type="button" title="Attach file" aria-label="Attach file">＋</button><input id="file" type="file" hidden><button id="record" type="button" title="Record voice message" aria-label="Record voice message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3M9 22h6"/></svg></button><span class="spacer"></span><button id="send" class="send" type="submit" title="Send" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div>
+ </form><small id="footer-note">Free beta · Check important results.</small></footer>
+<script src="panel-chat.js"></script>
+</body></html>

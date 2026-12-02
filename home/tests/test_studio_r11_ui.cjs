@@ -66,11 +66,20 @@ const registers=()=>calls.filter(x=>x.route==='studio/register');
  n.new.handlers.click();lostPost=true;await form(n,'Account A pending');account='b';n=setup();await tick();check('different account cannot restore A intent',n.name.value===''&&!n.save.disabled&&n.apps.children.length===0);
  account='a';n=setup();await tick();check('A pending preserved separately',n.name.value==='Account A pending'&&n.save.disabled);await n.recover.handlers.click();
  check('recovered pending cleared',storage.size===0);
- apps[0].sandbox_receipt={check_count:39,configuration_current:true};n=setup();await tick();n.apps.children[0].handlers.click();
+ apps[0].sandbox_receipt={check_count:39,configuration_current:true};n=setup();await tick();await n.apps.children[0].handlers.click();
  check('verified historical sandbox result visible',!n['sandbox-evidence'].hidden&&n['sandbox-evidence'].textContent.includes('39 checks passed')&&n['sandbox-evidence'].textContent.includes('not a live connection'));
  n.language.handlers.click();check('sandbox result localized',n['sandbox-evidence'].textContent.includes('Тестовые ресурсы'));
- apps[0].sandbox_receipt.configuration_current=false;n=setup();await tick();n.apps.children[0].handlers.click();check('stale result not displayed as passed',n['sandbox-evidence'].textContent.startsWith('Configuration changed'));
- n.new.handlers.click();check('no previous app result on new draft',n['sandbox-evidence'].hidden&&n['sandbox-evidence'].textContent==='');
+ apps[0].sandbox_receipt.configuration_current=false;n=setup();await tick();await n.apps.children[0].handlers.click();check('stale result not displayed as passed',n['sandbox-evidence'].textContent.startsWith('Configuration changed'));
+ n.language.handlers.click(); // return to RU
+ n.name.value='Unsaved input';
+ apps[0].sandbox_receipt={check_count:40,configuration_current:true};
+ let reads=calls.length;await n['refresh-result'].handlers.click();
+ check('new stored result fetched without a write',calls.length===reads+1&&calls.at(-1).method==='GET'&&n['sandbox-evidence'].textContent.includes('40'));
+ check('result refresh preserves unsaved input',n.name.value==='Unsaved input');
+ lostGet=true;await n['refresh-result'].handlers.click();check('refresh failure is visible and retains saved result',n.status.textContent.includes('Не удалось обновить')&&n['sandbox-evidence'].textContent.includes('40'));
+ apps[0].name='Changed in another session';apps[0].sandbox_receipt.configuration_current=false;
+ await n.apps.children[0].handlers.click();check('reopening reads latest saved metadata and stale evidence',n.name.value==='Changed in another session'&&n['sandbox-evidence'].textContent.includes('Конфигурация изменилась'));
+ n.new.handlers.click();check('no previous app result on new draft',n['sandbox-evidence'].hidden&&n['sandbox-evidence'].textContent===''&&n['refresh-result'].disabled);
 
  console.log(JSON.stringify({passed:checks.length,checks,mode:'actual JS in Node; DOM/fetch fixtures, not browser'},null,2));
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -2,6 +2,7 @@
 const $=id=>document.getElementById(id);
 const ru={home:"Личный кабинет",title:"Создайте своё приложение.",intro:"Настройте приложение в существующем аккаунте LUCH. Посмотрите приватную карточку до подключения Core.",sign:"Войдите в личный кабинет, чтобы продолжить.",signin:"Открыть кабинет",apps:"Ваши приватные приложения",empty:"Приложений пока нет. Создайте первое ниже.",new:"Новое приложение",register:"Настройка приложения",name:"Название",redirect:"Точный HTTPS OAuth callback",description:"Описание",scope:"Запрашиваемый доступ (не разрешение)",scopeNote:"Владелец отдельно разрешает ресурс через существующий OAuth/Core. Сохранение формы не даёт доступ.",save:"Сохранить приватный черновик",preview:"Приватная карточка",pending:"OAuth-регистрация, SDK-тест и запуск пока не подключены. Токен, доступ и публичная карточка не созданы."};
 ru.recover="Проверить сохранённый черновик";
+ru.refreshResult="Обновить результат проверки";
 Object.assign(ru,{pending:"Регистрация OAuth-клиента и запуск Core пока не подключены. Доступ и публичная карточка не созданы.",quickstart:"SDK: быстрый старт в тестовой среде",quickNote:"Скачайте сохранённую конфигурацию и Python-скрипт. Используйте закреплённую версию существующего SDK. Для проверки нужны зарегистрированный тестовый клиент и разрешение владельца ресурса.",configDownload:"Скачать сохранённую конфигурацию",checkerDownload:"Скачать Python-скрипт",sdkSource:"Исходник закреплённого SDK (нужен доступ к репозиторию)",quickHelp:"По умолчанию тест запрашивает доступные инструменты. Явная проверка чтения использует только уже разрешённый тестовый файл. Экспорт не регистрирует OAuth-клиент и не выдаёт доступ."});
 const en=Object.fromEntries([...document.querySelectorAll("[data-t]")].map(e=>[e.dataset.t,e.textContent]));
 let lang=new URLSearchParams(location.search).get("lang")==="ru"?"ru":"en",csrf="",selected=null,busy=false,pending=null,storageKey="",readbackId=null,previewReceipt=null;
@@ -10,12 +11,12 @@ function localize(){document.documentElement.lang=lang;$("language").textContent
 function status(a,b){$("status").textContent=lang==="ru"?b:a;}
 async function api(path,body){let opts={credentials:"same-origin",cache:"no-store"};if(body!==undefined)opts={...opts,method:"POST",headers:{"Content-Type":"application/json","X-LUCH-CSRF":csrf},body:JSON.stringify(body)};const r=await fetch("/home/api/"+path,opts);const x=await r.json();if(!r.ok||!x.ok){const e=new Error(x.error||"request_failed");e.httpStatus=r.status;throw e;}return x;}
 function select(a){previewReceipt=a?.sandbox_receipt||null;renderSandbox();selected=a?.id||null;$("name").value=a?.name||"";$("redirect").value=a?.redirect_uri||"";$("description").value=a?.description||"";$("preview").hidden=!a;if(a){$("preview-name").textContent=a.name;$("preview-description").textContent=a.description;$("preview-scope").textContent=a.requested_scope;$("sdk-config").href="/home/api/studio/sdk-config/"+encodeURIComponent(a.id);}}
-async function refresh(id){const x=await api("studio");$("apps").replaceChildren();$("empty").hidden=x.apps.length!==0;for(const a of x.apps){const b=document.createElement("button");b.type="button";b.textContent=a.name;b.addEventListener("click",()=>{if(!pending&&!busy&&!readbackId)select(a);});$("apps").append(b);}const found=x.apps.find(a=>a.id===id);if(id&&!found)throw new Error("saved_draft_readback_missing");select(found);}
+async function refresh(id){const x=await api("studio");$("apps").replaceChildren();$("empty").hidden=x.apps.length!==0;for(const a of x.apps){const b=document.createElement("button");b.type="button";b.textContent=a.name;b.addEventListener("click",async()=>{if(pending||busy||readbackId)return;busy=true;lock();try{await refresh(a.id);}catch(e){status("Could not reopen the saved draft. Try again.","Не удалось открыть сохранённый черновик. Попробуйте снова.");}finally{busy=false;lock();}});$("apps").append(b);}const found=x.apps.find(a=>a.id===id);if(id&&!found)throw new Error("saved_draft_readback_missing");select(found);}
 $("language").addEventListener("click",()=>{lang=lang==="ru"?"en":"ru";localize();});
-$("new").addEventListener("click",()=>{if(pending||busy||readbackId)return;select(null);$("name").focus();});
+$("new").addEventListener("click",()=>{if(pending||busy||readbackId)return;select(null);lock();$("name").focus();});
 function key(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");}
 function body(){return {name:$("name").value,redirect_uri:$("redirect").value,description:$("description").value,requested_scope:$("scope").value};}
-function lock(){const hold=!!pending||!!readbackId;for(const id of ["name","redirect","description","scope","new"])$(id).disabled=hold||busy;$("save").disabled=busy||hold;$("recover").hidden=!hold;$("recover").disabled=busy;}
+function lock(){const hold=!!pending||!!readbackId;for(const id of ["name","redirect","description","scope","new"])$(id).disabled=hold||busy;$("save").disabled=busy||hold;$("recover").hidden=!hold;$("recover").disabled=busy;$("refresh-result").disabled=busy||hold||!selected;}
 function showPending(){if(pending){$("name").value=pending.name;$("redirect").value=pending.redirect_uri;$("description").value=pending.description;}}
 function remember(value){sessionStorage.setItem(storageKey,JSON.stringify(value));pending=value;}
 function forget(){sessionStorage.removeItem(storageKey);pending=null;}
@@ -36,6 +37,18 @@ async function recover(){
         await finish(r.id);
     }catch(e){if(e.httpStatus===400){forget();status("Check the exact HTTPS callback and required fields.","Проверьте HTTPS callback и обязательные поля.");}else unknown();}
 }
+$("refresh-result").addEventListener("click",async()=>{
+    if(!selected||busy||pending||readbackId)return;
+    const id=selected;busy=true;lock();
+    try{
+        const x=await api("studio"),app=x.apps.find(a=>a.id===id);
+        if(!app){select(null);status("This saved draft is no longer available.","Этот сохранённый черновик больше недоступен.");return;}
+        previewReceipt=app.sandbox_receipt||null;renderSandbox();
+        $("preview-name").textContent=app.name;$("preview-description").textContent=app.description;$("preview-scope").textContent=app.requested_scope;
+        status(previewReceipt?"Saved test result refreshed.":"No saved test result yet.",previewReceipt?"Сохранённый результат обновлён.":"Сохранённого результата пока нет.");
+    }catch(e){status("Could not refresh. The previous saved result is still shown.","Не удалось обновить. Показан предыдущий сохранённый результат.");}
+    finally{busy=false;lock();}
+});
 $("recover").addEventListener("click",async()=>{if(busy)return;busy=true;lock();try{await recover();}finally{busy=false;lock();}});
 $("form").addEventListener("submit",async e=>{
     e.preventDefault();if(busy||pending||readbackId)return;

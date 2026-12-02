@@ -32,7 +32,7 @@ def main():
                 assert st==200
                 return c.split(";")[0],x["csrf"]
             a,ac=signup("studioa");b,bc=signup("studiob")
-            data={"name":"Example reader","redirect_uri":"https://example.com/callback","requested_scope":"files_read","description":"Private test"}
+            data={"name":"Example reader","redirect_uri":"https://example.com/callback","requested_scope":"files_read","description":"Private test","intent_key":"a"*32}
             ck("anonymous list denied",req("/api/studio")[0]==401)
             ck("anonymous write denied",req("/api/studio/register",data)[0]==401)
             ck("csrf required",req("/api/studio/register",data,a)[0]==403)
@@ -45,17 +45,32 @@ def main():
             ck("private persisted",st==200 and app["name"]==data["name"] and app["visibility"]=="private")
             ck("no execution or grant claimed",app["oauth_status"]=="not_registered" and app["execution_status"]=="not_connected" and not x["runtime_connected"] and "token" not in app)
             ck("B cannot list A",req("/api/studio",cookie=b)[1]["apps"]==[])
-            ck("B cannot change A",req("/api/studio/configure",{**data,"id":i,"name":"Other"},b,bc)[0]==404)
-            ck("A configuration persists",req("/api/studio/configure",{**data,"id":i,"name":"Updated"},a,ac)[0]==200 and req("/api/studio",cookie=a)[1]["apps"][0]["name"]=="Updated")
+            st,replay,_=req("/api/studio/register",data,a,ac)
+            ck("same intent returns same ID",st==200 and replay["id"]==i and replay["replayed"])
+            ck("changed payload same intent conflict",req("/api/studio/register",{**data,"name":"Changed"},a,ac)[0]==409)
+            ck("single row after repeat",len(req("/api/studio",cookie=a)[1]["apps"])==1)
+            ck("intent lookup scoped",req("/api/studio",cookie=a)[1]["apps"][0]["intent_key"]==data["intent_key"])
+            st,other,_=req("/api/studio/register",data,b,bc)
+            ck("same key different owner independent",st==201 and other["id"]!=i)
+            st,distinct,_=req("/api/studio/register",{**data,"intent_key":"b"*32},a,ac)
+            ck("intentional identical second app",st==201 and distinct["id"]!=i)
+            ck("malformed key rejected",req("/api/studio/register",{**data,"intent_key":"bad"},a,ac)[0]==400)
+            import concurrent.futures
+            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                results=list(pool.map(lambda _:req("/api/studio/register",{**data,"intent_key":"c"*32},a,ac),range(4)))
+            ck("concurrent same intent exactly one insert",sorted(r[0] for r in results)==[200,200,200,201] and len({r[1]["id"] for r in results})==1)
+            ck("B cannot change A",req("/api/studio/configure",{**{k:v for k,v in data.items() if k!="intent_key"},"id":i,"name":"Other"},b,bc)[0]==404)
+            ck("A configuration persists",req("/api/studio/configure",{**{k:v for k,v in data.items() if k!="intent_key"},"id":i,"name":"Updated"},a,ac)[0]==200 and next(v for v in req("/api/studio",cookie=a)[1]["apps"] if v["id"]==i)["name"]=="Updated")
             ck("logout clears session",req("/api/logout",{},a,ac)[0]==200 and req("/api/studio",cookie=a)[0]==401)
             st,x,c=req("/api/login",{"username":"studioa","password":"isolated-studio-test-password"});assert st==200
             a,ac=c.split(";")[0],x["csrf"]
-            ck("metadata survives login",req("/api/studio",cookie=a)[1]["apps"][0]["id"]==i)
+            ck("metadata survives login",any(v["id"]==i for v in req("/api/studio",cookie=a)[1]["apps"]))
             for path,marker in [("/studio",b"Private listing preview"),("/studio.css",b":root"),("/studio.js",b"studio/configure")]:
                 st,x,_=req(path);ck("served "+path,st==200 and marker in x)
+            ck("delete B",req("/api/delete-account",{"username":"studiob"},b,bc)[0]==200)
             ck("delete owner cascades",req("/api/delete-account",{"username":"studioa"},a,ac)[0]==200)
             import sqlite3
-            with sqlite3.connect(d+"/db.sqlite") as db:ck("no orphaned app",db.execute("select count(*) from studio_apps").fetchone()[0]==0)
+            with sqlite3.connect(d+"/db.sqlite") as db:ck("no orphaned app",db.execute("select count(*) from studio_apps").fetchone()[0]==0);ck("no orphaned intent",db.execute("select count(*) from studio_registration_intents").fetchone()[0]==0)
             print(json.dumps({"passed":len(checks),"checks":checks,"mode":"actual HTTP and SQLite, isolated, not browser or Core"},indent=2))
         finally:p.terminate();p.wait(timeout=10)
 if __name__=="__main__":main()

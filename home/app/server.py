@@ -12,6 +12,7 @@ from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import importlib.util
+import developer_studio as studio
 _agent_spec=importlib.util.spec_from_file_location('owner_agent',pathlib.Path(__file__).with_name('owner_agent.py'))
 agent=importlib.util.module_from_spec(_agent_spec)
 _agent_spec.loader.exec_module(agent)
@@ -75,6 +76,7 @@ def initialize():
         CREATE INDEX IF NOT EXISTS activity_by_user ON activity(user_id, at DESC);
         """)
         agent.initialize(c)
+        studio.initialize(c)
         cols={row["name"] for row in c.execute("PRAGMA table_info(users)").fetchall()}
         if "recovery_digest" not in cols:
             c.execute("ALTER TABLE users ADD COLUMN recovery_digest TEXT")
@@ -396,6 +398,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(200,{"ok":True,"service":"luch-home-r7","ai_connected":False})
             except Exception:
                 return self.problem(503,"Service unavailable.")
+        if path in ("/studio","/studio/","/studio.html","/studio.css","/studio.js"):
+            name="studio.html" if path in ("/studio","/studio/") else path[1:]
+            f=WWW/name
+            if not f.is_file() or f.is_symlink():return self.problem(404,"Not found.")
+            mime={"html":"text/html; charset=utf-8","css":"text/css; charset=utf-8","js":"application/javascript; charset=utf-8"}
+            return self.send_payload(200,mime[name.split(".")[-1]],f.read_bytes())
         if path in ("/","/index.html","/app.css","/app.js","/mark.svg","/brand-wordmark.svg"):
             name="index.html" if path in ("/","/index.html") else path[1:]
             f=WWW/name
@@ -405,6 +413,11 @@ class Handler(BaseHTTPRequestHandler):
                   "js":"application/javascript; charset=utf-8","svg":"image/svg+xml"}
             data=f.read_bytes()
             return self.send_payload(200,mime[name.split(".")[-1]],data)
+        if path == "/api/studio":
+            with connect_db() as c:
+                s=self.session(c)
+                if not s:return self.problem(401,"Sign in to continue.")
+                return self.json(200,studio.view(c,s["uid"]))
         if path == "/api/agent":
             with connect_db() as c:
                 s=self.session(c)
@@ -429,7 +442,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path=urllib.parse.urlsplit(self.path).path
-        if path not in ("/api/register","/api/login","/api/logout","/api/delete-account","/api/consent","/api/revoke","/api/check","/api/recovery/reset","/api/recovery/rotate","/api/agent/grant","/api/agent/revoke","/api/agent/send","/api/agent/core-status"):
+        if path not in ("/api/register","/api/login","/api/logout","/api/delete-account","/api/consent","/api/revoke","/api/check","/api/recovery/reset","/api/recovery/rotate","/api/agent/grant","/api/agent/revoke","/api/agent/send","/api/agent/core-status",*studio.ROUTES):
             return self.problem(404,"Not found.")
         if not self.check_origin():
             return self.problem(403,"Request origin not authorized.")
@@ -450,6 +463,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.problem(401,"Sign in to continue.")
             if not hmac.compare_digest(self.headers.get("X-LUCH-CSRF",""),s["csrf"]):
                 return self.problem(403,"Session validation failed. Refresh and try again.")
+            if path in studio.ROUTES:
+                status,payload=studio.post(c,s["uid"],path,data)
+                return self.json(status,payload)
             if path.startswith("/api/agent/"):
                 status,payload=agent.post(c,s["uid"],path,data,connect_db,limited)
                 return self.json(status,payload)

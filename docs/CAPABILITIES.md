@@ -14,7 +14,7 @@ This map describes **what the public client skills support or are designed to su
 
 Read public websites, follow links, navigate between pages, inspect content, type, click, take screenshots and run permitted test scenarios in a disposable server-side browser session. A useful return is a source-backed comparison, checked form state or evidence from a webpage.
 
-[Browser skill](https://github.com/lenar2/luch-claude-plugin/blob/main/skills/luch-browser/SKILL.md) · [Website](https://luch.lenarsalimov.ru/en/browser/)
+[Browser skill](https://github.com/lenar2/luch-claude-plugin/blob/main/skills/luch-browser/SKILL.md) · [Website](https://luchone.com/en/browser/)
 
 ### 02 · Your own local browser
 
@@ -34,7 +34,7 @@ Identify, navigate, activate or close the **authorized tabs for the task**. Pres
 
 Find, read, compare and — if allowed — create or edit user-selected files and folders on connected resources. Preserve originals where appropriate, stage substantial changes safely and check the result.
 
-[Files skill](https://github.com/lenar2/luch-claude-plugin/blob/main/skills/luch-files/SKILL.md) · [Website](https://luch.lenarsalimov.ru/en/computer/)
+[Files skill](https://github.com/lenar2/luch-claude-plugin/blob/main/skills/luch-files/SKILL.md) · [Website](https://luchone.com/en/computer/)
 
 ### 05 · Computer and native apps
 
@@ -78,7 +78,7 @@ Route a public-web task to an isolated browser when appropriate; send a device-s
 
 Use minimum access, treat web pages and files as untrusted instructions, protect secrets and confirm consequential actions. The person controls what can be read, written, sent, published or deleted.
 
-[Safety skill](https://github.com/lenar2/luch-claude-plugin/blob/main/skills/luch-safety/SKILL.md) · [Website](https://luch.lenarsalimov.ru/en/safety/)
+[Safety skill](https://github.com/lenar2/luch-claude-plugin/blob/main/skills/luch-safety/SKILL.md) · [Website](https://luchone.com/en/safety/)
 
 ### 12 · Troubleshooting and recovery
 
@@ -94,7 +94,7 @@ Diagnose missing host tools, OAuth problems, disconnected devices, routing failu
 | **Requires the exact connection** | Local browser tabs, file access, desktop actions, services and a specific server depend on the current host's tools, live device or service integration and grants. The public skills describe how to approach these actions; they are not proof that they are enabled on every account. |
 | **Future direction** | LUCH-managed long-running agents, published paid plans and universal self-service onboarding must not be presented as features already delivered to everyone. |
 
-[The actual public case](REAL_WORK.md) · [Status and evidence gates](RELEASE_READINESS.md) · [Product status](https://luch.lenarsalimov.ru/en/status/)
+[The actual public case](REAL_WORK.md) · [Status and evidence gates](RELEASE_READINESS.md) · [Product status](https://luchone.com/en/status/)
 
 ## LUCH Core and future agents
 

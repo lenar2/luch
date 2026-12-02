@@ -40,4 +40,4 @@ Approved web and server tools do not require a separate LUCH desktop app. Person
 
 Begin without changing anything: *“Compare these two public pages and show the sources behind your answer.”*
 
-[Choose your AI](START_HERE.md) · [Capabilities](CAPABILITIES.md) · [Privacy](https://luch.lenarsalimov.ru/privacy/) · [Support](https://luch.lenarsalimov.ru/support/)
+[Choose your AI](START_HERE.md) · [Capabilities](CAPABILITIES.md) · [Privacy](https://luchone.com/privacy/) · [Support](https://luchone.com/support/)

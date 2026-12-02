@@ -1,8 +1,8 @@
 <p align="center"><img src="website/assets/luch-brand-r22.svg" width="300" alt="LUCH — original luminous four-letter logo"></p>
-<p align="center"><strong>Официальный домен LUCH: luchone.com</strong><br>Домен зарегистрирован; подключение нового адреса продолжается. Действующий сайт доступен по ссылке ниже.</p>
+<p align="center"><a href="https://luchone.com/"><strong>Официальный сайт LUCH: luchone.com</strong></a></p>
 <p align="center"><strong>Ваши инструменты. Ваш выбор. Ваш ИИ.</strong></p>
 <p align="center">Вы описываете задачу в привычном ИИ-чате.<br>LUCH даёт доступ к разрешённым сайтам, файлам, устройствам и серверам — и помогает проверить, что действительно сделано.</p>
-<p align="center"><a href="#как-luch-работает">Увидеть реальную работу</a> · <a href="#как-начать">Как начать</a> · <a href="https://luch.lenarsalimov.ru/ru/">Открыть сайт</a> · <a href="README.en.md">English</a></p>
+<p align="center"><a href="#как-luch-работает">Увидеть реальную работу</a> · <a href="#как-начать">Как начать</a> · <a href="https://luchone.com/ru/">Открыть сайт</a> · <a href="README.en.md">English</a></p>
 
 ## Как LUCH работает
 
@@ -24,7 +24,7 @@
 
 **Одна платформа, а не отдельный продукт на каждую функцию.** LUCH Core развивается как бесплатная основа для собственных разрешённых ресурсов с разумными лимитами. Developer Platform — направление для сторонних ИИ-продуктов, которым владелец сможет делегировать ограниченный доступ; общедоступный самостоятельный вход разработчиков пока не заявлен.
 
-[Все 12 навыков](docs/CAPABILITIES.ru.md) · [Безопасность и разрешения](https://luch.lenarsalimov.ru/ru/safety/) · [Другие выполненные задачи](docs/REAL_JOBS.ru.md)
+[Все 12 навыков](docs/CAPABILITIES.ru.md) · [Безопасность и разрешения](https://luchone.com/ru/safety/) · [Другие выполненные задачи](docs/REAL_JOBS.ru.md)
 
 ## Работайте в привычном ИИ
 
@@ -44,13 +44,13 @@
 
 **Подключения ещё нет?** [Выберите свой ИИ и проверьте доступ](docs/START_HERE.ru.md). Для ChatGPT, Claude, Grok, Cursor и Gemini CLI пути отличаются. Публикация исходников не означает, что самостоятельная регистрация нового пользователя уже открыта.
 
-[**Путь подключения**](docs/START_HERE.ru.md) · [Текущий статус](https://luch.lenarsalimov.ru/ru/status/) · [Помощь](https://luch.lenarsalimov.ru/support/)
+[**Путь подключения**](docs/START_HERE.ru.md) · [Текущий статус](https://luchone.com/ru/status/) · [Помощь](https://luchone.com/support/)
 
 <details>
 <summary><strong>Показать настоящий сайт LUCH</strong></summary>
 
-[![Сайт LUCH, проверенная версия для компьютера](docs/media/luch-home-ru-20261108.png)](https://luch.lenarsalimov.ru/ru/)
+[![Сайт LUCH, проверенная версия для компьютера](docs/media/luch-home-ru-20261108.png)](https://luchone.com/ru/)
 
 </details>
 
-<sub>LUCH · [Исходный код](https://github.com/lenar2/luch) · [Конфиденциальность](https://luch.lenarsalimov.ru/privacy/) · [Условия](https://luch.lenarsalimov.ru/terms/) · [English](README.en.md)</sub>
+<sub>LUCH · [Исходный код](https://github.com/lenar2/luch) · [Конфиденциальность](https://luchone.com/privacy/) · [Условия](https://luchone.com/terms/) · [English](README.en.md)</sub>

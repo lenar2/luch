@@ -1,6 +1,6 @@
 # Connect LUCH
 
-[← Home](../README.en.md) · [Русский](START_HERE.ru.md) · [Current availability](https://luch.lenarsalimov.ru/en/status/)
+[← Home](../README.en.md) · [Русский](START_HERE.ru.md) · [Current availability](https://luchone.com/en/status/)
 
 LUCH extends the AI you already use. Setup varies by client. The important distinction is between **a connection shown in real work** and **a self-service path verified for new users**.
 
@@ -25,10 +25,10 @@ LUCH extends the AI you already use. Setup varies by client. The important disti
 
 **Check your account eligibility first.** Independent fresh-user enrollment and complete OAuth have not yet been verified as working for every visitor. There is no claimed universal install button.
 
-- [Status and limitations](https://luch.lenarsalimov.ru/en/status/).
+- [Status and limitations](https://luchone.com/en/status/).
 - [ChatGPT integration](https://github.com/lenar2/luch/blob/main/docs/CHATGPT_CONNECT.md).
 - Separate host paths: [Claude](https://github.com/lenar2/luch-claude-plugin), [Cursor](https://github.com/lenar2/luch-cursor), [Gemini CLI](https://github.com/lenar2/luch-gemini).
-- [Support](https://luch.lenarsalimov.ru/support/) if your access is unclear.
+- [Support](https://luchone.com/support/) if your access is unclear.
 
 Public source code **does not create an account** or **grant access to a personal device**.
 

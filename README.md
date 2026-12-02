@@ -1,8 +1,8 @@
 <p align="center"><img src="website/assets/luch-brand-r22.svg" width="300" alt="LUCH — original luminous four-letter logo"></p>
-<p align="center"><strong>Official LUCH domain: luchone.com</strong><br>Domain registered; deployment in progress. The currently live website is linked below.</p>
+<p align="center"><a href="https://luchone.com/"><strong>Official LUCH website: luchone.com</strong></a></p>
 <p align="center"><strong>Your tools. Your choices. Your AI.</strong></p>
 <p align="center">Describe a task in the AI conversation you already use.<br>LUCH lets your AI reach authorized websites, files, devices and servers — and helps you verify what actually happened.</p>
-<p align="center"><a href="#how-luch-works">See real work</a> · <a href="#getting-started">Get started</a> · <a href="https://luch.lenarsalimov.ru/en/">Explore the site</a> · <a href="README.ru.md">Русский</a></p>
+<p align="center"><a href="#how-luch-works">See real work</a> · <a href="#getting-started">Get started</a> · <a href="https://luchone.com/en/">Explore the site</a> · <a href="README.ru.md">Русский</a></p>
 
 ## How LUCH works
 
@@ -24,7 +24,7 @@ LUCH is being built for work that needs to continue beyond an AI's advice — in
 
 **One platform, not a separate product for every tool.** LUCH Core is intended as a free foundation for supported authorized resources, subject to safety and fair-use limits. The Developer Platform is a future path for third-party AI products to receive scoped access from resource owners; self-service developer onboarding is not claimed as available.
 
-[All 12 capabilities](docs/CAPABILITIES.md) · [Safety and permissions](https://luch.lenarsalimov.ru/en/safety/) · [More real cases](docs/REAL_JOBS.md)
+[All 12 capabilities](docs/CAPABILITIES.md) · [Safety and permissions](https://luchone.com/en/safety/) · [More real cases](docs/REAL_JOBS.md)
 
 ## Use the AI you already know
 
@@ -44,13 +44,13 @@ Review what actually happened before authorizing any write actions.
 
 **Not yet connected?** [Choose your AI and check access](docs/START_HERE.md). Setup differs between ChatGPT, Claude, Grok, Cursor and Gemini CLI. Public source code does not imply open self-service sign-up.
 
-[**Connection guide**](docs/START_HERE.md) · [Current availability](https://luch.lenarsalimov.ru/en/status/) · [Support](https://luch.lenarsalimov.ru/support/)
+[**Connection guide**](docs/START_HERE.md) · [Current availability](https://luchone.com/en/status/) · [Support](https://luchone.com/support/)
 
 <details>
 <summary><strong>See the real LUCH website</strong></summary>
 
-[![The verified desktop LUCH website](docs/media/luch-home-en-20261108.png)](https://luch.lenarsalimov.ru/en/)
+[![The verified desktop LUCH website](docs/media/luch-home-en-20261108.png)](https://luchone.com/en/)
 
 </details>
 
-<sub>LUCH · [Open-source repository](https://github.com/lenar2/luch) · [Privacy](https://luch.lenarsalimov.ru/privacy/) · [Terms](https://luch.lenarsalimov.ru/terms/) · [По-русски](README.ru.md)</sub>
+<sub>LUCH · [Open-source repository](https://github.com/lenar2/luch) · [Privacy](https://luchone.com/privacy/) · [Terms](https://luchone.com/terms/) · [По-русски](README.ru.md)</sub>

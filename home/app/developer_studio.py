@@ -1,5 +1,5 @@
 """Private developer metadata. Requested scopes are not OAuth grants."""
-import re,secrets,time
+import re,secrets,time,hashlib,json
 from urllib.parse import urlsplit
 SCOPE="files_read"
 ROUTES=("/api/studio/register","/api/studio/configure")
@@ -9,10 +9,14 @@ def initialize(c):
       name TEXT NOT NULL, redirect_uri TEXT NOT NULL, requested_scope TEXT NOT NULL,
       description TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)""")
     c.execute("CREATE INDEX IF NOT EXISTS studio_owner ON studio_apps(user_id,created)")
+    c.execute("""CREATE TABLE IF NOT EXISTS studio_registration_intents (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      intent_key TEXT NOT NULL, app_id TEXT NOT NULL UNIQUE REFERENCES studio_apps(id) ON DELETE CASCADE,
+      request_digest TEXT NOT NULL, PRIMARY KEY(user_id,intent_key))""")
 def view(c,uid):
-    rows=c.execute("SELECT id,name,redirect_uri,requested_scope,description,created,updated FROM studio_apps WHERE user_id=? ORDER BY created,id",(uid,)).fetchall()
+    rows=c.execute("SELECT a.id,a.name,a.redirect_uri,a.requested_scope,a.description,a.created,a.updated,i.intent_key FROM studio_apps a LEFT JOIN studio_registration_intents i ON i.app_id=a.id AND i.user_id=a.user_id WHERE a.user_id=? ORDER BY a.created,a.id",(uid,)).fetchall()
     return {"ok":True,"apps":[{**dict(r),"visibility":"private","oauth_status":"not_registered","execution_status":"not_connected"} for r in rows],
-            "supported_requested_scopes":[SCOPE],"runtime_connected":False}
+            "supported_requested_scopes":[SCOPE],"runtime_connected":False,"account_key":hashlib.sha256(uid.encode()).hexdigest()}
 def config(data):
     name,uri,desc=(data.get(k) for k in ("name","redirect_uri","description"))
     if not isinstance(name,str) or not 1<=len(name.strip())<=100 or any(ord(x)<32 for x in name):
@@ -36,7 +40,7 @@ def post(c,uid,path,data):
     if path not in ROUTES:
         return 404,{"ok":False,"error":"not_found"}
     fields={"name","redirect_uri","description","requested_scope"}
-    if set(data)!=(fields|({"id"} if path.endswith("/configure") else set())):
+    if set(data)!=(fields|({"id"} if path.endswith("/configure") else {"intent_key"})):
         return 400,{"ok":False,"error":"invalid_fields"}
     try:
         values=config(data)
@@ -44,8 +48,20 @@ def post(c,uid,path,data):
         return 400,{"ok":False,"error":str(exc)}
     now=int(time.time())
     if path.endswith("/register"):
-        appid=secrets.token_hex(16)
-        with c:c.execute("INSERT INTO studio_apps VALUES(?,?,?,?,?,?,?,?)",(appid,uid,*values,now,now))
+        key=data["intent_key"]
+        if not isinstance(key,str) or not re.fullmatch(r"[a-f0-9]{32}",key):
+            return 400,{"ok":False,"error":"invalid_intent_key"}
+        digest=hashlib.sha256(json.dumps(values,ensure_ascii=False,separators=(",",":")).encode()).hexdigest()
+        with c:
+            c.execute("BEGIN IMMEDIATE")
+            prior=c.execute("SELECT app_id,request_digest FROM studio_registration_intents WHERE user_id=? AND intent_key=?",(uid,key)).fetchone()
+            if prior:
+                if prior["request_digest"]!=digest:
+                    return 409,{"ok":False,"error":"intent_conflict"}
+                return 200,{"ok":True,"id":prior["app_id"],"replayed":True}
+            appid=secrets.token_hex(16)
+            c.execute("INSERT INTO studio_apps VALUES(?,?,?,?,?,?,?,?)",(appid,uid,*values,now,now))
+            c.execute("INSERT INTO studio_registration_intents VALUES(?,?,?,?)",(uid,key,appid,digest))
         status=201
     else:
         appid=data["id"]

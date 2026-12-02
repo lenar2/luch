@@ -1,9 +1,23 @@
 'use strict';
 const ext=globalThis.browser||globalThis.chrome;
+const webMode=location.protocol==='https:';
+const storage=webMode?{
+ get:async keys=>Object.fromEntries(keys.map(k=>[k,sessionStorage.getItem(k)||''])),
+ set:async data=>{for(const [k,v] of Object.entries(data))if(k!=='luch_agent_session')sessionStorage.setItem(k,v)},
+ remove:async keys=>{for(const k of (Array.isArray(keys)?keys:[keys]))sessionStorage.removeItem(k)}
+}:ext.storage.local;
 const API='https://luch.lenarsalimov.ru/home/telegram/oauth/agent';
 const $=id=>document.getElementById(id);
 let session='',claim='',busy=false,attachment=null,recorder=null,recordStart=0,stream=null,lang=localStorage.getItem('luch_locale')==='ru'?'ru':'en';
 let authGeneration=0;
+if(webMode){
+ document.body.classList.add('website');
+ const frame=document.querySelector('#browser-settings iframe');if(frame)frame.removeAttribute('src');
+ $('settings-toggle').hidden=true;$('open-web').hidden=true;$('open-extension').hidden=false;
+ // A website cannot promise to open a native sidebar on an arbitrary browser.
+ // The store link and toolbar instructions remain usable even before installation.
+ if(new URLSearchParams(location.search).get('open')==='browser')$('browser-guide').hidden=false;
+}
 const copy={
  en:{beta:'Free beta',signed:'Signed in to LUCH',unsigned:'Sign in to LUCH',login:'Sign in',logout:'Sign out',title:'What can I do for you?',intro:'Ask a question, explore the web, or delegate a task in your connected browser.',placeholder:'Ask or delegate a task…',footer:'Free beta · Check important results.',settings:'Browser connection',weather:'Weather',research:'Research',browser:'Browser task',thinking:'Working on your task…',loginWait:'Finish signing in in the browser tab, then return here.',loginNeeded:'Sign in to LUCH to start chatting.',unknown:'Result is not confirmed. Check history before repeating this task.',failed:'Could not complete the request.',allowance:'Free balance',recording:'Recording… tap the microphone to stop.',voiceFailed:'Microphone unavailable. You can attach an audio file.',large:'Choose a file up to 20 MB.',budget:'Your free beta allowance has been used.',you:'You'},
  ru:{beta:'Бесплатная бета',signed:'Аккаунт LUCH подключён',unsigned:'Войдите в LUCH',login:'Войти',logout:'Выйти',title:'Что мне сделать для вас?',intro:'Задайте вопрос, найдите информацию или поручите работу в подключённом браузере.',placeholder:'Спросите или поручите задачу…',footer:'Бесплатная бета · Проверяйте важные результаты.',settings:'Подключение браузера',weather:'Погода',research:'Исследование',browser:'Задача в браузере',thinking:'Выполняю поручение…',loginWait:'Завершите вход в открытой вкладке и вернитесь сюда.',loginNeeded:'Войдите в аккаунт LUCH, чтобы начать диалог.',unknown:'Результат не подтверждён. Проверьте историю перед повтором задачи.',failed:'Не удалось завершить запрос.',allowance:'Бесплатный баланс',recording:'Запись… нажмите микрофон, чтобы остановить.',voiceFailed:'Микрофон недоступен. Можно прикрепить аудиофайл.',large:'Выберите файл до 20 МБ.',budget:'Бесплатный бюджет бета-версии исчерпан.',you:'Вы'}
@@ -14,15 +28,19 @@ function locale(){
  for(const [id,key] of Object.entries({beta:'beta','sign-in':'login','sign-out':'logout','welcome-title':'title','welcome-text':'intro','footer-note':'footer','settings-title':'settings','suggest-weather':'weather','suggest-research':'research','suggest-browser':'browser'}))$(id).textContent=t(key);
  $('message').placeholder=t('placeholder');$('account-status').textContent=t(session?'signed':'unsigned');
  $('sign-in').hidden=!!session;$('sign-out').hidden=!session;
+ $('open-web').textContent=lang==='ru'?'Сайт LUCH':'LUCH website';
+ $('open-telegram').textContent='Telegram';
+ $('open-extension').textContent=lang==='ru'?'Расширение LUCH':'Browser extension';
+ $('browser-guide').textContent=lang==='ru'?'Если LUCH установлен, откройте его боковую панель кнопкой расширения в браузере и войдите в тот же аккаунт. Если ещё не установлен — используйте ссылку «Расширение LUCH».':'If LUCH is installed, open its sidebar from the browser toolbar and sign in to the same account. Otherwise use the Browser extension link.';
 }
 function notice(s){$('notice').textContent=s||''}
 function balance(n){$('balance').textContent=Number.isFinite(n)?t('allowance')+': $'+(n/1e6).toFixed(2):''}
 async function request(path,data={},token=session){
- const headers={'Content-Type':'application/json'};if(token)headers.Authorization='Bearer '+token;
- const r=await fetch(API+'/'+path,{method:'POST',headers,body:JSON.stringify(data),cache:'no-store'});
+ const headers={'Content-Type':'application/json'};if(token&&!webMode)headers.Authorization='Bearer '+token;
+ const r=await fetch(API+'/'+path,{method:'POST',headers,body:JSON.stringify(webMode?{...data,channel:'web'}:data),cache:'no-store',credentials:webMode?'same-origin':'omit'});
  const out=await r.json();if(!r.ok||!out.ok)throw Error(out.error||'request_failed');return out;
 }
-async function put(data){await ext.storage.local.set(data)}
+async function put(data){await storage.set(data)}
 function add(role,text,pending=false){
  $('welcome').hidden=true;
  const div=document.createElement('div');div.className='bubble '+role+(pending?' pending':'');
@@ -37,14 +55,14 @@ async function reload(){
  try{
   const a=await request('status'),h=await request('history');
   balance(a.remaining);showTasks(h.tasks||[]);locale();notice('');
- }catch(e){if(e.message==='sign_in_required'){session='';await ext.storage.local.remove('luch_agent_session');locale();notice(t('loginNeeded'));balance(NaN)}else notice(t('failed'))}
+ }catch(e){if(e.message==='sign_in_required'){session='';await storage.remove('luch_agent_session');locale();notice(t('loginNeeded'));balance(NaN)}else notice(t('failed'))}
 }
 async function pollLogin(g){
  for(let i=0;i<200&&g===authGeneration&&claim;i++){
   try{
    const r=await request('auth/finish',{claim},'');
-   if(r.session){session=r.session;claim='';await put({luch_agent_session:session});await ext.storage.local.remove('luch_agent_claim');locale();await reload();return}
-  }catch(e){if(g===authGeneration){claim='';await ext.storage.local.remove('luch_agent_claim');notice(t('failed'))}return}
+   if(r.session||(webMode&&r.signed_in)){session=webMode?'web':r.session;claim='';if(!webMode)await put({luch_agent_session:session});await storage.remove('luch_agent_claim');locale();await reload();return}
+  }catch(e){if(g===authGeneration){claim='';await storage.remove('luch_agent_claim');notice(t('failed'))}return}
   await new Promise(r=>setTimeout(r,2800))
  }
 }
@@ -52,11 +70,11 @@ async function signIn(){
  const g=++authGeneration;
  try{
   const r=await request('auth/start',{},'');
-  claim=r.claim;await put({luch_agent_claim:claim});notice(t('loginWait'));await ext.tabs.create({url:r.authorization_url});pollLogin(g)
+  claim=r.claim;await put({luch_agent_claim:claim});notice(t('loginWait'));if(webMode){location.assign(r.authorization_url);return}await ext.tabs.create({url:r.authorization_url});pollLogin(g)
  }catch(e){notice(t('failed'))}
 }
 $('sign-in').onclick=signIn;
-$('sign-out').onclick=async()=>{++authGeneration;try{await request('logout')}catch(e){notice(t('failed'));return}session='';claim='';await ext.storage.local.remove(['luch_agent_session','luch_agent_claim']);showTasks([]);locale();balance(NaN);notice('')};
+$('sign-out').onclick=async()=>{++authGeneration;try{await request('logout')}catch(e){notice(t('failed'));return}session='';claim='';await storage.remove(['luch_agent_session','luch_agent_claim']);showTasks([]);locale();balance(NaN);notice('')};
 $('lang').onchange=e=>{lang=e.target.value==='ru'?'ru':'en';localStorage.setItem('luch_locale',lang);locale();if(session)reload()};
 $('settings-toggle').onclick=()=>{$('browser-settings').hidden=false};
 $('close-settings').onclick=()=>{$('browser-settings').hidden=true};
@@ -95,7 +113,7 @@ $('composer').onsubmit=async e=>{
   const r=await request('chat',input);await reload();
   if(r.state!=='COMPLETED')notice(t('unknown'));balance(r.remaining);
  }catch(e){
-  if(e.message==='sign_in_required'){session='';await ext.storage.local.remove('luch_agent_session');locale();notice(t('loginNeeded'))}
+  if(e.message==='sign_in_required'){session='';await storage.remove('luch_agent_session');locale();notice(t('loginNeeded'))}
   else if(e.message==='beta_budget')notice(t('budget'));
   else{if(rendered){await reload();notice(t('unknown'))}else notice(t('failed'))}
   if(!rendered){$('message').value=text;attachment=a}
@@ -103,4 +121,11 @@ $('composer').onsubmit=async e=>{
 };
 $('message').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('composer').requestSubmit()}});
 const prompts={en:{weather:'What is the current weather in ',research:'Research ',browser:'In my connected browser, '},ru:{weather:'Какая сейчас погода в ',research:'Исследуй ',browser:'В моём подключённом браузере '}};document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>{$('message').value=prompts[lang][b.dataset.prompt];$('message').focus()});
-(async()=>{locale();try{const x=await ext.storage.local.get(['luch_agent_session','luch_agent_claim']);session=x.luch_agent_session||'';claim=x.luch_agent_claim||'';locale();if(session)await reload();else if(claim){notice(t('loginWait'));pollLogin(++authGeneration)}}catch(e){notice(t('failed'))}})();
+(async()=>{locale();try{
+ const x=await storage.get(['luch_agent_session','luch_agent_claim']);session=x.luch_agent_session||'';claim=x.luch_agent_claim||'';
+ if(webMode&&new URLSearchParams(location.search).get('login')==='failed'){claim='';await storage.remove('luch_agent_claim');notice(t('failed'));return}
+ if(claim){notice(t('loginWait'));pollLogin(++authGeneration);return}
+ if(webMode)session='web';
+ locale();if(session)await reload();
+}catch(e){notice(t('failed'))}})();
+window.addEventListener('focus',()=>{if(session&&!busy&&!claim)reload()});

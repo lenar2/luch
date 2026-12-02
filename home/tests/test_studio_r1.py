@@ -35,6 +35,7 @@ def main():
             data={"name":"Example reader","redirect_uri":"https://example.com/callback","requested_scope":"files_read","description":"Private test","intent_key":"a"*32}
             ck("anonymous list denied",req("/api/studio")[0]==401)
             ck("anonymous write denied",req("/api/studio/register",data)[0]==401)
+            ck("no public sandbox receipt writer",req("/api/studio/sandbox-receipt",{},a,ac)[0] in (400,404))
             ck("csrf required",req("/api/studio/register",data,a)[0]==403)
             ck("wrong origin denied",req("/api/studio/register",data,a,ac,"https://other.invalid")[0]==403)
             ck("initial empty",req("/api/studio",cookie=a)[1]["apps"]==[])

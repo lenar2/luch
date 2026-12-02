@@ -114,5 +114,41 @@ st,who,_=http(I,"/health",method="GET")''')
         if p.returncode:raise SystemExit(p.returncode)
         assert report.exists()
         result=json.loads(report.read_text())
-        assert result["total"]>=35 and result["passed"]==result["total"] and result["app_id"]==app
+        assert result["total"]>=39 and result["passed"]==result["total"] and result["app_id"]==app
+        db=sqlite3.connect(P(tmp)/"home.sqlite")
+        db.row_factory=sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        assert studio.view(db,"developer-a")["apps"][0]["sandbox_receipt"] is None
+        checks=[]
+        def ck(label,ok):
+            assert ok,label
+            checks.append(label)
+        for label,owner,report in (("other developer denied","developer-b",result),
+                                  ("failed report denied","developer-a",{**result,"passed":0}),
+                                  ("wrong app denied","developer-a",{**result,"app_id":"wrong"})):
+            try:studio.record_isolated_sandbox_receipt(db,owner,m,report)
+            except ValueError:ck(label,True)
+            else:raise AssertionError(label)
+        studio.record_isolated_sandbox_receipt(db,"developer-a",m,result)
+        listing=studio.view(db,"developer-a")["apps"][0]
+        receipt=listing["sandbox_receipt"]
+        ck("actual network report persisted",receipt["check_count"]==result["total"] and receipt["configuration_current"])
+        ck("no claim of live grant",listing["oauth_status"]=="not_registered" and listing["execution_status"]=="not_connected")
+        ck("safe historical metadata only",set(receipt)=={"mode","status","configuration_current","report_digest","check_count","recorded_at","independent"} and receipt["independent"] is False)
+        ck("other developer cannot read receipt",studio.sandbox_receipt(db,"developer-b",app) is None)
+        db.close()
+        db=sqlite3.connect(P(tmp)/"home.sqlite")
+        db.row_factory=sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        ck("receipt survives reopening database",studio.sandbox_receipt(db,"developer-a",app)==receipt)
+        changed={k:v for k,v in data.items() if k!="intent_key"}
+        changed.update(id=app,redirect_uri="https://studio-app.invalid/changed")
+        ck("edit marks historical receipt stale",studio.post(db,"developer-a","/api/studio/configure",changed)[0]==200 and not studio.sandbox_receipt(db,"developer-a",app)["configuration_current"])
+        try:studio.record_isolated_sandbox_receipt(db,"developer-a",m,result)
+        except ValueError:ck("stale config report denied",True)
+        else:raise AssertionError("stale accepted")
+        with db:db.execute("DELETE FROM users WHERE id=?",("developer-a",))
+        ck("deleting account cascades receipt",db.execute("SELECT COUNT(*) FROM studio_sandbox_receipts").fetchone()[0]==0)
+        db.close()
+        print(json.dumps({"suite":"R1.4 actual isolated Core result custody","passed":len(checks),"checks":checks,"receipt":receipt,"independent":False}),flush=True)
 if __name__=="__main__":main()

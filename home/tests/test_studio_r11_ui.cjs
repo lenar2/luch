@@ -66,5 +66,11 @@ const registers=()=>calls.filter(x=>x.route==='studio/register');
  n.new.handlers.click();lostPost=true;await form(n,'Account A pending');account='b';n=setup();await tick();check('different account cannot restore A intent',n.name.value===''&&!n.save.disabled&&n.apps.children.length===0);
  account='a';n=setup();await tick();check('A pending preserved separately',n.name.value==='Account A pending'&&n.save.disabled);await n.recover.handlers.click();
  check('recovered pending cleared',storage.size===0);
+ apps[0].sandbox_receipt={check_count:39,configuration_current:true};n=setup();await tick();n.apps.children[0].handlers.click();
+ check('verified historical sandbox result visible',!n['sandbox-evidence'].hidden&&n['sandbox-evidence'].textContent.includes('39 checks passed')&&n['sandbox-evidence'].textContent.includes('not a live connection'));
+ n.language.handlers.click();check('sandbox result localized',n['sandbox-evidence'].textContent.includes('Тестовые ресурсы'));
+ apps[0].sandbox_receipt.configuration_current=false;n=setup();await tick();n.apps.children[0].handlers.click();check('stale result not displayed as passed',n['sandbox-evidence'].textContent.startsWith('Configuration changed'));
+ n.new.handlers.click();check('no previous app result on new draft',n['sandbox-evidence'].hidden&&n['sandbox-evidence'].textContent==='');
+
  console.log(JSON.stringify({passed:checks.length,checks,mode:'actual JS in Node; DOM/fetch fixtures, not browser'},null,2));
 })().catch(e=>{console.error(e);process.exitCode=1;});

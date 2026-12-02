@@ -8,7 +8,7 @@ function localize(){document.documentElement.lang=lang;$("language").textContent
 function status(a,b){$("status").textContent=lang==="ru"?b:a;}
 async function api(path,body){let opts={credentials:"same-origin",cache:"no-store"};if(body!==undefined)opts={...opts,method:"POST",headers:{"Content-Type":"application/json","X-LUCH-CSRF":csrf},body:JSON.stringify(body)};const r=await fetch("/home/api/"+path,opts);const x=await r.json();if(!r.ok||!x.ok){const e=new Error(x.error||"request_failed");e.httpStatus=r.status;throw e;}return x;}
 function select(a){selected=a?.id||null;$("name").value=a?.name||"";$("redirect").value=a?.redirect_uri||"";$("description").value=a?.description||"";$("preview").hidden=!a;if(a){$("preview-name").textContent=a.name;$("preview-description").textContent=a.description;$("preview-scope").textContent=a.requested_scope;}}
-async function refresh(id){const x=await api("studio");$("apps").replaceChildren();$("empty").hidden=x.apps.length!==0;for(const a of x.apps){const b=document.createElement("button");b.type="button";b.textContent=a.name;b.addEventListener("click",()=>{if(!pending&&!busy&&!readbackId)select(a);});$("apps").append(b);}select(x.apps.find(a=>a.id===id));}
+async function refresh(id){const x=await api("studio");$("apps").replaceChildren();$("empty").hidden=x.apps.length!==0;for(const a of x.apps){const b=document.createElement("button");b.type="button";b.textContent=a.name;b.addEventListener("click",()=>{if(!pending&&!busy&&!readbackId)select(a);});$("apps").append(b);}const found=x.apps.find(a=>a.id===id);if(id&&!found)throw new Error("saved_draft_readback_missing");select(found);}
 $("language").addEventListener("click",()=>{lang=lang==="ru"?"en":"ru";localize();});
 $("new").addEventListener("click",()=>{if(pending||busy||readbackId)return;select(null);$("name").focus();});
 function key(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");}
@@ -21,7 +21,7 @@ function unknown(){status("Save outcome unknown. Check the existing draft before
 function savedPending(){status("Draft saved. Refresh the private listing to continue.","Черновик сохранён. Обновите приватную карточку, чтобы продолжить.");}
 async function finish(id){
     selected=id;readbackId=id;
-    try{if(pending)forget();await refresh(id);readbackId=null;status("Private draft saved.","Приватный черновик сохранён.");}
+    try{if(pending&&!pending.confirmed_id)remember({...pending,confirmed_id:id});await refresh(id);if(pending)forget();readbackId=null;status("Private draft saved.","Приватный черновик сохранён.");}
     catch(e){savedPending();}
 }
 async function recover(){
@@ -32,7 +32,7 @@ async function recover(){
         if(found){await finish(found.id);return;}
         const r=await api("studio/register",pending);
         await finish(r.id);
-    }catch(e){unknown();}
+    }catch(e){if(e.httpStatus===400){forget();status("Check the exact HTTPS callback and required fields.","Проверьте HTTPS callback и обязательные поля.");}else unknown();}
 }
 $("recover").addEventListener("click",async()=>{if(busy)return;busy=true;lock();try{await recover();}finally{busy=false;lock();}});
 $("form").addEventListener("submit",async e=>{
@@ -53,7 +53,7 @@ $("form").addEventListener("submit",async e=>{
     const s=await api("state");if(!s.authenticated){$("guest").hidden=false;return;}
     csrf=s.csrf;const x=await api("studio");storageKey="luch.studio.intent."+x.account_key;
     const raw=sessionStorage.getItem(storageKey);
-    if(raw){pending=JSON.parse(raw);}
+    if(raw){pending=JSON.parse(raw);readbackId=pending.confirmed_id||null;}
     await refresh();$("workspace").hidden=false;
-    if(pending){showPending();unknown();}lock();
+    if(pending){showPending();if(readbackId)savedPending();else unknown();}lock();
 }catch(e){status("Studio unavailable. Reopen from your workspace.","Студия недоступна. Откройте её из личного кабинета.");}})();

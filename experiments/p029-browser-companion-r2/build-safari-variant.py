@@ -16,6 +16,24 @@ def build(out,version='0.8.13'):
     m.pop('sidebar_action',None)
     m['browser_specific_settings']={'safari':{'strict_min_version':'16.4'}}
     m['permissions'].remove('downloads')
+    # App Store Connect ITMS-90862: a localized Safari description must
+    # resolve to a string of at most 112 characters in every locale.
+    m['description']='__MSG_description__'
+    descriptions={
+      'en':'Connect Safari to LUCH AI. Chat and work with websites you allow.',
+      'ru':'Подключите Safari к ИИ LUCH. Общайтесь с агентом и работайте с разрешёнными сайтами.'
+    }
+    for lang,value in descriptions.items():
+      name=f'_locales/{lang}/messages.json'
+      messages=json.loads(files[name])
+      messages['appDescription']['message']=value
+      messages['description']={'message':value}
+      for key,entry in messages.items():
+        entry['description']={'appName':'Extension name','appDescription':'Extension description','description':'Extension description','actionTitle':'Toolbar action title'}.get(key,'Localized extension text')
+        assert isinstance(entry['message'],str) and isinstance(entry['description'],str) and len(entry['description'])<=112
+      assert len(value)<=112
+      files[name]=(json.dumps(messages,ensure_ascii=False,indent=2)+'\n').encode()
+
     # Safari has no sidebarAction/sidePanel or downloads API; use its own popup and a control tab.
     bg=files['background.js'].decode()
     bg=rep(bg,"const browser='firefox';","const browser='safari';")

@@ -50,8 +50,78 @@ class LaunchState(unittest.TestCase):
         self.assertIsNone(jobs.claim(self.c))
         self.assertEqual(jobs.view(self.c,"a",self.app)["status"],"stale")
         self.assertEqual(self.start()[0],409)
+    def test_interrupted_no_automatic_replay(self):
+        self.assertEqual(self.start()[0],202)
+        job,uid,m=jobs.claim(self.c)
+        self.assertEqual(jobs.recover_interrupted(self.c),1)
+        self.assertEqual(jobs.recover_interrupted(self.c),0)
+        self.assertEqual(jobs.view(self.c,uid,self.app)["status"],"interrupted")
+        self.assertIsNone(jobs.claim(self.c))
+        self.assertFalse(jobs.finish(self.c,job,uid,m,None))
+        self.assertIsNone(studio.sandbox_receipt(self.c,uid,self.app))
+        self.assertEqual(self.start()[1]["status"],"interrupted")
+        self.assertEqual(self.start({**self.body,"intent_key":"c"*32})[0],202)
+        self.assertEqual(jobs.claim(self.c)[0],"c"*32)
+    def test_recovery_leaves_queued_untouched(self):
+        self.assertEqual(self.start()[0],202)
+        self.assertEqual(jobs.recover_interrupted(self.c),0)
+        self.assertEqual(jobs.view(self.c,"a",self.app)["status"],"queued")
+        self.assertEqual(jobs.claim(self.c)[0],self.body["intent_key"])
+        with patch.dict(os.environ,{"LUCH_STUDIO_ISOLATED_SANDBOX":""}):
+            self.assertEqual(jobs.recover_interrupted(self.c),0)
+        self.assertEqual(jobs.view(self.c,"a",self.app)["status"],"running")
     def test_deletion_cascades(self):
         self.start()
         with self.c:self.c.execute("DELETE FROM users WHERE id='a'")
         self.assertEqual(self.c.execute("SELECT COUNT(*) FROM studio_sandbox_jobs").fetchone()[0],0)
+class WorkerLifecycle(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.tmp=tempfile.TemporaryDirectory()
+        self.db=pathlib.Path(self.tmp.name)/"home.sqlite"
+        self.env=patch.dict(os.environ,{"LUCH_STUDIO_ISOLATED_SANDBOX":"1"})
+        self.env.start()
+        self.c=sqlite3.connect(self.db)
+        self.c.row_factory=sqlite3.Row
+        self.c.execute("PRAGMA foreign_keys=ON")
+        self.c.execute("CREATE TABLE users(id TEXT PRIMARY KEY)")
+        self.c.execute("INSERT INTO users VALUES('a')")
+        studio.initialize(self.c);self.c.commit()
+    def tearDown(self):
+        self.c.close();self.env.stop();self.tmp.cleanup()
+    def queue(self,key):
+        data={"name":"Test","redirect_uri":"https://app.invalid/callback","requested_scope":"files_read","description":"Example","intent_key":key*32}
+        app=studio.post(self.c,"a","/api/studio/register",data)[1]["id"]
+        self.assertEqual(studio.post(self.c,"a","/api/studio/sandbox/start",{"id":app,"intent_key":key*32,"synthetic_consent":True})[0],202)
+        return app
+    def test_exclusive_lock_refuses_second_worker(self):
+        import studio_sandbox_worker as worker
+        app=self.queue("a")
+        with worker.worker_lock(self.db):
+            self.assertIsNotNone(jobs.claim(self.c))
+            with self.assertRaisesRegex(RuntimeError,"already active"):
+                worker.run(self.db,self.db,self.db)
+            self.assertEqual(jobs.view(self.c,"a",app)["status"],"running")
+        self.assertEqual(worker.run(self.db,self.db,self.db),0)
+        self.assertEqual(jobs.view(self.c,"a",app)["status"],"interrupted")
+        self.assertEqual(worker.run(self.db,self.db,self.db),0)
+    def test_watch_drains_queue_without_retry(self):
+        import studio_sandbox_worker as worker
+        a=self.queue("a")
+        b=self.queue("b")
+        calls=[]
+        def fixture(stage,sdk,manifest):
+            calls.append(manifest["app_id"])
+            raise SystemExit(2)
+        original=worker.process_one
+        with patch.object(worker,"process_one",side_effect=lambda c,stage,sdk:original(c,stage,sdk,runner=fixture)):
+            with patch.object(worker.time,"sleep",side_effect=KeyboardInterrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    worker.run(self.db,self.db,self.db,watch=True)
+        self.assertEqual(calls,[a,b])
+        self.assertEqual(jobs.view(self.c,"a",a)["status"],"failed")
+        self.assertEqual(jobs.view(self.c,"a",b)["status"],"failed")
+        self.assertIsNone(studio.sandbox_receipt(self.c,"a",a))
+        self.assertIsNone(studio.sandbox_receipt(self.c,"a",b))
+        self.assertEqual(worker.run(self.db,self.db,self.db),0)
 if __name__=="__main__":unittest.main(verbosity=2)

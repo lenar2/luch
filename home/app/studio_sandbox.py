@@ -42,6 +42,13 @@ def start(c,uid,data):
         now=int(time.time())
         c.execute("INSERT INTO studio_sandbox_jobs VALUES(?,?,?,?,?,?)",(key,appid,digest,"queued",now,now))
     return 202,{"ok":True,"job_id":key,"status":"queued"}
+def recover_interrupted(c):
+    """Only under exclusive staging worker ownership; never replay effects."""
+    if not enabled():return 0
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        return c.execute("UPDATE studio_sandbox_jobs SET status='interrupted',updated=? WHERE status='running'",(int(time.time()),)).rowcount
+
 def claim(c):
     import developer_studio as studio
     if not enabled():return None

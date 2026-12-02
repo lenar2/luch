@@ -12,7 +12,7 @@ function jobStorage(){return storageKey+".sandbox."+selected;}
 function renderLaunch(){
     $("sandbox-launch").hidden=!sandboxAvailable||!selected;
     const j=previewJob;
-    const statuses={queued:["Queued. Waiting for the isolated worker.","В очереди. Ожидается изолированный исполнитель."],running:["Isolated OAuth/Core test is running.","Выполняется изолированный тест OAuth/Core."],passed:["Test completed. See the saved receipt above.","Тест завершён. Результат сохранён выше."],failed:["Test failed. No successful result was recorded for this run.","Тест не пройден. Успешный результат этого запуска не записан."],stale:["Saved configuration changed. Run a new test.","Конфигурация изменилась. Запустите новый тест."]};
+    const statuses={queued:["Queued. Waiting for the isolated worker.","В очереди. Ожидается изолированный исполнитель."],running:["Isolated OAuth/Core test is running.","Выполняется изолированный тест OAuth/Core."],passed:["Test completed. See the saved receipt above.","Тест завершён. Результат сохранён выше."],failed:["Test failed. No successful result was recorded for this run.","Тест не пройден. Успешный результат этого запуска не записан."],interrupted:["Test interrupted. Outcome not confirmed. No automatic replay; any earlier receipt is historical. You may explicitly start a new test.","Тест прерван. Результат не подтверждён. Автоповтора нет; прежний результат — исторический. Можно явно запустить новый тест."],stale:["Saved configuration changed. Run a new test.","Конфигурация изменилась. Запустите новый тест."]};
     const pair=j?(j.configuration_current?statuses[j.status]:statuses.stale):null;
     $("sandbox-job").textContent=pair?pair[lang==="ru"?1:0]:"";
 }
@@ -55,7 +55,7 @@ $("refresh-result").addEventListener("click",async()=>{
     try{
         const x=await api("studio"),app=x.apps.find(a=>a.id===id);
         if(!app){select(null);status("This saved draft is no longer available.","Этот сохранённый черновик больше недоступен.");return;}
-        previewReceipt=app.sandbox_receipt||null;previewJob=app.sandbox_job||null;sandboxAvailable=x.isolated_sandbox_available===true;renderSandbox();renderLaunch();
+        previewReceipt=app.sandbox_receipt||null;previewJob=app.sandbox_job||null;if(previewJob?.status==="interrupted")$("sandbox-consent").checked=false;sandboxAvailable=x.isolated_sandbox_available===true;renderSandbox();renderLaunch();
         $("preview-name").textContent=app.name;$("preview-description").textContent=app.description;$("preview-scope").textContent=app.requested_scope;
         status(previewReceipt?"Saved test result refreshed.":"No saved test result yet.",previewReceipt?"Сохранённый результат обновлён.":"Сохранённого результата пока нет.");
     }catch(e){status("Could not refresh. The previous saved result is still shown.","Не удалось обновить. Показан предыдущий сохранённый результат.");}

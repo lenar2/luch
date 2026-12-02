@@ -413,6 +413,17 @@ class Handler(BaseHTTPRequestHandler):
                   "js":"application/javascript; charset=utf-8","svg":"image/svg+xml"}
             data=f.read_bytes()
             return self.send_payload(200,mime[name.split(".")[-1]],data)
+        if path == "/studio-sdk-check.py":
+            f=WWW/"studio-sdk-check.py"
+            if not f.is_file() or f.is_symlink():return self.problem(404,"Not found.")
+            return self.send_payload(200,"text/plain; charset=utf-8",f.read_bytes())
+        if path.startswith("/api/studio/sdk-config/"):
+            with connect_db() as c:
+                s=self.session(c)
+                if not s:return self.problem(401,"Sign in to continue.")
+                config=studio.sdk_config(c,s["uid"],path.rsplit("/",1)[1])
+                if not config:return self.problem(404,"Not found.")
+                return self.json(200,config)
         if path == "/api/studio":
             with connect_db() as c:
                 s=self.session(c)

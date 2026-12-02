@@ -45,6 +45,15 @@ def main():
             ck("private persisted",st==200 and app["name"]==data["name"] and app["visibility"]=="private")
             ck("no execution or grant claimed",app["oauth_status"]=="not_registered" and app["execution_status"]=="not_connected" and not x["runtime_connected"] and "token" not in app)
             ck("B cannot list A",req("/api/studio",cookie=b)[1]["apps"]==[])
+            export="/api/studio/sdk-config/"+i
+            ck("SDK config requires login",req(export)[0]==401)
+            ck("SDK config owner only",req(export,cookie=b)[0]==404)
+            st,manifest,_=req(export,cookie=a)
+            ck("SDK config exact saved app",st==200 and manifest["app_id"]==i and manifest["redirect_uri"]==data["redirect_uri"] and manifest["requested_scope"]=="files_read")
+            ck("SDK config contains no credential or grant",set(manifest)=={"schema","app_id","name","redirect_uri","requested_scope","oauth_registered","sdk_ref","sdk_sha256"} and manifest["oauth_registered"] is False)
+            ck("SDK pin exact",manifest["sdk_sha256"]=="0fb75debd4fbf7eb507ef07890e864cad1c87b7038e6f55d3f6f624e8a4a5a94" and manifest["sdk_ref"]=="7fc4a54f1fdd3a037c4d07aefc3f53ca77936f49")
+            ck("unknown app SDK config denied",req("/api/studio/sdk-config/"+"f"*32,cookie=a)[0]==404)
+            ck("Python checker actually served",req("/studio-sdk-check.py")[0]==200 and b"SDK_PIN_MISMATCH" in req("/studio-sdk-check.py")[1])
             st,replay,_=req("/api/studio/register",data,a,ac)
             ck("same intent returns same ID",st==200 and replay["id"]==i and replay["replayed"])
             ck("changed payload same intent conflict",req("/api/studio/register",{**data,"name":"Changed"},a,ac)[0]==409)
@@ -61,6 +70,7 @@ def main():
             ck("concurrent same intent exactly one insert",sorted(r[0] for r in results)==[200,200,200,201] and len({r[1]["id"] for r in results})==1)
             ck("B cannot change A",req("/api/studio/configure",{**{k:v for k,v in data.items() if k!="intent_key"},"id":i,"name":"Other"},b,bc)[0]==404)
             ck("A configuration persists",req("/api/studio/configure",{**{k:v for k,v in data.items() if k!="intent_key"},"id":i,"name":"Updated"},a,ac)[0]==200 and next(v for v in req("/api/studio",cookie=a)[1]["apps"] if v["id"]==i)["name"]=="Updated")
+            ck("SDK config uses saved edited name",req(export,cookie=a)[1]["name"]=="Updated")
             ck("logout clears session",req("/api/logout",{},a,ac)[0]==200 and req("/api/studio",cookie=a)[0]==401)
             st,x,c=req("/api/login",{"username":"studioa","password":"isolated-studio-test-password"});assert st==200
             a,ac=c.split(";")[0],x["csrf"]

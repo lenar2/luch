@@ -1,0 +1,51 @@
+"""Actual pinned SDK HTTP protocol fixture; NOT the Core or independent QA."""
+import hashlib,http.server,importlib.util,json,os,pathlib,sys,threading
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+spec=importlib.util.spec_from_file_location("check",ROOT/"frontend/studio-sdk-check.py")
+check=importlib.util.module_from_spec(spec);spec.loader.exec_module(check)
+sdk=pathlib.Path(sys.argv[1]).read_bytes()
+m={"schema":"luch.studio.sdk-config.v1","app_id":"a"*32,"name":"Reader","redirect_uri":"https://example.invalid/callback","requested_scope":"files_read","oauth_registered":False,"sdk_ref":check.SDK_REF,"sdk_sha256":check.SDK_SHA256}
+requests=[];mode="normal";checks=[]
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self,*a):pass
+    def do_POST(self):
+        q=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        requests.append(q)
+        if mode=="denied":self.send_error(403);return
+        if q["method"]=="tools/list":result={"tools":[] if mode=="revoked" else [{"name":"files_read"}]}
+        else:result={"structuredContent":{"data":"fixture content"}}
+        if q["method"]=="tools/call" and mode=="unknown":self.send_error(503);return
+        if q["method"]=="tools/call" and mode=="invalid_result":result={"structuredContent":{"other":True}}
+        b=json.dumps({"jsonrpc":"2.0","id":q["id"],"result":result}).encode()
+        self.send_response(200);self.send_header("Content-Type","application/json");self.send_header("Content-Length",str(len(b)));self.end_headers();self.wfile.write(b)
+def ck(label,v):
+    assert v,label
+    checks.append(label)
+server=http.server.ThreadingHTTPServer(("127.0.0.1",0),Handler)
+thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+env={"LUCH_MCP_ENDPOINT":"http://127.0.0.1:"+str(server.server_port)+"/mcp","LUCH_OWNER_GRANTED_OAUTH_TOKEN":"synthetic-fixture-token","LUCH_REGISTERED_REDIRECT_URI":m["redirect_uri"],"LUCH_OAUTH_CLIENT_ID":"fixture-client","LUCH_GRANTED_DEVICE_ID":"fixture-device","LUCH_GRANTED_TEST_FILE":"/synthetic/example.txt"}
+def run(**kwargs):return check.run(m,sdk,env,fixture=True,**kwargs)
+try:
+    ck("pinned exact SDK bytes",hashlib.sha256(sdk).hexdigest()==check.SDK_SHA256)
+    ck("wrong pin makes no HTTP",check.run(m,sdk+b" ",env,fixture=True)[1]["status"]=="SDK_PIN_MISMATCH" and not requests)
+    ck("metadata cannot elevate scope",check.run({**m,"requested_scope":"server_exec"},sdk,env,fixture=True)[1]["status"]=="INVALID_MANIFEST" and not requests)
+    ck("manifest cannot claim OAuth registered",check.run({**m,"oauth_registered":True},sdk,env,fixture=True)[1]["status"]=="INVALID_MANIFEST" and not requests)
+    ck("missing bearer stops before HTTP",check.run(m,sdk,{**env,"LUCH_OWNER_GRANTED_OAUTH_TOKEN":""},fixture=True)[1]["status"]=="STAGING_ENDPOINT_AND_CONSENT_REQUIRED" and not requests)
+    ck("callback mismatch stops before HTTP",check.run(m,sdk,{**env,"LUCH_REGISTERED_REDIRECT_URI":"https://wrong.invalid/cb"},fixture=True)[1]["status"]=="REGISTERED_CLIENT_CONFIG_REQUIRED" and not requests)
+    ck("nonfixture HTTP disallowed",check.run(m,sdk,env)[1]["status"]=="HTTPS_REQUIRED" and not requests)
+    ck("default discovery only",run()[1]["status"]=="DISCOVERY_RETURNED" and len(requests)==1 and requests[0]["method"]=="tools/list")
+    ck("read requires explicit resource",check.run(m,sdk,{**env,"LUCH_GRANTED_TEST_FILE":""},read=True,fixture=True)[1]["status"]=="EXPLICIT_TEST_RESOURCE_REQUIRED" and len(requests)==1)
+    expected=hashlib.sha256(b"fixture content").hexdigest()
+    code,res=run(read=True,expected=expected)
+    ck("real SDK HTTP result matches",code==0 and res["status"]=="EXPECTED_RESULT_MATCH" and res["sha256"]==expected and res["core_launch_verified"] is False)
+    ck("exact read arguments",requests[-1]["params"]=={"name":"files_read","arguments":{"deviceId":"fixture-device","path":"/synthetic/example.txt","operation":"read"}})
+    ck("no result content or bearer printed","fixture content" not in json.dumps(res) and "synthetic-fixture-token" not in json.dumps(res))
+    ck("wrong expected digest not success",run(read=True,expected="0"*64)[1]["status"]=="RESULT_MISMATCH")
+    mode="revoked";n=len(requests)
+    ck("no discovered grant means no call",run(read=True)[1]["status"]=="NO_FILES_READ_GRANT" and len(requests)==n+1)
+    mode="denied";ck("denied distinguished",run()[1]["status"]=="ACCESS_DENIED_OR_REVOKED")
+    mode="unknown";n=len(requests)
+    ck("503 call outcome unknown not retried",run(read=True)[1]["status"]=="OUTCOME_UNKNOWN" and len(requests)==n+2)
+    mode="invalid_result";ck("invalid result not success",run(read=True)[1]["status"]=="OUTCOME_UNKNOWN")
+    print(json.dumps({"passed":len(checks),"checks":checks,"mode":"real pinned SDK over isolated HTTP fixture; not Core"},indent=2))
+finally:server.shutdown();server.server_close()

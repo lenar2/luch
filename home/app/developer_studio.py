@@ -17,6 +17,15 @@ def view(c,uid):
     rows=c.execute("SELECT a.id,a.name,a.redirect_uri,a.requested_scope,a.description,a.created,a.updated,i.intent_key FROM studio_apps a LEFT JOIN studio_registration_intents i ON i.app_id=a.id AND i.user_id=a.user_id WHERE a.user_id=? ORDER BY a.created,a.id",(uid,)).fetchall()
     return {"ok":True,"apps":[{**dict(r),"visibility":"private","oauth_status":"not_registered","execution_status":"not_connected"} for r in rows],
             "supported_requested_scopes":[SCOPE],"runtime_connected":False,"account_key":hashlib.sha256(uid.encode()).hexdigest()}
+SDK_REF="7fc4a54f1fdd3a037c4d07aefc3f53ca77936f49"
+SDK_SHA256="0fb75debd4fbf7eb507ef07890e864cad1c87b7038e6f55d3f6f624e8a4a5a94"
+def sdk_config(c,uid,appid):
+    if not re.fullmatch(r"[a-f0-9]{32}",appid):return None
+    row=c.execute("SELECT id,name,redirect_uri,requested_scope FROM studio_apps WHERE id=? AND user_id=?",(appid,uid)).fetchone()
+    if not row:return None
+    return {"schema":"luch.studio.sdk-config.v1","app_id":row["id"],"name":row["name"],
+            "redirect_uri":row["redirect_uri"],"requested_scope":row["requested_scope"],
+            "oauth_registered":False,"sdk_ref":SDK_REF,"sdk_sha256":SDK_SHA256}
 def config(data):
     name,uri,desc=(data.get(k) for k in ("name","redirect_uri","description"))
     if not isinstance(name,str) or not 1<=len(name.strip())<=100 or any(ord(x)<32 for x in name):

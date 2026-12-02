@@ -1,8 +1,9 @@
 """Private developer metadata. Requested scopes are not OAuth grants."""
 import re,secrets,time,hashlib,json
+import studio_sandbox
 from urllib.parse import urlsplit
 SCOPE="files_read"
-ROUTES=("/api/studio/register","/api/studio/configure")
+ROUTES=("/api/studio/register","/api/studio/configure","/api/studio/sandbox/start")
 def initialize(c):
     c.execute("""CREATE TABLE IF NOT EXISTS studio_apps (
       id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -17,36 +18,39 @@ def initialize(c):
       app_id TEXT PRIMARY KEY REFERENCES studio_apps(id) ON DELETE CASCADE,
       configuration_digest TEXT NOT NULL, report_digest TEXT NOT NULL,
       check_count INTEGER NOT NULL, recorded_at INTEGER NOT NULL)""")
+    studio_sandbox.initialize(c)
 def configuration_digest(manifest):
     return hashlib.sha256(json.dumps(manifest,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 def record_isolated_sandbox_receipt(c,uid,manifest,report):
     """Trusted local isolated test runner only; no HTTP writer.
     Historical test evidence, never a live OAuth registration, grant or connection.
     """
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        _record_isolated_sandbox_receipt(c,uid,manifest,report)
+def _record_isolated_sandbox_receipt(c,uid,manifest,report):
     required={
       "studio_exported_checker_read_owner_a","studio_exported_checker_read_owner_b",
       "explicit_owner_consent_owner-one","explicit_owner_consent_owner-two",
       "owner_a_cannot_use_owner_b_resource","owner_b_cannot_use_owner_a_resource",
       "owner_a_revocation_ack","old_oauth_token_a_action_denied",
       "studio_checker_denies_revoked_token","independent_owner_b_remains_authorized"}
-    with c:
-        c.execute("BEGIN IMMEDIATE")
-        current=sdk_config(c,uid,manifest["app_id"])
-        checks=report.get("checks")
-        if (current!=manifest or report.get("app_id")!=manifest["app_id"]
-            or report.get("client_id")!="studio-"+manifest["app_id"]
-            or report.get("redirect_uri")!=manifest["redirect_uri"]
-            or report.get("independent") is not False
-            or not isinstance(checks,dict) or not required.issubset(checks)
-            or len(checks)<39 or not all(v is True for v in checks.values())
-            or report.get("passed")!=len(checks) or report.get("total")!=len(checks)
-            or report.get("failures")!=[]):
-            raise ValueError("unverified_or_stale_sandbox_report")
-        evidence=hashlib.sha256(json.dumps(report,sort_keys=True,separators=(",",":")).encode()).hexdigest()
-        c.execute("""INSERT INTO studio_sandbox_receipts VALUES(?,?,?,?,?)
-          ON CONFLICT(app_id) DO UPDATE SET configuration_digest=excluded.configuration_digest,
-          report_digest=excluded.report_digest,check_count=excluded.check_count,recorded_at=excluded.recorded_at""",
-          (manifest["app_id"],configuration_digest(manifest),evidence,len(checks),int(time.time())))
+    current=sdk_config(c,uid,manifest["app_id"])
+    checks=report.get("checks")
+    if (current!=manifest or report.get("app_id")!=manifest["app_id"]
+        or report.get("client_id")!="studio-"+manifest["app_id"]
+        or report.get("redirect_uri")!=manifest["redirect_uri"]
+        or report.get("independent") is not False
+        or not isinstance(checks,dict) or not required.issubset(checks)
+        or len(checks)<39 or not all(v is True for v in checks.values())
+        or report.get("passed")!=len(checks) or report.get("total")!=len(checks)
+        or report.get("failures")!=[]):
+        raise ValueError("unverified_or_stale_sandbox_report")
+    evidence=hashlib.sha256(json.dumps(report,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+    c.execute("""INSERT INTO studio_sandbox_receipts VALUES(?,?,?,?,?)
+      ON CONFLICT(app_id) DO UPDATE SET configuration_digest=excluded.configuration_digest,
+      report_digest=excluded.report_digest,check_count=excluded.check_count,recorded_at=excluded.recorded_at""",
+      (manifest["app_id"],configuration_digest(manifest),evidence,len(checks),int(time.time())))
 def sandbox_receipt(c,uid,appid):
     row=c.execute("""SELECT r.* FROM studio_sandbox_receipts r JOIN studio_apps a
       ON a.id=r.app_id WHERE a.id=? AND a.user_id=?""",(appid,uid)).fetchone()
@@ -57,8 +61,8 @@ def sandbox_receipt(c,uid,appid):
             "recorded_at":row["recorded_at"],"independent":False}
 def view(c,uid):
     rows=c.execute("SELECT a.id,a.name,a.redirect_uri,a.requested_scope,a.description,a.created,a.updated,i.intent_key FROM studio_apps a LEFT JOIN studio_registration_intents i ON i.app_id=a.id AND i.user_id=a.user_id WHERE a.user_id=? ORDER BY a.created,a.id",(uid,)).fetchall()
-    return {"ok":True,"apps":[{**dict(r),"visibility":"private","oauth_status":"not_registered","execution_status":"not_connected","sandbox_receipt":sandbox_receipt(c,uid,r["id"])} for r in rows],
-            "supported_requested_scopes":[SCOPE],"runtime_connected":False,"account_key":hashlib.sha256(uid.encode()).hexdigest()}
+    return {"ok":True,"apps":[{**dict(r),"visibility":"private","oauth_status":"not_registered","execution_status":"not_connected","sandbox_receipt":sandbox_receipt(c,uid,r["id"]),"sandbox_job":studio_sandbox.view(c,uid,r["id"])} for r in rows],
+            "supported_requested_scopes":[SCOPE],"runtime_connected":False,"isolated_sandbox_available":studio_sandbox.enabled(),"account_key":hashlib.sha256(uid.encode()).hexdigest()}
 SDK_REF="7fc4a54f1fdd3a037c4d07aefc3f53ca77936f49"
 SDK_SHA256="0fb75debd4fbf7eb507ef07890e864cad1c87b7038e6f55d3f6f624e8a4a5a94"
 def sdk_config(c,uid,appid):
@@ -88,6 +92,7 @@ def config(data):
         raise ValueError("unsupported_requested_scope")
     return name.strip(),uri,SCOPE,desc.strip()
 def post(c,uid,path,data):
+    if path=="/api/studio/sandbox/start":return studio_sandbox.start(c,uid,data)
     if path not in ROUTES:
         return 404,{"ok":False,"error":"not_found"}
     fields={"name","redirect_uri","description","requested_scope"}

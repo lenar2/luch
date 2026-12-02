@@ -2,7 +2,7 @@
 Usage: python3 test_studio_core_binding.py STAGED_R156_DIR PINNED_SDK_FILE
 Existing local Docker images, isolated networks, no public ports/production state.
 """
-import argparse,hashlib,json,pathlib,shutil,sqlite3,subprocess,tempfile,sys
+import argparse,hashlib,json,pathlib,shutil,sqlite3,subprocess,tempfile,sys,os
 P=pathlib.Path
 PIN={
 "app/server.mjs":"295021b6d1066d1e7108d74720395cb600109fab17b5b21e6b1ff72564009ecd",
@@ -19,35 +19,22 @@ def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def swap(s,old,new):
     if s.count(old)!=1:raise RuntimeError("fixture anchor mismatch: "+old[:80])
     return s.replace(old,new,1)
-def main():
-    a=argparse.ArgumentParser();a.add_argument("stage",type=P);a.add_argument("sdk",type=P);args=a.parse_args()
+def run_saved_manifest(stage,sdk,m):
+    """Existing pinned isolated test issuer and shared Core; no live registration."""
     for path,sha in PIN.items():
-        if digest(args.stage/path)!=sha:raise RuntimeError("source pin mismatch: "+path)
-    if digest(args.sdk)!=SDK:raise RuntimeError("SDK pin mismatch")
+        if digest(stage/path)!=sha:raise RuntimeError("source pin mismatch: "+path)
+    if digest(sdk)!=SDK:raise RuntimeError("SDK pin mismatch")
     home=P(__file__).resolve().parents[1]
-    sys.path.insert(0,str(home/"app"))
-    import developer_studio as studio
-    with tempfile.TemporaryDirectory(prefix="studio-core-r13-") as tmp:
-        root=P(tmp)/"stage";shutil.copytree(args.stage,root,ignore=shutil.ignore_patterns("results","__pycache__"));(root/"results").mkdir()
-        db=sqlite3.connect(P(tmp)/"home.sqlite");db.row_factory=sqlite3.Row
-        db.execute("PRAGMA foreign_keys=ON");db.execute("CREATE TABLE users(id TEXT PRIMARY KEY)")
-        db.executemany("INSERT INTO users VALUES(?)",[("developer-a",),("developer-b",)])
-        studio.initialize(db);db.commit()
-        data={"name":"Studio private reader","redirect_uri":"https://studio-app.invalid/return","requested_scope":"files_read","description":"Isolated read","intent_key":"a"*32}
-        status,row=studio.post(db,"developer-a","/api/studio/register",data)
-        assert status==201
-        app=row["id"];m=studio.sdk_config(db,"developer-a",app)
-        assert m and m["app_id"]==app and m["redirect_uri"]==data["redirect_uri"] and not m["oauth_registered"]
-        assert studio.sdk_config(db,"developer-b",app) is None and not studio.view(db,"developer-b")["apps"]
-        db.close()
-        client="studio-"+app;redirect=m["redirect_uri"]
+    with tempfile.TemporaryDirectory(prefix="studio-sandbox-") as tmp:
+        root=P(tmp)/"stage";shutil.copytree(stage,root,ignore=shutil.ignore_patterns("results","__pycache__"));(root/"results").mkdir()
+        app=m["app_id"];client="studio-"+app;redirect=m["redirect_uri"]
         # Provision this single app into the existing TEST issuer and Core's
         # exact-client admission configuration at boot. Not dynamic/public registration.
         idp=root/"app/test-oauth-idp.mjs";s=idp.read_text()
         s=swap(s,"const CLIENT='p029-thirdparty-oauth-e2e';","const CLIENT="+json.dumps(client)+";")
         s=swap(s,"const REDIRECT='https://p029-developer-app.invalid/callback';","const REDIRECT="+json.dumps(redirect)+";")
         idp.write_text(s)
-        shutil.copyfile(args.sdk,root/"app/luch_core_sdk.py")
+        shutil.copyfile(sdk,root/"app/luch_core_sdk.py")
         shutil.copyfile(home/"frontend/studio-sdk-check.py",root/"tests/studio_sdk_check.py")
         (root/"tests/studio_manifest.json").write_text(json.dumps(m))
         test=root/"tests/test_external_oauth_app.py";s=test.read_text()
@@ -115,6 +102,35 @@ st,who,_=http(I,"/health",method="GET")''')
         assert report.exists()
         result=json.loads(report.read_text())
         assert result["total"]>=39 and result["passed"]==result["total"] and result["app_id"]==app
+        return result
+def main():
+    a=argparse.ArgumentParser();a.add_argument("stage",type=P);a.add_argument("sdk",type=P);args=a.parse_args()
+    for path,sha in PIN.items():
+        if digest(args.stage/path)!=sha:raise RuntimeError("source pin mismatch: "+path)
+    if digest(args.sdk)!=SDK:raise RuntimeError("SDK pin mismatch")
+    home=P(__file__).resolve().parents[1]
+    sys.path.insert(0,str(home/"app"))
+    import developer_studio as studio
+    import studio_sandbox as jobs
+    os.environ["LUCH_STUDIO_ISOLATED_SANDBOX"]="1"
+    with tempfile.TemporaryDirectory(prefix="studio-core-r13-") as tmp:
+        db=sqlite3.connect(P(tmp)/"home.sqlite");db.row_factory=sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON");db.execute("CREATE TABLE users(id TEXT PRIMARY KEY)")
+        db.executemany("INSERT INTO users VALUES(?)",[("developer-a",),("developer-b",)])
+        studio.initialize(db);db.commit()
+        data={"name":"Studio private reader","redirect_uri":"https://studio-app.invalid/return","requested_scope":"files_read","description":"Isolated read","intent_key":"a"*32}
+        status,row=studio.post(db,"developer-a","/api/studio/register",data)
+        assert status==201
+        app=row["id"];m=studio.sdk_config(db,"developer-a",app)
+        assert m and m["app_id"]==app and m["redirect_uri"]==data["redirect_uri"] and not m["oauth_registered"]
+        assert studio.sdk_config(db,"developer-b",app) is None and not studio.view(db,"developer-b")["apps"]
+        jobdata={"id":app,"intent_key":"d"*32,"synthetic_consent":True}
+        status,queued=jobs.start(db,"developer-a",jobdata)
+        assert status==202 and queued["status"]=="queued"
+        job,uid,saved=jobs.claim(db)
+        assert uid=="developer-a" and saved==m and jobs.claim(db) is None
+        db.close()
+        result=run_saved_manifest(args.stage,args.sdk,saved)
         db=sqlite3.connect(P(tmp)/"home.sqlite")
         db.row_factory=sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
@@ -129,7 +145,10 @@ st,who,_=http(I,"/health",method="GET")''')
             try:studio.record_isolated_sandbox_receipt(db,owner,m,report)
             except ValueError:ck(label,True)
             else:raise AssertionError(label)
-        studio.record_isolated_sandbox_receipt(db,"developer-a",m,result)
+        ck("actual local job claimed for exact saved manifest",job==queued["job_id"] and saved==m)
+        ck("atomic job and actual network receipt committed",jobs.finish(db,job,uid,saved,result))
+        ck("actual job readback passed",jobs.view(db,uid,app)["status"]=="passed")
+        ck("no automatic duplicate job execution",jobs.claim(db) is None)
         listing=studio.view(db,"developer-a")["apps"][0]
         receipt=listing["sandbox_receipt"]
         ck("actual network report persisted",receipt["check_count"]==result["total"] and receipt["configuration_current"])
@@ -150,5 +169,5 @@ st,who,_=http(I,"/health",method="GET")''')
         with db:db.execute("DELETE FROM users WHERE id=?",("developer-a",))
         ck("deleting account cascades receipt",db.execute("SELECT COUNT(*) FROM studio_sandbox_receipts").fetchone()[0]==0)
         db.close()
-        print(json.dumps({"suite":"R1.4 actual isolated Core result custody","passed":len(checks),"checks":checks,"receipt":receipt,"independent":False}),flush=True)
+        print(json.dumps({"suite":"R1.6 actual isolated Core result custody and local job binding","passed":len(checks),"checks":checks,"receipt":receipt,"independent":False}),flush=True)
 if __name__=="__main__":main()

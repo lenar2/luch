@@ -8,7 +8,7 @@ const crypto=require('node:crypto').webcrypto;
 const source=fs.readFileSync(path.join(__dirname,'../frontend/studio.js'),'utf8');
 const html=fs.readFileSync(path.join(__dirname,'../frontend/studio.html'),'utf8');
 const storage=new Map(),apps=[],calls=[],checks=[];
-let lostPost=false,lostGet=false,loseBefore=false,invalid=false,account='a';
+let lostPost=false,lostGet=false,loseBefore=false,invalid=false,account='a',sandboxEnabled=false,lostSandboxPost=false;
 function check(label,condition){assert.ok(condition,label);checks.push(label);}
 function element(){return {value:'',textContent:'',hidden:false,disabled:false,dataset:{},children:[],handlers:{},focus(){},replaceChildren(){this.children=[];},append(x){this.children.push(x);},addEventListener(k,f){this.handlers[k]=f;}};}
 function setup(){
@@ -21,9 +21,16 @@ function setup(){
   if(route==='state')return response(200,{ok:true,authenticated:true,csrf:'test'});
   if(route==='studio'){
    if(lostGet){lostGet=false;throw new Error('injected readback failure');}
-   return response(200,{ok:true,account_key:account,apps:apps.filter(x=>x.owner===account)});
+   return response(200,{ok:true,account_key:account,isolated_sandbox_available:sandboxEnabled,apps:apps.filter(x=>x.owner===account)});
   }
   const body=JSON.parse(opts.body);
+  if(route==='studio/sandbox/start'){
+   const app=apps.find(x=>x.id===body.id&&x.owner===account);
+   if(!app||body.synthetic_consent!==true)return response(400,{ok:false});
+   app.sandbox_job={job_id:body.intent_key,status:'queued',configuration_current:true};
+   if(lostSandboxPost){lostSandboxPost=false;throw new Error('injected launch response loss');}
+   return response(202,{ok:true,...app.sandbox_job});
+  }
   if(route==='studio/configure'){
    const a=apps.find(x=>x.id===body.id&&x.owner===account);if(!a)return response(404,{ok:false});Object.assign(a,body);return response(200,{ok:true,id:a.id});
   }
@@ -81,5 +88,19 @@ const registers=()=>calls.filter(x=>x.route==='studio/register');
  await n.apps.children[0].handlers.click();check('reopening reads latest saved metadata and stale evidence',n.name.value==='Changed in another session'&&n['sandbox-evidence'].textContent.includes('Конфигурация изменилась'));
  n.new.handlers.click();check('no previous app result on new draft',n['sandbox-evidence'].hidden&&n['sandbox-evidence'].textContent===''&&n['refresh-result'].disabled);
 
+ sandboxEnabled=true;n=setup();await tick();await n.apps.children[0].handlers.click();
+ check('staging launch visible and needs consent',!n['sandbox-launch'].hidden&&n['sandbox-start'].disabled);
+ n['sandbox-consent'].checked=true;n['sandbox-consent'].handlers.change();
+ check('explicit consent enables launch',!n['sandbox-start'].disabled);
+ let launchCount=()=>calls.filter(x=>x.route==='studio/sandbox/start').length;
+ lostSandboxPost=true;await n['sandbox-start'].handlers.click();
+ check('unknown launch retains intent and does not claim success',storage.size===1&&n.status.textContent.includes('not confirmed')&&launchCount()===1);
+ await n['sandbox-start'].handlers.click();
+ check('lost launch recovered by GET without duplicate POST',launchCount()===1&&storage.size===0&&n['sandbox-start'].disabled&&n['sandbox-job'].textContent.includes('Queued'));
+ apps[0].sandbox_job.status='passed';apps[0].sandbox_receipt={check_count:39,configuration_current:true};
+ await n['refresh-result'].handlers.click();
+ check('completed job and historical receipt displayed',n['sandbox-job'].textContent.includes('completed')&&n['sandbox-evidence'].textContent.includes('39 checks'));
+ sandboxEnabled=false;n=setup();await tick();await n.apps.children[0].handlers.click();
+ check('launch hidden without isolated staging capability',n['sandbox-launch'].hidden);
  console.log(JSON.stringify({passed:checks.length,checks,mode:'actual JS in Node; DOM/fetch fixtures, not browser'},null,2));
 })().catch(e=>{console.error(e);process.exitCode=1;});

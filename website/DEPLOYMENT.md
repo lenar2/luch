@@ -1,6 +1,8 @@
 # LUCH static website — release 2026-11-05
 
-**Live URL:** https://luch.lenarsalimov.ru/ (English at / and /en/, Russian at /ru/).
+**Current official website (since 2026-12-03):** https://luchone.com/ (English at / and /en/, Russian at /ru/).
+
+**Historical 2026-11-05 release URL:** https://luch.lenarsalimov.ru/ (English at / and /en/, Russian at /ru/).
 
 **Deployment source:** reviewed R3.1 site plus explicitly preserved original /docs/get-started/, /downloads/, /privacy/, /security/, /support/ and /terms/. The synthetic review/fixture page is intentionally absent.
 

@@ -1,7 +1,7 @@
 # Downloaded preview client
 
 The previously published 20,568-byte preview client binary is served at:
-https://luch.lenarsalimov.ru/downloads/luch-chatgpt-0.1.6-preview.zip
+https://luchone.com/downloads/luch-chatgpt-0.1.6-preview.zip
 
 SHA-256: `b6a98b29e23e422ee79567917f53fb1480b310201fae22c6ddffe76724c2b6a1`.
 

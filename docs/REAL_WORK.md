@@ -19,7 +19,7 @@ I wanted LUCH’s public website to show what the product actually makes possibl
 
 ## What I received
 
-- [The published LUCH website](https://luch.lenarsalimov.ru/)
+- [The published LUCH website](https://luchone.com/)
 - [The exact source commit](https://github.com/lenar2/luch/commit/06daa8d6b89a3dfd65e74628b895879e79a0c931)
 - [The release record and checks](https://github.com/lenar2/ai-factory-evidence/issues/4009#issuecomment-6692683064)
 

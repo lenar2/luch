@@ -4,7 +4,7 @@
 
 ## Product surfaces
 
-- Global product site: https://luch.lenarsalimov.ru/ (English) and https://luch.lenarsalimov.ru/ru/ (Russian).
+- Global product site: https://luchone.com/ (English) and https://luchone.com/ru/ (Russian). (public domain updated 2026-12-03; historical test records below unchanged).
 - Main product repository: https://github.com/lenar2/luch
 - Claude adapter: https://github.com/lenar2/luch-claude-plugin
 - Cursor adapter: https://github.com/lenar2/luch-cursor

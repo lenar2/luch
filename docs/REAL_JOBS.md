@@ -36,7 +36,7 @@ I want to show how LUCH makes a difference when the work involves more than one 
 
 **What was checked.** Page coverage, mobile layout and published source. The exact change is publicly inspectable.
 
-**Public evidence:** [Website](https://luch.lenarsalimov.ru/en/) · [Exact commit](https://github.com/lenar2/luch/commit/06daa8d6b89a3dfd65e74628b895879e79a0c931) · [Detailed case](REAL_WORK.md).
+**Public evidence:** [Website](https://luchone.com/en/) · [Exact commit](https://github.com/lenar2/luch/commit/06daa8d6b89a3dfd65e74628b895879e79a0c931) · [Detailed case](REAL_WORK.md).
 
 **A reader's related task:** “Check my website as a real visitor, fix the broken mobile experience and show the tested change before publishing.”
 

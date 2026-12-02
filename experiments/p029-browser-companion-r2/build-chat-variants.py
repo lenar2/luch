@@ -10,7 +10,7 @@ SAFARI=SourceFileLoader('safari_builder',str(ROOT/'build-safari-variant.py')).lo
 def build(browser,out):
     with tempfile.TemporaryDirectory() as d:
         parent=Path(d)
-        source=FF.build(parent,'0.8.15') if browser=='firefox' else SAFARI.build(parent,'0.8.15') if browser=='safari' else BASE.build(browser,'0.8.15',parent)
+        source=FF.build(parent,'0.8.16') if browser=='firefox' else SAFARI.build(parent,'0.8.16') if browser=='safari' else BASE.build(browser,'0.8.16',parent)
         with zipfile.ZipFile(source) as z:files={n:z.read(n) for n in z.namelist()}
     m=json.loads(files['manifest.json'])
     # Exact first-party API origin, no new site categories or third-party access.
@@ -59,7 +59,7 @@ if(browserApi.windows?.getCurrent)browserApi.windows.getCurrent().then(w=>{curre
     assert files['panel.html'].count(b'https://t.me/LuchAgentBot?start=continue') == 1 and b't.me/LuchAgentBot' not in files['popup.html']
     assert b'id="message"' in files['panel.html'] and b'id="composer"' in files['panel.html']
     out.mkdir(parents=True,exist_ok=True)
-    target=out/f'LUCH-Browser-Companion-{browser}-v0.8.15-AGENT-CHAT-candidate.zip'
+    target=out/f'LUCH-Browser-Companion-{browser}-v0.8.16-AGENT-CHAT-candidate.zip'
     with zipfile.ZipFile(target,'w') as z:
       for n,b in sorted(files.items()):
         info=zipfile.ZipInfo(n,date_time=(2026,12,2,0,0,0));info.create_system=3;info.external_attr=0o100644<<16

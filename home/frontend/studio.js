@@ -7,7 +7,19 @@ Object.assign(ru,{pending:"Регистрация OAuth-клиента и зап
 Object.assign(ru,{sandboxTitle:"Запуск изолированного теста",sandboxNote:"Тест подключает сохранённое приложение к существующему изолированному OAuth/Core. Используются синтетические владельцы и ресурсы, а не ваш личный аккаунт или файлы. Реальный OAuth-клиент не регистрируется.",sandboxConsent:"Разрешаю проверить сохранённую конфигурацию на синтетических ресурсах.",sandboxStart:"Запустить тест сохранённого приложения"});
 const en=Object.fromEntries([...document.querySelectorAll("[data-t]")].map(e=>[e.dataset.t,e.textContent]));
 let lang=new URLSearchParams(location.search).get("lang")==="ru"?"ru":"en",csrf="",selected=null,busy=false,pending=null,storageKey="",readbackId=null,previewReceipt=null,sandboxAvailable=false,previewJob=null,previewDigest=null;
-function renderSandbox(){const el=$("sandbox-evidence");const r=previewReceipt;el.hidden=!r;if(!r){el.textContent="";return;}const n=r.check_count;el.textContent=r.configuration_current?(lang==="ru"?`Изолированная проверка: ${n} проверок пройдено. Тестовые ресурсы, не действующее подключение. Независимая приёмка не выполнена.`:`Isolated test: ${n} checks passed. Test resources, not a live connection. Independent acceptance pending.`):(lang==="ru"?"Конфигурация изменилась после изолированной проверки. Требуется повторный тест.":"Configuration changed after the isolated test. Run a new test.");}
+function renderSandbox(){
+    const el=$("sandbox-evidence"),r=previewReceipt;
+    el.hidden=!r;
+    if(!r){el.textContent="";return;}
+    const n=r.check_count;
+    if(!r.configuration_current){
+        el.textContent=lang==="ru"?"Конфигурация изменилась после изолированной проверки. Требуется повторный тест.":"Configuration changed after the isolated test. Run a new test.";
+    }else if(previewJob&&previewJob.status!=="passed"){
+        el.textContent=lang==="ru"?`Квитанция предыдущего изолированного теста: пройдено ${n} проверок.`:`Saved receipt from an earlier isolated test: ${n} checks passed.`;
+    }else{
+        el.textContent=lang==="ru"?`Изолированная проверка: ${n} проверок пройдено. Тестовые ресурсы, не действующее подключение. Независимая приёмка не выполнена.`:`Isolated test: ${n} checks passed. Test resources, not a live connection. Independent acceptance pending.`;
+    }
+}
 function jobStorage(){return storageKey+".sandbox."+selected;}
 function renderLaunch(){
     $("sandbox-launch").hidden=!sandboxAvailable||!selected;
@@ -19,7 +31,7 @@ function renderLaunch(){
 function localize(){document.documentElement.lang=lang;$("language").textContent=lang==="ru"?"EN":"РУ";for(const e of document.querySelectorAll("[data-t]"))e.textContent=(lang==="ru"?ru:en)[e.dataset.t];renderSandbox();renderLaunch();}
 function status(a,b){$("status").textContent=lang==="ru"?b:a;}
 async function api(path,body){let opts={credentials:"same-origin",cache:"no-store"};if(body!==undefined)opts={...opts,method:"POST",headers:{"Content-Type":"application/json","X-LUCH-CSRF":csrf},body:JSON.stringify(body)};const r=await fetch("/home/api/"+path,opts);const x=await r.json();if(!r.ok||!x.ok){const e=new Error(x.error||"request_failed");e.httpStatus=r.status;throw e;}return x;}
-function select(a){previewReceipt=a?.sandbox_receipt||null;renderSandbox();selected=a?.id||null;previewJob=a?.sandbox_job||null;previewDigest=a?.configuration_digest||null;$("sandbox-consent").checked=false;renderLaunch();$("name").value=a?.name||"";$("redirect").value=a?.redirect_uri||"";$("description").value=a?.description||"";$("preview").hidden=!a;if(a){$("preview-name").textContent=a.name;$("preview-description").textContent=a.description;$("preview-scope").textContent=a.requested_scope;$("preview-callback").textContent=a.redirect_uri;$("sdk-config").href="/home/api/studio/sdk-config/"+encodeURIComponent(a.id);}}
+function select(a){previewReceipt=a?.sandbox_receipt||null;selected=a?.id||null;previewJob=a?.sandbox_job||null;previewDigest=a?.configuration_digest||null;$("sandbox-consent").checked=false;renderSandbox();renderLaunch();$("name").value=a?.name||"";$("redirect").value=a?.redirect_uri||"";$("description").value=a?.description||"";$("preview").hidden=!a;if(a){$("preview-name").textContent=a.name;$("preview-description").textContent=a.description;$("preview-scope").textContent=a.requested_scope;$("preview-callback").textContent=a.redirect_uri;$("sdk-config").href="/home/api/studio/sdk-config/"+encodeURIComponent(a.id);}}
 async function refresh(id){const x=await api("studio");sandboxAvailable=x.isolated_sandbox_available===true;$("apps").replaceChildren();$("empty").hidden=x.apps.length!==0;for(const a of x.apps){const b=document.createElement("button");b.type="button";b.textContent=a.name;b.addEventListener("click",async()=>{if(pending||busy||readbackId)return;busy=true;lock();try{await refresh(a.id);}catch(e){status("Could not reopen the saved draft. Try again.","Не удалось открыть сохранённый черновик. Попробуйте снова.");}finally{busy=false;lock();}});$("apps").append(b);}const found=x.apps.find(a=>a.id===id);if(id&&!found)throw new Error("saved_draft_readback_missing");select(found);}
 $("language").addEventListener("click",()=>{lang=lang==="ru"?"en":"ru";localize();});
 $("new").addEventListener("click",()=>{if(pending||busy||readbackId)return;select(null);lock();$("name").focus();});
@@ -87,7 +99,7 @@ $("sandbox-start").addEventListener("click",async()=>{
         const r=await api("studio/sandbox/start",{id,intent_key:intent,synthetic_consent:true,configuration_digest:digest});
         previewJob={job_id:r.job_id,status:r.status,configuration_current:true};
         sessionStorage.removeItem(k);$("sandbox-consent").checked=false;
-        renderLaunch();status("Test request accepted. Refresh to see the result.","Запрос на тест принят. Обновите результат.");
+        renderSandbox();renderLaunch();status("Test request accepted. Refresh to see the result.","Запрос на тест принят. Обновите результат.");
     }catch(e){
         if(e.httpStatus===400||e.httpStatus===404||e.httpStatus===409){
             sessionStorage.removeItem(jobStorage());$("sandbox-consent").checked=false;

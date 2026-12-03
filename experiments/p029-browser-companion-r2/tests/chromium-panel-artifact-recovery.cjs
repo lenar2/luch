@@ -8,7 +8,8 @@ const { chromium } = require('playwright');
 const api = 'https://luch.lenarsalimov.ru/home/telegram/oauth/agent/';
 const panelOrigin = 'http://127.0.0.1:9494';
 const jobs = { A: '00000000-0000-4000-8000-000000000001', B: '00000000-0000-4000-8000-000000000002' };
-const bytes = { A: Buffer.from([0, 65, 255]), B: Buffer.from([0, 66, 254]) };
+const pattern = Buffer.from(Array.from({length: 256}, (_, index) => (index * 97 + 53) % 256));
+const bytes = { A: Buffer.alloc(2 * 1024 * 1024, pattern), B: Buffer.from([0, 66, 254]) };
 
 async function run(zip) {
   const temp = await mkdtemp(join(tmpdir(), 'p029-companion-artifact-'));
@@ -112,7 +113,7 @@ async function run(zip) {
     assert.deepEqual(await readFile(await downloadedB.path()), bytes.B);
     assert.equal(downloads.length, 2);
     assert.equal(requests.some(request => request.op === 'chat'), false);
-    console.log('PASS packaged Companion DOM downloads exact A/B bytes, suppresses stale A and denied A→B reads');
+    console.log('PASS packaged Companion DOM downloads exact 2 MiB A and small B files, suppresses stale A and denied A→B reads');
   } finally {
     await browser?.close();
     await rm(temp, {recursive: true, force: true});

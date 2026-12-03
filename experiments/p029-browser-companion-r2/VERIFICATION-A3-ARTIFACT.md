@@ -4,6 +4,8 @@ This candidate adds an explicit saved-file download by native Core job UUID to t
 
 Verification on Node v24.22.3 passed 26/26, including the three focused cases that fail on the original panel. The existing build produced all seven browser candidates. The Chromium packaged-panel test confirmed actual downloaded binary bytes for A and B, no download from A's delayed response after B signs in, and no bytes on B's request for A's file. Opening the panel still calls only status and history. The browser test uses controlled HTTP responses, and the BrowserAgent route has separate server-side receipt and authorization verification.
 
+A4 extends the same packaged test to the exact 2 MiB fixture from the [staged Core and three-surface readback](https://github.com/lenar2/ai-factory-evidence/commit/b5c71962ae8f694f67d381b2cc3668f17cbce551). Chromium accepts the existing maximum and downloads the full file with SHA-256 `a524a483c70e1065ab549927ea272f7870b444c4b1a05141dac763ae974cd4f0`. The other session still cannot open it or receive a delayed file from A.
+
 ```bash
 node --test tests/panel-account-readback.test.mjs tests/extension-contract.test.mjs tests/popup-runtime-vm.test.mjs
 python3 -B build-chat-variants.py /path/to/temporary-candidates

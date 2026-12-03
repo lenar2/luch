@@ -22,8 +22,11 @@ function clearMemoryAnswer(){
  output.textContent='';output.hidden=true;
 }
 const isMemoryCommand=text=>/^\s*\/memory(?:@luchagentbot)?(?:\s|$)/i.test(text);
+function closeMethodForms(){
+ document.querySelectorAll('.method-form').forEach(form=>form.remove());
+}
 function clearMemoryForAuth(){
- clearMemoryAnswer();
+ closeMethodForms();clearMemoryAnswer();
  if(isMemoryCommand($('message').value))$('message').value='';
 }
 function authChanged(){
@@ -38,8 +41,10 @@ if(!webMode&&ext.storage.onChanged)ext.storage.onChanged.addListener((changes,ar
   location.reload();
  }
 });
-window.addEventListener('pagehide',clearMemoryAnswer);
-window.addEventListener('visibilitychange',()=>{if(document.hidden)clearMemoryAnswer()});
+function hidePrivateControls(){clearMemoryAnswer();closeMethodForms();}
+window.addEventListener('pagehide',hidePrivateControls);
+window.addEventListener('visibilitychange',()=>{if(document.hidden)hidePrivateControls()});
+let memorySourceSelection=false;
 let historyCursor=null,historyExpired=false,historyRead=null,showingOlderHistory=false;
 let pendingSend=null,signingOut=false;
 let artifactReadback=false,pendingArtifact=null;
@@ -96,28 +101,39 @@ function add(role,text,pending=false){
  const messages=$('messages'),div=bubble(role,text,pending);
  messages.append(div);messages.scrollTop=messages.scrollHeight;return div;
 }
+function methodButton(task){
+ const action=document.createElement('button');
+ action.type='button';action.className='save-method';
+ action.textContent=lang==='ru'?'Сохранить способ':'Save method';
+ action.onclick=()=>{
+  if(pendingSend||signingOut||!session)return;
+  closeMethodForms();
+  const form=document.createElement('form'),label=document.createElement('label');
+  const field=document.createElement('input'),submit=document.createElement('button'),cancel=document.createElement('button');
+  form.className='method-form';
+  label.textContent=lang==='ru'?'Название способа':'Method name';
+  field.required=true;field.autocomplete='off';field.oninput=()=>field.setCustomValidity('');
+  label.append(field);submit.type='submit';submit.className='subtle';submit.textContent=lang==='ru'?'Сохранить':'Save';
+  cancel.type='button';cancel.textContent=lang==='ru'?'Отмена':'Cancel';
+  cancel.onclick=()=>{form.remove();action.focus()};
+  form.onsubmit=event=>{
+   event.preventDefault();
+   const name=field.value.trim().normalize('NFC');
+   if(!/^[\p{L}\p{N}][\p{L}\p{N}_-]{0,63}$/u.test(name)){
+    field.setCustomValidity(lang==='ru'?'Введите до 64 букв, цифр, дефисов или подчёркиваний.':'Use up to 64 letters, digits, hyphens or underscores.');
+    field.reportValidity();return;
+   }
+   sendMessage('/memory skill '+name+' '+task.id,null,task.memory_source);
+  };
+  form.append(label,submit,cancel);action.after(form);field.focus();
+ };
+ return action;
+}
 function taskBubbles(tasks){
- const snapshot=accountSnapshot();
  return tasks.flatMap(task=>{
   const answer=bubble('assistant',task.answer||t(task.state==='PROCESSING'?'thinking':'unknown'),!task.answer);
-  if(task.memory_source_eligible===true&&typeof task.id==='string'&&/^[A-Za-z0-9_.:-]{1,160}$/.test(task.id)){
-   const select=document.createElement('button');
-   select.type='button';select.className='subtle memory-source';
-   select.textContent=lang==='ru'?'Использовать как способ':'Use as method';
-   select.onclick=()=>{
-    if(!currentAccount(snapshot)||!session||pendingSend||signingOut)return;
-    const input=$('message');
-    if(input.value.trim()||attachment){
-     notice(lang==='ru'?'Завершите или очистите черновик, прежде чем выбрать способ.':'Finish or clear your draft before selecting a method.');
-     input.focus();return;
-    }
-    clearMemoryAnswer();notice('');
-    const prefix='/memory skill ',name='method';
-    input.value=prefix+name+' '+task.id;
-    input.focus();input.setSelectionRange(prefix.length,prefix.length+name.length);
-   };
-   answer.append(select);
-  }
+  if(task.state==='COMPLETED'&&typeof task.memory_source==='string'&&task.memory_source)
+   answer.append(methodButton(task));
   return [bubble('user',task.question),answer];
  });
 }
@@ -144,7 +160,7 @@ function finishHistoryRead(read){
  if(activeHistoryRead(read)){historyRead=null;updateHistoryButton();}
 }
 function resetHistoryPagination(){
- historyRead=null;historyCursor=null;historyExpired=false;showingOlderHistory=false;updateHistoryButton();
+ memorySourceSelection=false;historyRead=null;historyCursor=null;historyExpired=false;showingOlderHistory=false;updateHistoryButton();
 }
 async function expireSession(){
  authChanged();++authGeneration;session='';resetHistoryPagination();resetArtifactReadback();clearComposer();showTasks([]);locale();balance(NaN);notice(t('loginNeeded'));
@@ -157,10 +173,12 @@ async function reload(control){
  try{
   const a=await request('status',control?{memory_session:true}:{},read.token);
   if(!activeHistoryRead(read))return;
-  const query={memory_source_eligibility:true};if(historyButton)query.limit=historyPageSize;
+  const query=historyButton?{limit:historyPageSize}:{};
+  if(a.memory_source_selection===true)query.memory_sources=true;
   const h=await request('history',query,read.token);
   if(!activeHistoryRead(read))return;
   historyCursor=typeof h.next_cursor==='string'?h.next_cursor:null;historyExpired=false;
+  memorySourceSelection=a.memory_source_selection===true;
   artifactReadback=a.artifact_readback===true;
   balance(a.remaining);showTasks(h.tasks||[]);locale();notice('');
   if(control&&control.generation===memoryGeneration&&control.session===a.memory_session&&!document.hidden){
@@ -177,7 +195,8 @@ async function loadHistoryPage(){
  if(!session||historyRead||(!historyCursor&&!historyExpired))return;
  const cursor=historyCursor,read=startHistoryRead();
  try{
-  const query={limit:historyPageSize,memory_source_eligibility:true};if(cursor)query.cursor=cursor;
+  const query={limit:historyPageSize};if(cursor)query.cursor=cursor;
+  if(memorySourceSelection)query.memory_sources=true;
   const h=await request('history',query,read.token);
   if(!activeHistoryRead(read))return;
   if(!cursor)showTasks(h.tasks||[]);
@@ -297,10 +316,9 @@ function encode(file){return new Promise((resolve,reject)=>{const reader=new Fil
 function activeSend(send){return pendingSend===send&&currentAccount(send);}
 function releaseSend(){pendingSend=null;$('send').disabled=false;}
 function clearComposer(){releaseSend();clearAttachment();$('message').value='';$('file').value='';}
-$('composer').onsubmit=async e=>{
- e.preventDefault();if(pendingSend||signingOut)return;
- clearMemoryAnswer();
- const text=$('message').value.trim(),a=attachment;if(!text&&!a)return;
+async function sendMessage(text,a,source=null){
+ if(pendingSend||signingOut||(!text&&!a))return;
+ clearMemoryAnswer();closeMethodForms();
  if(!session){notice(t('loginNeeded'));return}
  const send=accountSnapshot(),managed=isMemoryCommand(text),generation=memoryGeneration;
  pendingSend=send;$('send').disabled=true;notice('');
@@ -308,11 +326,12 @@ $('composer').onsubmit=async e=>{
  try{
   const input={id:crypto.randomUUID().replace(/-/g,''),text};
   if(managed)input.lang=lang;
+  if(source)input.memory_source=source;
   if(a)input.attachment={name:a.file.name,base64:await encode(a.file),duration:a.duration||0};
   if(!activeSend(send)||(managed&&generation!==memoryGeneration))return;
   if(!managed)add('user',text+(a?'\n['+a.file.name+']':''));
   rendered=true;
-  $('message').value='';clearAttachment();
+  if(!source){$('message').value='';clearAttachment();}
   if(managed)notice(t('thinking'));else add('assistant',t('thinking'),true);
   const r=await request('chat',input,send.token);
   if(!activeSend(send)||(managed&&generation!==memoryGeneration))return;
@@ -325,15 +344,19 @@ $('composer').onsubmit=async e=>{
  }catch(e){
   if(!activeSend(send)||(managed&&generation!==memoryGeneration))return;
   if(e.message==='sign_in_required'){await expireSession();return;}
-  if(e.message==='beta_budget')notice(t('budget'));
+  if(source&&e.message==='memory_source_changed'){
+   await reload();
+   if(activeSend(send))notice(lang==='ru'?'Источник изменился. Проверьте ответ в истории и выберите его снова.':'The source changed. Check the answer in history and select it again.');
+  }else if(e.message==='beta_budget')notice(t('budget'));
   else if(rendered){
    await reload();
    if(!activeSend(send))return;
    notice(t('unknown'));
   }else notice(t('failed'));
-  if(!rendered){$('message').value=text;attachment=a}
+  if(!rendered&&!source){$('message').value=text;attachment=a}
  }finally{if(activeSend(send))releaseSend();}
-};
+}
+$('composer').onsubmit=e=>{e.preventDefault();return sendMessage($('message').value.trim(),attachment)};
 $('memory-help').onclick=()=>{
  if(!session||pendingSend||signingOut)return;
  clearMemoryAnswer();

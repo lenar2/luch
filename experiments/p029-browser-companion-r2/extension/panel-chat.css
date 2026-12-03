@@ -4,4 +4,8 @@
 #artifact-readback{width:100%}#artifact-summary{cursor:pointer;color:#1b5449}#artifact-form{margin:4px 0 2px}#artifact-form>div{display:flex;gap:6px;max-width:380px}#artifact-id{flex:1;min-width:0;padding:4px 6px;border:1px solid #dfe7e2;border-radius:7px;font:inherit;color:inherit}#artifact-id:focus-visible{outline:2px solid #347e73;outline-offset:2px}
 #memory-answer{max-height:30vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:4px 0 8px;padding:8px 10px;background:#fff;border:1px solid #d6e2dc;border-radius:9px}
 .actions #memory-help{width:auto;height:auto;padding:4px 8px;border-radius:7px;font-size:12px}
-.memory-source{display:block;margin-top:8px;font-size:12px}
+.save-method{display:block;color:#1b5449;font-size:12px;padding:4px 0;text-decoration:underline;text-underline-offset:2px}
+.method-form{display:flex;flex-wrap:wrap;gap:6px;align-items:end;white-space:normal;margin-top:3px}
+.method-form label{display:grid;gap:2px;color:#365b51;font-size:12px}
+.method-form input{max-width:100%;width:13em;padding:5px 7px;border:1px solid #aebfb7;border-radius:6px;color:inherit;font:inherit}
+.method-form input:focus-visible{outline:2px solid #347e73;outline-offset:2px}

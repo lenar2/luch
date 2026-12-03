@@ -195,8 +195,8 @@ test('one explicit page reads and prepends older history without another status 
   await action.onclick();
   assert.equal(action.hidden, true);
   assert.deepEqual(panel.historyRequests, [
-    { token: 'account-a-session', body: { limit: 40, memory_source_eligibility: true } },
-    { token: 'account-a-session', body: { limit: 40, cursor: 'cursor-A', memory_source_eligibility: true } },
+    { token: 'account-a-session', body: { limit: 40 } },
+    { token: 'account-a-session', body: { limit: 40, cursor: 'cursor-A' } },
   ]);
   assert.deepEqual(panel.calls.map(call => call.op), ['status', 'history', 'history']);
   assert.deepEqual(panel.history(), ['Older question A', 'Older answer A', 'Question A', 'Saved answer A']);
@@ -225,7 +225,7 @@ test('one pending page cannot be duplicated or reach a different account after s
   assert.deepEqual(panel.history(), ['Question B', 'Saved answer B']);
   assert.equal(action.hidden, false);
   await action.onclick();
-  assert.deepEqual(panel.historyRequests.at(-1), { token: 'account-b-session', body: { limit: 40, cursor: 'cursor-B', memory_source_eligibility: true } });
+  assert.deepEqual(panel.historyRequests.at(-1), { token: 'account-b-session', body: { limit: 40, cursor: 'cursor-B' } });
   assert.deepEqual(panel.history(), ['Older question B', 'Older answer B', 'Question B', 'Saved answer B']);
 });
 
@@ -239,7 +239,7 @@ test('an expired cursor keeps visible history until one explicit first-page refr
   assert.equal(panel.historyRequests.length, 2);
   assert.deepEqual(panel.history(), ['Question A', 'Saved answer A']);
   await action.onclick();
-  assert.deepEqual(panel.historyRequests.at(-1), { token: 'account-a-session', body: { limit: 40, memory_source_eligibility: true } });
+  assert.deepEqual(panel.historyRequests.at(-1), { token: 'account-a-session', body: { limit: 40 } });
   assert.deepEqual(panel.calls.map(call => call.op), ['status', 'history', 'history', 'history']);
   assert.equal(action.textContent, 'Load older messages');
 });
@@ -258,7 +258,7 @@ test('an older server cannot prepend the default latest response as an older pag
 test('a cached panel document without a pagination button keeps the default request', async () => {
   const panel = fixture({ paginated: true, hasHistoryButton: false });
   await panel.waitForAccount('A');
-  assert.deepEqual(panel.historyRequests, [{ token: 'account-a-session', body: { memory_source_eligibility: true } }]);
+  assert.deepEqual(panel.historyRequests, [{ token: 'account-a-session', body: {} }]);
   assert.deepEqual(panel.history(), ['Question A', 'Saved answer A']);
 });
 

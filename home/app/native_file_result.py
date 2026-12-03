@@ -10,6 +10,7 @@ from typing import NamedTuple
 
 NATIVE_FILE_MAX_BYTES = 2 * 1024 * 1024
 NATIVE_JOB_ID = re.compile(r"[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}", re.I)
+ARTIFACT_VIEW = "artifact-bytes-v1"
 
 
 class NativeFileError(ValueError):
@@ -35,13 +36,36 @@ def _unique_pairs(pairs):
     return result
 
 
+def artifact_status_args(job_id, descriptors):
+    """Use the compact view when the released job_status descriptor advertises it."""
+    args = {"jobId": job_id}
+    for descriptor in descriptors:
+        if not isinstance(descriptor, dict) or descriptor.get("name") != "job_status":
+            continue
+        schema = descriptor.get("inputSchema")
+        properties = schema.get("properties") if isinstance(schema, dict) else None
+        view = properties.get("view") if isinstance(properties, dict) else None
+        if not isinstance(view, dict) or view.get("type", "string") != "string":
+            break
+        if view.get("const", ARTIFACT_VIEW) != ARTIFACT_VIEW:
+            break
+        values = view.get("enum")
+        if "enum" in view:
+            if isinstance(values, list) and ARTIFACT_VIEW in values:
+                args["view"] = ARTIFACT_VIEW
+        elif "const" in view:
+            args["view"] = ARTIFACT_VIEW
+        break
+    return args
+
+
 def _checksum_matches(receipt, encoding, data):
     return (isinstance(receipt, dict) and receipt.get("encoding") == encoding
             and type(receipt.get("bytes")) is int and receipt["bytes"] == len(data)
             and receipt.get("sha256") == hashlib.sha256(data).hexdigest())
 
 
-def verify_native_file(reply, job_id, subject):
+def verify_native_file(reply, job_id, subject, requested_view=None):
     """Return verified file bytes from a job_status reply already obtained as subject."""
     try:
         _require(isinstance(job_id, str) and NATIVE_JOB_ID.fullmatch(job_id)
@@ -51,6 +75,10 @@ def verify_native_file(reply, job_id, subject):
         _require(isinstance(job, dict) and job.get("id") == job_id and job.get("tool") == "files_read"
                  and job.get("state") == "DONE" and job.get("error") == ""
                  and job.get("resultByteBinding") == "VERIFIED")
+        _require(requested_view in (None, ARTIFACT_VIEW))
+        projection = job.get("resultProjection")
+        if "resultProjection" in job:
+            _require(projection == requested_view == ARTIFACT_VIEW)
         device = job.get("deviceId")
         receipt = job.get("resultByteReceipt")
         _require(isinstance(device, str) and bool(device) and isinstance(receipt, dict)
@@ -66,11 +94,13 @@ def verify_native_file(reply, job_id, subject):
         text = part.get("text")
         _require(part.get("type") == "text" and isinstance(text, str))
         _require(_checksum_matches(receipt.get("result"), "utf8", text.encode("utf-8")))
-        payload = json.loads(text, object_pairs_hook=_unique_pairs)
-        structured = result.get("structuredContent")
-        _require(isinstance(payload, dict) and isinstance(structured, dict))
-        _require(json.dumps(payload, sort_keys=True, allow_nan=False)
-                 == json.dumps(structured, sort_keys=True, allow_nan=False))
+        payload = json.loads(text, object_pairs_hook=_unique_pairs, parse_constant=lambda _: _require(False))
+        _require(isinstance(payload, dict))
+        if projection is None or "structuredContent" in result:
+            structured = result.get("structuredContent")
+            _require(isinstance(structured, dict))
+            _require(json.dumps(payload, sort_keys=True, allow_nan=False)
+                     == json.dumps(structured, sort_keys=True, allow_nan=False))
         _require(payload.get("ok") is True and payload.get("provider") == "luch.files.v0.1"
                  and payload.get("operation") == "read")
 

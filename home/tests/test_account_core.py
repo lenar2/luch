@@ -16,12 +16,14 @@ entered=threading.Event();release=threading.Event();block=[False]
 ARTIFACT_ID = "a348b9b6-bb07-4d58-ae8a-5e378c7cc2e6"
 ARTIFACT_BYTES = b"\x00exact fixture artifact\n\xff"
 artifact_calls = []
+artifact_arguments = []
+artifact_projection = set()
 artifact_available = {"a": True, "b": True, "c": True}
 artifact_mode = "valid"
 artifact_entered, artifact_release = threading.Event(), threading.Event()
 
 
-def artifact_reply(sub, job_id):
+def artifact_reply(sub, job_id, view=None):
     artifact_calls.append((sub, job_id))
     if job_id != ARTIFACT_ID or sub != "a":
         return {"ok": False, "error": "job_not_found", "private": "upstream-diagnostic"}
@@ -45,6 +47,9 @@ def artifact_reply(sub, job_id):
            "resultByteBinding": "UNATTESTED" if artifact_mode == "unattested" else "VERIFIED",
            "resultByteReceipt": receipt,
            "result": {"isError": False, "content": [{"type": "text", "text": raw}], "structuredContent": structured}}
+    if view == "artifact-bytes-v1":
+        job["resultProjection"] = view
+        job["result"].pop("structuredContent")
     if artifact_mode == "blocked":
         artifact_entered.set()
         assert artifact_release.wait(8)
@@ -83,14 +88,21 @@ class Fixture(BaseHTTPRequestHandler):
   elif method=="notifications/initialized":return self.reply(202,{})
   elif method=="tools/list":
    cursor=d.get("params",{}).get("cursor")
+   job_properties = {"jobId": {"type": "string"}}
+   if sub in artifact_projection:
+    job_properties["view"] = {"type": "string", "enum": ["artifact-bytes-v1"]}
    result={"tools":[{"name":"device_list","_meta":{"luch/availability":"AVAILABLE" if available[sub] else "UNAVAILABLE","luch/enabled":available[sub]}}],"nextCursor":"page2"} if not cursor else {"tools":[
        {"name":"fixture_future_tool","_meta":{"luch/availability":"UNAVAILABLE","luch/enabled":False}},
-       {"name":"job_status","_meta":{"luch/availability":"AVAILABLE" if artifact_available[sub] else "UNAVAILABLE","luch/enabled":artifact_available[sub]}},
+       {"name":"job_status","inputSchema":{"type":"object","properties":job_properties},
+        "_meta":{"luch/availability":"AVAILABLE" if artifact_available[sub] else "UNAVAILABLE","luch/enabled":artifact_available[sub]}},
    ]}
   elif method=="tools/call":
    if d["params"]["name"]=="job_status":
-    assert set(d["params"]["arguments"])=={"jobId"}
-    result={"content":[{"type":"text","text":json.dumps(artifact_reply(sub,d["params"]["arguments"]["jobId"]))}]}
+    arguments = d["params"]["arguments"]
+    assert set(arguments) in ({"jobId"}, {"jobId", "view"})
+    assert "view" not in arguments or (sub in artifact_projection and arguments["view"] == "artifact-bytes-v1")
+    artifact_arguments.append((sub, arguments))
+    result={"content":[{"type":"text","text":json.dumps(artifact_reply(sub,arguments["jobId"],arguments.get("view")))}]}
    else:
     assert d["params"]=={"name":"device_list","arguments":{}}
     calls.append(sub)
@@ -189,13 +201,25 @@ with tempfile.TemporaryDirectory() as d:
  before_artifact = view(a)["jobs"]
  check("head_has_no_core_read",req(artifact_path,session=a,method="HEAD",raw_response=True)[0]==405 and not artifact_calls)
  check("carrier_alias_only",req("/api/core/artifacts/rtr:fixture",session=a,raw_response=True)[0]==404 and not artifact_calls)
+ single_lookup = [(method,"a") for method in ("initialize","notifications/initialized","tools/list","tools/list","tools/call")]
+ first_operation = len(provider_events)
  status,content,headers=req(artifact_path,session=a,raw_response=True)
  check("verified_artifact_exact",status==200 and content==ARTIFACT_BYTES and artifact_calls==[("a",ARTIFACT_ID)])
+ check("legacy_artifact_single_lookup",artifact_arguments==[("a",{"jobId":ARTIFACT_ID})]
+       and provider_events[first_operation:]==single_lookup)
  check("artifact_download_headers",headers["Content-Type"]=="application/octet-stream"
        and headers["Content-Disposition"]=='attachment; filename="fixture.bin"'
        and headers["Cache-Control"]=="no-store" and headers["X-Content-Type-Options"]=="nosniff")
  check("artifact_repeat_read_only",req(artifact_path,session=a,raw_response=True)[:2]==(200,ARTIFACT_BYTES)
        and artifact_calls==[("a",ARTIFACT_ID)]*2 and view(a)["jobs"]==before_artifact and calls==["a","b"])
+ artifact_projection.add("a")
+ first_operation = len(provider_events)
+ projected=req(artifact_path,session=a,raw_response=True)
+ check("advertised_projection_single_lookup",artifact_arguments[-1]==("a",{"jobId":ARTIFACT_ID,"view":"artifact-bytes-v1"})
+       and provider_events[first_operation:]==single_lookup)
+ check("projected_artifact_exact",projected[:2]==(200,ARTIFACT_BYTES)
+       and projected[2]["Content-Disposition"]==headers["Content-Disposition"] and view(a)["jobs"]==before_artifact)
+ artifact_projection.remove("a")
  foreign = req(artifact_path,session=b,raw_response=True)
  missing = req(artifact_path[:-1]+"7",session=b,raw_response=True)
  check("foreign_artifact_indistinguishable_from_missing",foreign[:2]==missing[:2] and foreign[0]==404

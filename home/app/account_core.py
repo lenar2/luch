@@ -111,7 +111,8 @@ def _discover(token):
         url=client.url
         def tool_descriptors(self):return rows
     enabled=set(mcp.public_account_tools(Snapshot()))
-    return client,{"observed_at":int(time.time()),"tools":[{"name":r["name"],"available":r["name"] in enabled} for r in rows]}
+    catalog={"observed_at":int(time.time()),"tools":[{"name":r["name"],"available":r["name"] in enabled} for r in rows]}
+    return client,catalog,[r for r in rows if r["name"] in enabled]
 
 def subject_compatible(c,uid,sub):
     """Both independently authorized Core scopes use one workspace identity.
@@ -155,7 +156,7 @@ def complete(connect,uid,sid,state,code):
         p["exchanging"]=True
     try:
         sub,token,expires=_exchange(code,p["verifier"])
-        _,catalog=_discover(token)
+        _,catalog,_=_discover(token)
         with lock,connect() as c:
             c.execute("BEGIN IMMEDIATE")
             if pending.get(key) is not p or p["expires"]<=time.time() or not _alive(c,uid,sid):return False
@@ -204,13 +205,14 @@ def read_artifact(connect, uid, sid, job_id):
     if binding is None:
         return 403, None
     try:
-        client, catalog = _discover(binding["token"])
-        if not any(t["name"] == "job_status" and t["available"] for t in catalog["tools"]):
+        client, _, descriptors = _discover(binding["token"])
+        if not any(tool["name"] == "job_status" for tool in descriptors):
             return 503, None
         if _current_binding(connect, uid, sid) is not binding:
             return 403, None
-        reply = client.call("job_status", {"jobId": job_id})
-        artifact = native_file.verify_native_file(reply, job_id, binding["subject"])
+        args = native_file.artifact_status_args(job_id, descriptors)
+        reply = client.call("job_status", args)
+        artifact = native_file.verify_native_file(reply, job_id, binding["subject"], requested_view=args.get("view"))
     except mcp.LinkError:
         return 503, None
     except native_file.NativeFileError:
@@ -251,7 +253,7 @@ def execute(connect,uid,sid,rid,generation):
             return
     result=None;final="failed";catalog=None
     try:
-        client,catalog=_discover(b["token"])
+        client,catalog,_=_discover(b["token"])
         if any(t["name"]=="device_list" and t["available"] for t in catalog["tools"]):
             with lock,connect() as c:
                 _,current=_binding(c,uid,sid)

@@ -213,6 +213,7 @@ function reportError(where,error){
 function setBusy(on){
  busy=on;
  document.querySelectorAll('form button[type=submit], #run-check, #revoke-grant, #rotate-recovery').forEach(x=>x.disabled=on);
+ showCoreArtifact();
 }
 function showPage(next){
  if(!state.authenticated)return;
@@ -534,13 +535,22 @@ $('agent-send').addEventListener('click',async()=>{
 });
 
 const corePollInterval=1800;
+const nativeCoreJobId=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const coreArtifactForm=$('home-core-artifact'),coreArtifactId=$('home-core-artifact-id');
+const coreArtifactDownload=$('home-core-artifact-download');
 let coreEpoch=0,coreTimer=null,coreBusy=false,coreRetry=null;
 let coreAwaitingResult=false,corePollDelay=corePollInterval;
+function showCoreArtifact(available=!coreArtifactForm.hidden){
+ coreArtifactForm.hidden=!available;
+ if(!available)coreArtifactId.value='';
+ coreArtifactDownload.disabled=!available||busy||coreBusy||!nativeCoreJobId.test(coreArtifactId.value.trim());
+}
 function clearCore(){
  coreEpoch++;clearTimeout(coreTimer);coreBusy=false;coreRetry=null;
  coreAwaitingResult=false;corePollDelay=corePollInterval;
  $('home-core-link').hidden=true;$('home-core-read').hidden=true;$('home-core-revoke').hidden=true;
  $('home-core-catalog').hidden=true;$('home-core-tools').replaceChildren();$('home-core-history').replaceChildren();
+ showCoreArtifact(false);
  text('home-core-state',al('Not connected.','Не подключён.'));text('home-core-note','');
 }
 function coreIdentity(){return state.authenticated?state.username+':'+state.csrf:null}
@@ -552,6 +562,9 @@ function renderCore(v){
  $('home-core-read').hidden=!canRead;
  $('home-core-revoke').hidden=!linked;
  $('home-core-link').disabled=coreBusy;$('home-core-read').disabled=coreBusy||processing;
+ showCoreArtifact(active&&catalog.some(t=>t.name==='job_status'&&t.available===true));
+ text('home-core-artifact-label',al('Core job UUID','UUID задания Core'));
+ text('home-core-artifact-download',al('Download saved file','Скачать сохранённый файл'));
  text('home-core-link',linked?al('Reconnect my LUCH account','Переподключить мой аккаунт LUCH'):al('Connect my LUCH account','Подключить мой аккаунт LUCH'));
  text('home-core-read',al('Read my devices','Получить список моих устройств'));
  text('home-core-revoke',al('Disconnect from Home','Отключить от Home'));
@@ -591,6 +604,7 @@ async function refreshCore(){
  }catch(e){
   if(epoch!==coreEpoch||coreIdentity()!==identity)return;
   $('home-core-read').disabled=true;
+  showCoreArtifact(false);
   if(coreAwaitingResult&&(!e.status||e.status===408||e.status===429||e.status>=500)){
    text('home-core-state',al('Connection interrupted. Checking saved status again…','Связь прервалась. Повторно проверяем сохранённый статус…'));
    coreTimer=setTimeout(refreshCore,corePollDelay);
@@ -604,6 +618,7 @@ async function refreshCore(){
 async function coreAction(action,body){
  if(coreBusy||!coreIdentity())return;
  const identity=coreIdentity();coreBusy=true;$('home-core-link').disabled=true;$('home-core-read').disabled=true;
+ showCoreArtifact();
  try{
   const v=await request('core/'+action,body);
   if(coreIdentity()!==identity)return;
@@ -631,6 +646,15 @@ $('home-core-read').addEventListener('click',()=>{
  coreRetry=id;coreAction('devices',{id,consent:true});
 });
 $('home-core-revoke').addEventListener('click',()=>coreAction('revoke',{}));
+coreArtifactId.addEventListener('input',()=>showCoreArtifact());
+coreArtifactForm.addEventListener('submit',e=>{
+ e.preventDefault();
+ const id=coreArtifactId.value.trim().toLowerCase();
+ if(!coreIdentity()||coreArtifactForm.hidden||busy||coreBusy||!nativeCoreJobId.test(id))return;
+ const link=document.createElement('a');
+ link.href='/home/api/core/artifacts/'+id;link.download='';
+ document.body.append(link);link.click();link.remove();
+});
 
 function render(){
  const signed=Boolean(state.authenticated);

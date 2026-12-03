@@ -6,6 +6,8 @@ The shared verifier `native_file_result.py` has SHA-256 `5a154902a67b7045a09dfba
 
 The route requires a public Core release with the A3 receipt writer and an admitted Home task OAuth client with `job_status` available. An unavailable tool or unverified receipt fails closed. Public runtime admission and deployment remain with the existing owners.
 
+The Home assistant panel offers **Download saved file** after the current Home session is bound to Core and its observed catalogue reports `job_status` available. Enter the native Core job UUID supplied with the file result. Home history currently contains local device-inventory request IDs. The button opens the existing same-origin attachment route using the Home session cookie. It does not submit work or obtain an OAuth token in the browser.
+
 ## Cloud verification
 
 ```bash
@@ -13,6 +15,9 @@ python3 -B home/tests/test_account_core.py
 python3 -B home/tests/test_api.py
 python3 -B home/tests/test_owner_agent.py
 python3 -B home/tests/test_owner_agent_availability.py
+CHROMIUM_PATH=/usr/bin/chromium node home/tests/test_core_artifact_ui.cjs
 ```
 
 The Home HTTP and SQLite suite passed 65/65 with loopback OAuth and MCP. It observed one `job_status` call per download, identical original bytes on readback, and unchanged Home task history. A foreign job and a missing job returned the same 404. Home rejected a conflicting receipt, same-length reformatted raw JSON, truncated or noncanonical bytes, and completion after unlink and relink to a new subject. The 30 legacy Home API checks, both owner-agent suites and the three existing Chromium status-recovery checks passed. The Core responder and accounts were fixtures.
+
+The Home UI overlay passed three Chromium checks at 390 px against a loopback Home API fixture. An explicit click downloaded the exact bytes with the server filename and one cookie-authenticated GET. A delayed A catalogue response did not restore the control or UUID after sign-in to B. The control stayed hidden without a bound Core session or available catalogue entry. This covers the staged Home A3 UI and download contract. The live public Home `/api/core` availability and public Core admission are separate owner checks. [Home R94 owner boundary](https://github.com/lenar2/ai-factory-evidence/issues/4187#issuecomment-7375649665)

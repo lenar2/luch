@@ -262,6 +262,11 @@
 <button id="home-core-revoke" class="button secondary" type="button" hidden>Disconnect from Home</button>
 <p class="field-note" id="home-core-note"></p>
 <p class="field-note" id="home-core-scope"></p>
+<form id="home-core-artifact" hidden>
+  <label id="home-core-artifact-label" for="home-core-artifact-id">Core job UUID</label>
+  <input id="home-core-artifact-id" type="text" maxlength="64" required autocomplete="off" autocapitalize="off" spellcheck="false">
+  <button id="home-core-artifact-download" class="button secondary" type="submit" disabled>Download saved file</button>
+</form>
 <details id="home-core-catalog" hidden><summary id="home-core-count"></summary><ul id="home-core-tools"></ul></details>
 <div id="home-core-history" aria-live="polite"></div>
 </section><p data-i18n="agentCoreDescription">You can connect compatible AI clients separately through Core, with your own authorization. This does not automatically connect the Home chat.</p><a class="button secondary" data-platform-path="connect" href="/en/connect/" data-i18n="connectExisting">Connect existing AI ↗</a><h3>SO 6.2</h3><p data-i18n="soPlanned">Planned model integration. Not connected.</p><button class="button secondary" data-go="check" type="button" data-i18n="useAvailableTool">Use the available website check</button></aside>

@@ -16,6 +16,8 @@ const assets = {
 };
 const id = 'a0b1c2d3-0123-4abc-8def-0123456789ab';
 const artifactPath = '/home/api/core/artifacts/' + id;
+const statId = '10000000-0000-4000-8000-000000000004';
+const statArtifactPath = '/home/api/core/artifacts/' + statId;
 const jobsPath = '/home/api/core/native-jobs';
 const pendingId = '10000000-0000-4000-8000-000000000003';
 const pattern = Buffer.from(Array.from({length: 256}, (_, index) => (index * 97 + 53) % 256));
@@ -27,7 +29,8 @@ function json(res, status, data) {
 }
 
 (async () => {
-  const downloads = [];
+  const artifactReads = [];
+  const downloadedFiles = [];
   const nativeJobsReads = [];
   const cancellations = [];
   const unexpected = [];
@@ -39,6 +42,9 @@ function json(res, status, data) {
   let holdJobsA = false, startedJobsA, releaseJobsA;
   const pendingJobsA = new Promise(resolve => { startedJobsA = resolve; });
   const blockedJobsA = new Promise(resolve => { releaseJobsA = resolve; });
+  let holdArtifactA = false, releaseArtifactA, finishedArtifactA;
+  const blockedArtifactA = new Promise(resolve => { releaseArtifactA = resolve; });
+  const sentArtifactA = new Promise(resolve => { finishedArtifactA = resolve; });
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
     const account = /(?:^|; *)fixture=(A|B)/.exec(req.headers.cookie || '')?.[1];
@@ -91,20 +97,29 @@ function json(res, status, data) {
       }
       return json(res, 200, {partial: true, canCancel: true, jobs: [
         {id, tool: 'files_read', state: 'DONE'},
+        {id: statId, tool: 'files_read', state: 'DONE'},
         {id: '10000000-0000-4000-8000-000000000001', tool: 'terminal_exec', state: 'CLAIMED', outcomeUnknown: true},
         {id: '10000000-0000-4000-8000-000000000002', tool: 'files_write', state: 'DONE', error: 'RESOURCE_GRANT_REVOKED_BEFORE_CLAIM'},
         {id: pendingId, tool: 'terminal_exec', state: cancellations.length ? 'DONE' : 'PENDING',
          ...(cancellations.length ? {error: 'CANCELLED_BY_USER'} : {})},
       ]});
     }
-    if (url.pathname === artifactPath) {
-      downloads.push({path: req.url, account, authorization: req.headers.authorization});
-      if (account !== 'A' || !links.A || !grants.A) return json(res, 404, {});
+    if (url.pathname === artifactPath || url.pathname === statArtifactPath) {
+      artifactReads.push({path: req.url, account, authorization: req.headers.authorization});
+      if (url.pathname === statArtifactPath || account !== 'A' || !links.A || !grants.A) return json(res, 404, {});
       res.writeHead(200, {
         'Content-Type': 'application/octet-stream',
-        'Content-Disposition': 'attachment; filename="saved.bin"',
+        'Content-Disposition': 'attachment; filename="saved file.bin"',
+        'Content-Length': bytes.length,
         'Cache-Control': 'no-store',
       });
+      if (holdArtifactA) {
+        res.write(bytes.subarray(0, 1024));
+        await blockedArtifactA;
+        if (!res.destroyed) res.end(bytes.subarray(1024));
+        finishedArtifactA();
+        return;
+      }
       return res.end(bytes);
     }
     const asset = assets[url.pathname];
@@ -112,7 +127,10 @@ function json(res, status, data) {
       if (url.pathname.startsWith('/home/api/')) unexpected.push([req.method, url.pathname]);
       return json(res, 404, {});
     }
-    res.writeHead(200, {'Content-Type': asset[1]});
+    res.writeHead(200, {
+      'Content-Type': asset[1],
+      'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    });
     res.end(await fs.readFile(path.join(frontend, asset[0])));
   });
   let browser;
@@ -123,12 +141,17 @@ function json(res, status, data) {
     const context = await browser.newContext({acceptDownloads: true, viewport: {width: 390, height: 900}});
     await context.addCookies([{name: 'fixture', value: 'A', url: origin}]);
     const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    page.on('download', download => downloadedFiles.push(download));
     await page.goto(origin + '/home/#assistants');
     const form = page.locator('#home-core-artifact');
     const input = page.getByLabel('Core job UUID');
     const button = page.getByRole('button', {name: 'Download saved file'});
     const jobsButton = page.getByRole('button', {name: 'Check recent Core jobs'});
     const jobs = page.locator('#home-core-jobs');
+    const savedFile = jobId => jobs.locator('li').filter({hasText: jobId})
+      .getByRole('button', {name: 'Check for saved file'});
+    const artifactState = page.locator('#home-core-artifact-state');
     const language = page.locator('[data-language]:visible').first();
     const isCoreResponse = response => new URL(response.url()).pathname === '/home/api/core';
     await form.waitFor({timeout: 5000});
@@ -136,11 +159,21 @@ function json(res, status, data) {
     await jobs.getByText('terminal_exec · Outcome not verified').waitFor();
     await jobs.getByText('files_write · Access revoked before dispatch').waitFor();
     await page.getByText('Core reports a partial list.').waitFor();
-    await jobs.getByRole('button', {name: 'Use ID for download'}).click();
-    assert.equal(await input.inputValue(), id);
     assert.deepEqual(nativeJobsReads, ['A']);
-    assert.deepEqual(downloads, []);
-    console.log('PASS explicit scoped status read and selection without a download or new job');
+    assert.deepEqual(artifactReads, []);
+    assert.equal(await jobs.getByRole('button', {name: 'Check for saved file'}).count(), 2);
+    await savedFile(statId).click();
+    await artifactState.getByText('No verified file is available for this job.', {exact: true}).waitFor();
+    const [download] = await Promise.all([page.waitForEvent('download'), savedFile(id).click()]);
+    assert.equal(download.suggestedFilename(), 'saved file.bin');
+    assert.deepEqual(await fs.readFile(await download.path()), bytes);
+    assert.equal(await input.inputValue(), '');
+    assert.deepEqual(artifactReads, [
+      {path: statArtifactPath, account: 'A', authorization: undefined},
+      {path: artifactPath, account: 'A', authorization: undefined},
+    ]);
+    assert.deepEqual(nativeJobsReads, ['A']);
+    console.log('PASS mobile row action reads one existing file with original filename and exact 2 MiB; completed stat row reports unavailable');
     await jobs.getByRole('button', {name: 'Cancel waiting job'}).click();
     await page.getByText('Job cancelled.', {exact: true}).waitFor();
     assert.deepEqual(cancellations, [pendingId]);
@@ -149,15 +182,20 @@ function json(res, status, data) {
     console.log('PASS one cancellation call with same-origin session and no automatic list or retry');
     await input.fill('rtr:' + id);
     assert.equal(await button.isDisabled(), true);
-    assert.deepEqual(downloads, []);
+    assert.equal(artifactReads.length, 2);
     await input.fill(id.toUpperCase());
-    const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
-    assert.equal(download.suggestedFilename(), 'saved.bin');
-    assert.deepEqual(await fs.readFile(await download.path()), bytes);
-    assert.deepEqual(downloads, [{path: artifactPath, account: 'A', authorization: undefined}]);
-    console.log('PASS same-origin cookie download with original filename and exact 2 MiB file');
+    const [manualDownload] = await Promise.all([page.waitForEvent('download'), button.click()]);
+    assert.equal(manualDownload.suggestedFilename(), 'saved file.bin');
+    assert.deepEqual(await fs.readFile(await manualDownload.path()), bytes);
+    assert.deepEqual(artifactReads[2], {path: artifactPath, account: 'A', authorization: undefined});
+    console.log('PASS existing manual UUID download and alias rejection');
 
-    // Keep A's status list and discovery open while the same document refreshes to B.
+    // Keep A's artifact body, status list and discovery open across a same-page switch to B.
+    holdArtifactA = true;
+    await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname === artifactPath),
+      savedFile(id).click(),
+    ]);
     holdJobsA = true;
     await jobsButton.click();
     await pendingJobsA;
@@ -180,15 +218,19 @@ function json(res, status, data) {
     const oldList = page.waitForResponse(response => new URL(response.url()).pathname === jobsPath);
     releaseA();
     releaseJobsA();
+    releaseArtifactA();
     await Promise.all([(await old).finished(), (await oldList).finished()]);
+    await sentArtifactA;
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.equal(await form.isHidden(), true);
     assert.equal(await page.locator('#home-core-artifact-id').inputValue(), '');
-    assert.equal(downloads.length, 1);
+    assert.equal(artifactReads.length, 4);
+    assert.equal(downloadedFiles.length, 2);
+    assert.equal(await artifactState.isHidden(), true);
     assert.equal(await jobs.isHidden(), true);
     assert.equal(await jobs.textContent(), '');
     assert.deepEqual(nativeJobsReads, ['A', 'A']);
-    console.log('PASS late A catalogue and status list cannot expose previous jobs in B');
+    console.log('PASS late A artifact body, catalogue and jobs cannot download or expose previous activity in B');
 
     grants.B = true;
     links.B = false;
@@ -199,14 +241,21 @@ function json(res, status, data) {
     await form.waitFor();
     assert.equal(await page.locator('#home-core-artifact-id').inputValue(), '');
     assert.equal(await page.locator('#home-core-artifact-download').isDisabled(), true);
+    await page.locator('#home-core-artifact-id').fill(id);
+    await page.locator('#home-core-artifact-download').click();
+    await artifactState.getByText(/No verified file is available for this job|Для этого задания нет доступного проверенного файла/).waitFor();
+    assert.deepEqual(artifactReads[4], {path: artifactPath, account: 'B', authorization: undefined});
     await page.locator('#logout').click();
     await form.waitFor({state: 'hidden'});
     assert.equal(await form.isHidden(), true);
     assert.deepEqual(unexpected, []);
-    assert.equal(downloads.length, 1);
-    console.log('PASS catalogue grant alone does not enable download without a bound session');
+    assert.equal(artifactReads.length, 5);
+    assert.equal(downloadedFiles.length, 2);
+    console.log('PASS bound job_status required; B gets the same unavailable result for a foreign UUID and never downloads A bytes');
   } finally {
     releaseA();
+    releaseJobsA();
+    releaseArtifactA();
     if (browser) await browser.close();
     await new Promise(resolve => server.close(resolve));
   }

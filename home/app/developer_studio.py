@@ -21,6 +21,13 @@ def initialize(c):
     studio_sandbox.initialize(c)
 def configuration_digest(manifest):
     return hashlib.sha256(json.dumps(manifest,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+
+
+def draft_revision(row):
+    # The editor includes the description, which does not affect the SDK or sandbox.
+    return configuration_digest({field: row[field] for field in ("name", "redirect_uri", "requested_scope", "description")})
+
+
 def record_isolated_sandbox_receipt(c,uid,manifest,report):
     """Trusted local isolated test runner only; no HTTP writer.
     Historical test evidence, never a live OAuth registration, grant or connection.
@@ -70,6 +77,7 @@ def view(c,uid):
         apps = [{
             **dict(row), "visibility": "private", "oauth_status": "not_registered",
             "execution_status": "not_connected",
+            "draft_revision": draft_revision(row),
             "configuration_digest": configuration_digest(sdk_config(c, uid, row["id"])),
             "sandbox_receipt": sandbox_receipt(c, uid, row["id"]),
             "sandbox_job": studio_sandbox.view(c, uid, row["id"]),
@@ -115,15 +123,22 @@ def post(c,uid,path,data):
     if path=="/api/studio/sandbox/start":return studio_sandbox.start(c,uid,data)
     if path not in ROUTES:
         return 404,{"ok":False,"error":"not_found"}
-    fields={"name","redirect_uri","description","requested_scope"}
-    if set(data)!=(fields|({"id"} if path.endswith("/configure") else {"intent_key"})):
+    editing = path.endswith("/configure")
+    fields = {"name", "redirect_uri", "description", "requested_scope", "id" if editing else "intent_key"}
+    expected = None
+    if editing and "draft_revision" in data:
+        fields.add("draft_revision")
+        expected = data["draft_revision"]
+        if not isinstance(expected, str) or not re.fullmatch(r"[a-f0-9]{64}", expected):
+            return 400, {"ok": False, "error": "invalid_draft_revision"}
+    if set(data) != fields:
         return 400,{"ok":False,"error":"invalid_fields"}
     try:
         values=config(data)
     except ValueError as exc:
         return 400,{"ok":False,"error":str(exc)}
     now=int(time.time())
-    if path.endswith("/register"):
+    if not editing:
         key=data["intent_key"]
         if not isinstance(key,str) or not re.fullmatch(r"[a-f0-9]{32}",key):
             return 400,{"ok":False,"error":"invalid_intent_key"}
@@ -143,7 +158,17 @@ def post(c,uid,path,data):
         appid=data["id"]
         if not isinstance(appid,str) or not re.fullmatch(r"[a-f0-9]{32}",appid):
             return 404,{"ok":False,"error":"not_found"}
-        with c:changed=c.execute("UPDATE studio_apps SET name=?,redirect_uri=?,requested_scope=?,description=?,updated=? WHERE id=? AND user_id=?",(*values,now,appid,uid)).rowcount
+        with c:
+            if expected is not None:
+                c.execute("BEGIN IMMEDIATE")
+                current = c.execute("""SELECT name,redirect_uri,requested_scope,description FROM studio_apps
+                    WHERE id=? AND user_id=?""", (appid, uid)).fetchone()
+                if current is None:
+                    return 404, {"ok": False, "error": "not_found"}
+                if expected != draft_revision(current):
+                    return 409, {"ok": False, "error": "draft_changed"}
+            changed = c.execute("""UPDATE studio_apps SET name=?,redirect_uri=?,requested_scope=?,description=?,updated=?
+                WHERE id=? AND user_id=?""", (*values, now, appid, uid)).rowcount
         if changed!=1:return 404,{"ok":False,"error":"not_found"}
         status=200
     return status,{"ok":True,"id":appid}

@@ -63,6 +63,23 @@ class LaunchState(unittest.TestCase):
         self.assertEqual(self.start(new)[0],202)
         self.assertEqual(self.start(new)[0],200)
         self.assertEqual(jobs.claim(self.c)[2]["redirect_uri"],"https://app.invalid/new")
+    def test_edit_revision_guards_all_form_fields_without_changing_sandbox_identity(self):
+        path = "/api/studio/configure"
+        original = studio.view(self.c, "a")["apps"][0]
+        body = {key: self.data[key] for key in ("name", "redirect_uri", "requested_scope", "description")}
+        draft = {**body, "id": self.app, "draft_revision": original["draft_revision"]}
+        edited = {**draft, "description": "New description"}
+        self.assertEqual(studio.post(self.c, "b", path, edited)[0], 404)
+        self.assertEqual(studio.post(self.c, "a", path, {**edited, "draft_revision": None})[0], 400)
+        self.assertEqual(studio.post(self.c, "a", path, edited)[0], 200)
+        saved = studio.view(self.c, "a")["apps"][0]
+        self.assertNotEqual(saved["draft_revision"], original["draft_revision"])
+        self.assertEqual(saved["configuration_digest"], original["configuration_digest"])
+        stale = {**draft, "redirect_uri": "https://app.invalid/new"}
+        self.assertEqual(studio.post(self.c, "a", path, stale), (409, {"ok": False, "error": "draft_changed"}))
+        self.assertEqual(studio.view(self.c, "a")["apps"][0], saved)
+        stale.pop("draft_revision")
+        self.assertEqual(studio.post(self.c, "a", path, stale)[0], 200)
     def test_preview_preserves_existing_transaction(self):
         self.c.execute("UPDATE studio_apps SET name='Uncommitted' WHERE id=?",(self.app,))
         self.assertEqual(studio.view(self.c,"a")["apps"][0]["name"],"Uncommitted")

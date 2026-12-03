@@ -7,6 +7,7 @@ Object.assign(ru,{pending:"Регистрация OAuth-клиента и зап
 Object.assign(ru,{sandboxTitle:"Запуск изолированного теста",sandboxNote:"Тест подключает сохранённое приложение к существующему изолированному OAuth/Core. Используются синтетические владельцы и ресурсы, а не ваш личный аккаунт или файлы. Реальный OAuth-клиент не регистрируется.",sandboxConsent:"Разрешаю проверить сохранённую конфигурацию на синтетических ресурсах.",sandboxStart:"Запустить тест сохранённого приложения"});
 const en=Object.fromEntries([...document.querySelectorAll("[data-t]")].map(e=>[e.dataset.t,e.textContent]));
 let lang=new URLSearchParams(location.search).get("lang")==="ru"?"ru":"en",csrf="",selected=null,busy=false,pending=null,storageKey="",readbackId=null,previewReceipt=null,sandboxAvailable=false,previewJob=null,previewDigest=null;
+let editorRevision = null;
 function renderSandbox(){
     const el=$("sandbox-evidence"),r=previewReceipt;
     el.hidden=!r;
@@ -45,7 +46,28 @@ async function api(path,body){
     if(!r.ok||!x.ok){const e=new Error(x.error||"request_failed");e.httpStatus=r.status;throw e;}
     return x;
 }
-function select(a){previewReceipt=a?.sandbox_receipt||null;selected=a?.id||null;previewJob=a?.sandbox_job||null;previewDigest=a?.configuration_digest||null;$("sandbox-consent").checked=false;renderSandbox();renderLaunch();$("name").value=a?.name||"";$("redirect").value=a?.redirect_uri||"";$("description").value=a?.description||"";$("preview").hidden=!a;if(a){$("preview-name").textContent=a.name;$("preview-description").textContent=a.description;$("preview-scope").textContent=a.requested_scope;$("preview-callback").textContent=a.redirect_uri;$("sdk-config").href="/home/api/studio/sdk-config/"+encodeURIComponent(a.id);}}
+function select(a) {
+    // Keep the revision paired with the fields loaded into this editor.
+    editorRevision = a?.draft_revision || null;
+    previewReceipt = a?.sandbox_receipt || null;
+    selected = a?.id || null;
+    previewJob = a?.sandbox_job || null;
+    previewDigest = a?.configuration_digest || null;
+    $("sandbox-consent").checked = false;
+    renderSandbox();
+    renderLaunch();
+    $("name").value = a?.name || "";
+    $("redirect").value = a?.redirect_uri || "";
+    $("description").value = a?.description || "";
+    $("preview").hidden = !a;
+    if (a) {
+        $("preview-name").textContent = a.name;
+        $("preview-description").textContent = a.description;
+        $("preview-scope").textContent = a.requested_scope;
+        $("preview-callback").textContent = a.redirect_uri;
+        $("sdk-config").href = "/home/api/studio/sdk-config/" + encodeURIComponent(a.id);
+    }
+}
 async function refresh(id){const x=await api("studio");sandboxAvailable=x.isolated_sandbox_available===true;$("apps").replaceChildren();$("empty").hidden=x.apps.length!==0;for(const a of x.apps){const b=document.createElement("button");b.type="button";b.textContent=a.name;b.addEventListener("click",async()=>{if(pending||busy||readbackId)return;busy=true;lock();try{await refresh(a.id);}catch(e){status("Could not reopen the saved draft. Try again.","Не удалось открыть сохранённый черновик. Попробуйте снова.");}finally{busy=false;lock();}});$("apps").append(b);}const found=x.apps.find(a=>a.id===id);if(id&&!found)throw new Error("saved_draft_readback_missing");select(found);}
 $("language").addEventListener("click",()=>{lang=lang==="ru"?"en":"ru";localize();});
 $("new").addEventListener("click",()=>{if(pending||busy||readbackId)return;select(null);lock();$("name").focus();});
@@ -158,7 +180,12 @@ $("form").addEventListener("submit",async e=>{
     busy=true;lock();
     try{
         const value=body();
-        if(selected){const r=await api("studio/configure",{...value,id:selected});await finish(r.id);}
+        if (selected) {
+            const draft = {...value, id: selected};
+            if (editorRevision) draft.draft_revision = editorRevision;
+            const result = await api("studio/configure", draft);
+            await finish(result.id);
+        }
         else{
             try{remember({...value,intent_key:key()});}catch(e){status("Cannot store a safe draft identifier. No request sent.","Не удалось сохранить идентификатор черновика. Запрос не отправлен.");return;}
             try{const r=await api("studio/register",pending);await finish(r.id);}
@@ -166,6 +193,9 @@ $("form").addEventListener("submit",async e=>{
         }
     }catch(e){
         if(e.httpStatus===400)invalidDraft();
+        else if(e.httpStatus===409&&e.message==="draft_changed"){
+            status("The saved draft changed. Reopen it before saving again.", "Сохранённый черновик изменился. Откройте его заново перед сохранением.");
+        }
         else status("Configuration update not confirmed. Reopen the private draft to check.","Изменение не подтверждено. Откройте черновик для проверки.");
     }
     finally{busy=false;lock();}

@@ -7,8 +7,9 @@ const vm=require('node:vm');
 const crypto=require('node:crypto').webcrypto;
 const source=fs.readFileSync(path.join(__dirname,'../frontend/studio.js'),'utf8');
 const html=fs.readFileSync(path.join(__dirname,'../frontend/studio.html'),'utf8');
-const storage=new Map(),apps=[],calls=[],checks=[];
+const storage=new Map(),sandboxRuns=new Map(),apps=[],calls=[],checks=[];
 let lostPost=false,lostGet=false,loseBefore=false,invalid=false,account='a',sandboxEnabled=false,lostSandboxPost=false;
+let loseReadAfterSandboxReplay=false;
 function check(label,condition){assert.ok(condition,label);checks.push(label);}
 function element(){return {value:'',textContent:'',hidden:false,disabled:false,dataset:{},children:[],handlers:{},focus(){},replaceChildren(){this.children=[];},append(x){this.children.push(x);},addEventListener(k,f){this.handlers[k]=f;}};}
 function setup(){
@@ -28,7 +29,13 @@ function setup(){
    const app=apps.find(x=>x.id===body.id&&x.owner===account);
    if(!app||body.synthetic_consent!==true)return response(400,{ok:false});
    if(body.configuration_digest!==(app.configuration_digest||'a'.repeat(64)))return response(409,{ok:false,error:'configuration_changed'});
+   const prior=sandboxRuns.get(body.intent_key);
+   if(prior){
+    if(loseReadAfterSandboxReplay){loseReadAfterSandboxReplay=false;lostGet=true;}
+    return response(200,{ok:true,...prior});
+   }
    app.sandbox_job={job_id:body.intent_key,status:'queued',configuration_current:true};
+   sandboxRuns.set(body.intent_key,app.sandbox_job);
    if(lostSandboxPost){lostSandboxPost=false;throw new Error('injected launch response loss');}
    return response(202,{ok:true,...app.sandbox_job});
   }
@@ -124,6 +131,17 @@ const registers=()=>calls.filter(x=>x.route==='studio/register');
  apps[0].sandbox_job.status='passed';apps[0].sandbox_receipt={check_count:41,configuration_current:true};
  await n['refresh-result'].handlers.click();
  check('new pass replaces historical receipt',n['sandbox-job'].textContent.includes('completed')&&n['sandbox-evidence'].textContent.startsWith('Isolated test: 41 checks'));
+ n['sandbox-consent'].checked=true;lostSandboxPost=true;await n['sandbox-start'].handlers.click();
+ const older=apps[0].sandbox_job;older.status='passed';
+ apps[0].sandbox_job={job_id:'newer-tab-job',status:'failed',configuration_current:true};
+ await n['refresh-result'].handlers.click();
+ n.name.value='Unsaved input during recovery';
+ loseReadAfterSandboxReplay=true;
+ n['sandbox-consent'].checked=true;callStart=calls.length;await n['sandbox-start'].handlers.click();
+ check('failed post-replay readback keeps the original intent and latest known outcome',calls.slice(callStart).map(x=>x.method).join(',')==='GET,POST,GET'&&JSON.parse([...storage.values()][0]).intent===older.job_id&&n.status.textContent.includes('not confirmed')&&n['sandbox-job'].textContent.startsWith('Test failed'));
+ n['sandbox-consent'].checked=true;callStart=calls.length;await n['sandbox-start'].handlers.click();
+ check('replayed old success retains the latest saved failure and historical receipt',n['sandbox-job'].textContent.startsWith('Test failed')&&n['sandbox-evidence'].textContent.startsWith('Saved receipt from an earlier isolated test')&&apps[0].sandbox_job.job_id==='newer-tab-job');
+ check('recovery reuses the exact prior intent, reads back under the account, and preserves unsaved input',calls.slice(callStart).map(x=>x.method).join(',')==='GET,POST,GET'&&calls[callStart+1].body.intent_key===older.job_id&&n.name.value==='Unsaved input during recovery'&&storage.size===0&&n['sandbox-start'].disabled);
  n['sandbox-consent'].checked=true;n['sandbox-consent'].handlers.change();
  apps[0].configuration_digest='b'.repeat(64);apps[0].redirect_uri='https://app.invalid/new';
  await n['sandbox-start'].handlers.click();

@@ -76,14 +76,29 @@ async function recover(){
         await finish(r.id);
     }catch(e){if(e.httpStatus===400){forget();invalidDraft();}else unknown();}
 }
+function showSavedSandbox(app, available) {
+    const digest = app.configuration_digest || null;
+    previewReceipt = app.sandbox_receipt || null;
+    previewJob = app.sandbox_job || null;
+    if (previewDigest !== digest || previewJob?.status === "interrupted") {
+        $("sandbox-consent").checked = false;
+    }
+    previewDigest = digest;
+    sandboxAvailable = available === true;
+    $("preview-name").textContent = app.name;
+    $("preview-description").textContent = app.description;
+    $("preview-scope").textContent = app.requested_scope;
+    $("preview-callback").textContent = app.redirect_uri;
+    renderSandbox();
+    renderLaunch();
+}
 $("refresh-result").addEventListener("click",async()=>{
     if(!selected||busy||pending||readbackId)return;
     const id=selected;busy=true;lock();
     try{
         const x=await api("studio"),app=x.apps.find(a=>a.id===id);
         if(!app){select(null);status("This saved draft is no longer available.","Этот сохранённый черновик больше недоступен.");return;}
-        previewReceipt=app.sandbox_receipt||null;previewJob=app.sandbox_job||null;if(previewDigest!==app.configuration_digest)$("sandbox-consent").checked=false;previewDigest=app.configuration_digest||null;if(previewJob?.status==="interrupted")$("sandbox-consent").checked=false;sandboxAvailable=x.isolated_sandbox_available===true;renderSandbox();renderLaunch();
-        $("preview-name").textContent=app.name;$("preview-description").textContent=app.description;$("preview-scope").textContent=app.requested_scope;$("preview-callback").textContent=app.redirect_uri;
+        showSavedSandbox(app, x.isolated_sandbox_available);
         status(previewReceipt?"Saved test result refreshed.":"No saved test result yet.",previewReceipt?"Сохранённый результат обновлён.":"Сохранённого результата пока нет.");
     }catch(e){status("Could not refresh. The previous saved result is still shown.","Не удалось обновить. Показан предыдущий сохранённый результат.");}
     finally{busy=false;lock();}
@@ -112,6 +127,21 @@ $("sandbox-start").addEventListener("click",async()=>{
         }
         const intent=old?.intent||key();sessionStorage.setItem(k,JSON.stringify({intent,digest}));
         const r=await api("studio/sandbox/start",{id,intent_key:intent,synthetic_consent:true,configuration_digest:digest});
+        if (old) {
+            // An idempotent reply can refer to an older run than the latest saved outcome.
+            const x = await api("studio");
+            const app = x.apps.find(a => a.id === id);
+            if (!app) throw new Error("saved_draft_readback_missing");
+            showSavedSandbox(app, x.isolated_sandbox_available);
+            sessionStorage.removeItem(k);
+            $("sandbox-consent").checked = false;
+            if (previewJob?.job_id === r.job_id) {
+                status("Test request confirmed. The latest saved outcome is shown.", "Запрос на тест подтверждён. Показан последний сохранённый результат.");
+            } else {
+                status("An earlier request was recovered. The latest saved outcome is shown.", "Прежний запрос восстановлен. Показан последний сохранённый результат.");
+            }
+            return;
+        }
         previewJob={job_id:r.job_id,status:r.status,configuration_current:true};
         sessionStorage.removeItem(k);$("sandbox-consent").checked=false;
         renderSandbox();renderLaunch();status("Test request accepted. Refresh to see the result.","Запрос на тест принят. Обновите результат.");

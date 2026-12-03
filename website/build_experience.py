@@ -170,7 +170,7 @@ def home(lang):
     h = h.replace("</head>", '<link rel="stylesheet" href="/assets/editorial.css"></head>')
     content = (P / "source" / f"home-{lang}.html").read_text(encoding="utf-8")
     assert '<main class="ed-main"' in content and content.endswith("</main>")
-    return h + header(lang) + content + footer(lang)
+    return (h + header(lang) + content + footer(lang)).replace('href="/home/"', f'href="/home/?lang={lang}"')
 
 def subpage(lang,slug):
  if slug in ("connect","clients","platform","status"):return human_render(lang,slug,head,header,footer,cta)

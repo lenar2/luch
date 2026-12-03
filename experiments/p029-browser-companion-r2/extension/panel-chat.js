@@ -14,6 +14,32 @@ const artifactForm=$('artifact-form');
 const nativeFileJob=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 let session='',claim='',attachment=null,recorder=null,recordStart=0,stream=null,lang=localStorage.getItem('luch_locale')==='ru'?'ru':'en';
 let authGeneration=0;
+let memoryGeneration=0;
+const peerAuth=typeof BroadcastChannel==='function'?new BroadcastChannel('luch-agent-panel-auth'):null;
+function clearMemoryAnswer(){
+ ++memoryGeneration;
+ const output=$('memory-answer');
+ output.textContent='';output.hidden=true;
+}
+const isMemoryCommand=text=>/^\s*\/memory(?:@luchagentbot)?(?:\s|$)/i.test(text);
+function clearMemoryForAuth(){
+ clearMemoryAnswer();
+ if(isMemoryCommand($('message').value))$('message').value='';
+}
+function authChanged(){
+ clearMemoryForAuth();peerAuth?.postMessage('auth-change');
+}
+if(peerAuth)peerAuth.onmessage=event=>{if(event.data==='auth-change')clearMemoryForAuth()};
+if(!webMode&&ext.storage.onChanged)ext.storage.onChanged.addListener((changes,area)=>{
+ if(area!=='local'||!changes.luch_agent_session)return;
+ clearMemoryForAuth();
+ if((changes.luch_agent_session.newValue||'')!==session){
+  ++authGeneration;session='';
+  location.reload();
+ }
+});
+window.addEventListener('pagehide',clearMemoryAnswer);
+window.addEventListener('visibilitychange',()=>{if(document.hidden)clearMemoryAnswer()});
 let historyCursor=null,historyExpired=false,historyRead=null,showingOlderHistory=false;
 let pendingSend=null,signingOut=false;
 let artifactReadback=false,pendingArtifact=null;
@@ -43,6 +69,7 @@ function locale(){
  for(const [id,key] of Object.entries({beta:'beta','sign-in':'login','sign-out':'logout','welcome-title':'title','welcome-text':'intro','footer-note':'footer','settings-title':'settings','suggest-weather':'weather','suggest-research':'research','suggest-browser':'browser'}))$(id).textContent=t(key);
  $('message').placeholder=t('placeholder');$('account-status').textContent=t(session?'signed':'unsigned');
  $('sign-in').hidden=!!session;$('sign-out').hidden=!session;
+ $('memory-help').hidden=!session;$('memory-help').textContent=lang==='ru'?'Память':'Memory';
  $('open-web').textContent=lang==='ru'?'Сайт LUCH':'LUCH website';
  $('open-telegram').textContent='Telegram';
  $('open-extension').textContent=lang==='ru'?'Расширение LUCH':'Browser extension';
@@ -70,10 +97,29 @@ function add(role,text,pending=false){
  messages.append(div);messages.scrollTop=messages.scrollHeight;return div;
 }
 function taskBubbles(tasks){
- return tasks.flatMap(task=>[
-  bubble('user',task.question),
-  bubble('assistant',task.answer||t(task.state==='PROCESSING'?'thinking':'unknown'),!task.answer),
- ]);
+ const snapshot=accountSnapshot();
+ return tasks.flatMap(task=>{
+  const answer=bubble('assistant',task.answer||t(task.state==='PROCESSING'?'thinking':'unknown'),!task.answer);
+  if(task.memory_source_eligible===true&&typeof task.id==='string'&&/^[A-Za-z0-9_.:-]{1,160}$/.test(task.id)){
+   const select=document.createElement('button');
+   select.type='button';select.className='subtle memory-source';
+   select.textContent=lang==='ru'?'Использовать как способ':'Use as method';
+   select.onclick=()=>{
+    if(!currentAccount(snapshot)||!session||pendingSend||signingOut)return;
+    const input=$('message');
+    if(input.value.trim()||attachment){
+     notice(lang==='ru'?'Завершите или очистите черновик, прежде чем выбрать способ.':'Finish or clear your draft before selecting a method.');
+     input.focus();return;
+    }
+    clearMemoryAnswer();notice('');
+    const prefix='/memory skill ',name='method';
+    input.value=prefix+name+' '+task.id;
+    input.focus();input.setSelectionRange(prefix.length,prefix.length+name.length);
+   };
+   answer.append(select);
+  }
+  return [bubble('user',task.question),answer];
+ });
 }
 function showTasks(tasks){
  const messages=$('messages');
@@ -101,20 +147,27 @@ function resetHistoryPagination(){
  historyRead=null;historyCursor=null;historyExpired=false;showingOlderHistory=false;updateHistoryButton();
 }
 async function expireSession(){
- ++authGeneration;session='';resetHistoryPagination();resetArtifactReadback();clearComposer();showTasks([]);locale();balance(NaN);notice(t('loginNeeded'));
+ authChanged();++authGeneration;session='';resetHistoryPagination();resetArtifactReadback();clearComposer();showTasks([]);locale();balance(NaN);notice(t('loginNeeded'));
  await storage.remove('luch_agent_session');
 }
-async function reload(){
+async function reload(control){
+ if(!control)clearMemoryAnswer();
  if(!session){locale();balance(NaN);return}
  const read=startHistoryRead();
  try{
-  const a=await request('status',{},read.token);
+  const a=await request('status',control?{memory_session:true}:{},read.token);
   if(!activeHistoryRead(read))return;
-  const h=await request('history',historyButton?{limit:historyPageSize}:{},read.token);
+  const query={memory_source_eligibility:true};if(historyButton)query.limit=historyPageSize;
+  const h=await request('history',query,read.token);
   if(!activeHistoryRead(read))return;
   historyCursor=typeof h.next_cursor==='string'?h.next_cursor:null;historyExpired=false;
   artifactReadback=a.artifact_readback===true;
   balance(a.remaining);showTasks(h.tasks||[]);locale();notice('');
+  if(control&&control.generation===memoryGeneration&&control.session===a.memory_session&&!document.hidden){
+   const output=$('memory-answer');
+   output.textContent=control.answer;output.hidden=false;
+  }
+
  }catch(e){
   if(!activeHistoryRead(read))return;
   if(e.message==='sign_in_required')await expireSession();else notice(t('failed'));
@@ -124,7 +177,7 @@ async function loadHistoryPage(){
  if(!session||historyRead||(!historyCursor&&!historyExpired))return;
  const cursor=historyCursor,read=startHistoryRead();
  try{
-  const query={limit:historyPageSize};if(cursor)query.cursor=cursor;
+  const query={limit:historyPageSize,memory_source_eligibility:true};if(cursor)query.cursor=cursor;
   const h=await request('history',query,read.token);
   if(!activeHistoryRead(read))return;
   if(!cursor)showTasks(h.tasks||[]);
@@ -189,13 +242,13 @@ async function pollLogin(g){
   try{
    const r=await request('auth/finish',{claim},'');
    if(g!==authGeneration)return;
-   if(r.session||(webMode&&r.signed_in)){session=webMode?'web':r.session;claim='';if(!webMode)await put({luch_agent_session:session});await storage.remove('luch_agent_claim');locale();await reload();return}
+   if(r.session||(webMode&&r.signed_in)){authChanged();session=webMode?'web':r.session;claim='';if(!webMode)await put({luch_agent_session:session});await storage.remove('luch_agent_claim');locale();await reload();return}
   }catch(e){if(g===authGeneration){claim='';await storage.remove('luch_agent_claim');notice(t('failed'))}return}
   await new Promise(r=>setTimeout(r,2800))
  }
 }
 async function signIn(){
- const g=++authGeneration;
+ authChanged();const g=++authGeneration;
  try{
   const r=await request('auth/start',{},'');
   if(g!==authGeneration)return;
@@ -205,7 +258,7 @@ async function signIn(){
 $('sign-in').onclick=signIn;
 $('sign-out').onclick=async()=>{
  if(!session||signingOut)return;
- ++authGeneration;const logout=accountSnapshot();
+ authChanged();++authGeneration;const logout=accountSnapshot();
  signingOut=true;$('send').disabled=true;resetHistoryPagination();invalidateArtifact();
  try{await request('logout',{},logout.token)}
  catch(e){
@@ -246,24 +299,31 @@ function releaseSend(){pendingSend=null;$('send').disabled=false;}
 function clearComposer(){releaseSend();clearAttachment();$('message').value='';$('file').value='';}
 $('composer').onsubmit=async e=>{
  e.preventDefault();if(pendingSend||signingOut)return;
+ clearMemoryAnswer();
  const text=$('message').value.trim(),a=attachment;if(!text&&!a)return;
  if(!session){notice(t('loginNeeded'));return}
- const send=accountSnapshot();
+ const send=accountSnapshot(),managed=isMemoryCommand(text),generation=memoryGeneration;
  pendingSend=send;$('send').disabled=true;notice('');
  let rendered=false;
  try{
   const input={id:crypto.randomUUID().replace(/-/g,''),text};
+  if(managed)input.lang=lang;
   if(a)input.attachment={name:a.file.name,base64:await encode(a.file),duration:a.duration||0};
-  if(!activeSend(send))return;
-  add('user',text+(a?'\n['+a.file.name+']':''));rendered=true;
-  $('message').value='';clearAttachment();add('assistant',t('thinking'),true);
+  if(!activeSend(send)||(managed&&generation!==memoryGeneration))return;
+  if(!managed)add('user',text+(a?'\n['+a.file.name+']':''));
+  rendered=true;
+  $('message').value='';clearAttachment();
+  if(managed)notice(t('thinking'));else add('assistant',t('thinking'),true);
   const r=await request('chat',input,send.token);
+  if(!activeSend(send)||(managed&&generation!==memoryGeneration))return;
+  const control=managed&&typeof r.memory_session==='string'&&typeof r.answer==='string'
+   ?{answer:r.answer,session:r.memory_session,generation}:null;
+  await reload(control);
   if(!activeSend(send))return;
-  await reload();
-  if(!activeSend(send))return;
-  if(r.state!=='COMPLETED')notice(t('unknown'));balance(r.remaining);
+  if(r.state!=='COMPLETED')notice(t('unknown'));
+  if(!control)balance(r.remaining);
  }catch(e){
-  if(!activeSend(send))return;
+  if(!activeSend(send)||(managed&&generation!==memoryGeneration))return;
   if(e.message==='sign_in_required'){await expireSession();return;}
   if(e.message==='beta_budget')notice(t('budget'));
   else if(rendered){
@@ -273,6 +333,15 @@ $('composer').onsubmit=async e=>{
   }else notice(t('failed'));
   if(!rendered){$('message').value=text;attachment=a}
  }finally{if(activeSend(send))releaseSend();}
+};
+$('memory-help').onclick=()=>{
+ if(!session||pendingSend||signingOut)return;
+ clearMemoryAnswer();
+ if($('message').value.trim()||attachment){
+  notice(lang==='ru'?'Команда /memory показывает, как сохранить, посмотреть и применить заметку.':'Send /memory to see how to save, inspect and use a note.');
+  $('message').focus();return;
+ }
+ $('message').value='/memory';$('composer').requestSubmit();
 };
 $('message').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('composer').requestSubmit()}});
 const prompts={en:{weather:'What is the current weather in ',research:'Research ',browser:'In my connected browser, '},ru:{weather:'Какая сейчас погода в ',research:'Исследуй ',browser:'В моём подключённом браузере '}};document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>{$('message').value=prompts[lang][b.dataset.prompt];$('message').focus()});

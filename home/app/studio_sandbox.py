@@ -22,9 +22,12 @@ def view(c,uid,appid):
 def start(c,uid,data):
     import developer_studio as studio
     if not enabled():return 503,{"ok":False,"error":"isolated_sandbox_unavailable"}
-    if set(data)!={"id","intent_key","synthetic_consent"} or data["synthetic_consent"] is not True:
+    if set(data)!={"id","intent_key","synthetic_consent","configuration_digest"} or data["synthetic_consent"] is not True:
         return 400,{"ok":False,"error":"explicit_synthetic_consent_required"}
     appid,key=data["id"],data["intent_key"]
+    expected=data["configuration_digest"]
+    if not isinstance(expected,str) or not re.fullmatch(r"[a-f0-9]{64}",expected):
+        return 400,{"ok":False,"error":"invalid_configuration_digest"}
     if not isinstance(appid,str) or not isinstance(key,str) or not re.fullmatch(r"[a-f0-9]{32}",key):
         return 400,{"ok":False,"error":"invalid_test_request"}
     with c:
@@ -32,6 +35,7 @@ def start(c,uid,data):
         manifest=studio.sdk_config(c,uid,appid)
         if not manifest:return 404,{"ok":False,"error":"not_found"}
         digest=studio.configuration_digest(manifest)
+        if expected!=digest:return 409,{"ok":False,"error":"configuration_changed"}
         previous=c.execute("SELECT * FROM studio_sandbox_jobs WHERE job_id=?",(key,)).fetchone()
         if previous:
             if previous["app_id"]!=appid or previous["configuration_digest"]!=digest:

@@ -14,7 +14,7 @@ class LaunchState(unittest.TestCase):
         studio.initialize(self.c);self.c.commit()
         self.data={"name":"Test","redirect_uri":"https://app.invalid/callback","requested_scope":"files_read","description":"Example","intent_key":"a"*32}
         self.app=studio.post(self.c,"a","/api/studio/register",self.data)[1]["id"]
-        self.body={"id":self.app,"intent_key":"b"*32,"synthetic_consent":True}
+        self.body={"id":self.app,"intent_key":"b"*32,"synthetic_consent":True,"configuration_digest":studio.configuration_digest(studio.sdk_config(self.c,"a",self.app))}
         self.env=patch.dict(os.environ,{"LUCH_STUDIO_ISOLATED_SANDBOX":"1"})
         self.env.start()
     def tearDown(self):
@@ -50,6 +50,19 @@ class LaunchState(unittest.TestCase):
         self.assertIsNone(jobs.claim(self.c))
         self.assertEqual(jobs.view(self.c,"a",self.app)["status"],"stale")
         self.assertEqual(self.start()[0],409)
+    def test_consent_exact_saved_configuration(self):
+        old=self.body.copy()
+        self.assertEqual(studio.view(self.c,"a")["apps"][0]["configuration_digest"],old["configuration_digest"])
+        x={k:v for k,v in self.data.items() if k!="intent_key"}
+        studio.post(self.c,"a","/api/studio/configure",{**x,"id":self.app,"redirect_uri":"https://app.invalid/new"})
+        self.assertEqual(self.start(old)[0],409)
+        self.assertIsNone(jobs.claim(self.c))
+        new={**old,"configuration_digest":studio.configuration_digest(studio.sdk_config(self.c,"a",self.app))}
+        self.assertEqual(self.start({k:v for k,v in new.items() if k!="configuration_digest"})[0],400)
+        self.assertEqual(self.start({**new,"configuration_digest":"bad"})[0],400)
+        self.assertEqual(self.start(new)[0],202)
+        self.assertEqual(self.start(new)[0],200)
+        self.assertEqual(jobs.claim(self.c)[2]["redirect_uri"],"https://app.invalid/new")
     def test_interrupted_no_automatic_replay(self):
         self.assertEqual(self.start()[0],202)
         job,uid,m=jobs.claim(self.c)
@@ -92,7 +105,7 @@ class WorkerLifecycle(unittest.TestCase):
     def queue(self,key):
         data={"name":"Test","redirect_uri":"https://app.invalid/callback","requested_scope":"files_read","description":"Example","intent_key":key*32}
         app=studio.post(self.c,"a","/api/studio/register",data)[1]["id"]
-        self.assertEqual(studio.post(self.c,"a","/api/studio/sandbox/start",{"id":app,"intent_key":key*32,"synthetic_consent":True})[0],202)
+        self.assertEqual(studio.post(self.c,"a","/api/studio/sandbox/start",{"id":app,"intent_key":key*32,"synthetic_consent":True,"configuration_digest":studio.configuration_digest(studio.sdk_config(self.c,"a",app))})[0],202)
         return app
     def test_exclusive_lock_refuses_second_worker(self):
         import studio_sandbox_worker as worker

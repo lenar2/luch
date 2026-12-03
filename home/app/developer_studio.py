@@ -61,7 +61,7 @@ def sandbox_receipt(c,uid,appid):
             "recorded_at":row["recorded_at"],"independent":False}
 def view(c,uid):
     rows=c.execute("SELECT a.id,a.name,a.redirect_uri,a.requested_scope,a.description,a.created,a.updated,i.intent_key FROM studio_apps a LEFT JOIN studio_registration_intents i ON i.app_id=a.id AND i.user_id=a.user_id WHERE a.user_id=? ORDER BY a.created,a.id",(uid,)).fetchall()
-    return {"ok":True,"apps":[{**dict(r),"visibility":"private","oauth_status":"not_registered","execution_status":"not_connected","sandbox_receipt":sandbox_receipt(c,uid,r["id"]),"sandbox_job":studio_sandbox.view(c,uid,r["id"])} for r in rows],
+    return {"ok":True,"apps":[{**dict(r),"visibility":"private","oauth_status":"not_registered","execution_status":"not_connected","configuration_digest":configuration_digest(sdk_config(c,uid,r["id"])),"sandbox_receipt":sandbox_receipt(c,uid,r["id"]),"sandbox_job":studio_sandbox.view(c,uid,r["id"])} for r in rows],
             "supported_requested_scopes":[SCOPE],"runtime_connected":False,"isolated_sandbox_available":studio_sandbox.enabled(),"account_key":hashlib.sha256(uid.encode()).hexdigest()}
 SDK_REF="7fc4a54f1fdd3a037c4d07aefc3f53ca77936f49"
 SDK_SHA256="0fb75debd4fbf7eb507ef07890e864cad1c87b7038e6f55d3f6f624e8a4a5a94"

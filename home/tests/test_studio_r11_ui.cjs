@@ -21,12 +21,13 @@ function setup(){
   if(route==='state')return response(200,{ok:true,authenticated:true,csrf:'test'});
   if(route==='studio'){
    if(lostGet){lostGet=false;throw new Error('injected readback failure');}
-   return response(200,{ok:true,account_key:account,isolated_sandbox_available:sandboxEnabled,apps:apps.filter(x=>x.owner===account)});
+   return response(200,{ok:true,account_key:account,isolated_sandbox_available:sandboxEnabled,apps:apps.filter(x=>x.owner===account).map(x=>({...x,configuration_digest:x.configuration_digest||'a'.repeat(64)}))});
   }
   const body=JSON.parse(opts.body);
   if(route==='studio/sandbox/start'){
    const app=apps.find(x=>x.id===body.id&&x.owner===account);
    if(!app||body.synthetic_consent!==true)return response(400,{ok:false});
+   if(body.configuration_digest!==(app.configuration_digest||'a'.repeat(64)))return response(409,{ok:false,error:'configuration_changed'});
    app.sandbox_job={job_id:body.intent_key,status:'queued',configuration_current:true};
    if(lostSandboxPost){lostSandboxPost=false;throw new Error('injected launch response loss');}
    return response(202,{ok:true,...app.sandbox_job});
@@ -105,6 +106,14 @@ const registers=()=>calls.filter(x=>x.route==='studio/register');
  check('interrupted outcome honest and historical receipt retained',n['sandbox-job'].textContent.includes('Outcome not confirmed')&&n['sandbox-job'].textContent.includes('historical')&&n['sandbox-evidence'].textContent.includes('39 checks'));
  check('interrupted refresh does not replay and requires fresh consent',launchCount()===beforeInterrupt&&n['sandbox-start'].disabled);
  n.language.handlers.click();check('interruption localized',n['sandbox-job'].textContent.includes('Тест прерван'));
+ n.language.handlers.click();n['sandbox-consent'].checked=true;n['sandbox-consent'].handlers.change();
+ apps[0].configuration_digest='b'.repeat(64);apps[0].redirect_uri='https://app.invalid/new';
+ await n['sandbox-start'].handlers.click();
+ check('stale preview cannot launch changed configuration',n['sandbox-start'].disabled&&n.status.textContent.includes('rejected')&&calls.at(-1).body.configuration_digest==='a'.repeat(64));
+ await n['refresh-result'].handlers.click();
+ check('new saved callback visible and consent reset',n['preview-callback'].textContent==='https://app.invalid/new'&&n['sandbox-start'].disabled);
+ n['sandbox-consent'].checked=true;n['sandbox-consent'].handlers.change();await n['sandbox-start'].handlers.click();
+ check('fresh consent sends exact new digest',calls.at(-1).body.configuration_digest==='b'.repeat(64)&&n['sandbox-job'].textContent.includes('Queued'));
  sandboxEnabled=false;n=setup();await tick();await n.apps.children[0].handlers.click();
  check('launch hidden without isolated staging capability',n['sandbox-launch'].hidden);
  console.log(JSON.stringify({passed:checks.length,checks,mode:'actual JS in Node; DOM/fetch fixtures, not browser'},null,2));

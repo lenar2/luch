@@ -6,7 +6,7 @@ ru.refreshResult="Обновить результат проверки";
 Object.assign(ru,{pending:"Регистрация OAuth-клиента и запуск Core пока не подключены. Доступ и публичная карточка не созданы.",quickstart:"SDK: быстрый старт в тестовой среде",quickNote:"Скачайте сохранённую конфигурацию и Python-скрипт. Используйте закреплённую версию существующего SDK. Для проверки нужны зарегистрированный тестовый клиент и разрешение владельца ресурса.",configDownload:"Скачать сохранённую конфигурацию",checkerDownload:"Скачать Python-скрипт",sdkSource:"Исходник закреплённого SDK (нужен доступ к репозиторию)",quickHelp:"По умолчанию тест запрашивает доступные инструменты. Явная проверка чтения использует только уже разрешённый тестовый файл. Экспорт не регистрирует OAuth-клиент и не выдаёт доступ."});
 Object.assign(ru,{sandboxTitle:"Запуск изолированного теста",sandboxNote:"Тест подключает сохранённое приложение к существующему изолированному OAuth/Core. Используются синтетические владельцы и ресурсы, а не ваш личный аккаунт или файлы. Реальный OAuth-клиент не регистрируется.",sandboxConsent:"Разрешаю проверить сохранённую конфигурацию на синтетических ресурсах.",sandboxStart:"Запустить тест сохранённого приложения"});
 const en=Object.fromEntries([...document.querySelectorAll("[data-t]")].map(e=>[e.dataset.t,e.textContent]));
-let lang=new URLSearchParams(location.search).get("lang")==="ru"?"ru":"en",csrf="",selected=null,busy=false,pending=null,storageKey="",readbackId=null,previewReceipt=null,sandboxAvailable=false,previewJob=null;
+let lang=new URLSearchParams(location.search).get("lang")==="ru"?"ru":"en",csrf="",selected=null,busy=false,pending=null,storageKey="",readbackId=null,previewReceipt=null,sandboxAvailable=false,previewJob=null,previewDigest=null;
 function renderSandbox(){const el=$("sandbox-evidence");const r=previewReceipt;el.hidden=!r;if(!r){el.textContent="";return;}const n=r.check_count;el.textContent=r.configuration_current?(lang==="ru"?`Изолированная проверка: ${n} проверок пройдено. Тестовые ресурсы, не действующее подключение. Независимая приёмка не выполнена.`:`Isolated test: ${n} checks passed. Test resources, not a live connection. Independent acceptance pending.`):(lang==="ru"?"Конфигурация изменилась после изолированной проверки. Требуется повторный тест.":"Configuration changed after the isolated test. Run a new test.");}
 function jobStorage(){return storageKey+".sandbox."+selected;}
 function renderLaunch(){
@@ -19,7 +19,7 @@ function renderLaunch(){
 function localize(){document.documentElement.lang=lang;$("language").textContent=lang==="ru"?"EN":"РУ";for(const e of document.querySelectorAll("[data-t]"))e.textContent=(lang==="ru"?ru:en)[e.dataset.t];renderSandbox();renderLaunch();}
 function status(a,b){$("status").textContent=lang==="ru"?b:a;}
 async function api(path,body){let opts={credentials:"same-origin",cache:"no-store"};if(body!==undefined)opts={...opts,method:"POST",headers:{"Content-Type":"application/json","X-LUCH-CSRF":csrf},body:JSON.stringify(body)};const r=await fetch("/home/api/"+path,opts);const x=await r.json();if(!r.ok||!x.ok){const e=new Error(x.error||"request_failed");e.httpStatus=r.status;throw e;}return x;}
-function select(a){previewReceipt=a?.sandbox_receipt||null;renderSandbox();selected=a?.id||null;previewJob=a?.sandbox_job||null;$("sandbox-consent").checked=false;renderLaunch();$("name").value=a?.name||"";$("redirect").value=a?.redirect_uri||"";$("description").value=a?.description||"";$("preview").hidden=!a;if(a){$("preview-name").textContent=a.name;$("preview-description").textContent=a.description;$("preview-scope").textContent=a.requested_scope;$("sdk-config").href="/home/api/studio/sdk-config/"+encodeURIComponent(a.id);}}
+function select(a){previewReceipt=a?.sandbox_receipt||null;renderSandbox();selected=a?.id||null;previewJob=a?.sandbox_job||null;previewDigest=a?.configuration_digest||null;$("sandbox-consent").checked=false;renderLaunch();$("name").value=a?.name||"";$("redirect").value=a?.redirect_uri||"";$("description").value=a?.description||"";$("preview").hidden=!a;if(a){$("preview-name").textContent=a.name;$("preview-description").textContent=a.description;$("preview-scope").textContent=a.requested_scope;$("preview-callback").textContent=a.redirect_uri;$("sdk-config").href="/home/api/studio/sdk-config/"+encodeURIComponent(a.id);}}
 async function refresh(id){const x=await api("studio");sandboxAvailable=x.isolated_sandbox_available===true;$("apps").replaceChildren();$("empty").hidden=x.apps.length!==0;for(const a of x.apps){const b=document.createElement("button");b.type="button";b.textContent=a.name;b.addEventListener("click",async()=>{if(pending||busy||readbackId)return;busy=true;lock();try{await refresh(a.id);}catch(e){status("Could not reopen the saved draft. Try again.","Не удалось открыть сохранённый черновик. Попробуйте снова.");}finally{busy=false;lock();}});$("apps").append(b);}const found=x.apps.find(a=>a.id===id);if(id&&!found)throw new Error("saved_draft_readback_missing");select(found);}
 $("language").addEventListener("click",()=>{lang=lang==="ru"?"en":"ru";localize();});
 $("new").addEventListener("click",()=>{if(pending||busy||readbackId)return;select(null);lock();$("name").focus();});
@@ -27,7 +27,7 @@ function key(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b
 function body(){return {name:$("name").value,redirect_uri:$("redirect").value,description:$("description").value,requested_scope:$("scope").value};}
 function lock(){const hold=!!pending||!!readbackId;for(const id of ["name","redirect","description","scope","new"])$(id).disabled=hold||busy;$("save").disabled=busy||hold;$("recover").hidden=!hold;$("recover").disabled=busy;$("refresh-result").disabled=busy||hold||!selected;
     const active=previewJob&&["queued","running"].includes(previewJob.status);
-    $("sandbox-consent").disabled=busy||hold||!sandboxAvailable||!selected||!!active;
+    $("sandbox-consent").disabled=busy||hold||!sandboxAvailable||!selected||!previewDigest||!!active;
     $("sandbox-start").disabled=$("sandbox-consent").disabled||!$("sandbox-consent").checked;}
 function showPending(){if(pending){$("name").value=pending.name;$("redirect").value=pending.redirect_uri;$("description").value=pending.description;}}
 function remember(value){sessionStorage.setItem(storageKey,JSON.stringify(value));pending=value;}
@@ -55,8 +55,8 @@ $("refresh-result").addEventListener("click",async()=>{
     try{
         const x=await api("studio"),app=x.apps.find(a=>a.id===id);
         if(!app){select(null);status("This saved draft is no longer available.","Этот сохранённый черновик больше недоступен.");return;}
-        previewReceipt=app.sandbox_receipt||null;previewJob=app.sandbox_job||null;if(previewJob?.status==="interrupted")$("sandbox-consent").checked=false;sandboxAvailable=x.isolated_sandbox_available===true;renderSandbox();renderLaunch();
-        $("preview-name").textContent=app.name;$("preview-description").textContent=app.description;$("preview-scope").textContent=app.requested_scope;
+        previewReceipt=app.sandbox_receipt||null;previewJob=app.sandbox_job||null;if(previewDigest!==app.configuration_digest)$("sandbox-consent").checked=false;previewDigest=app.configuration_digest||null;if(previewJob?.status==="interrupted")$("sandbox-consent").checked=false;sandboxAvailable=x.isolated_sandbox_available===true;renderSandbox();renderLaunch();
+        $("preview-name").textContent=app.name;$("preview-description").textContent=app.description;$("preview-scope").textContent=app.requested_scope;$("preview-callback").textContent=app.redirect_uri;
         status(previewReceipt?"Saved test result refreshed.":"No saved test result yet.",previewReceipt?"Сохранённый результат обновлён.":"Сохранённого результата пока нет.");
     }catch(e){status("Could not refresh. The previous saved result is still shown.","Не удалось обновить. Показан предыдущий сохранённый результат.");}
     finally{busy=false;lock();}
@@ -67,23 +67,30 @@ $("sandbox-start").addEventListener("click",async()=>{
     if(previewJob&&["queued","running"].includes(previewJob.status))return;
     busy=true;lock();
     try{
-        const id=selected,k=jobStorage(),old=sessionStorage.getItem(k);
+        const id=selected,k=jobStorage(),raw=sessionStorage.getItem(k);
+        let old=null;
+        if(raw){try{old=JSON.parse(raw);}catch(e){old={intent:raw,digest:null};}}
+        const digest=previewDigest;
         if(old){
             const x=await api("studio"),app=x.apps.find(a=>a.id===id);
             if(!app)throw new Error("saved_draft_readback_missing");
             previewJob=app.sandbox_job||null;previewReceipt=app.sandbox_receipt||null;
             renderLaunch();renderSandbox();
-            if(previewJob?.job_id===old){sessionStorage.removeItem(k);status("Existing test request recovered.","Существующий запрос на тест восстановлен.");return;}
+            if(previewJob?.job_id===old.intent){sessionStorage.removeItem(k);$("sandbox-consent").checked=false;status("Existing test request recovered.","Существующий запрос на тест восстановлен.");return;}
             if(previewJob&&["queued","running"].includes(previewJob.status)){status("A previous test is active. Refresh its result.","Предыдущий тест ещё выполняется. Обновите результат.");return;}
         }
-        const intent=old||key();sessionStorage.setItem(k,intent);
-        const r=await api("studio/sandbox/start",{id,intent_key:intent,synthetic_consent:true});
+        if(old&&old.digest!==digest){
+            sessionStorage.removeItem(k);$("sandbox-consent").checked=false;
+            status("Configuration changed or old request cannot be retried safely. Reopen the saved app and consent again.","Конфигурация изменилась или прежний запрос нельзя повторить. Откройте сохранённое приложение и подтвердите тест снова.");return;
+        }
+        const intent=old?.intent||key();sessionStorage.setItem(k,JSON.stringify({intent,digest}));
+        const r=await api("studio/sandbox/start",{id,intent_key:intent,synthetic_consent:true,configuration_digest:digest});
         previewJob={job_id:r.job_id,status:r.status,configuration_current:true};
         sessionStorage.removeItem(k);$("sandbox-consent").checked=false;
         renderLaunch();status("Test request accepted. Refresh to see the result.","Запрос на тест принят. Обновите результат.");
     }catch(e){
         if(e.httpStatus===400||e.httpStatus===404||e.httpStatus===409){
-            sessionStorage.removeItem(jobStorage());
+            sessionStorage.removeItem(jobStorage());$("sandbox-consent").checked=false;
             status("Test request rejected. Refresh the saved app before retrying.","Запрос отклонён. Обновите сохранённое приложение перед повтором.");
         }else status("Test request not confirmed. Check the existing request before retrying.","Запрос не подтверждён. Проверьте существующий запрос перед повтором.");
     }finally{busy=false;lock();}

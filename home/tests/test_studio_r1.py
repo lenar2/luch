@@ -4,7 +4,7 @@ root=pathlib.Path(__file__).resolve().parents[1]
 def main():
     with tempfile.TemporaryDirectory() as d:
         with socket.socket() as sock:sock.bind(("127.0.0.1",0));port=sock.getsockname()[1]
-        env={**os.environ,"LUCH_HOME_DB":d+"/db.sqlite","PORT":str(port)}
+        env={**os.environ,"LUCH_HOME_DB":d+"/db.sqlite","PORT":str(port),"LUCH_STUDIO_ISOLATED_SANDBOX":"1"}
         cmd="import server;server.initialize();server.BoundedServer(('127.0.0.1',"+str(port)+"),server.Handler).serve_forever()"
         p=subprocess.Popen([sys.executable,"-c",cmd],cwd=root/"app",env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         checks=[]
@@ -75,6 +75,18 @@ def main():
             ck("B cannot change A",req("/api/studio/configure",{**{k:v for k,v in data.items() if k!="intent_key"},"id":i,"name":"Other"},b,bc)[0]==404)
             ck("A configuration persists",req("/api/studio/configure",{**{k:v for k,v in data.items() if k!="intent_key"},"id":i,"name":"Updated"},a,ac)[0]==200 and next(v for v in req("/api/studio",cookie=a)[1]["apps"] if v["id"]==i)["name"]=="Updated")
             ck("SDK config uses saved edited name",req(export,cookie=a)[1]["name"]=="Updated")
+            launch="/api/studio/sandbox/start"
+            old_digest=app["configuration_digest"]
+            current=next(v for v in req("/api/studio",cookie=a)[1]["apps"] if v["id"]==i)["configuration_digest"]
+            payload={"id":i,"intent_key":"d"*32,"synthetic_consent":True,"configuration_digest":current}
+            ck("launch denies stale preview",old_digest!=current and req(launch,{**payload,"configuration_digest":old_digest},a,ac)[0]==409)
+            ck("launch requires digest",req(launch,{k:v for k,v in payload.items() if k!="configuration_digest"},a,ac)[0]==400)
+            ck("launch requires CSRF",req(launch,payload,a)[0]==403)
+            ck("launch owner only",req(launch,payload,b,bc)[0]==404)
+            ck("launch accepts exact current preview",req(launch,payload,a,ac)[0]==202)
+            ck("launch intent replay returns existing job",req(launch,payload,a,ac)[0]==200)
+            ck("queue readback exact owner",next(v for v in req("/api/studio",cookie=a)[1]["apps"] if v["id"]==i)["sandbox_job"]["status"]=="queued")
+
             ck("logout clears session",req("/api/logout",{},a,ac)[0]==200 and req("/api/studio",cookie=a)[0]==401)
             st,x,c=req("/api/login",{"username":"studioa","password":"isolated-studio-test-password"});assert st==200
             a,ac=c.split(";")[0],x["csrf"]

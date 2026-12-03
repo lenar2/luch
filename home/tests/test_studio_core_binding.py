@@ -133,7 +133,7 @@ def main():
         app=row["id"];m=studio.sdk_config(db,"developer-a",app)
         assert m and m["app_id"]==app and m["redirect_uri"]==data["redirect_uri"] and not m["oauth_registered"]
         assert studio.sdk_config(db,"developer-b",app) is None and not studio.view(db,"developer-b")["apps"]
-        jobdata={"id":app,"intent_key":"d"*32,"synthetic_consent":True}
+        jobdata={"id":app,"intent_key":"d"*32,"synthetic_consent":True,"configuration_digest":studio.configuration_digest(m)}
         status,queued=jobs.start(db,"developer-a",jobdata)
         assert status==202 and queued["status"]=="queued"
         job,uid,saved=jobs.claim(db)

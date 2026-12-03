@@ -16,6 +16,8 @@ You can work with LUCH from the AI chat you already use. Reaching public website
 
 **Your browser on a connected computer.** For an already open tab or authenticated personal session, LUCH needs the authorized browser on that exact device.
 
+**Chrome Browser Companion.** The current public 0.8.16 Chrome extension pairs an eligible browser profile with an authorized AI through LUCH Cloud, without a separate local broker. It covers ordinary tabs in that profile until paused or disconnected; browser and host permissions still apply. [Connect in four steps](CHATGPT_CONNECT.md).
+
 **Browser history.** The founder has personally confirmed use of Chrome, Opera, Opera Neon, Yandex Browser, Microsoft Edge, Brave, Firefox and Safari with LUCH. Retained technical records include an Opera Neon start and live Edge/Brave tab inventories; the depth of documented checks varies by browser. This is not a claim that every browser has passed the same automated end-to-end suite on every operating system.
 
 ## Windows: three distinct questions

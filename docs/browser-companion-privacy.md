@@ -1,12 +1,28 @@
 # LUCH Browser Companion — Privacy Policy
 
 **Publisher:** LUCH (Lenar Salimov)  
-**Last updated:** 24 November 2026
+**Last updated:** 4 December 2026
 
 
-## Browser Companion 0.8.6 — upcoming browser-wide mode (27 November 2026)
+## Current Chrome Web Store release: Browser Companion 0.8.16 (4 December 2026)
 
-**Version-specific disclosure:** The features in this section describe the 0.8.6 candidate uploaded for Chrome Web Store review. The currently published 0.7.0 release may use a narrower access model. For 0.8.6 and later, this section overrides older per-tab-only and no-download statements below.
+This section describes the currently published Chrome build, verified from the package served by Chrome Web Store. It takes precedence over the historical version-specific disclosures below. Other browser builds can differ.
+
+The extension connects a browser profile to LUCH Cloud and the user's authorized AI through OAuth and an eight-digit one-time pairing code. The current Chrome manifest declares website access for ordinary HTTP(S) pages, `tabs`, `downloads` and `debugger` as installation permissions (not optional per-tab requests), together with `activeTab`, `scripting`, `storage`, `alarms` and `sidePanel`. Pairing enables browser-wide mode: the connected AI can request supported operations in eligible tabs in that profile, including tabs opened later. There is no repeated LUCH tab/action approval. Chrome permissions and the AI host's authorization rules still apply. Browser-internal pages and other profiles are outside this access. The extension has a 500 eligible-tab capacity limit. Advanced pointer and keyboard capabilities depend on browser permissions; the debugger permission in this Chrome build is part of installation.
+
+The browser connection can process webpage content, titles, addresses, form interactions, screenshots, tab overview, downloads metadata, requested actions and results. Such information may travel through LUCH Cloud to the authorized AI host as needed for the user's task. The extension also offers a separate LUCH Agent entry, with text, voice and file inputs; those features require their own account access, and material deliberately sent to the agent is distinct from browser automation. Installing the extension does not itself authorize a user's account or provide arbitrary access to local files. The current manifest does not declare browser history or cookies permissions. Webpage content itself may contain sensitive information.
+
+The user's controls are **Pause browser control**, **Resume browser control**, and **Disconnect browser**, plus browser permission settings and revocation in the connected AI. If the device is offline, cloud revocation may need to synchronize later; the user can revoke the device through their authorized AI as an additional measure.
+
+The prior cloud data categories, retention description and privacy contact remain below as historical context; this update clarifies the published client permissions and user-facing control model, not an independently verified change to backend retention. LUCH's existing commitment not to sell user data or use page content for ads is unchanged. AI providers have their own data policies.
+
+[Current connection guide (EN)](CHATGPT_CONNECT.md) · [Актуальная инструкция (RU)](CHATGPT_CONNECT.ru.md) · [Support](browser-companion-support.md)
+
+---
+
+## Historical: Browser Companion 0.8.6 candidate (27 November 2026)
+
+**Version-specific disclosure:** The features in this section describe the 0.8.6 candidate uploaded for Chrome Web Store review. At the time, the 0.7.0 release used a narrower access model. This section records that candidate; the current 0.8.16 Chrome disclosure above takes precedence.
 
 After a one-time eight-digit pairing code, the owner can explicitly enable **full browser control** in the extension. Chrome then requests optional access to HTTP(S) sites, open tabs (`tabs`) and downloads (`downloads`). If the owner accepts, the paired AI can read and interact with **all ordinary HTTP(S) tabs in that browser profile**, including tabs opened later. This access resumes across browser restarts and lasts until the owner pauses or disconnects. The extension cannot access protected browser-internal pages or other browser profiles. The current implementation has a 500 eligible-tab capacity limit, with an explicit error above that limit.
 
@@ -18,9 +34,9 @@ The available inventory is 100 named browser operations (47 read, 48 interaction
 
 ---
 
-## Browser Companion 0.7.0 — cloud-connected update (awaiting Chrome Web Store review)
+## Historical: Browser Companion 0.7.0 cloud-connected update
 
-**This section describes data practices of the cloud-connected 0.7.0 update and replaces any conflicting local-broker statements for 0.7.0. The historical section farther down this page applies only to earlier versions (including the currently published 0.4.0), not to 0.7.0.**
+**This section describes data practices of the cloud-connected 0.7.0 update and replaces any conflicting local-broker statements for 0.7.0. The historical section farther down this page applies only to earlier versions (including the then-published 0.4.0), not to 0.7.0.**
 
 Version 0.7.0 is an MV3 extension that connects approved tabs to the LUCH cloud relay at `https://api.lenarsalimov.ru/luch/browser` and to the user's existing, separately connected AI via OAuth-protected remote MCP. It **does not require a local desktop broker or a personal OpenAI/Anthropic API key**. Installing the extension alone does not provide access to every ChatGPT plan or workspace.
 
@@ -44,7 +60,7 @@ You may turn off all-tabs metadata sharing, decline debugger authorization, revo
 
 ### Availability
 
-LUCH Browser Companion 0.7.0 is a candidate for review and is **not yet confirmed publicly available**. The older Chrome Web Store release may still be 0.4.0, which uses a different local-broker architecture. Access to custom remote MCP and interaction tools depends on the AI provider's plan and workspace; installing the extension alone does not enable those features. Independent full cross-account/security acceptance is still pending.
+At the time of this historical disclosure, LUCH Browser Companion 0.7.0 was a review candidate and the older 0.4.0 release used a local broker. Access to custom remote MCP and interaction tools depends on the AI provider's plan and workspace; installing the extension alone does not enable those features. Independent full cross-account/security acceptance is still pending.
 
 ### Privacy contact
 

@@ -1,40 +1,36 @@
-# ChatGPT × LUCH Browser Companion — use your existing AI conversation
+# Connect LUCH Browser Companion to your AI
 
-**Updated:** November 21, 2026 · [Русский](CHATGPT_CONNECT.ru.md)
+[Русский](CHATGPT_CONNECT.ru.md) · [Install for Chrome](https://chromewebstore.google.com/detail/lbijjcmjnlcbooadjgjignfmhaiealpd)
 
-**The idea:** Let your existing, compatible AI understand **the one Chrome tab you approve**. Additional page actions require a separate approval. No second LUCH chat or personal OpenAI API key is required.
+**Chrome Web Store: 0.8.16**, checked December 4, 2026. LUCH Browser Companion connects a desktop browser profile to your existing compatible AI through LUCH Cloud. The extension is free; no local broker or personal OpenAI API key is required for this connection. Your AI account must support and be authorized for LUCH. You can also open **LUCH Agent · Free beta** from the extension, subject to its own account access.
 
-**Version status:** The public Chrome Web Store currently lists **0.4.0**, which requires the old localhost broker. The new cloud-connected **0.7.0 is a private test candidate and is not yet published to the store**. The instructions below are for authorized 0.7.0 testers, not customers using 0.4.0.
+## Four steps
 
-## Connect 0.7.0 — four steps
+1. **Install the extension.** Open the [Chrome Web Store](https://chromewebstore.google.com/detail/lbijjcmjnlcbooadjgjignfmhaiealpd) in desktop Chrome, install LUCH Browser Companion and pin its icon if desired. The current Chrome build requests website access, tabs, downloads and debugger permissions at installation. After pairing, your AI can work with ordinary HTTP(S) tabs in this browser profile, including new tabs, until you pause or disconnect. No extra per-tab LUCH approval is required; browser and AI-host permissions still apply.
 
-1. **Connect LUCH to a supported AI host.** In an eligible ChatGPT web workspace, go to **Plugins → + → Add custom MCP server**, name it “LUCH Browser Companion” and provide:
+2. **Connect your AI.** If LUCH is already available in your AI, select it. Otherwise, in an eligible ChatGPT web workspace, open **Plugins → + → Add custom MCP server**, name the connection **LUCH Browser Companion**, use the endpoint below and complete OAuth authorization. Select the connected plugin in your chat. A workspace admin may need to enable or publish the connection.
 
    `https://api.lenarsalimov.ru/luch/browser/mcp`
 
-   Complete the OAuth authorization and review the permission notice. A workspace admin may need to enable custom MCP connections first.
+3. **Pair your browser.** Ask your connected AI: **“Create a browser pairing code.”** Open the LUCH icon, enter the eight-digit one-time code in the extension and click **Connect browser**. The code is valid for 10 minutes. Look for **Browser paired**. Never share the code or device token in public.
 
-2. **Request a pairing code.** Open the 0.7.0 extension popup in your test Chrome profile. In your AI chat with LUCH selected, say: **“Create a browser pairing code.”** Approve the tool call.
+   ![Actual LUCH Browser Companion 0.8.16 English pairing screen, fresh unpaired profile](media/browser-companion-0.8.16-pairing-en.png)
 
-3. **Pair the browser.** Enter the **eight digits directly in the extension popup**, never in a chat message. The code expires after **10 minutes** and can only be redeemed once. The popup should show “Browser paired”.
+   *Actual published package rendered in an isolated Chromium profile before pairing; no test account or synthetic connected state.*
 
-4. **Approve a tab.** Open a harmless HTTPS website. Click the LUCH extension on that tab and choose **“Allow reading on this tab.”** Ask your connected AI: **“Read the approved tab and explain it briefly.”** Approve Interaction separately if you later need supported page actions and the AI host permits them.
+4. **Try a real public page.** Open [example.com](https://example.com/) in that browser profile and ask your AI: **“Read the example.com tab in my paired browser and tell me its heading.”** Check the result against the page. Supported hosts can subsequently navigate, interact with pages and handle downloads as authorized.
 
-**To revoke:** Select Revoke for the current tab or Disconnect browser in the extension. No other tab is readable without its own permission.
+## Stay in control
 
-## Troubleshooting
+- To temporarily stop browser automation, open LUCH and select **Pause browser control**. **Resume browser control** restores it. **Disconnect browser** ends the pairing. You can also revoke browser permissions in Chrome or revoke the connected AI's access.
+- Browser-internal pages and other profiles are outside this scope. The current extension displays 101 named browser operations; actual tools and actions depend on the host, permissions and service availability. Installing the extension does not guarantee every operation works for every user.
+- The extension is for desktop Chrome; do not use the Chrome desktop install link as an iPhone or Android installation instruction. Other browser releases have their own availability.
 
-- **No Add custom MCP server option:** Your plan, role, workspace or client may not support this connection. The extension cannot bypass AI-host restrictions.
-- **LUCH tools unavailable:** Select the connected plugin for the current message. Some supported workspaces must refresh the tool catalog after a server update.
-- **Pairing failed:** Codes can expire or be used already. Create a new one; never share one-time codes or device tokens in a chat.
-- **Browser connected but tab unavailable:** Click the extension icon while on the desired tab and explicitly grant Read.
-- **Chrome debugger prompt:** The updated 0.7.0 candidate requests this powerful optional permission only when you click to enable advanced precise-pointer control. Ordinary pairing and reading do not need it. Declining leaves precise-pointer access disabled.
-- **Idle browser:** Chrome's background worker may need time to wake. Do not blindly repeat an important action when execution status is uncertain.
+## Need help?
 
-## Availability and data handling
+- **No custom MCP option:** the current OpenAI documentation describes full MCP for eligible Business and Enterprise/Edu web workspaces, and read/fetch access for Pro. The extension does not change plan or workspace permissions. See the [official connection guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
+- **Code rejected:** request a fresh code in your connected AI and enter it before expiration.
+- **No result:** check that the browser is paired, online and not paused, that the target is an ordinary website, and that your AI has the appropriate tool enabled. A connection can persist through a temporary outage; don't blindly repeat consequential actions.
+- **Prefer the built-in agent?** Select **Open LUCH Agent** in the extension and follow its own sign-in flow if your account has access. That is a distinct entry path, not a way to bypass AI-host restrictions.
 
-OpenAI currently documents full MCP with write/modify actions for eligible **Business and Enterprise/Edu** web workspaces, and read/fetch access for **Pro**. Support for Free/Go/Plus or every workspace cannot be presumed. A successful isolated Plus pilot does not establish universal entitlement.
-
-Content you ask your AI to read from an approved tab travels through LUCH Cloud to your authorized AI provider. Review our [privacy disclosure](browser-companion-privacy.md) and avoid sensitive websites.
-
-[Official OpenAI connection guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) · [Public Chrome Web Store — still 0.4.0](https://chromewebstore.google.com/detail/lbijjcmjnlcbooadjgjignfmhaiealpd) · [0.7.0 engineering candidate](https://github.com/lenar2/luch/pull/12).
+[Support](browser-companion-support.md) · [Privacy and browser permissions](browser-companion-privacy.md) · [LUCH website](https://luchone.com/en/connect/)

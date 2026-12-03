@@ -1,36 +1,33 @@
 # LUCH Browser Companion — Help & Support
 
-**Status:** Early-access release candidate; requires a compatible local LUCH Companion broker. Installing the Chrome extension alone is not enough.
+[English setup: four steps](CHATGPT_CONNECT.md) · [Русская инструкция: четыре шага](CHATGPT_CONNECT.ru.md)
 
-LUCH Browser Companion lets you share **specific tabs you choose** with your locally paired LUCH connection. It does **not** automatically read all tabs.
+**Current public Chrome release: 0.8.16**, checked December 4, 2026. The cloud-connected extension does not require the old localhost broker. A supported, authorized AI account is still required for the existing-AI connection.
 
-## Basic workflow
+## Getting started
 
-1. Install LUCH Browser Companion from the Chrome Web Store.
-2. On your own computer, ensure a compatible LUCH Companion broker is installed and running on `127.0.0.1:9248`. This capability is currently available only in supported LUCH setups; a general-purpose installer has not yet been released.
-3. Open the extension popup. Enter the **eight-digit one-time pairing code** displayed by the local broker. Never enter website passwords in the extension.
-4. Open the site you wish to share, click the extension icon, and select **Share this tab**.
-5. Access is limited to that tab and expires automatically after **15 minutes**, or sooner if you click **Revoke access**, close the tab or navigate to a different website origin.
-6. Select **Disconnect browser** to remove the pairing and all grants.
+Use the current bilingual instructions above: install the extension, connect a supported AI, pair the browser with an eight-digit one-time code, then try a public page. The guides include actual screenshots of the current published package.
 
-Only a user-authorized LUCH tool can ask for the approved tab's visible text. Chrome extensions cannot control or read unapproved tabs through this companion.
+## Browser access and controls
+
+After installing and pairing the current Chrome extension, the paired AI can work with ordinary HTTP(S) tabs in that browser profile, including newly opened tabs. The extension requests website, tabs, downloads and debugger permissions at installation. There is no repeated per-tab LUCH approval. The browser and AI host retain their permission controls; protected internal pages and other profiles are not included.
+
+Use **Pause browser control / Приостановить управление** to stop automation temporarily, **Resume browser control / Возобновить управление браузером** to continue, and **Disconnect browser / Отключить браузер** to remove pairing. Browser settings and the connected AI can also revoke access.
 
 ## Troubleshooting
 
-**Cannot connect:** Verify the LUCH Companion broker is installed, running and reachable on the same computer. The 8-digit code expires five minutes after startup and is single-use. A standalone Chrome Web Store install does not launch the local broker automatically.
-
-**The tab is not visible:** Check that you granted that specific tab and that 15 minutes have not passed. Select an ordinary HTTP(S) webpage; browser internal pages are not eligible.
-
-**Read denied:** The page grant may have expired, been revoked, changed origin or belonged to a different profile. Reopen the popup and approve the tab again if appropriate.
-
-**Reconnect required:** If the local broker restarts or you disconnect, pair again. Browser permissions do not silently transfer across browsers, devices or profiles.
+- **Cannot connect:** check the AI-host connection and account eligibility, then request a new one-time code. The code is valid for ten minutes. Enter it in the extension, not in a public chat.
+- **Tab unavailable:** use an ordinary HTTP(S) website in the same paired profile; check online and pause status. Browser-internal pages and other profiles are not accessible through this pairing.
+- **Offline:** the paired browser can reconnect when the cloud is available. If you disconnected while offline, revoke the device in the connected AI as well when possible.
+- **AI tool missing:** select the connected plugin and, if required, ask a workspace admin to refresh the permitted tool list. Installing the extension does not unlock tools unavailable in the AI host.
+- **Mobile:** this Chrome Web Store installation is for desktop Chrome. Do not expect it to install on iOS/Android.
 
 ## Data & privacy
 
-Please read the [Browser Companion Privacy Policy](https://github.com/lenar2/luch/blob/main/docs/browser-companion-privacy.md). The extension handles approved page URLs, titles and visible text only as described there. Text requested through connected LUCH tools may be disclosed to the AI host that the user authorizes for the task.
+[Browser Companion Privacy Policy](browser-companion-privacy.md) describes the browser profile access and cloud data flow. The current release's scope differs from historical per-tab releases.
 
 ## Support and bug reports
 
-Use [GitHub Issues](https://github.com/lenar2/luch/issues) and label your report `Browser Companion` in the title. Include browser version, extension version, operating system and a description of the failure, **without** sharing pairing codes, tokens, cookies, passwords, screenshot content from private pages or personally identifiable information.
+Use [GitHub Issues](https://github.com/lenar2/luch/issues) and include `Browser Companion` in the title. Give browser and extension versions, operating system, pairing/online status and a description of the failure. Do not include codes, tokens, cookies, passwords or private webpage content.
 
-**Current availability notice:** The extension's pairing workflow depends on an independently installed compatible LUCH broker. The public self-service desktop installer, Windows end-to-end verification and general-release support are not yet confirmed.
+[Chrome Web Store](https://chromewebstore.google.com/detail/lbijjcmjnlcbooadjgjignfmhaiealpd) · [LUCH connection options](https://luchone.com/en/connect/)

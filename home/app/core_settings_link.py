@@ -144,7 +144,7 @@ def settings(c,sid,body=None):
     info=json_request(ISSUER+"/oauth/userinfo",token=token)
     if info.get("sub")!=row["sub"]: raise LinkError(403,"OAUTH_SUBJECT_CHANGED")
     if body is not None:
-        if set(body)!={"revision","enabled"} or type(body["revision"]) is not int or body["revision"]<0 or not isinstance(body["enabled"],dict) or not body["enabled"] or len(body["enabled"])>166 or any(type(v) is not bool for v in body["enabled"].values()):
+        if set(body)!={"revision","enabled"} or type(body["revision"]) is not int or body["revision"]<0 or not isinstance(body["enabled"],dict) or not body["enabled"] or any(type(v) is not bool for v in body["enabled"].values()):
             raise LinkError(400,"INVALID_TOOL_SETTINGS")
     with link_guard(sid):
         current=linked_row(c,sid,client)

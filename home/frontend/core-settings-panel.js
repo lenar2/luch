@@ -13,7 +13,7 @@ window.createCoreSettingsPanel = function(root, request) {
   const linkBar=el("div","core-settings-bar"), linkInfo=el("p","field-note"), linkAction=el("button","button secondary"), unlink=el("button","button secondary");
   linkAction.type=unlink.type="button";linkBar.append(linkInfo,linkAction,unlink);
   root.append(heading,intro,linkBar,bar,feedback,count,list);bar.append(search,reload);
-  const valid=d=> d&&d.ok===true&&Number.isSafeInteger(d.revision)&&d.revision>=0&&d.total===166&&Array.isArray(d.tools)&&d.tools.length===166&&new Set(d.tools.map(x=>x.name)).size===166&&d.tools.every(x=>typeof x.name==="string"&&/^[a-z][a-z0-9_]*$/.test(x.name)&&typeof x.title==="string"&&typeof x.enabled==="boolean");
+  const valid=d=> d&&d.ok===true&&Number.isSafeInteger(d.revision)&&d.revision>=0&&Number.isSafeInteger(d.total)&&d.total>0&&Array.isArray(d.tools)&&d.tools.length===d.total&&new Set(d.tools.map(x=>x.name)).size===d.total&&d.tools.every(x=>typeof x.name==="string"&&/^[a-z][a-z0-9_]*$/.test(x.name)&&typeof x.title==="string"&&typeof x.enabled==="boolean");
   function paint() {
     heading.textContent=t("title");intro.textContent=t("intro");search.placeholder=t("search");search.setAttribute("aria-label",t("search"));list.setAttribute("aria-label",t("title"));reload.textContent=t(snapshot?"refresh":"load");
     linkInfo.textContent=link?.account?t("account")+": "+link.account:"";
@@ -22,7 +22,7 @@ window.createCoreSettingsPanel = function(root, request) {
     unlink.textContent=t("disconnect");unlink.hidden=!["AUTHORIZED","LINKED"].includes(link?.stage);unlink.disabled=busy;
     root.hidden=!signed;search.disabled=!snapshot||busy;reload.disabled=busy||!signed;feedback.textContent=notice?t(notice):"";list.replaceChildren();count.textContent="";
     if(!snapshot)return;
-    count.textContent=snapshot.tools.filter(x=>x.enabled).length+" / 166 "+t("count");
+    count.textContent=snapshot.tools.filter(x=>x.enabled).length+" / "+snapshot.total+" "+t("count");
     const q=filter.toLowerCase().trim();
     const tools=snapshot.tools.filter(x=>(x.name+" "+x.title).toLowerCase().includes(q));
     for(const x of tools){

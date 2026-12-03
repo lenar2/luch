@@ -33,6 +33,9 @@ def run_saved_manifest(stage,sdk,m):
         idp=root/"app/test-oauth-idp.mjs";s=idp.read_text()
         s=swap(s,"const CLIENT='p029-thirdparty-oauth-e2e';","const CLIENT="+json.dumps(client)+";")
         s=swap(s,"const REDIRECT='https://p029-developer-app.invalid/callback';","const REDIRECT="+json.dumps(redirect)+";")
+        # RFC 6749: retain the existing redirect query when appending OAuth fields.
+        # This is a private overlay on the pinned TEST issuer, never a live issuer change.
+        s=swap(s,"redirect:REDIRECT+'?code='","redirect:REDIRECT+(REDIRECT.includes('?')?'&':'?')+'code='")
         idp.write_text(s)
         shutil.copyfile(sdk,root/"app/luch_core_sdk.py")
         shutil.copyfile(home/"frontend/studio-sdk-check.py",root/"tests/studio_sdk_check.py")
@@ -40,7 +43,13 @@ def run_saved_manifest(stage,sdk,m):
         test=root/"tests/test_external_oauth_app.py";s=test.read_text()
         s=swap(s,'CLIENT="p029-thirdparty-oauth-e2e"','MANIFEST=json.loads(Path("/tests/studio_manifest.json").read_text())\nCLIENT="studio-"+MANIFEST["app_id"]')
         s=swap(s,'REDIR="https://p029-developer-app.invalid/callback"','REDIR=MANIFEST["redirect_uri"]')
-        s=swap(s,'parsed.netloc=="p029-developer-app.invalid"','parsed._replace(query="",fragment="").geturl()==REDIR')
+        s=swap(s,'parsed.netloc=="p029-developer-app.invalid"','redirect.startswith(REDIR+("&" if "?" in REDIR else "?")) and len(q.get("code",[]))==1 and not parsed.fragment')
+        s=swap(s,' code=q["code"][0]',''' prefix=REDIR+("&" if "?" in REDIR else "?")
+ suffix=parse_qs(redirect[len(prefix):],keep_blank_values=True) if redirect.startswith(prefix) else {}
+ valid=not parsed.fragment and set(suffix)=={"code","state"} and suffix.get("state")==[state] and len(suffix.get("code",[]))==1 and bool(suffix["code"][0]) and q.get("code")==suffix.get("code") and q.get("state")==suffix.get("state")
+ check("exact_registered_callback_query_retained_"+name,valid)
+ if not valid:return None
+ code=suffix["code"][0]''')
         s=swap(s,'st,form,_=http(I,"/authorize?"+urlencode(params),headers={"Cookie":cookie},method="GET")',
 '''for field,value in (("client_id","other-client"),("redirect_uri",REDIR+"/wrong")):
   st,_,_=http(I,"/authorize?"+urlencode({**params,field:value}),headers={"Cookie":cookie},method="GET")
@@ -104,7 +113,7 @@ st,who,_=http(I,"/health",method="GET")''')
         assert result["total"]>=39 and result["passed"]==result["total"] and result["app_id"]==app
         return result
 def main():
-    a=argparse.ArgumentParser();a.add_argument("stage",type=P);a.add_argument("sdk",type=P);args=a.parse_args()
+    a=argparse.ArgumentParser();a.add_argument("stage",type=P);a.add_argument("sdk",type=P);a.add_argument("--redirect-uri",default="https://studio-app.invalid/return");args=a.parse_args()
     for path,sha in PIN.items():
         if digest(args.stage/path)!=sha:raise RuntimeError("source pin mismatch: "+path)
     if digest(args.sdk)!=SDK:raise RuntimeError("SDK pin mismatch")
@@ -118,7 +127,7 @@ def main():
         db.execute("PRAGMA foreign_keys=ON");db.execute("CREATE TABLE users(id TEXT PRIMARY KEY)")
         db.executemany("INSERT INTO users VALUES(?)",[("developer-a",),("developer-b",)])
         studio.initialize(db);db.commit()
-        data={"name":"Studio private reader","redirect_uri":"https://studio-app.invalid/return","requested_scope":"files_read","description":"Isolated read","intent_key":"a"*32}
+        data={"name":"Studio private reader","redirect_uri":args.redirect_uri,"requested_scope":"files_read","description":"Isolated read","intent_key":"a"*32}
         status,row=studio.post(db,"developer-a","/api/studio/register",data)
         assert status==201
         app=row["id"];m=studio.sdk_config(db,"developer-a",app)

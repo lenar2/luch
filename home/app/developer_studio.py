@@ -1,7 +1,7 @@
 """Private developer metadata. Requested scopes are not OAuth grants."""
 import re,secrets,time,hashlib,json
 import studio_sandbox
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit,parse_qsl
 SCOPE="files_read"
 ROUTES=("/api/studio/register","/api/studio/configure","/api/studio/sandbox/start")
 def initialize(c):
@@ -83,6 +83,10 @@ def config(data):
     try:
         u=urlsplit(uri)
         if u.scheme!="https" or not u.hostname or u.username is not None or u.password is not None or "#" in uri or u.port not in (443,None) or not u.path.startswith("/"):
+            raise ValueError()
+        # These fields belong to the OAuth authorization response, not the
+        # registered callback query. Duplicate fields make the response ambiguous.
+        if any(k in {"code","state"} for k,v in parse_qsl(u.query,keep_blank_values=True)):
             raise ValueError()
         if not re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?",u.hostname) or "." not in u.hostname:
             raise ValueError()

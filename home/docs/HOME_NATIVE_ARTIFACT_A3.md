@@ -1,0 +1,18 @@
+# Home A3 · verified native artifact download
+
+`GET /home/api/core/artifacts/<native-job-uuid>` uses the active Home Core OAuth session. It discovers `job_status` on that public Core bearer and calls it once. Core scopes the job to its authenticated owner. Home matches the result receipt to the same issuer subject, native job UUID, and device, then rechecks the Home authorization binding before returning a no-store attachment. The UUID is a Core carrier alias. Canonical WorkItem resolution is a separate dependency.
+
+The shared verifier `native_file_result.py` has SHA-256 `5a154902a67b7045a09dfbaad616a1d4cb52484d15a679ff6d66ad7f36569d55`. It requires `resultByteBinding: VERIFIED` and a `luch.core.native-result-bytes.v1` receipt for a completed `files_read` result. It checks the original UTF-8 envelope, agreement with its structured copy, the complete canonical base64 payload, and the decoded byte count and hash. Files and job metadata remain at Core. Home retains the existing MCP response limits, and the decoded artifact limit is 2 MiB. A large encoded envelope can reach the transport limit before the decoded artifact reaches 2 MiB.
+
+The route requires a public Core release with the A3 receipt writer and an admitted Home task OAuth client with `job_status` available. An unavailable tool or unverified receipt fails closed. Public runtime admission and deployment remain with the existing owners.
+
+## Cloud verification
+
+```bash
+python3 -B home/tests/test_account_core.py
+python3 -B home/tests/test_api.py
+python3 -B home/tests/test_owner_agent.py
+python3 -B home/tests/test_owner_agent_availability.py
+```
+
+The Home HTTP and SQLite suite passed 65/65 with loopback OAuth and MCP. It observed one `job_status` call per download, identical original bytes on readback, and unchanged Home task history. A foreign job and a missing job returned the same 404. Home rejected a conflicting receipt, same-length reformatted raw JSON, truncated or noncanonical bytes, and completion after unlink and relink to a new subject. The 30 legacy Home API checks, both owner-agent suites and the three existing Chromium status-recovery checks passed. The Core responder and accounts were fixtures.

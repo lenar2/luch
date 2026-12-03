@@ -1,0 +1,97 @@
+"""Verify a bounded files_read artifact returned for an authenticated native Core job."""
+
+import base64
+import binascii
+import hashlib
+import json
+import re
+from typing import NamedTuple
+
+
+NATIVE_FILE_MAX_BYTES = 2 * 1024 * 1024
+NATIVE_JOB_ID = re.compile(r"[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}", re.I)
+
+
+class NativeFileError(ValueError):
+    pass
+
+
+class NativeFile(NamedTuple):
+    name: str
+    data: bytes
+    sha256: str
+
+
+def _require(condition):
+    if not condition:
+        raise NativeFileError("NATIVE_FILE_UNVERIFIED")
+
+
+def _unique_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        _require(key not in result)
+        result[key] = value
+    return result
+
+
+def _checksum_matches(receipt, encoding, data):
+    return (isinstance(receipt, dict) and receipt.get("encoding") == encoding
+            and type(receipt.get("bytes")) is int and receipt["bytes"] == len(data)
+            and receipt.get("sha256") == hashlib.sha256(data).hexdigest())
+
+
+def verify_native_file(reply, job_id, subject):
+    """Return verified file bytes from a job_status reply already obtained as subject."""
+    try:
+        _require(isinstance(job_id, str) and NATIVE_JOB_ID.fullmatch(job_id)
+                 and isinstance(subject, str) and bool(subject))
+        _require(isinstance(reply, dict) and reply.get("ok") is True)
+        job = reply.get("job")
+        _require(isinstance(job, dict) and job.get("id") == job_id and job.get("tool") == "files_read"
+                 and job.get("state") == "DONE" and job.get("error") == ""
+                 and job.get("resultByteBinding") == "VERIFIED")
+        device = job.get("deviceId")
+        receipt = job.get("resultByteReceipt")
+        _require(isinstance(device, str) and bool(device) and isinstance(receipt, dict)
+                 and receipt.get("schema") == "luch.core.native-result-bytes.v1"
+                 and receipt.get("jobId") == job_id and receipt.get("executionSubject") == subject
+                 and receipt.get("deviceId") == device)
+
+        result = job.get("result")
+        _require(isinstance(result, dict) and result.get("isError") is False)
+        parts = result.get("content")
+        _require(isinstance(parts, list) and len(parts) == 1 and isinstance(parts[0], dict))
+        part = parts[0]
+        text = part.get("text")
+        _require(part.get("type") == "text" and isinstance(text, str))
+        _require(_checksum_matches(receipt.get("result"), "utf8", text.encode("utf-8")))
+        payload = json.loads(text, object_pairs_hook=_unique_pairs)
+        structured = result.get("structuredContent")
+        _require(isinstance(payload, dict) and isinstance(structured, dict))
+        _require(json.dumps(payload, sort_keys=True, allow_nan=False)
+                 == json.dumps(structured, sort_keys=True, allow_nan=False))
+        _require(payload.get("ok") is True and payload.get("provider") == "luch.files.v0.1"
+                 and payload.get("operation") == "read")
+
+        file = payload.get("result")
+        _require(isinstance(file, dict) and file.get("encoding") == "base64"
+                 and file.get("truncated") is False)
+        size = file.get("size")
+        encoded = file.get("data")
+        _require(type(size) is int and 0 <= size <= NATIVE_FILE_MAX_BYTES
+                 and isinstance(encoded, str) and len(encoded) == 4 * ((size + 2) // 3))
+        data = base64.b64decode(encoded, validate=True)
+        _require(base64.b64encode(data).decode("ascii") == encoded and len(data) == size)
+        artifact = receipt.get("artifact")
+        _require(_checksum_matches(artifact, "base64-content", data) and artifact["sha256"] == file.get("sha256"))
+        original_path = file.get("path")
+        _require(isinstance(original_path, str) and original_path.startswith("/"))
+        name = re.sub(r"[^A-Za-z0-9._ -]", "_", original_path.rsplit("/", 1)[-1]).strip(" .")
+        if not name or len(name) > 180:
+            name = "artifact.bin"
+        return NativeFile(name, data, artifact["sha256"])
+    except NativeFileError:
+        raise
+    except (ValueError, TypeError, RecursionError, binascii.Error):
+        raise NativeFileError("NATIVE_FILE_UNVERIFIED") from None

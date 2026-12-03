@@ -329,7 +329,7 @@ class Handler(BaseHTTPRequestHandler):
         # No path/query/body/password or session token in logs.
         print(json.dumps({"at":int(time.time()),"method":self.command,"code":args[1] if len(args)>1 else "-", "event":"http"}), flush=True)
 
-    def send_payload(self, status, ctype, data, cookie=None):
+    def send_payload(self, status, ctype, data, cookie=None, *, attachment_name=None):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
@@ -340,6 +340,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
         self.send_header("Content-Security-Policy",
                          "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+        if attachment_name is not None:
+            self.send_header("Content-Disposition", f'attachment; filename="{attachment_name}"')
         if cookie:
             self.send_header("Set-Cookie", cookie)
         self.end_headers()
@@ -437,6 +439,22 @@ class Handler(BaseHTTPRequestHandler):
                 session=self.session(c)
                 if not session:return self.problem(401,"Sign in to continue.")
                 return self.json(200,account_core.view(c,session["uid"],session["digest"]))
+        if path.startswith("/api/core/artifacts/"):
+            if self.command != "GET":
+                return self.problem(405, "GET required.")
+            with connect_db() as c:
+                session = self.session(c)
+            if not session:
+                return self.problem(401, "Sign in to continue.")
+            if limited("core-artifact:" + session["uid"], 24, 60):
+                return self.problem(429, "Too many requests. Try again later.")
+            job_id = path.removeprefix("/api/core/artifacts/")
+            status, artifact = account_core.read_artifact(connect_db, session["uid"], session["digest"], job_id)
+            if status != 200:
+                return self.problem(status, {403: "Connect your Core account first.",
+                                             404: "Verified artifact not found.",
+                                             503: "Artifact read is unavailable."}[status])
+            return self.send_payload(200, "application/octet-stream", artifact.data, attachment_name=artifact.name)
         if path == "/api/agent":
             with connect_db() as c:
                 s=self.session(c)

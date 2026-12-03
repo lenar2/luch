@@ -6,6 +6,9 @@ import urllib.parse, urllib.request
 _spec=importlib.util.spec_from_file_location("home_core_mcp",pathlib.Path(__file__).with_name("core_mcp.py"))
 mcp=importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mcp)
+_file_spec = importlib.util.spec_from_file_location("home_native_file_result", pathlib.Path(__file__).with_name("native_file_result.py"))
+native_file = importlib.util.module_from_spec(_file_spec)
+_file_spec.loader.exec_module(native_file)
 ISSUER="https://axeudbiyabdqtdvjjhns.supabase.co/auth/v1"
 REDIRECT="https://luch.lenarsalimov.ru/home/api/core/callback"
 CLIENT_ID=os.environ.get("LUCH_HOME_OAUTH_CLIENT_ID","")
@@ -187,6 +190,35 @@ def view(c,uid,sid):
         jobs=[{"id":r["id"],"state":r["state"],"created":r["created"],"result":json.loads(r["result"]) if r["result"] else None} for r in rows]
         return {"configured":configured(),"linked":bool(row and row["active"]),"session_ready":bool(b),
                 "catalog":b["catalog"] if b else None,"jobs":list(reversed(jobs))}
+
+
+def _current_binding(connect, uid, sid):
+    with lock, connect() as c:
+        return _binding(c, uid, sid)[1]
+
+
+def read_artifact(connect, uid, sid, job_id):
+    if not native_file.NATIVE_JOB_ID.fullmatch(job_id):
+        return 404, None
+    binding = _current_binding(connect, uid, sid)
+    if binding is None:
+        return 403, None
+    try:
+        client, catalog = _discover(binding["token"])
+        if not any(t["name"] == "job_status" and t["available"] for t in catalog["tools"]):
+            return 503, None
+        if _current_binding(connect, uid, sid) is not binding:
+            return 403, None
+        reply = client.call("job_status", {"jobId": job_id})
+        artifact = native_file.verify_native_file(reply, job_id, binding["subject"])
+    except mcp.LinkError:
+        return 503, None
+    except native_file.NativeFileError:
+        return 404, None
+    if _current_binding(connect, uid, sid) is not binding:
+        return 403, None
+    return 200, artifact
+
 
 def revoke(c,uid):
     with lock:

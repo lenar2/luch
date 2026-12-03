@@ -533,9 +533,12 @@ $('agent-send').addEventListener('click',async()=>{
  finally{if(state.username===user&&state.csrf===csrf&&state.authenticated){agentBusy=false;await refreshAgent()}}
 });
 
+const corePollInterval=1800;
 let coreEpoch=0,coreTimer=null,coreBusy=false,coreRetry=null;
+let coreAwaitingResult=false,corePollDelay=corePollInterval;
 function clearCore(){
  coreEpoch++;clearTimeout(coreTimer);coreBusy=false;coreRetry=null;
+ coreAwaitingResult=false;corePollDelay=corePollInterval;
  $('home-core-link').hidden=true;$('home-core-read').hidden=true;$('home-core-revoke').hidden=true;
  $('home-core-catalog').hidden=true;$('home-core-tools').replaceChildren();$('home-core-history').replaceChildren();
  text('home-core-state',al('Not connected.','Не подключён.'));text('home-core-note','');
@@ -581,8 +584,22 @@ async function refreshCore(){
  const epoch=++coreEpoch;clearTimeout(coreTimer);
  try{
   const v=await request('core');if(epoch!==coreEpoch||coreIdentity()!==identity)return;
-  if(renderCore(v))coreTimer=setTimeout(refreshCore,1800);
- }catch(e){if(epoch!==coreEpoch||coreIdentity()!==identity)return;$('home-core-read').disabled=true;text('home-core-state',al('Unable to verify connection.','Не удалось проверить подключение.'));}
+  if(coreRetry&&v.jobs?.some(j=>j.id===coreRetry))coreRetry=null;
+  coreAwaitingResult=renderCore(v);
+  corePollDelay=corePollInterval;
+  if(coreAwaitingResult)coreTimer=setTimeout(refreshCore,corePollInterval);
+ }catch(e){
+  if(epoch!==coreEpoch||coreIdentity()!==identity)return;
+  $('home-core-read').disabled=true;
+  if(coreAwaitingResult&&(!e.status||e.status===408||e.status===429||e.status>=500)){
+   text('home-core-state',al('Connection interrupted. Checking saved status again…','Связь прервалась. Повторно проверяем сохранённый статус…'));
+   coreTimer=setTimeout(refreshCore,corePollDelay);
+   corePollDelay=Math.min(corePollDelay*2,15000);
+  }else{
+   coreAwaitingResult=false;
+   text('home-core-state',al('Unable to verify connection.','Не удалось проверить подключение.'));
+  }
+ }
 }
 async function coreAction(action,body){
  if(coreBusy||!coreIdentity())return;
@@ -591,9 +608,20 @@ async function coreAction(action,body){
   const v=await request('core/'+action,body);
   if(coreIdentity()!==identity)return;
   if(action==='link'){const u=new URL(v.authorization_url);if(u.protocol!=='https:'||u.hostname!=='axeudbiyabdqtdvjjhns.supabase.co'||u.pathname!=='/auth/v1/oauth/authorize')throw new Error('Invalid authorization route');location.assign(u.href);return;}
-  if(action==='devices')coreRetry=null;
+  if(action==='devices'){
+   if(v.state)coreRetry=null;
+   coreAwaitingResult=!v.state||v.state==='pending';
+  }
   if(action==='revoke'){clearCore();}
- }catch(e){if(coreIdentity()===identity){if(action==='devices'&&[400,401,403,409,429].includes(e.status))coreRetry=null;showToast(e.message||tx('error'));}}
+ }catch(e){
+  if(coreIdentity()!==identity)return;
+  if(action==='devices'){
+   // A lost submission response can still mean the request was accepted.
+   coreAwaitingResult=!e.status||e.status===408||e.status>=500;
+   if(!coreAwaitingResult)coreRetry=null;
+  }
+  showToast(e.message||tx('error'));
+ }
  finally{if(coreIdentity()===identity){coreBusy=false;refreshCore();}}
 }
 $('home-core-link').addEventListener('click',()=>coreAction('link',{}));

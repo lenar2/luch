@@ -10,10 +10,13 @@ const API='https://luch.lenarsalimov.ru/home/telegram/oauth/agent';
 const $=id=>document.getElementById(id);
 const historyButton=$('history-older');
 const historyPageSize=40;
+const artifactForm=$('artifact-form');
+const nativeFileJob=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 let session='',claim='',attachment=null,recorder=null,recordStart=0,stream=null,lang=localStorage.getItem('luch_locale')==='ru'?'ru':'en';
 let authGeneration=0;
 let historyCursor=null,historyExpired=false,historyRead=null,showingOlderHistory=false;
 let pendingSend=null,signingOut=false;
+let artifactReadback=false,pendingArtifact=null;
 if(webMode){
  document.body.classList.add('website');
  const frame=document.querySelector('#browser-settings iframe');if(frame)frame.removeAttribute('src');
@@ -30,6 +33,10 @@ const historyCopy={
  en:{older:'Load older messages',refresh:'Refresh history',expired:'This history page expired. Refresh history to start again.'},
  ru:{older:'Загрузить прежние сообщения',refresh:'Обновить историю',expired:'Срок действия страницы истории истёк. Обновите историю.'}
 };
+const artifactCopy={
+ en:{title:'Saved file',id:'Core job ID',button:'Download',invalid:'Enter the UUID of the Core job.',failed:'This saved file is unavailable.'},
+ ru:{title:'Сохранённый файл',id:'ID задания Core',button:'Скачать',invalid:'Введите UUID задания Core.',failed:'Сохранённый файл недоступен.'},
+};
 const t=k=>copy[lang][k];
 function locale(){
  $('lang').value=lang;
@@ -41,6 +48,7 @@ function locale(){
  $('open-extension').textContent=lang==='ru'?'Расширение LUCH':'Browser extension';
  $('browser-guide').textContent=lang==='ru'?'Если LUCH установлен, откройте его боковую панель кнопкой расширения в браузере и войдите в тот же аккаунт. Если ещё не установлен — используйте ссылку «Расширение LUCH».':'If LUCH is installed, open its sidebar from the browser toolbar and sign in to the same account. Otherwise use the Browser extension link.';
  updateHistoryButton();
+ updateArtifactControl();
 }
 function notice(s){$('notice').textContent=s||''}
 function balance(n){$('balance').textContent=Number.isFinite(n)?t('allowance')+': $'+(n/1e6).toFixed(2):''}
@@ -50,6 +58,8 @@ async function request(path,data={},token=session){
  const out=await r.json();if(!r.ok||!out.ok)throw Error(out.error||'request_failed');return out;
 }
 async function put(data){await storage.set(data)}
+function accountSnapshot(){return {token:session,generation:authGeneration};}
+function currentAccount(snapshot){return session===snapshot.token&&authGeneration===snapshot.generation;}
 function bubble(role,text,pending=false){
  const div=document.createElement('div');div.className='bubble '+role+(pending?' pending':'');
  const label=document.createElement('span');label.className='who';label.textContent=role==='user'?t('you'):'LUCH';div.append(label,document.createTextNode(String(text||'')));return div;
@@ -78,11 +88,11 @@ function updateHistoryButton(){
  historyButton.textContent=historyCopy[lang][historyExpired?'refresh':'older'];
 }
 function startHistoryRead(){
- const read={token:session,generation:authGeneration};
+ const read=accountSnapshot();
  historyRead=read;updateHistoryButton();return read;
 }
 function activeHistoryRead(read){
- return historyRead===read&&session===read.token&&authGeneration===read.generation;
+ return historyRead===read&&currentAccount(read);
 }
 function finishHistoryRead(read){
  if(activeHistoryRead(read)){historyRead=null;updateHistoryButton();}
@@ -91,7 +101,7 @@ function resetHistoryPagination(){
  historyRead=null;historyCursor=null;historyExpired=false;showingOlderHistory=false;updateHistoryButton();
 }
 async function expireSession(){
- ++authGeneration;session='';resetHistoryPagination();clearComposer();showTasks([]);locale();balance(NaN);notice(t('loginNeeded'));
+ ++authGeneration;session='';resetHistoryPagination();resetArtifactReadback();clearComposer();showTasks([]);locale();balance(NaN);notice(t('loginNeeded'));
  await storage.remove('luch_agent_session');
 }
 async function reload(){
@@ -103,6 +113,7 @@ async function reload(){
   const h=await request('history',historyButton?{limit:historyPageSize}:{},read.token);
   if(!activeHistoryRead(read))return;
   historyCursor=typeof h.next_cursor==='string'?h.next_cursor:null;historyExpired=false;
+  artifactReadback=a.artifact_readback===true;
   balance(a.remaining);showTasks(h.tasks||[]);locale();notice('');
  }catch(e){
   if(!activeHistoryRead(read))return;
@@ -132,6 +143,47 @@ async function loadHistoryPage(){
  }finally{finishHistoryRead(read);}
 }
 if(historyButton)historyButton.onclick=loadHistoryPage;
+function updateArtifactControl(){
+ if(!artifactForm)return;
+ $('artifact-readback').hidden=!session||!artifactReadback;
+ $('artifact-download').disabled=signingOut||Boolean(pendingArtifact);
+ const labels=artifactCopy[lang];
+ $('artifact-summary').textContent=labels.title;
+ $('artifact-id-label').textContent=labels.id;
+ $('artifact-download').textContent=labels.button;
+}
+function invalidateArtifact(){
+ pendingArtifact=null;
+ if(artifactForm)$('artifact-id').value='';
+ updateArtifactControl();
+}
+function resetArtifactReadback(){artifactReadback=false;invalidateArtifact();}
+function saveArtifact(file, jobId){
+ if(file?.jobId!==jobId||typeof file.name!=='string'||!file.name||typeof file.base64!=='string'||
+    !Number.isSafeInteger(file.size)||file.size<0||file.size>2*1024*1024||file.base64.length!==4*Math.ceil(file.size/3))
+  throw Error('artifact_unavailable');
+ const bytes=Uint8Array.from(atob(file.base64),character=>character.charCodeAt(0));
+ if(bytes.length!==file.size)throw Error('artifact_unavailable');
+ const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
+ const link=document.createElement('a');link.href=url;link.download=file.name;link.hidden=true;
+ document.body.append(link);
+ try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+}
+if(artifactForm)artifactForm.onsubmit=async e=>{
+ e.preventDefault();
+ if(!session||!artifactReadback||signingOut||pendingArtifact)return;
+ const jobId=$('artifact-id').value.trim();
+ if(!nativeFileJob.test(jobId)){notice(artifactCopy[lang].invalid);return;}
+ const read=accountSnapshot();pendingArtifact=read;updateArtifactControl();notice('');
+ const active=()=>pendingArtifact===read&&currentAccount(read);
+ try{
+  const result=await request('artifact',{jobId},read.token);
+  if(active())saveArtifact(result.artifact,jobId);
+ }catch(e){
+  if(!active())return;
+  if(e.message==='sign_in_required')await expireSession();else notice(artifactCopy[lang].failed);
+ }finally{if(active()){pendingArtifact=null;updateArtifactControl();}}
+};
 async function pollLogin(g){
  for(let i=0;i<200&&g===authGeneration&&claim;i++){
   try{
@@ -153,17 +205,17 @@ async function signIn(){
 $('sign-in').onclick=signIn;
 $('sign-out').onclick=async()=>{
  if(!session||signingOut)return;
- const token=session,generation=++authGeneration;
- signingOut=true;$('send').disabled=true;resetHistoryPagination();
- try{await request('logout',{},token)}
+ ++authGeneration;const logout=accountSnapshot();
+ signingOut=true;$('send').disabled=true;resetHistoryPagination();invalidateArtifact();
+ try{await request('logout',{},logout.token)}
  catch(e){
-  if(session===token&&authGeneration===generation){releaseSend();notice(t('failed'));}
+  if(currentAccount(logout)){releaseSend();notice(t('failed'));}
   return;
- }finally{signingOut=false;}
- if(session!==token||authGeneration!==generation)return;
- session='';claim='';resetHistoryPagination();clearComposer();showTasks([]);balance(NaN);notice('');
+ }finally{signingOut=false;updateArtifactControl();}
+ if(!currentAccount(logout))return;
+ session='';claim='';resetHistoryPagination();resetArtifactReadback();clearComposer();showTasks([]);balance(NaN);notice('');
  await storage.remove(['luch_agent_session','luch_agent_claim']);
- if(authGeneration===generation)locale();
+ if(authGeneration===logout.generation)locale();
 };
 $('lang').onchange=e=>{lang=e.target.value==='ru'?'ru':'en';localStorage.setItem('luch_locale',lang);locale();if(session)reload()};
 $('settings-toggle').onclick=()=>{$('browser-settings').hidden=false};
@@ -189,14 +241,14 @@ $('record').onclick=async()=>{
  }catch(e){if(stream)stream.getTracks().forEach(x=>x.stop());notice(t('voiceFailed'))}
 };
 function encode(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file)})}
-function activeSend(send){return pendingSend===send&&session===send.token&&authGeneration===send.generation;}
+function activeSend(send){return pendingSend===send&&currentAccount(send);}
 function releaseSend(){pendingSend=null;$('send').disabled=false;}
 function clearComposer(){releaseSend();clearAttachment();$('message').value='';$('file').value='';}
 $('composer').onsubmit=async e=>{
  e.preventDefault();if(pendingSend||signingOut)return;
  const text=$('message').value.trim(),a=attachment;if(!text&&!a)return;
  if(!session){notice(t('loginNeeded'));return}
- const send={token:session,generation:authGeneration};
+ const send=accountSnapshot();
  pendingSend=send;$('send').disabled=true;notice('');
  let rendered=false;
  try{

@@ -10,6 +10,11 @@
 <section class="account">
  <span id="account-status">Sign in to LUCH</span><button id="sign-in" class="subtle">Sign in</button><button id="sign-out" class="subtle" hidden>Sign out</button>
  <small id="balance"></small>
+ <details id="artifact-readback" hidden><summary id="artifact-summary">Saved file</summary>
+  <form id="artifact-form"><label id="artifact-id-label" for="artifact-id">Core job ID</label>
+   <div><input id="artifact-id" type="text" autocomplete="off" spellcheck="false" maxlength="36" required><button id="artifact-download" class="subtle" type="submit">Download</button></div>
+  </form>
+ </details>
 </section>
 <section id="browser-settings" hidden><div class="settings-head"><strong id="settings-title">Browser connection</strong><button id="close-settings" aria-label="Close settings">×</button></div><iframe title="LUCH Browser settings" src="popup.html"></iframe></section>
 <main id="messages" role="log" aria-live="polite">

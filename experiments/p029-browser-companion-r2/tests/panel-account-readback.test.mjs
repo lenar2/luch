@@ -31,12 +31,15 @@ class Element {
   addEventListener() {}
 }
 
-function fixture({ paginated = false, hasHistoryButton = true, oldChatError = false } = {}) {
+function fixture({ paginated = false, hasHistoryButton = true, oldChatError = false, artifactReadback = false } = {}) {
   const elements = new Map();
   const storage = { luch_agent_session: 'account-a-session' };
   const calls = [];
   const historyRequests = [];
   const chatRequests = [];
+  const artifactRequests = [];
+  const downloads = [];
+  const blobs = new Map();
   const pendingRequests = new Map();
   const windowListeners = new Map();
   let olderResponse = 'normal';
@@ -59,14 +62,26 @@ function fixture({ paginated = false, hasHistoryButton = true, oldChatError = fa
       tabs: { create: async () => ({}) },
     },
     document: {
+      body: new Element(),
       getElementById: id => id === 'history-older' && !hasHistoryButton ? null : element(id),
-      createElement: () => new Element(),
+      createElement: tag => {
+        const node = new Element();
+        if (tag === 'a') node.click = () => downloads.push({name: node.download, blob: blobs.get(node.href)});
+        return node;
+      },
       createTextNode: textContent => ({ textContent }),
       querySelectorAll: () => [],
     },
     location: { protocol: 'chrome-extension:' },
     localStorage: { getItem: () => null },
     crypto: { randomUUID: () => `00000000-0000-0000-0000-${String(++uuid).padStart(12, '0')}` },
+    atob,
+    Blob,
+    URL: {
+      createObjectURL(blob) { const url = `blob:fixture/${blobs.size}`; blobs.set(url,blob); return url; },
+      revokeObjectURL(url) { blobs.delete(url); },
+    },
+    setTimeout,
     FileReader: class {
       readAsDataURL() {
         this.result = 'data:text/plain;base64,QQ==';
@@ -81,13 +96,16 @@ function fixture({ paginated = false, hasHistoryButton = true, oldChatError = fa
       const body = JSON.parse(options.body);
       if (op === 'history') historyRequests.push({ token, body });
       if (op === 'chat') chatRequests.push({ token, body });
+      if (op === 'artifact') artifactRequests.push({ token, body });
       const pending = pendingRequests.get(`${token}:${op}`);
       if (pending) await pending;
       const account = token === 'account-a-session' ? 'A' : 'B';
       const replies = {
-        status: { remaining: account === 'A' ? 2000000 : 1000000 },
+        status: { remaining: account === 'A' ? 2000000 : 1000000, artifact_readback: artifactReadback },
         history: { tasks: [{ question: `Question ${account}`, answer: `Saved answer ${account}` }] },
         chat: { state: 'COMPLETED', remaining: account === 'A' ? 2000000 : 1000000 },
+        artifact: { artifact: {jobId: body.jobId, name: `${account}.bin`, size: 1,
+          base64: Buffer.from(account).toString('base64')} },
         logout: { signed_in: false },
         'auth/start': { claim: 'fixture-claim', authorization_url: 'https://example.test/authorize' },
         'auth/finish': { session: 'account-b-session' },
@@ -123,6 +141,8 @@ function fixture({ paginated = false, hasHistoryButton = true, oldChatError = fa
     history,
     historyRequests,
     chatRequests,
+    artifactRequests,
+    downloads,
     storedSession: () => storage.luch_agent_session,
     setOlderResponse: response => { olderResponse = response; },
     focus: () => windowListeners.get('focus')(),
@@ -133,6 +153,10 @@ function fixture({ paginated = false, hasHistoryButton = true, oldChatError = fa
     },
     attach(name) {
       element('file').onchange({ target: { files: [{ name, size: 1 }] } });
+    },
+    download(jobId) {
+      element('artifact-id').value = jobId;
+      return element('artifact-form').onsubmit({ preventDefault() {} });
     },
     delayAccount,
     delayOldAccount: op => delayAccount('A', op),
@@ -279,6 +303,50 @@ async function signInAsB(panel) {
   await panel.element('sign-in').onclick();
   await panel.waitForAccount('B');
 }
+
+const nativeFileJob = '00000000-0000-4000-8000-000000000099';
+
+test('one explicit artifact read downloads the exact saved bytes with no chat call', async () => {
+  const panel = fixture({artifactReadback: true});
+  await panel.waitForAccount('A');
+  assert.equal(panel.element('artifact-readback').hidden, false);
+  assert.deepEqual(panel.calls.map(call => call.op), ['status', 'history']);
+  await panel.download('carrier-not-a-native-id');
+  assert.equal(panel.artifactRequests.length, 0);
+  await panel.download(nativeFileJob);
+  assert.deepEqual(panel.artifactRequests, [{token: 'account-a-session', body: {jobId: nativeFileJob}}]);
+  assert.equal(panel.downloads.length, 1);
+  assert.equal(panel.downloads[0].name, 'A.bin');
+  assert.equal(await panel.downloads[0].blob.text(), 'A');
+  assert.equal(panel.chatRequests.length, 0);
+});
+
+test('a late artifact response from A cannot download after account B signs in', async () => {
+  const panel = fixture({artifactReadback: true});
+  await panel.waitForAccount('A');
+  const release = panel.delayOldAccount('artifact');
+  const read = panel.download(nativeFileJob);
+  assert.equal(panel.element('artifact-download').disabled, true);
+  await signInAsB(panel);
+  release();
+  await read;
+  assert.equal(panel.downloads.length, 0);
+  assert.equal(panel.element('artifact-id').value, '');
+  assert.equal(panel.element('artifact-download').disabled, false);
+  await panel.download(nativeFileJob);
+  assert.equal(panel.downloads.length, 1);
+  assert.equal(panel.downloads[0].name, 'B.bin');
+  assert.equal(await panel.downloads[0].blob.text(), 'B');
+  assert.equal(panel.storedSession(), 'account-b-session');
+});
+
+test('the artifact control is hidden when the current server omits the feature', async () => {
+  const panel = fixture();
+  await panel.waitForAccount('A');
+  assert.equal(panel.element('artifact-readback').hidden, true);
+  await panel.download(nativeFileJob);
+  assert.deepEqual(panel.artifactRequests, []);
+});
 
 for (const oldChatError of [false, true]) {
   test(`old chat ${oldChatError ? 'authentication error' : 'success'} cannot change account B`, async () => {

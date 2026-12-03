@@ -14,9 +14,10 @@ const artifactForm=$('artifact-form');
 const nativeFileJob=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 let session='',claim='',attachment=null,recorder=null,recordStart=0,stream=null,lang=localStorage.getItem('luch_locale')==='ru'?'ru':'en';
 let authGeneration=0;
-let memoryGeneration=0,draftRevision=0,restoredSession=null,budgetButton=null;
+let memoryGeneration=0,draftRevision=0,restoredSession=null;
+const budgetButtons=[];
 function clearBudgetAction(){
- if(budgetButton){budgetButton.remove();budgetButton=null;}
+ for(const button of budgetButtons.splice(0))button.remove();
 }
 function editedDraft(){
  ++draftRevision;clearBudgetAction();
@@ -369,22 +370,29 @@ function encode(file){return new Promise((resolve,reject)=>{const reader=new Fil
 function activeSend(send){return pendingSend===send&&currentAccount(send);}
 function releaseSend(){pendingSend=null;$('send').disabled=false;}
 function clearComposer(){releaseSend();clearAttachment();$('message').value='';$('file').value='';}
-function offerSavedEntry(name,marker){
- const button=document.createElement('button');budgetButton=button;
- button.id='memory-budget-show';button.type='button';button.className='subtle';
- button.textContent=lang==='ru'?'Бесплатно открыть запись':'Open saved entry for free';
- button.onclick=()=>{if(budgetButton===button&&!document.hidden)sendMessage('/memory show '+name,null,null,marker)};
- $('notice').after(button);
+function offerSavedEntry(name,marker,role='entry'){
+ const labels={
+  entry:['Open saved entry for free','Бесплатно открыть запись'],
+  plan:['Open plan for free','Бесплатно открыть план'],
+  outcome:['Open outcome for free','Бесплатно открыть результат'],
+ };
+ const button=document.createElement('button');
+ button.id=role==='entry'?'memory-budget-show':'memory-budget-'+role;
+ button.type='button';button.className='subtle';button.textContent=labels[role][lang==='ru'?1:0];
+ button.onclick=()=>{if(budgetButtons.includes(button)&&!document.hidden)sendMessage('/memory show '+name.normalize('NFC'),null,null,marker)};
+ (budgetButtons.at(-1)||$('notice')).after(button);budgetButtons.push(button);
 }
 async function sendMessage(text,a,source=null,viewSession=null){
  if(pendingSend||signingOut||(!text&&!a))return;
- clearBudgetAction();clearMemoryAnswer();closeMethodForms();
+ // A revision has two references. Keep both choices available while explicitly reading them.
+ if(!viewSession||budgetButtons.length<2)clearBudgetAction();
+ clearMemoryAnswer();closeMethodForms();
  if(!session){notice(t('loginNeeded'));return}
  const send=accountSnapshot(),managed=isMemoryCommand(text),generation=memoryGeneration;
- const use=!a&&!viewSession&&text.match(/^\s*\/memory(?:@luchagentbot)?\s+use\s+(\S+)\s+\S/i);
+ const recovery=!a&&!viewSession&&text.match(/^\s*\/memory(?:@luchagentbot)?\s+(use|revise)\s+(\S+)\s+(\S+)/i);
  const expectedSession=viewSession||(!source&&restoredSession);
  const guardedDraft=Boolean(expectedSession&&!viewSession&&!source);
- const original=(use||guardedDraft)?$('message').value:null,revision=draftRevision;
+ const original=(recovery||guardedDraft)?$('message').value:null,revision=draftRevision;
  const currentView=()=>activeSend(send)&&generation===memoryGeneration&&!document.hidden;
  const restoreDraft=async marker=>{
   if(!marker||original===null||!currentView()||draftRevision!==revision)return false;
@@ -410,7 +418,7 @@ async function sendMessage(text,a,source=null,viewSession=null){
    input.id+='@session';input.expected_memory_session=expectedSession;
   }
   if(managed||a)input.lang=lang;
-  if(use)input.memory_budget_recovery=true;
+  if(recovery)input.memory_budget_recovery=true;
   if(source){
    // Older handlers reject this source ID if they receive a previously staged save.
    input.text=text+'@reviewed';
@@ -450,9 +458,12 @@ async function sendMessage(text,a,source=null,viewSession=null){
    if(activeSend(send))notice(lang==='ru'?'Источник изменился. Проверьте ответ в истории и выберите его снова.':'The source changed. Check the answer in history and select it again.');
   }else if(e.message==='beta_budget'){
    notice(t('budget'));
-   if(!use||!await restoreDraft(e.memorySession))return;
+   if(!recovery||!await restoreDraft(e.memorySession))return;
    notice(t('budget')+' '+(lang==='ru'?'Задача не начата.':'Your task was not started.'));
-   offerSavedEntry(use[1].normalize('NFC'),e.memorySession);
+   if(recovery[1].toLowerCase()==='revise'){
+    offerSavedEntry(recovery[2],e.memorySession,'plan');
+    offerSavedEntry(recovery[3],e.memorySession,'outcome');
+   }else offerSavedEntry(recovery[2],e.memorySession);
   }
   else if(rendered){
    await reload();

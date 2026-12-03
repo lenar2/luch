@@ -33,6 +33,7 @@ function json(res, status, data) {
   const artifactReads = [];
   const downloadedFiles = [];
   const nativeJobsReads = [];
+  const stateReads = [];
   const cancellations = [];
   const unexpected = [];
   const links = {A: true, B: true};
@@ -82,6 +83,7 @@ function json(res, status, data) {
       return json(res, 405, {});
     }
     if (url.pathname === '/home/api/state') {
+      stateReads.push(account);
       return json(res, 200, {authenticated: !!account, username: account, csrf: 'fixture-' + account});
     }
     if (url.pathname === '/home/api/agent') {
@@ -365,6 +367,51 @@ function json(res, status, data) {
     assert.equal(downloadedFiles.length, downloadsBeforeDenial);
     assert.equal(artifactReads.length, readsBeforeDraftRecovery + 3);
     console.log('PASS direct 401 and 403 file responses clear the draft and never download');
+
+    await suspendDraft();
+    const otherTab = await context.newPage();
+    await otherTab.goto(origin + '/home/');
+    await otherTab.locator('#logout').click();
+    await otherTab.locator('[data-login-shortcut]').click();
+    await otherTab.locator('#login-username').fill('B');
+    await otherTab.locator('#login-password').fill('fixture-only-password');
+    await otherTab.locator('#login-form button[type=submit]').click();
+    await otherTab.waitForFunction(() => document.getElementById('user-chip').textContent === 'B');
+    assert.equal(await page.locator('#user-chip').textContent(), 'A');
+    assert.equal(await draft.inputValue(), id);
+    const readsBeforeTabSwitch = artifactReads.length;
+    const stateReadsBeforeTabSwitch = stateReads.length;
+    await sameSessionRestored('');
+    assert.equal(await page.locator('#user-chip').textContent(), 'B');
+    assert.deepEqual(stateReads.slice(stateReadsBeforeTabSwitch), ['B']);
+    assert.equal(artifactReads.length, readsBeforeTabSwitch);
+    await otherTab.close();
+    console.log('PASS normal login B in another tab cannot restore A’s UUID under the new cookie');
+
+    await context.addCookies([{name: 'fixture', value: 'A', url: origin}]);
+    await page.goto(origin + '/home/#assistants');
+    await form.waitFor();
+    await draft.fill(id);
+    const stateReadsBeforeHealthyRefresh = stateReads.length;
+    await sameSessionRestored(id);
+    assert.equal(stateReads.length, stateReadsBeforeHealthyRefresh);
+    await suspendDraft();
+    await page.route('**/home/api/state', route => route.fulfill({
+      status: 503, contentType: 'application/json', body: JSON.stringify({error: 'fixture state unavailable'}),
+    }), {times: 1});
+    const [stateFailure] = await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname === '/home/api/state'),
+      refreshCatalogue(),
+    ]);
+    assert.equal(stateFailure.status(), 503);
+    await page.getByText(/Unable to verify connection|Не удалось проверить подключение/).waitFor();
+    assert.equal(await form.isHidden(), true);
+    assert.equal(await draftDownload.isDisabled(), true);
+    assert.equal(await draft.inputValue(), id);
+    await sameSessionRestored(id);
+    assert.deepEqual(stateReads.slice(stateReadsBeforeHealthyRefresh), ['A']);
+    assert.equal(artifactReads.length, readsBeforeTabSwitch);
+    console.log('PASS healthy refresh adds no state read; transient state failure keeps the draft suspended');
   } finally {
     releaseA();
     releaseJobsA();

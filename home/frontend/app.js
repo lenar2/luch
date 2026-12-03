@@ -687,7 +687,10 @@ function clearCore(){
  showCoreJobs(false);
  text('home-core-state',al('Not connected.','Не подключён.'));text('home-core-note','');
 }
-function coreIdentity(){return state.authenticated?state.username+':'+state.csrf:null}
+function coreIdentity(snapshot=state){return snapshot.authenticated?snapshot.username+':'+snapshot.csrf:null}
+function coreArtifactAvailable(view){
+ return Boolean(view.session_ready)&&(view.catalog?.tools||[]).some(t=>t.name==='job_status'&&t.available===true);
+}
 function renderCore(v){
  const active=Boolean(v.session_ready), linked=Boolean(v.linked), configured=Boolean(v.configured);
  const catalog=v.catalog?.tools||[], jobs=v.jobs||[], processing=jobs.some(j=>j.state==='pending');
@@ -696,7 +699,7 @@ function renderCore(v){
  $('home-core-read').hidden=!canRead;
  $('home-core-revoke').hidden=!linked;
  $('home-core-link').disabled=coreBusy;$('home-core-read').disabled=coreBusy||processing;
- if(active&&catalog.some(t=>t.name==='job_status'&&t.available===true))showCoreArtifact(true);
+ if(coreArtifactAvailable(v))showCoreArtifact(true);
  else clearCoreArtifact();
  showCoreJobs(active&&catalog.some(t=>t.name==='job_list'&&t.available===true));
  text('home-core-artifact-label',al('Core job UUID','UUID задания Core'));
@@ -731,14 +734,20 @@ function renderCore(v){
 async function refreshCore(){
  const identity=coreIdentity();if(!identity){clearCore();return}
  const epoch=++coreEpoch;clearTimeout(coreTimer);
+ const current=()=>epoch===coreEpoch&&coreIdentity()===identity;
  try{
-  const v=await request('core');if(epoch!==coreEpoch||coreIdentity()!==identity)return;
+  const v=await request('core');if(!current())return;
+  if(coreArtifactForm.hidden&&coreArtifactId.value&&coreArtifactAvailable(v)){
+   // A login in another tab can replace the cookie while this form is suspended.
+   const next=await request('state');if(!current())return;
+   if(coreIdentity(next)!==identity){applyWorkspaceState(next);return;}
+  }
   if(coreRetry&&v.jobs?.some(j=>j.id===coreRetry))coreRetry=null;
   coreAwaitingResult=renderCore(v);
   corePollDelay=corePollInterval;
   if(coreAwaitingResult)coreTimer=setTimeout(refreshCore,corePollInterval);
  }catch(e){
-  if(epoch!==coreEpoch||coreIdentity()!==identity)return;
+  if(!current())return;
   $('home-core-read').disabled=true;
   const interrupted=!e.status||e.status===408||e.status===429||e.status>=500;
   if(interrupted)showCoreArtifact(false);
@@ -829,12 +838,12 @@ function render(){
  showPage(page);
  refreshAgent();refreshCore();
 }
+function applyWorkspaceState(next){
+ if(!next.authenticated||coreIdentity()!==coreIdentity(next)){clearAgent();clearCore();lastResult=null;selectingOtherSite=false;failedAttempt=null;}
+ state=next;render();
+}
 async function refresh(){
- try{
-  const next=await request('state');
-  if(!next.authenticated||state.username!==next.username||state.csrf!==next.csrf){clearAgent();clearCore();lastResult=null;selectingOtherSite=false;failedAttempt=null;}
-  state=next;render();
- }
+ try{applyWorkspaceState(await request('state'));}
  catch(e){showToast(tx('cannotConnect'))}
 }
 function revealAuth(preferLogin=false){

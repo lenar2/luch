@@ -8,8 +8,11 @@ const storage=webMode?{
 }:ext.storage.local;
 const API='https://luch.lenarsalimov.ru/home/telegram/oauth/agent';
 const $=id=>document.getElementById(id);
+const historyButton=$('history-older');
+const historyPageSize=40;
 let session='',claim='',busy=false,attachment=null,recorder=null,recordStart=0,stream=null,lang=localStorage.getItem('luch_locale')==='ru'?'ru':'en';
 let authGeneration=0;
+let historyCursor=null,historyExpired=false,historyRead=null,showingOlderHistory=false;
 if(webMode){
  document.body.classList.add('website');
  const frame=document.querySelector('#browser-settings iframe');if(frame)frame.removeAttribute('src');
@@ -22,6 +25,10 @@ const copy={
  en:{beta:'Free beta',signed:'Signed in to LUCH',unsigned:'Sign in to LUCH',login:'Sign in',logout:'Sign out',title:'What can I do for you?',intro:'Ask a question, explore the web, or delegate a task in your connected browser.',placeholder:'Ask or delegate a task…',footer:'Free beta · Check important results.',settings:'Browser connection',weather:'Weather',research:'Research',browser:'Browser task',thinking:'Working on your task…',loginWait:'Finish signing in in the browser tab, then return here.',loginNeeded:'Sign in to LUCH to start chatting.',unknown:'Result is not confirmed. Check history before repeating this task.',failed:'Could not complete the request.',allowance:'Free balance',recording:'Recording… tap the microphone to stop.',voiceFailed:'Microphone unavailable. You can attach an audio file.',large:'Choose a file up to 20 MB.',budget:'Your free beta allowance has been used.',you:'You'},
  ru:{beta:'Бесплатная бета',signed:'Аккаунт LUCH подключён',unsigned:'Войдите в LUCH',login:'Войти',logout:'Выйти',title:'Что мне сделать для вас?',intro:'Задайте вопрос, найдите информацию или поручите работу в подключённом браузере.',placeholder:'Спросите или поручите задачу…',footer:'Бесплатная бета · Проверяйте важные результаты.',settings:'Подключение браузера',weather:'Погода',research:'Исследование',browser:'Задача в браузере',thinking:'Выполняю поручение…',loginWait:'Завершите вход в открытой вкладке и вернитесь сюда.',loginNeeded:'Войдите в аккаунт LUCH, чтобы начать диалог.',unknown:'Результат не подтверждён. Проверьте историю перед повтором задачи.',failed:'Не удалось завершить запрос.',allowance:'Бесплатный баланс',recording:'Запись… нажмите микрофон, чтобы остановить.',voiceFailed:'Микрофон недоступен. Можно прикрепить аудиофайл.',large:'Выберите файл до 20 МБ.',budget:'Бесплатный бюджет бета-версии исчерпан.',you:'Вы'}
 };
+const historyCopy={
+ en:{older:'Load older messages',refresh:'Refresh history',expired:'This history page expired. Refresh history to start again.'},
+ ru:{older:'Загрузить прежние сообщения',refresh:'Обновить историю',expired:'Срок действия страницы истории истёк. Обновите историю.'}
+};
 const t=k=>copy[lang][k];
 function locale(){
  $('lang').value=lang;
@@ -32,6 +39,7 @@ function locale(){
  $('open-telegram').textContent='Telegram';
  $('open-extension').textContent=lang==='ru'?'Расширение LUCH':'Browser extension';
  $('browser-guide').textContent=lang==='ru'?'Если LUCH установлен, откройте его боковую панель кнопкой расширения в браузере и войдите в тот же аккаунт. Если ещё не установлен — используйте ссылку «Расширение LUCH».':'If LUCH is installed, open its sidebar from the browser toolbar and sign in to the same account. Otherwise use the Browser extension link.';
+ updateHistoryButton();
 }
 function notice(s){$('notice').textContent=s||''}
 function balance(n){$('balance').textContent=Number.isFinite(n)?t('allowance')+': $'+(n/1e6).toFixed(2):''}
@@ -41,33 +49,93 @@ async function request(path,data={},token=session){
  const out=await r.json();if(!r.ok||!out.ok)throw Error(out.error||'request_failed');return out;
 }
 async function put(data){await storage.set(data)}
+function bubble(role,text,pending=false){
+ const div=document.createElement('div');div.className='bubble '+role+(pending?' pending':'');
+ const label=document.createElement('span');label.className='who';label.textContent=role==='user'?t('you'):'LUCH';div.append(label,document.createTextNode(String(text||'')));return div;
+}
 function add(role,text,pending=false){
  $('welcome').hidden=true;
- const div=document.createElement('div');div.className='bubble '+role+(pending?' pending':'');
- const label=document.createElement('span');label.className='who';label.textContent=role==='user'?t('you'):'LUCH';div.append(label,document.createTextNode(String(text||'')));$('messages').append(div);$('messages').scrollTop=$('messages').scrollHeight;return div;
+ const messages=$('messages'),div=bubble(role,text,pending);
+ messages.append(div);messages.scrollTop=messages.scrollHeight;return div;
+}
+function taskBubbles(tasks){
+ return tasks.flatMap(task=>[
+  bubble('user',task.question),
+  bubble('assistant',task.answer||t(task.state==='PROCESSING'?'thinking':'unknown'),!task.answer),
+ ]);
 }
 function showTasks(tasks){
- $('messages').querySelectorAll('.bubble').forEach(e=>e.remove());$('welcome').hidden=tasks.length>0;
- for(const x of tasks){add('user',x.question);add('assistant',x.answer||t(x.state==='PROCESSING'?'thinking':'unknown'),!x.answer)}
+ const messages=$('messages');
+ showingOlderHistory=false;
+ messages.querySelectorAll('.bubble').forEach(e=>e.remove());$('welcome').hidden=tasks.length>0;
+ messages.append(...taskBubbles(tasks));messages.scrollTop=messages.scrollHeight;
+}
+function updateHistoryButton(){
+ if(!historyButton)return;
+ historyButton.hidden=!session||(!historyCursor&&!historyExpired);
+ historyButton.disabled=Boolean(historyRead);
+ historyButton.textContent=historyCopy[lang][historyExpired?'refresh':'older'];
+}
+function startHistoryRead(){
+ const read={token:session,generation:authGeneration};
+ historyRead=read;updateHistoryButton();return read;
+}
+function activeHistoryRead(read){
+ return historyRead===read&&session===read.token&&authGeneration===read.generation;
+}
+function finishHistoryRead(read){
+ if(activeHistoryRead(read)){historyRead=null;updateHistoryButton();}
+}
+function resetHistoryPagination(){
+ historyRead=null;historyCursor=null;historyExpired=false;showingOlderHistory=false;updateHistoryButton();
+}
+async function expireSession(){
+ ++authGeneration;session='';resetHistoryPagination();showTasks([]);locale();balance(NaN);notice(t('loginNeeded'));
+ await storage.remove('luch_agent_session');
 }
 async function reload(){
- const token=session,generation=authGeneration;
- if(!token){locale();balance(NaN);return}
- const stillActive=()=>session===token&&authGeneration===generation;
+ if(!session){locale();balance(NaN);return}
+ const read=startHistoryRead();
  try{
-  const a=await request('status',{},token);
-  if(!stillActive())return;
-  const h=await request('history',{},token);
-  if(!stillActive())return;
+  const a=await request('status',{},read.token);
+  if(!activeHistoryRead(read))return;
+  const h=await request('history',historyButton?{limit:historyPageSize}:{},read.token);
+  if(!activeHistoryRead(read))return;
+  historyCursor=typeof h.next_cursor==='string'?h.next_cursor:null;historyExpired=false;
   balance(a.remaining);showTasks(h.tasks||[]);locale();notice('');
- }catch(e){if(!stillActive())return;
-  if(e.message==='sign_in_required'){session='';await storage.remove('luch_agent_session');locale();notice(t('loginNeeded'));balance(NaN)}else notice(t('failed'))
- }
+ }catch(e){
+  if(!activeHistoryRead(read))return;
+  if(e.message==='sign_in_required')await expireSession();else notice(t('failed'));
+ }finally{finishHistoryRead(read);}
 }
+async function loadHistoryPage(){
+ if(!session||historyRead||(!historyCursor&&!historyExpired))return;
+ const cursor=historyCursor,read=startHistoryRead();
+ try{
+  const query={limit:historyPageSize};if(cursor)query.cursor=cursor;
+  const h=await request('history',query,read.token);
+  if(!activeHistoryRead(read))return;
+  if(!cursor)showTasks(h.tasks||[]);
+  else if(Object.hasOwn(h,'next_cursor')){
+   const bubbles=taskBubbles(h.tasks||[]);
+   historyButton.after(...bubbles);$('messages').scrollTop=0;
+   showingOlderHistory=showingOlderHistory||bubbles.length>0;
+  }
+  historyCursor=typeof h.next_cursor==='string'?h.next_cursor:null;historyExpired=false;notice('');
+ }catch(e){
+  if(!activeHistoryRead(read))return;
+  if(e.message==='sign_in_required')await expireSession();
+  else if(e.message==='history_cursor_invalid'){
+   historyCursor=null;historyExpired=true;notice(historyCopy[lang].expired);
+  }else notice(t('failed'));
+ }finally{finishHistoryRead(read);}
+}
+if(historyButton)historyButton.onclick=loadHistoryPage;
 async function pollLogin(g){
  for(let i=0;i<200&&g===authGeneration&&claim;i++){
   try{
    const r=await request('auth/finish',{claim},'');
+   if(g!==authGeneration)return;
    if(r.session||(webMode&&r.signed_in)){session=webMode?'web':r.session;claim='';if(!webMode)await put({luch_agent_session:session});await storage.remove('luch_agent_claim');locale();await reload();return}
   }catch(e){if(g===authGeneration){claim='';await storage.remove('luch_agent_claim');notice(t('failed'))}return}
   await new Promise(r=>setTimeout(r,2800))
@@ -77,11 +145,12 @@ async function signIn(){
  const g=++authGeneration;
  try{
   const r=await request('auth/start',{},'');
+  if(g!==authGeneration)return;
   claim=r.claim;await put({luch_agent_claim:claim});notice(t('loginWait'));if(webMode){location.assign(r.authorization_url);return}await ext.tabs.create({url:r.authorization_url});pollLogin(g)
  }catch(e){notice(t('failed'))}
 }
 $('sign-in').onclick=signIn;
-$('sign-out').onclick=async()=>{++authGeneration;try{await request('logout')}catch(e){notice(t('failed'));return}session='';claim='';await storage.remove(['luch_agent_session','luch_agent_claim']);showTasks([]);locale();balance(NaN);notice('')};
+$('sign-out').onclick=async()=>{++authGeneration;resetHistoryPagination();try{await request('logout')}catch(e){notice(t('failed'));return}session='';claim='';resetHistoryPagination();await storage.remove(['luch_agent_session','luch_agent_claim']);showTasks([]);locale();balance(NaN);notice('')};
 $('lang').onchange=e=>{lang=e.target.value==='ru'?'ru':'en';localStorage.setItem('luch_locale',lang);locale();if(session)reload()};
 $('settings-toggle').onclick=()=>{$('browser-settings').hidden=false};
 $('close-settings').onclick=()=>{$('browser-settings').hidden=true};
@@ -120,7 +189,7 @@ $('composer').onsubmit=async e=>{
   const r=await request('chat',input);await reload();
   if(r.state!=='COMPLETED')notice(t('unknown'));balance(r.remaining);
  }catch(e){
-  if(e.message==='sign_in_required'){session='';await storage.remove('luch_agent_session');locale();notice(t('loginNeeded'))}
+  if(e.message==='sign_in_required')await expireSession();
   else if(e.message==='beta_budget')notice(t('budget'));
   else{if(rendered){await reload();notice(t('unknown'))}else notice(t('failed'))}
   if(!rendered){$('message').value=text;attachment=a}
@@ -135,4 +204,4 @@ const prompts={en:{weather:'What is the current weather in ',research:'Research 
  if(webMode)session='web';
  locale();if(session)await reload();
 }catch(e){notice(t('failed'))}})();
-window.addEventListener('focus',()=>{if(session&&!busy&&!claim)reload()});
+window.addEventListener('focus',()=>{if(session&&!busy&&!claim&&!historyRead&&!historyExpired&&!showingOlderHistory)reload()});

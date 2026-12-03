@@ -98,7 +98,8 @@ async function request(path,data={},token=session){
  const out=await r.json();
  if(!r.ok||!out.ok){
   const error=Error(out.error||'request_failed');
-  if(error.message==='beta_budget'&&typeof out.memory_session==='string')error.memorySession=out.memory_session;
+  error.httpStatus=r.status;
+  if(r.status===400&&error.message==='beta_budget'&&typeof out.memory_session==='string')error.memorySession=out.memory_session;
   throw error;
  }
  return out;
@@ -381,9 +382,20 @@ async function sendMessage(text,a,source=null,viewSession=null){
  if(!session){notice(t('loginNeeded'));return}
  const send=accountSnapshot(),managed=isMemoryCommand(text),generation=memoryGeneration;
  const use=!a&&!viewSession&&text.match(/^\s*\/memory(?:@luchagentbot)?\s+use\s+(\S+)\s+\S/i);
- const original=use?$('message').value:null,revision=draftRevision;
  const expectedSession=viewSession||(!source&&restoredSession);
+ const guardedDraft=Boolean(expectedSession&&!viewSession&&!source);
+ const original=(use||guardedDraft)?$('message').value:null,revision=draftRevision;
  const currentView=()=>activeSend(send)&&generation===memoryGeneration&&!document.hidden;
+ const restoreDraft=async marker=>{
+  if(!marker||original===null||!currentView()||draftRevision!==revision)return false;
+  let current;
+  try{current=await request('status',{memory_session:true},send.token)}
+  catch(error){if(currentView()&&error.message==='sign_in_required')await expireSession();return false;}
+  if(!currentView()||current.memory_session!==marker||draftRevision!==revision||$('message').value||attachment)return false;
+  $('message').value=original;restoredSession=marker;
+  if(a)attach(a.file,a.duration);
+  return true;
+ };
  pendingSend=send;$('send').disabled=true;notice('');
  let rendered=false;
  try{
@@ -426,17 +438,19 @@ async function sendMessage(text,a,source=null,viewSession=null){
   if(expectedSession&&e.message==='memory_session_changed'){
    clearMemoryForAuth();notice(lang==='ru'?'Сессия изменилась.':'Your session changed.');return;
   }
+  if(rendered&&guardedDraft&&e.httpStatus===400&&e.message==='request_id_invalid'){
+   const restored=await restoreDraft(expectedSession);
+   if(currentView())notice(restored
+    ?(lang==='ru'?'Сервер отклонил задачу. Черновик сохранён.':'The server declined the task. Your draft was restored.')
+    :(lang==='ru'?'Сервер отклонил задачу.':'The server declined the task.'));
+   return;
+  }
   if(source&&e.message==='memory_source_changed'){
    await reload();
    if(activeSend(send))notice(lang==='ru'?'Источник изменился. Проверьте ответ в истории и выберите его снова.':'The source changed. Check the answer in history and select it again.');
   }else if(e.message==='beta_budget'){
    notice(t('budget'));
-   if(!use||!e.memorySession||!currentView()||draftRevision!==revision)return;
-   let current;
-   try{current=await request('status',{memory_session:true},send.token)}
-   catch(error){if(currentView()&&error.message==='sign_in_required')await expireSession();return;}
-   if(!currentView()||current.memory_session!==e.memorySession||draftRevision!==revision||$('message').value||attachment)return;
-   $('message').value=original;restoredSession=e.memorySession;
+   if(!use||!await restoreDraft(e.memorySession))return;
    notice(t('budget')+' '+(lang==='ru'?'Задача не начата.':'Your task was not started.'));
    offerSavedEntry(use[1].normalize('NFC'),e.memorySession);
   }

@@ -262,6 +262,9 @@
 <button id="home-core-revoke" class="button secondary" type="button" hidden>Disconnect from Home</button>
 <p class="field-note" id="home-core-note"></p>
 <p class="field-note" id="home-core-scope"></p>
+<button id="home-core-jobs-refresh" class="button secondary" type="button" aria-controls="home-core-jobs" hidden>Check recent Core jobs</button>
+<p class="field-note" id="home-core-jobs-state" role="status" hidden></p>
+<ul id="home-core-jobs" class="core-jobs" hidden></ul>
 <form id="home-core-artifact" hidden>
   <label id="home-core-artifact-label" for="home-core-artifact-id">Core job UUID</label>
   <input id="home-core-artifact-id" type="text" maxlength="64" required autocomplete="off" autocapitalize="off" spellcheck="false">

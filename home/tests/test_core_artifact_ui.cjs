@@ -16,6 +16,7 @@ const assets = {
 };
 const id = 'a0b1c2d3-0123-4abc-8def-0123456789ab';
 const artifactPath = '/home/api/core/artifacts/' + id;
+const jobsPath = '/home/api/core/native-jobs';
 const pattern = Buffer.from(Array.from({length: 256}, (_, index) => (index * 97 + 53) % 256));
 const bytes = Buffer.alloc(2 * 1024 * 1024, pattern);
 
@@ -26,12 +27,16 @@ function json(res, status, data) {
 
 (async () => {
   const downloads = [];
+  const nativeJobsReads = [];
   const unexpected = [];
   const links = {A: true, B: true};
   const grants = {A: true, B: false};
   let holdA = false, startedA, releaseA;
   const pendingA = new Promise(resolve => { startedA = resolve; });
   const blockedA = new Promise(resolve => { releaseA = resolve; });
+  let holdJobsA = false, startedJobsA, releaseJobsA;
+  const pendingJobsA = new Promise(resolve => { startedJobsA = resolve; });
+  const blockedJobsA = new Promise(resolve => { releaseJobsA = resolve; });
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
     const account = /(?:^|; *)fixture=(A|B)/.exec(req.headers.cookie || '')?.[1];
@@ -63,8 +68,21 @@ function json(res, status, data) {
       }
       return json(res, 200, {
         configured: true, linked: !!account, session_ready: !!links[account], jobs: [],
-        catalog: {observed_at: 1700000000, tools: [{name: 'job_status', available: !!grants[account]}]},
+        catalog: {observed_at: 1700000000, tools: ['job_status', 'job_list'].map(name => ({name, available: !!grants[account]}))},
       });
+    }
+    if (url.pathname === jobsPath) {
+      nativeJobsReads.push(account);
+      if (account !== 'A') return json(res, 403, {});
+      if (holdJobsA) {
+        startedJobsA();
+        await blockedJobsA;
+      }
+      return json(res, 200, {partial: true, jobs: [
+        {id, tool: 'files_read', state: 'DONE'},
+        {id: '10000000-0000-4000-8000-000000000001', tool: 'terminal_exec', state: 'CLAIMED', outcomeUnknown: true},
+        {id: '10000000-0000-4000-8000-000000000002', tool: 'files_write', state: 'DONE', error: 'RESOURCE_GRANT_REVOKED_BEFORE_CLAIM'},
+      ]});
     }
     if (url.pathname === artifactPath) {
       downloads.push({path: req.url, account, authorization: req.headers.authorization});
@@ -96,9 +114,20 @@ function json(res, status, data) {
     const form = page.locator('#home-core-artifact');
     const input = page.getByLabel('Core job UUID');
     const button = page.getByRole('button', {name: 'Download saved file'});
+    const jobsButton = page.getByRole('button', {name: 'Check recent Core jobs'});
+    const jobs = page.locator('#home-core-jobs');
     const language = page.locator('[data-language]:visible').first();
     const isCoreResponse = response => new URL(response.url()).pathname === '/home/api/core';
     await form.waitFor({timeout: 5000});
+    await jobsButton.click();
+    await jobs.getByText('terminal_exec · Outcome not verified').waitFor();
+    await jobs.getByText('files_write · Access revoked before dispatch').waitFor();
+    await page.getByText('Core reports a partial list.').waitFor();
+    await jobs.getByRole('button', {name: 'Use ID for download'}).click();
+    assert.equal(await input.inputValue(), id);
+    assert.deepEqual(nativeJobsReads, ['A']);
+    assert.deepEqual(downloads, []);
+    console.log('PASS explicit scoped status read and selection without a download or new job');
     await input.fill('rtr:' + id);
     assert.equal(await button.isDisabled(), true);
     assert.deepEqual(downloads, []);
@@ -109,7 +138,10 @@ function json(res, status, data) {
     assert.deepEqual(downloads, [{path: artifactPath, account: 'A', authorization: undefined}]);
     console.log('PASS same-origin cookie download with original filename and exact 2 MiB file');
 
-    // Keep an old A discovery request open while the same document refreshes to B.
+    // Keep A's status list and discovery open while the same document refreshes to B.
+    holdJobsA = true;
+    await jobsButton.click();
+    await pendingJobsA;
     holdA = true;
     await Promise.all([page.waitForRequest(request => new URL(request.url()).pathname === '/home/api/core'),
                        language.click()]);
@@ -126,13 +158,18 @@ function json(res, status, data) {
     await page.locator('.workspace-agent-banner [data-go="assistants"]').click();
     await form.waitFor({state: 'hidden'});
     const old = page.waitForResponse(isCoreResponse);
+    const oldList = page.waitForResponse(response => new URL(response.url()).pathname === jobsPath);
     releaseA();
-    await (await old).finished();
+    releaseJobsA();
+    await Promise.all([(await old).finished(), (await oldList).finished()]);
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.equal(await form.isHidden(), true);
     assert.equal(await page.locator('#home-core-artifact-id').inputValue(), '');
     assert.equal(downloads.length, 1);
-    console.log('PASS late A catalogue cannot expose a download or UUID in B');
+    assert.equal(await jobs.isHidden(), true);
+    assert.equal(await jobs.textContent(), '');
+    assert.deepEqual(nativeJobsReads, ['A', 'A']);
+    console.log('PASS late A catalogue and status list cannot expose previous jobs in B');
 
     grants.B = true;
     links.B = false;

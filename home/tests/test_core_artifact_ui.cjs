@@ -22,6 +22,7 @@ const jobsPath = '/home/api/core/native-jobs';
 const pendingId = '10000000-0000-4000-8000-000000000003';
 const pattern = Buffer.from(Array.from({length: 256}, (_, index) => (index * 97 + 53) % 256));
 const bytes = Buffer.alloc(2 * 1024 * 1024, pattern);
+const unicodeName = 'Отчёт 2026.csv';
 
 function json(res, status, data) {
   res.writeHead(status, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
@@ -43,6 +44,7 @@ function json(res, status, data) {
   const pendingJobsA = new Promise(resolve => { startedJobsA = resolve; });
   const blockedJobsA = new Promise(resolve => { releaseJobsA = resolve; });
   let holdArtifactA = false, releaseArtifactA, finishedArtifactA;
+  let disposition = 'attachment; filename="saved file.bin"';
   const blockedArtifactA = new Promise(resolve => { releaseArtifactA = resolve; });
   const sentArtifactA = new Promise(resolve => { finishedArtifactA = resolve; });
   const server = http.createServer(async (req, res) => {
@@ -109,7 +111,7 @@ function json(res, status, data) {
       if (url.pathname === statArtifactPath || account !== 'A' || !links.A || !grants.A) return json(res, 404, {});
       res.writeHead(200, {
         'Content-Type': 'application/octet-stream',
-        'Content-Disposition': 'attachment; filename="saved file.bin"',
+        'Content-Disposition': disposition,
         'Content-Length': bytes.length,
         'Cache-Control': 'no-store',
       });
@@ -184,11 +186,15 @@ function json(res, status, data) {
     assert.equal(await button.isDisabled(), true);
     assert.equal(artifactReads.length, 2);
     await input.fill(id.toUpperCase());
-    const [manualDownload] = await Promise.all([page.waitForEvent('download'), button.click()]);
-    assert.equal(manualDownload.suggestedFilename(), 'saved file.bin');
+    disposition = `attachment; filename="_____ 2026.csv"; filename*=UTF-8''${encodeURIComponent(unicodeName)}`;
+    await button.click();
+    await artifactState.getByText(/download started|unavailable right now/).waitFor();
+    assert.equal(await artifactState.textContent(), 'Saved file download started.');
+    const manualDownload = downloadedFiles[1] || await page.waitForEvent('download');
+    assert.equal(manualDownload.suggestedFilename(), unicodeName);
     assert.deepEqual(await fs.readFile(await manualDownload.path()), bytes);
     assert.deepEqual(artifactReads[2], {path: artifactPath, account: 'A', authorization: undefined});
-    console.log('PASS existing manual UUID download and alias rejection');
+    console.log('PASS manual UUID saves the original Unicode filename and exact bytes; invalid aliases do not read Core');
 
     // Keep A's artifact body, status list and discovery open across a same-page switch to B.
     holdArtifactA = true;

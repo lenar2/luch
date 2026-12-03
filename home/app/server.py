@@ -329,7 +329,7 @@ class Handler(BaseHTTPRequestHandler):
         # No path/query/body/password or session token in logs.
         print(json.dumps({"at":int(time.time()),"method":self.command,"code":args[1] if len(args)>1 else "-", "event":"http"}), flush=True)
 
-    def send_payload(self, status, ctype, data, cookie=None, *, attachment_name=None):
+    def send_payload(self, status, ctype, data, cookie=None, *, attachment=None):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
@@ -340,8 +340,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
         self.send_header("Content-Security-Policy",
                          "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
-        if attachment_name is not None:
-            self.send_header("Content-Disposition", f'attachment; filename="{attachment_name}"')
+        if attachment is not None:
+            disposition = f'attachment; filename="{attachment.name}"'
+            if attachment.preferred_name:
+                encoded_name = urllib.parse.quote(attachment.preferred_name, safe="")
+                disposition += f"; filename*=UTF-8''{encoded_name}"
+            self.send_header("Content-Disposition", disposition)
         if cookie:
             self.send_header("Set-Cookie", cookie)
         self.end_headers()
@@ -466,7 +470,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.problem(status, {403: "Connect your Core account first.",
                                              404: "Verified artifact not found.",
                                              503: "Artifact read is unavailable."}[status])
-            return self.send_payload(200, "application/octet-stream", artifact.data, attachment_name=artifact.name)
+            return self.send_payload(200, "application/octet-stream", artifact.data, attachment=artifact)
         if path == "/api/agent":
             with connect_db() as c:
                 s=self.session(c)

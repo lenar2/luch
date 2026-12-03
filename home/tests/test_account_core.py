@@ -86,7 +86,11 @@ def artifact_reply(sub, job_id, view=None):
     if job_id != ARTIFACT_ID or sub != "a":
         return {"ok": False, "error": "job_not_found", "private": "upstream-diagnostic"}
     digest = hashlib.sha256(ARTIFACT_BYTES).hexdigest()
-    path = '/owned/fixture"\r\nX-Injected: true.bin' if artifact_mode == "unsafe-name" else "/owned/fixture.bin"
+    path = {
+        "unsafe-name": '/owned/fixture"\r\nX-Injected: true.bin',
+        "unicode-name": "/owned/private/Отчёт 2026.csv",
+        "unicode-unsafe-name": "/owned/Отчёт\u202e.csv",
+    }.get(artifact_mode, "/owned/fixture.bin")
     data = base64.b64encode(ARTIFACT_BYTES).decode("ascii")
     out = {"ok": True, "provider": "luch.files.v0.1", "operation": "read", "result": {
         "path": path, "truncated": artifact_mode == "truncated", "encoding": "base64",
@@ -419,6 +423,17 @@ with tempfile.TemporaryDirectory() as d:
  check("artifact_filename_is_path_free_and_header_safe",status==200 and content==ARTIFACT_BYTES
        and headers["Content-Disposition"]=='attachment; filename="fixture___X-Injected_ true.bin"'
        and "X-Injected" not in headers and "/owned/" not in headers["Content-Disposition"])
+ artifact_mode = "unicode-name"
+ first_operation = len(provider_events)
+ status,content,headers=req(artifact_path,session=a,raw_response=True)
+ expected_filename=u.quote("Отчёт 2026.csv", safe="")
+ check("artifact_download_retains_verified_unicode_basename",status==200 and content==ARTIFACT_BYTES
+       and headers["Content-Disposition"]==f"attachment; filename=\"_____ 2026.csv\"; filename*=UTF-8''{expected_filename}"
+       and "/owned/" not in headers["Content-Disposition"] and provider_events[first_operation:]==single_lookup)
+ artifact_mode = "unicode-unsafe-name"
+ status,content,headers=req(artifact_path,session=a,raw_response=True)
+ check("artifact_unicode_format_character_uses_safe_fallback",status==200 and content==ARTIFACT_BYTES
+       and headers["Content-Disposition"]=='attachment; filename="______.csv"')
  artifact_mode = "valid"
  artifact_available["a"] = False
  count = len(artifact_calls)

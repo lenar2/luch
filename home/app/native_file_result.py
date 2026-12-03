@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from typing import NamedTuple
+from unicodedata import category
 
 
 NATIVE_FILE_MAX_BYTES = 2 * 1024 * 1024
@@ -21,6 +22,7 @@ class NativeFile(NamedTuple):
     name: str
     data: bytes
     sha256: str
+    preferred_name: str | None = None
 
 
 def _require(condition):
@@ -117,10 +119,15 @@ def verify_native_file(reply, job_id, subject, requested_view=None):
         _require(_checksum_matches(artifact, "base64-content", data) and artifact["sha256"] == file.get("sha256"))
         original_path = file.get("path")
         _require(isinstance(original_path, str) and original_path.startswith("/"))
-        name = re.sub(r"[^A-Za-z0-9._ -]", "_", original_path.rsplit("/", 1)[-1]).strip(" .")
+        basename = original_path.rsplit("/", 1)[-1]
+        name = re.sub(r"[^A-Za-z0-9._ -]", "_", basename).strip(" .")
         if not name or len(name) > 180:
             name = "artifact.bin"
-        return NativeFile(name, data, artifact["sha256"])
+        preferred_name = basename.strip(" .")
+        if (preferred_name.isascii() or not all(c in "._ -" or category(c)[0] in "LMN" for c in preferred_name)
+                or len(preferred_name.encode("utf-8")) > 180):
+            preferred_name = None
+        return NativeFile(name, data, artifact["sha256"], preferred_name)
     except NativeFileError:
         raise
     except (ValueError, TypeError, RecursionError, binascii.Error):

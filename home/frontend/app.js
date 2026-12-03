@@ -576,12 +576,14 @@ async function downloadCoreArtifact(id,identity){
    setCoreArtifactState(al('No verified file is available for this job.','Для этого задания нет доступного проверенного файла.'));
    return;
   }
-  const attachment=/^attachment; filename="([A-Za-z0-9._ -]{1,180})"$/.exec(response.headers.get('Content-Disposition')||'');
+  const attachment=/^attachment; filename="([A-Za-z0-9._ -]{1,180})"(?:; filename\*=UTF-8''((?:[A-Za-z0-9._-]|%[0-9A-F]{2}){1,180}))?$/.exec(response.headers.get('Content-Disposition')||'');
   if(!response.ok||response.headers.get('Content-Type')!=='application/octet-stream'||!attachment)throw new Error('Artifact unavailable');
+  const filename=attachment[2]?decodeURIComponent(attachment[2]):attachment[1];
+  if(!/^[\p{L}\p{M}\p{N}._ -]+$/u.test(filename)||/^[ .]|[ .]$/.test(filename))throw new Error('Artifact filename unavailable');
   const blob=await response.blob();
   if(!current())return;
   const link=document.createElement('a'),url=URL.createObjectURL(blob);
-  link.href=url;link.download=attachment[1];
+  link.href=url;link.download=filename;
   document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
   setCoreArtifactState(al('Saved file download started.','Скачивание сохранённого файла началось.'));

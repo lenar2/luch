@@ -14,7 +14,14 @@ const artifactForm=$('artifact-form');
 const nativeFileJob=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 let session='',claim='',attachment=null,recorder=null,recordStart=0,stream=null,lang=localStorage.getItem('luch_locale')==='ru'?'ru':'en';
 let authGeneration=0;
-let memoryGeneration=0;
+let memoryGeneration=0,draftRevision=0,restoredSession=null,budgetButton=null;
+function clearBudgetAction(){
+ if(budgetButton){budgetButton.remove();budgetButton=null;}
+}
+function editedDraft(){
+ ++draftRevision;clearBudgetAction();
+ if(!$('message').value&&!attachment)restoredSession=null;
+}
 const peerAuth=typeof BroadcastChannel==='function'?new BroadcastChannel('luch-agent-panel-auth'):null;
 function clearMemoryAnswer(){
  ++memoryGeneration;
@@ -26,7 +33,8 @@ function closeMethodForms(){
  document.querySelectorAll('.method-form').forEach(form=>form.remove());
 }
 function clearMemoryForAuth(){
- closeMethodForms();clearMemoryAnswer();
+ if(restoredSession){$('message').value='';clearAttachment();$('file').value='';}
+ restoredSession=null;clearBudgetAction();closeMethodForms();clearMemoryAnswer();
  if(isMemoryCommand($('message').value))$('message').value='';
 }
 function authChanged(){
@@ -41,7 +49,7 @@ if(!webMode&&ext.storage.onChanged)ext.storage.onChanged.addListener((changes,ar
   location.reload();
  }
 });
-function hidePrivateControls(){clearMemoryAnswer();closeMethodForms();}
+function hidePrivateControls(){clearBudgetAction();clearMemoryAnswer();closeMethodForms();}
 window.addEventListener('pagehide',hidePrivateControls);
 window.addEventListener('visibilitychange',()=>{if(document.hidden)hidePrivateControls()});
 let memorySourceSelection=false;
@@ -87,7 +95,13 @@ function balance(n){$('balance').textContent=Number.isFinite(n)?t('allowance')+'
 async function request(path,data={},token=session){
  const headers={'Content-Type':'application/json'};if(token&&!webMode)headers.Authorization='Bearer '+token;
  const r=await fetch(API+'/'+path,{method:'POST',headers,body:JSON.stringify(webMode?{...data,channel:'web'}:data),cache:'no-store',credentials:webMode?'same-origin':'omit'});
- const out=await r.json();if(!r.ok||!out.ok)throw Error(out.error||'request_failed');return out;
+ const out=await r.json();
+ if(!r.ok||!out.ok){
+  const error=Error(out.error||'request_failed');
+  if(error.message==='beta_budget'&&typeof out.memory_session==='string')error.memorySession=out.memory_session;
+  throw error;
+ }
+ return out;
 }
 async function put(data){await storage.set(data)}
 function accountSnapshot(){return {token:session,generation:authGeneration};}
@@ -196,13 +210,15 @@ async function expireSession(){
  authChanged();++authGeneration;session='';resetHistoryPagination();resetArtifactReadback();clearComposer();showTasks([]);locale();balance(NaN);notice(t('loginNeeded'));
  await storage.remove('luch_agent_session');
 }
-async function reload(control){
+async function reload(control,expectedSession=null){
  if(!control)clearMemoryAnswer();
  if(!session){locale();balance(NaN);return}
  const read=startHistoryRead();
  try{
-  const a=await request('status',control?{memory_session:true}:{},read.token);
+  const draftSession=restoredSession;
+  const a=await request('status',(control||draftSession||expectedSession)?{memory_session:true}:{},read.token);
   if(!activeHistoryRead(read))return;
+  if(draftSession&&draftSession===restoredSession&&draftSession!==a.memory_session)clearMemoryForAuth();
   const query=historyButton?{limit:historyPageSize}:{};
   if(a.memory_source_selection===true)query.memory_sources=true;
   const h=await request('history',query,read.token);
@@ -215,6 +231,7 @@ async function reload(control){
    const output=$('memory-answer');
    output.textContent=control.answer;output.hidden=false;
   }
+  return a.memory_session;
 
  }catch(e){
   if(!activeHistoryRead(read))return;
@@ -329,12 +346,13 @@ $('close-settings').onclick=()=>{$('browser-settings').hidden=true};
 $('attach').onclick=()=>$('file').click();
 function attach(file,duration){
  if(file.size>20*1024*1024){notice(t('large'));return}
- attachment={file,duration};$('attachment-name').textContent=file.name;$('attachment-chip').hidden=false;
+ attachment={file,duration};editedDraft();$('attachment-name').textContent=file.name;$('attachment-chip').hidden=false;
 }
 $('file').onchange=e=>{if(e.target.files[0])attach(e.target.files[0]);e.target.value=''};
 function clearAttachment(){attachment=null;$('attachment-name').textContent='';$('attachment-chip').hidden=true;}
-$('remove-attachment').onclick=clearAttachment;
+$('remove-attachment').onclick=()=>{clearAttachment();editedDraft()};
 $('record').onclick=async()=>{
+ editedDraft();
  if(recorder&&recorder.state==='recording'){recorder.stop();return}
  try{
   stream=await navigator.mediaDevices.getUserMedia({audio:true});
@@ -350,48 +368,84 @@ function encode(file){return new Promise((resolve,reject)=>{const reader=new Fil
 function activeSend(send){return pendingSend===send&&currentAccount(send);}
 function releaseSend(){pendingSend=null;$('send').disabled=false;}
 function clearComposer(){releaseSend();clearAttachment();$('message').value='';$('file').value='';}
-async function sendMessage(text,a,source=null){
+function offerSavedEntry(name,marker){
+ const button=document.createElement('button');budgetButton=button;
+ button.id='memory-budget-show';button.type='button';button.className='subtle';
+ button.textContent=lang==='ru'?'Бесплатно открыть запись':'Open saved entry for free';
+ button.onclick=()=>{if(budgetButton===button&&!document.hidden)sendMessage('/memory show '+name,null,null,marker)};
+ $('notice').after(button);
+}
+async function sendMessage(text,a,source=null,viewSession=null){
  if(pendingSend||signingOut||(!text&&!a))return;
- clearMemoryAnswer();closeMethodForms();
+ clearBudgetAction();clearMemoryAnswer();closeMethodForms();
  if(!session){notice(t('loginNeeded'));return}
  const send=accountSnapshot(),managed=isMemoryCommand(text),generation=memoryGeneration;
+ const use=!a&&!viewSession&&text.match(/^\s*\/memory(?:@luchagentbot)?\s+use\s+(\S+)\s+\S/i);
+ const original=use?$('message').value:null,revision=draftRevision;
+ const expectedSession=viewSession||(!source&&restoredSession);
+ const currentView=()=>activeSend(send)&&generation===memoryGeneration&&!document.hidden;
  pendingSend=send;$('send').disabled=true;notice('');
  let rendered=false;
  try{
+  if(expectedSession){
+   const current=await request('status',{memory_session:true},send.token);
+   if(!currentView()||revision!==draftRevision)return;
+   if(expectedSession!==current.memory_session){clearMemoryForAuth();return;}
+  }
   const input={id:crypto.randomUUID().replace(/-/g,''),text};
+  if(expectedSession){
+   // A previous receiver rejects this ID before it can read or dispatch the task.
+   input.id+='@session';input.expected_memory_session=expectedSession;
+  }
   if(managed||a)input.lang=lang;
+  if(use)input.memory_budget_recovery=true;
   if(source){
    // Older handlers reject this source ID if they receive a previously staged save.
    input.text=text+'@reviewed';
    input.memory_source=source;
   }
   if(a)input.attachment={name:a.file.name,base64:await encode(a.file),duration:a.duration||0};
+  if(expectedSession&&(!currentView()||draftRevision!==revision))return;
   if(!activeSend(send)||(managed&&generation!==memoryGeneration))return;
-  if(!managed)add('user',text+(a?'\n['+a.file.name+']':''));
+  if(!managed&&!expectedSession)add('user',text+(a?'\n['+a.file.name+']':''));
   rendered=true;
-  if(!source){$('message').value='';clearAttachment();}
-  if(managed)notice(t('thinking'));else add('assistant',t('thinking'),true);
+  if(!source&&!viewSession){restoredSession=null;$('message').value='';clearAttachment();}
+  if(managed||expectedSession)notice(t('thinking'));else add('assistant',t('thinking'),true);
   const r=await request('chat',input,send.token);
   if(!activeSend(send)||(managed&&generation!==memoryGeneration))return;
+  if(viewSession&&r.memory_session!==viewSession){clearMemoryForAuth();return;}
   const control=managed&&typeof r.memory_session==='string'&&typeof r.answer==='string'
    ?{answer:r.answer,session:r.memory_session,generation}:null;
-  await reload(control);
-  if(!activeSend(send))return;
+  const displayedSession=await reload(control,expectedSession);
+  if(!activeSend(send)||(expectedSession&&displayedSession!==expectedSession))return;
   if(r.state!=='COMPLETED'&&!hasIncompleteResult(r))notice(t('unknown'));
-  if(!control)balance(r.remaining);
+  if(!control&&!expectedSession)balance(r.remaining);
  }catch(e){
   if(!activeSend(send)||(managed&&generation!==memoryGeneration))return;
   if(e.message==='sign_in_required'){await expireSession();return;}
+  if(expectedSession&&e.message==='memory_session_changed'){
+   clearMemoryForAuth();notice(lang==='ru'?'Сессия изменилась.':'Your session changed.');return;
+  }
   if(source&&e.message==='memory_source_changed'){
    await reload();
    if(activeSend(send))notice(lang==='ru'?'Источник изменился. Проверьте ответ в истории и выберите его снова.':'The source changed. Check the answer in history and select it again.');
-  }else if(e.message==='beta_budget')notice(t('budget'));
+  }else if(e.message==='beta_budget'){
+   notice(t('budget'));
+   if(!use||!e.memorySession||!currentView()||draftRevision!==revision)return;
+   let current;
+   try{current=await request('status',{memory_session:true},send.token)}
+   catch(error){if(currentView()&&error.message==='sign_in_required')await expireSession();return;}
+   if(!currentView()||current.memory_session!==e.memorySession||draftRevision!==revision||$('message').value||attachment)return;
+   $('message').value=original;restoredSession=e.memorySession;
+   notice(t('budget')+' '+(lang==='ru'?'Задача не начата.':'Your task was not started.'));
+   offerSavedEntry(use[1].normalize('NFC'),e.memorySession);
+  }
   else if(rendered){
    await reload();
    if(!activeSend(send))return;
    notice(t('unknown'));
   }else notice(t('failed'));
-  if(!rendered&&!source){$('message').value=text;attachment=a}
+  if(!rendered&&!source&&!expectedSession){$('message').value=text;attachment=a}
  }finally{if(activeSend(send))releaseSend();}
 }
 $('composer').onsubmit=e=>{e.preventDefault();return sendMessage($('message').value.trim(),attachment)};
@@ -404,8 +458,9 @@ $('memory-help').onclick=()=>{
  }
  $('message').value='/memory';$('composer').requestSubmit();
 };
+$('message').addEventListener('input',editedDraft);
 $('message').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('composer').requestSubmit()}});
-const prompts={en:{weather:'What is the current weather in ',research:'Research ',browser:'In my connected browser, '},ru:{weather:'Какая сейчас погода в ',research:'Исследуй ',browser:'В моём подключённом браузере '}};document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>{$('message').value=prompts[lang][b.dataset.prompt];$('message').focus()});
+const prompts={en:{weather:'What is the current weather in ',research:'Research ',browser:'In my connected browser, '},ru:{weather:'Какая сейчас погода в ',research:'Исследуй ',browser:'В моём подключённом браузере '}};document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>{editedDraft();$('message').value=prompts[lang][b.dataset.prompt];$('message').focus()});
 (async()=>{locale();try{
  const x=await storage.get(['luch_agent_session','luch_agent_claim']);session=x.luch_agent_session||'';claim=x.luch_agent_claim||'';
  if(webMode&&new URLSearchParams(location.search).get('login')==='failed'){claim='';await storage.remove('luch_agent_claim');notice(t('failed'));return}

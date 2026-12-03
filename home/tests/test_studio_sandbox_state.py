@@ -63,6 +63,12 @@ class LaunchState(unittest.TestCase):
         self.assertEqual(self.start(new)[0],202)
         self.assertEqual(self.start(new)[0],200)
         self.assertEqual(jobs.claim(self.c)[2]["redirect_uri"],"https://app.invalid/new")
+    def test_preview_preserves_existing_transaction(self):
+        self.c.execute("UPDATE studio_apps SET name='Uncommitted' WHERE id=?",(self.app,))
+        self.assertEqual(studio.view(self.c,"a")["apps"][0]["name"],"Uncommitted")
+        self.assertTrue(self.c.in_transaction)
+        self.c.rollback()
+        self.assertEqual(studio.view(self.c,"a")["apps"][0]["name"],self.data["name"])
     def test_interrupted_no_automatic_replay(self):
         self.assertEqual(self.start()[0],202)
         job,uid,m=jobs.claim(self.c)
@@ -107,6 +113,47 @@ class WorkerLifecycle(unittest.TestCase):
         app=studio.post(self.c,"a","/api/studio/register",data)[1]["id"]
         self.assertEqual(studio.post(self.c,"a","/api/studio/sandbox/start",{"id":app,"intent_key":key*32,"synthetic_consent":True,"configuration_digest":studio.configuration_digest(studio.sdk_config(self.c,"a",app))})[0],202)
         return app
+    def test_consent_preview_uses_one_database_snapshot(self):
+        self.assertEqual(self.c.execute("PRAGMA journal_mode=WAL").fetchone()[0], "wal")
+        config = {
+            "name": "Reader A", "redirect_uri": "https://app.invalid/original",
+            "requested_scope": "files_read", "description": "Example",
+        }
+        status, registered = studio.post(self.c, "a", "/api/studio/register", {
+            **config, "intent_key": "a" * 32,
+        })
+        self.assertEqual(status, 201)
+        app_id = registered["id"]
+        original_digest = studio.configuration_digest(studio.sdk_config(self.c, "a", app_id))
+        read_config = studio.sdk_config
+        edited = {**config, "id": app_id, "redirect_uri": "https://app.invalid/edited"}
+
+        def commit_edit_then_read(*args):
+            writer = sqlite3.connect(self.db, timeout=1)
+            try:
+                self.assertEqual(studio.post(writer, "a", "/api/studio/configure", edited)[0], 200)
+            finally:
+                writer.close()
+            return read_config(*args)
+
+        with patch.object(studio, "sdk_config", side_effect=commit_edit_then_read):
+            preview = studio.view(self.c, "a")["apps"][0]
+        self.assertFalse(self.c.in_transaction)
+        self.assertEqual(preview["redirect_uri"], config["redirect_uri"])
+        launch = {
+            "id": app_id, "intent_key": "b" * 32, "synthetic_consent": True,
+            "configuration_digest": preview["configuration_digest"],
+        }
+        self.assertEqual(studio.post(self.c, "a", "/api/studio/sandbox/start", launch),
+                         (409, {"ok": False, "error": "configuration_changed"}))
+        self.assertEqual(preview["configuration_digest"], original_digest)
+        self.assertIsNone(jobs.claim(self.c))
+
+        fresh = studio.view(self.c, "a")["apps"][0]
+        self.assertEqual(fresh["redirect_uri"], edited["redirect_uri"])
+        launch["configuration_digest"] = fresh["configuration_digest"]
+        self.assertEqual(studio.post(self.c, "a", "/api/studio/sandbox/start", launch)[0], 202)
+        self.assertEqual(jobs.claim(self.c)[2]["redirect_uri"], edited["redirect_uri"])
     def test_exclusive_lock_refuses_second_worker(self):
         import studio_sandbox_worker as worker
         app=self.queue("a")

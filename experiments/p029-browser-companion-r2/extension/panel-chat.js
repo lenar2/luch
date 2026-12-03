@@ -12,7 +12,7 @@ const historyButton=$('history-older');
 const historyPageSize=40;
 const artifactForm=$('artifact-form');
 const nativeFileJob=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
-let session='',claim='',attachment=null,recorder=null,recordStart=0,stream=null,lang=localStorage.getItem('luch_locale')==='ru'?'ru':'en';
+let session='',claim='',attachment=null,recording=null,lang=localStorage.getItem('luch_locale')==='ru'?'ru':'en';
 let authGeneration=0;
 let memoryGeneration=0,draftRevision=0,restoredSession=null;
 const budgetButtons=[];
@@ -34,6 +34,7 @@ function closeMethodForms(){
  document.querySelectorAll('.method-form').forEach(form=>form.remove());
 }
 function clearMemoryForAuth(){
+ cancelRecording();
  if(restoredSession){$('message').value='';clearAttachment();$('file').value='';}
  restoredSession=null;clearBudgetAction();closeMethodForms();clearMemoryAnswer();
  if(isMemoryCommand($('message').value))$('message').value='';
@@ -51,7 +52,7 @@ if(!webMode&&ext.storage.onChanged)ext.storage.onChanged.addListener((changes,ar
  }
 });
 function hidePrivateControls(){clearBudgetAction();clearMemoryAnswer();closeMethodForms();}
-window.addEventListener('pagehide',hidePrivateControls);
+window.addEventListener('pagehide',()=>{cancelRecording();hidePrivateControls()});
 window.addEventListener('visibilitychange',()=>{if(document.hidden)hidePrivateControls()});
 let memorySourceSelection=false;
 let historyCursor=null,historyExpired=false,historyRead=null,showingOlderHistory=false;
@@ -353,18 +354,44 @@ function attach(file,duration){
 $('file').onchange=e=>{if(e.target.files[0])attach(e.target.files[0]);e.target.value=''};
 function clearAttachment(){attachment=null;$('attachment-name').textContent='';$('attachment-chip').hidden=true;}
 $('remove-attachment').onclick=()=>{clearAttachment();editedDraft()};
+function releaseRecording(capture){
+ capture.stream?.getTracks().forEach(track=>track.stop());
+ if(recording!==capture)return false;
+ recording=null;$('record').classList.remove('recording');
+ if($('notice').textContent===capture.notice)notice('');
+ return true;
+}
+function cancelRecording(){
+ const capture=recording;
+ if(!capture)return;
+ if(capture.recorder?.state==='recording')capture.recorder.stop();
+ releaseRecording(capture);
+}
 $('record').onclick=async()=>{
+ if(recording){
+  if(recording.recorder?.state==='recording')recording.recorder.stop();
+  return;
+ }
+ if(signingOut)return;
  editedDraft();
- if(recorder&&recorder.state==='recording'){recorder.stop();return}
+ const capture={account:accountSnapshot(),stream:null,recorder:null,notice:t('recording')};
+ recording=capture;
  try{
-  stream=await navigator.mediaDevices.getUserMedia({audio:true});
+  capture.stream=await navigator.mediaDevices.getUserMedia({audio:true});
+  if(recording!==capture||!currentAccount(capture.account)){releaseRecording(capture);return;}
   const mime=['audio/webm;codecs=opus','audio/mp4','audio/ogg;codecs=opus'].find(x=>MediaRecorder.isTypeSupported(x));
-  recorder=mime?new MediaRecorder(stream,{mimeType:mime}):new MediaRecorder(stream);
-  const chunks=[];recordStart=Date.now();
+  const recorder=mime?new MediaRecorder(capture.stream,{mimeType:mime}):new MediaRecorder(capture.stream);
+  capture.recorder=recorder;
+  const chunks=[],started=Date.now();
   recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
-  recorder.onstop=()=>{const type=recorder.mimeType||'audio/webm';const suffix=type.includes('mp4')?'m4a':type.includes('ogg')?'ogg':'webm';attach(new File(chunks,'voice.'+suffix,{type}),Math.max(1,(Date.now()-recordStart)/1000));stream.getTracks().forEach(x=>x.stop());$('record').classList.remove('recording');notice('')};
-  recorder.start();$('record').classList.add('recording');notice(t('recording'))
- }catch(e){if(stream)stream.getTracks().forEach(x=>x.stop());notice(t('voiceFailed'))}
+  recorder.onstop=()=>{
+   if(!releaseRecording(capture)||!currentAccount(capture.account)||!chunks.length)return;
+   const type=recorder.mimeType||'audio/webm';
+   const suffix=type.includes('mp4')?'m4a':type.includes('ogg')?'ogg':'webm';
+   attach(new File(chunks,'voice.'+suffix,{type}),Math.max(1,(Date.now()-started)/1000));
+  };
+  recorder.start();$('record').classList.add('recording');notice(capture.notice);
+ }catch(e){if(releaseRecording(capture)&&currentAccount(capture.account))notice(t('voiceFailed'))}
 };
 function encode(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file)})}
 function activeSend(send){return pendingSend===send&&currentAccount(send);}

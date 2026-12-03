@@ -561,6 +561,7 @@ function renderCoreJobs(view){
  for(const job of view.jobs){
   if(!nativeCoreJobId.test(job.id))continue;
   const status=job.error==='RESOURCE_GRANT_REVOKED_BEFORE_CLAIM'?al('Access revoked before dispatch','Доступ отозван до передачи')
+   :job.error==='CANCELLED_BY_USER'?al('Cancelled','Отменено')
    :job.error?al('Unavailable','Недоступно')
    :job.outcomeUnknown?al('Outcome not verified','Итог не подтверждён'):descriptions[job.state];
   if(!status)continue;
@@ -574,11 +575,36 @@ function renderCoreJobs(view){
    choose.addEventListener('click',()=>{coreArtifactId.value=job.id;showCoreArtifact();coreArtifactId.focus();});
    row.append(choose);
   }
+  if(view.canCancel===true&&job.state==='PENDING'){
+   const cancel=document.createElement('button');cancel.type='button';cancel.className='button secondary';
+   cancel.textContent=al('Cancel waiting job','Отменить задание в очереди');
+   cancel.addEventListener('click',()=>cancelCoreJob(job.id,view,cancel));
+   row.append(cancel);
+  }
   coreJobs.append(row);
  }
  coreJobs.hidden=!coreJobs.childElementCount;
  text('home-core-jobs-state',view.partial?al('Core reports a partial list.','Core вернул неполный список.')
   :coreJobs.hidden?al('No recent native jobs.','Недавних заданий Core нет.'):'');
+}
+async function cancelCoreJob(id,view,button){
+ const identity=coreIdentity();
+ if(!identity||coreJobsRefresh.disabled||button.disabled||!nativeCoreJobId.test(id))return;
+ const epoch=++coreJobsEpoch;
+ const current=()=>epoch===coreJobsEpoch&&coreIdentity()===identity;
+ button.disabled=true;coreJobsRefresh.disabled=true;
+ $('home-core-jobs-state').hidden=false;text('home-core-jobs-state',al('Cancelling…','Отменяем…'));
+ try{
+  const result=await request('core/native-jobs/cancel',{jobId:id});if(!current())return;
+  if(result.job?.id!==id||result.job.state!=='DONE')throw new Error('Cancel outcome unavailable');
+  renderCoreJobs({...view,jobs:view.jobs.map(job=>job.id===id?{...job,...result.job}:job)});
+  text('home-core-jobs-state',result.cancelled||result.job.error==='CANCELLED_BY_USER'
+   ?al('Job cancelled.','Задание отменено.') :al('Job had already finished.','Задание уже завершилось.'));
+ }catch(e){
+  if(!current())return;
+  text('home-core-jobs-state',e.status===409?al('Already dispatched. Check saved status.','Уже передано исполнителю. Проверьте статус.')
+   :al('Cancellation was not confirmed. Check saved status.','Отмена не подтверждена. Проверьте статус.'));
+ }finally{if(current())coreJobsRefresh.disabled=false;}
 }
 async function refreshCoreJobs(){
  const identity=coreIdentity();

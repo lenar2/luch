@@ -17,6 +17,7 @@ const assets = {
 const id = 'a0b1c2d3-0123-4abc-8def-0123456789ab';
 const artifactPath = '/home/api/core/artifacts/' + id;
 const jobsPath = '/home/api/core/native-jobs';
+const pendingId = '10000000-0000-4000-8000-000000000003';
 const pattern = Buffer.from(Array.from({length: 256}, (_, index) => (index * 97 + 53) % 256));
 const bytes = Buffer.alloc(2 * 1024 * 1024, pattern);
 
@@ -28,6 +29,7 @@ function json(res, status, data) {
 (async () => {
   const downloads = [];
   const nativeJobsReads = [];
+  const cancellations = [];
   const unexpected = [];
   const links = {A: true, B: true};
   const grants = {A: true, B: false};
@@ -50,6 +52,15 @@ function json(res, status, data) {
       assert.equal(JSON.parse(raw).username, 'B');
       res.setHeader('Set-Cookie', 'fixture=B; Path=/');
       return json(res, 200, {ok: true});
+    }
+    if (req.method === 'POST' && url.pathname === jobsPath + '/cancel') {
+      let raw = '';
+      for await (const chunk of req) raw += chunk;
+      assert.equal(account, 'A');
+      assert.deepEqual(JSON.parse(raw), {jobId: pendingId});
+      assert.equal(req.headers['x-luch-csrf'], 'fixture-A');
+      cancellations.push(pendingId);
+      return json(res, 200, {ok: true, cancelled: true, job: {id: pendingId, state: 'DONE', error: 'CANCELLED_BY_USER'}});
     }
     if (req.method !== 'GET') {
       unexpected.push([req.method, url.pathname]);
@@ -78,10 +89,12 @@ function json(res, status, data) {
         startedJobsA();
         await blockedJobsA;
       }
-      return json(res, 200, {partial: true, jobs: [
+      return json(res, 200, {partial: true, canCancel: true, jobs: [
         {id, tool: 'files_read', state: 'DONE'},
         {id: '10000000-0000-4000-8000-000000000001', tool: 'terminal_exec', state: 'CLAIMED', outcomeUnknown: true},
         {id: '10000000-0000-4000-8000-000000000002', tool: 'files_write', state: 'DONE', error: 'RESOURCE_GRANT_REVOKED_BEFORE_CLAIM'},
+        {id: pendingId, tool: 'terminal_exec', state: cancellations.length ? 'DONE' : 'PENDING',
+         ...(cancellations.length ? {error: 'CANCELLED_BY_USER'} : {})},
       ]});
     }
     if (url.pathname === artifactPath) {
@@ -128,6 +141,12 @@ function json(res, status, data) {
     assert.deepEqual(nativeJobsReads, ['A']);
     assert.deepEqual(downloads, []);
     console.log('PASS explicit scoped status read and selection without a download or new job');
+    await jobs.getByRole('button', {name: 'Cancel waiting job'}).click();
+    await page.getByText('Job cancelled.', {exact: true}).waitFor();
+    assert.deepEqual(cancellations, [pendingId]);
+    assert.deepEqual(nativeJobsReads, ['A']);
+    assert.equal(await jobs.getByRole('button', {name: 'Cancel waiting job'}).count(), 0);
+    console.log('PASS one cancellation call with same-origin session and no automatic list or retry');
     await input.fill('rtr:' + id);
     assert.equal(await button.isDisabled(), true);
     assert.deepEqual(downloads, []);

@@ -181,7 +181,9 @@ def _binding(c,uid,sid):
 def view(c,uid,sid):
     with lock:
         row,b=_binding(c,uid,sid)
-        rows=c.execute("SELECT id,state,created,result FROM home_core_jobs WHERE user_id=? ORDER BY created DESC,rowid DESC LIMIT 20",(uid,)).fetchall() if b else []
+        # Revoked rows fence retries from earlier bindings. A new subject must not see them.
+        rows=c.execute("""SELECT id,state,created,result FROM home_core_jobs
+            WHERE user_id=? AND state!='revoked' ORDER BY created DESC,rowid DESC LIMIT 20""",(uid,)).fetchall() if b else []
         jobs=[{"id":r["id"],"state":r["state"],"created":r["created"],"result":json.loads(r["result"]) if r["result"] else None} for r in rows]
         return {"configured":configured(),"linked":bool(row and row["active"]),"session_ready":bool(b),
                 "catalog":b["catalog"] if b else None,"jobs":list(reversed(jobs))}

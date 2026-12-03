@@ -64,6 +64,7 @@ async function run(zip) {
         if (body.jobId === jobs[account]) {
           result.artifact = {jobId: body.jobId, name: `${account}.bin`, size: bytes[account].length,
                              base64: bytes[account].toString('base64')};
+          if (account === 'A') result.artifact.preferredName = 'Отчёт 2026.csv';
         } else {
           status = 404;
           Object.assign(result, {ok: false, error: 'artifact_unavailable'});
@@ -86,7 +87,7 @@ async function run(zip) {
     const ownA = page.waitForEvent('download');
     await read(jobs.A);
     const downloadedA = await ownA;
-    assert.equal(downloadedA.suggestedFilename(), 'A.bin');
+    assert.equal(downloadedA.suggestedFilename(), 'Отчёт 2026.csv');
     assert.deepEqual(await readFile(await downloadedA.path()), bytes.A);
 
     holdA = true;
@@ -113,7 +114,7 @@ async function run(zip) {
     assert.deepEqual(await readFile(await downloadedB.path()), bytes.B);
     assert.equal(downloads.length, 2);
     assert.equal(requests.some(request => request.op === 'chat'), false);
-    console.log('PASS packaged Companion DOM downloads exact 2 MiB A and small B files, suppresses stale A and denied A→B reads');
+    console.log('PASS packaged Companion DOM preserves the preferred UTF-8 name and exact 2 MiB, uses legacy ASCII name, and suppresses stale or foreign downloads');
   } finally {
     await browser?.close();
     await rm(temp, {recursive: true, force: true});

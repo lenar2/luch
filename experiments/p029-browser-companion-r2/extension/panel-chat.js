@@ -261,8 +261,12 @@ function saveArtifact(file, jobId){
   throw Error('artifact_unavailable');
  const bytes=Uint8Array.from(atob(file.base64),character=>character.charCodeAt(0));
  if(bytes.length!==file.size)throw Error('artifact_unavailable');
+ const preferred=file.preferredName;
+ const safePreferred=typeof preferred==='string'&&preferred.length<=180&&
+  /^[\p{L}\p{M}\p{N}._ -]+$/u.test(preferred)&&!/^[ .]|[ .]$/.test(preferred)&&
+  new TextEncoder().encode(preferred).length<=180;
  const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
- const link=document.createElement('a');link.href=url;link.download=file.name;link.hidden=true;
+ const link=document.createElement('a');link.href=url;link.download=safePreferred?preferred:file.name;link.hidden=true;
  document.body.append(link);
  try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 }

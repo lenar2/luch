@@ -27,6 +27,35 @@ summary_schemas, summary_disabled, summary_calls = {}, set(), []
 summary_call_denied = set()
 summary_blocked = None
 summary_entered, summary_release = threading.Event(), threading.Event()
+cancel_path = native_jobs_path + "/cancel"
+cancel_id = "0eac428d-44c8-427a-a75b-4405db026f42"
+cancel_lost_id = "26015a21-7345-4db1-9c3d-c51b5b4ca874"
+cancel_delayed_id = "7962788d-4cbb-48ef-b50a-8d90c6542719"
+cancel_bad_reply_id = "e708b370-c10e-4936-9290-a293f64a8a9e"
+cancel_schemas, cancel_disabled, cancel_calls = {}, set(), []
+cancelled_jobs = set()
+cancel_blocked = None
+cancel_entered, cancel_release = threading.Event(), threading.Event()
+
+
+def cancel_reply(sub, job_id):
+    if sub == "b" and job_id == native_ids["b"]:
+        return {"ok": True, "alreadyDone": True, "job": {
+            "id": job_id, "state": "DONE", "result": "result-private-data", "executionSubject": sub}}
+    a_jobs = {cancel_id, cancel_lost_id, cancel_delayed_id, cancel_bad_reply_id, native_ids["a"]}
+    if sub != "a" or job_id not in a_jobs:
+        return {"ok": False, "error": "job_not_found", "private": "provider-private-missing"}
+    job = {"id": job_id, "state": "DONE", "error": "CANCELLED_BY_USER",
+           "result": "result-private-data", "resultByteReceipt": "receipt-private-data", "userId": sub}
+    if job_id == native_ids["a"]:
+        job.update(state="CLAIMED", outcomeUnknown=True, retryAllowed=False)
+        return {"ok": False, "error": "job_already_claimed", "job": job}
+    if job_id in cancelled_jobs:
+        return {"ok": True, "alreadyDone": True, "job": job}
+    cancelled_jobs.add(job_id)
+    if job_id == cancel_bad_reply_id:
+        return {"ok": True, "cancelled": True, "alreadyDone": True, "job": job}
+    return {"ok": True, "cancelled": True, "job": job}
 
 
 def summary_reply(sub):
@@ -135,6 +164,16 @@ class Fixture(BaseHTTPRequestHandler):
     if summary_blocked == ("catalogue", sub):
      summary_entered.set()
      assert summary_release.wait(8)
+   if cursor and sub in cancel_schemas:
+    cancel_properties = {"jobId": {"type": "string"}}
+    if cancel_schemas[sub] is not None:
+     cancel_properties["view"] = cancel_schemas[sub]
+    enabled = sub not in cancel_disabled
+    result["tools"].append({"name": "job_cancel", "inputSchema": {"properties": cancel_properties},
+                            "_meta": {"luch/availability": "AVAILABLE" if enabled else "UNAVAILABLE", "luch/enabled": enabled}})
+    if cancel_blocked == ("catalogue", sub):
+     cancel_entered.set()
+     assert cancel_release.wait(8)
   elif method=="tools/call":
    if d["params"]["name"]=="job_status":
     arguments = d["params"]["arguments"]
@@ -152,6 +191,18 @@ class Fixture(BaseHTTPRequestHandler):
      summary_entered.set()
      assert summary_release.wait(8)
     result = {"structuredContent": summary_reply(sub)}
+   elif d["params"]["name"] == "job_cancel":
+    arguments = d["params"]["arguments"]
+    assert set(arguments) == {"jobId", "view"} and arguments["view"] == "summary-v1"
+    cancel_calls.append((sub, arguments))
+    payload = cancel_reply(sub, arguments["jobId"])
+    if arguments["jobId"] == cancel_lost_id:
+     self.close_connection = True
+     return
+    if cancel_blocked == ("call", sub):
+     cancel_entered.set()
+     assert cancel_release.wait(8)
+    result = {"structuredContent": payload}
    else:
     assert d["params"]=={"name":"device_list","arguments":{}}
     calls.append(sub)
@@ -208,6 +259,9 @@ with tempfile.TemporaryDirectory() as d:
   raise AssertionError("pending timeout")
  a,ac=user("fixturea");b,bc=user("fixtureb")
  artifact_path = "/api/core/artifacts/" + ARTIFACT_ID
+ cancel_data = {"jobId": cancel_id}
+ check("cancel_requires_home_session", req(cancel_path, cancel_data)[0] == 401 and not provider_events)
+ check("cancel_requires_core_binding", req(cancel_path, cancel_data, a, ac)[0] == 403 and not provider_events)
  check("native_jobs_requires_home_session", req(native_jobs_path)[0] == 401 and not provider_events)
  check("native_jobs_requires_core_binding", req(native_jobs_path, session=a)[0] == 403 and not provider_events)
  check("anonymous_status",req("/api/core")[0]==401)
@@ -269,6 +323,7 @@ with tempfile.TemporaryDirectory() as d:
  status, projected, headers = req(native_jobs_path + "?owner=b", session=a)
  check("native_jobs_a_one_projected_lookup", status == 200 and summary_calls == [("a", {"view": "summary-v1"})]
        and provider_events[first_operation:] == single_lookup and headers["Cache-Control"] == "no-store")
+ check("cancel_capability_requires_tool", projected["canCancel"] is False)
  check("native_jobs_only_account_a_native_status", projected["jobs"] == [dict(
        id=native_ids["a"], tool="terminal_exec", deviceId="dev_a", listingSource="companion",
        state="CLAIMED", createdAt=1710000000000, claimedAt=1710000001000, leaseUntil=1710000031000,
@@ -290,6 +345,50 @@ with tempfile.TemporaryDirectory() as d:
        and "private" not in json.dumps(rejected) and native_ids["b"] not in json.dumps(rejected))
  summary_call_denied.remove("b")
  check("native_jobs_no_state_mutation", view(a)["jobs"] == before_artifact and calls == ["a", "b"])
+ first_operation = len(provider_events)
+ check("cancel_requires_origin_and_csrf", req(cancel_path, cancel_data, a, ac, origin="https://invalid.example")[0] == 403
+       and req(cancel_path, cancel_data, a)[0] == 403 and len(provider_events) == first_operation)
+ check("cancel_rejects_carrier_alias_and_extra_fields", req(cancel_path, {"jobId": "rtr:" + cancel_id}, a, ac)[0] == 400
+       and req(cancel_path, {**cancel_data, "owner": "b"}, a, ac)[0] == 400 and len(provider_events) == first_operation)
+ cancel_schemas["a"] = {"type": "string"}
+ check("cancel_requires_explicit_view", req(cancel_path, cancel_data, a, ac)[:2] == (503, {"ok": False, "error": "CANCEL_UNAVAILABLE"})
+       and req(native_jobs_path, session=a)[1]["canCancel"] is False and not cancel_calls)
+ cancel_schemas["a"] = {"enum": ["summary-v1"]}
+ cancel_schemas["b"] = {"const": "summary-v1"}
+ cancel_disabled.add("a")
+ check("cancel_requires_granted_tool", req(cancel_path, cancel_data, a, ac)[0] == 503
+       and req(native_jobs_path, session=a)[1]["canCancel"] is False and not cancel_calls)
+ cancel_disabled.remove("a")
+ first_operation = len(provider_events)
+ check("cancel_capability_uses_same_read_catalogue", req(native_jobs_path, session=a)[1]["canCancel"] is True
+       and provider_events[first_operation:] == single_lookup and not cancel_calls)
+ foreign = req(cancel_path, cancel_data, b, bc)
+ missing = req(cancel_path, {"jobId": "6f3a29d4-a0fa-4613-b751-74c1e57b9701"}, b, bc)
+ check("cancel_foreign_and_missing_match", foreign[:2] == missing[:2] == (404, {"ok": False, "error": "JOB_NOT_FOUND"})
+       and cancel_calls[-2][0] == cancel_calls[-1][0] == "b" and not cancelled_jobs)
+ check("cancel_already_done_is_account_scoped_status", req(cancel_path, {"jobId": native_ids["b"]}, b, bc)[:2]
+       == (200, {"ok": True, "alreadyDone": True, "job": {"id": native_ids["b"], "state": "DONE"}})
+       and not cancelled_jobs)
+ claimed = req(cancel_path, {"jobId": native_ids["a"]}, a, ac)
+ check("cancel_claimed_returns_safe_status_only", claimed[:2] == (409, {
+       "ok": False, "error": "JOB_ALREADY_CLAIMED",
+       "job": {"id": native_ids["a"], "state": "CLAIMED", "outcomeUnknown": True, "retryAllowed": False}}))
+ first_operation = len(provider_events)
+ result = req(cancel_path, cancel_data, a, ac)
+ expected_status = {"id": cancel_id, "state": "DONE", "error": "CANCELLED_BY_USER"}
+ check("cancel_owned_pending_single_projected_call", result[:2] == (200, {"ok": True, "cancelled": True, "job": expected_status})
+       and result[2]["Cache-Control"] == "no-store" and cancelled_jobs == {cancel_id}
+       and provider_events[first_operation:] == single_lookup and cancel_calls[-1] == ("a", {**cancel_data, "view": "summary-v1"}))
+ check("explicit_cancel_repeat_returns_already_done", req(cancel_path, cancel_data, a, ac)[:2]
+       == (200, {"ok": True, "alreadyDone": True, "job": expected_status}) and cancelled_jobs == {cancel_id})
+ first_operation = len(provider_events)
+ lost = req(cancel_path, {"jobId": cancel_lost_id}, a, ac)
+ check("cancel_lost_after_commit_never_retried", lost[:2] == (503, {"ok": False, "error": "CANCEL_UNCONFIRMED"})
+       and cancel_lost_id in cancelled_jobs and provider_events[first_operation:] == single_lookup)
+ first_operation = len(provider_events)
+ ambiguous = req(cancel_path, {"jobId": cancel_bad_reply_id}, a, ac)
+ check("cancel_conflicting_flags_unconfirmed_without_retry", ambiguous[:2] == (503, {"ok": False, "error": "CANCEL_UNCONFIRMED"})
+       and cancel_bad_reply_id in cancelled_jobs and provider_events[first_operation:] == single_lookup)
  first_operation = len(provider_events)
  status,content,headers=req(artifact_path,session=a,raw_response=True)
  check("verified_artifact_exact",status==200 and content==ARTIFACT_BYTES and artifact_calls==[("a",ARTIFACT_ID)])
@@ -376,7 +475,18 @@ with tempfile.TemporaryDirectory() as d:
  waiting.start()
  check("native_jobs_catalogue_in_flight", summary_entered.wait(5))
  summary_before_revoke = len(summary_calls)
+ summary_blocked = None
+ cancel_blocked = ("catalogue", "b")
+ pending_cancel = []
+ cancel_waiting = threading.Thread(target=lambda: pending_cancel.append(req(cancel_path, cancel_data, b, bc)), daemon=True)
+ cancel_waiting.start()
+ check("cancel_catalogue_in_flight", cancel_entered.wait(5))
+ cancel_before_revoke = len(cancel_calls)
  check("task_disconnect_leaves_settings",req("/api/core/revoke",{},b,bc)[0]==200 and req("/api/core-settings",session=b)[1]["account"]=="b")
+ cancel_release.set()
+ cancel_waiting.join(5)
+ check("cancel_revoked_after_catalogue_no_call", len(pending_cancel) == 1
+       and pending_cancel[0][0] == 403 and len(cancel_calls) == cancel_before_revoke)
  summary_release.set()
  waiting.join(5)
  check("native_jobs_revoked_after_catalogue_no_call", len(pending_summary) == 1
@@ -388,6 +498,14 @@ with tempfile.TemporaryDirectory() as d:
  waiting = threading.Thread(target=lambda: pending_summary.append(req(native_jobs_path, session=a)), daemon=True)
  waiting.start()
  check("native_jobs_status_in_flight", summary_entered.wait(5))
+ cancel_entered.clear()
+ cancel_release.clear()
+ cancel_blocked = ("call", "a")
+ pending_cancel = []
+ cancel_waiting = threading.Thread(target=lambda: pending_cancel.append(
+     req(cancel_path, {"jobId": cancel_delayed_id}, a, ac)), daemon=True)
+ cancel_waiting.start()
+ check("cancel_committed_then_reply_delayed", cancel_entered.wait(5) and cancel_delayed_id in cancelled_jobs)
  artifact_mode = "blocked"
  pending_download = []
  release_download = threading.Thread(target=lambda:pending_download.append(req(artifact_path,session=a,raw_response=True)),daemon=True)
@@ -396,6 +514,11 @@ with tempfile.TemporaryDirectory() as d:
  check("both_scopes_disconnected",req("/api/core/revoke",{},a,ac)[0]==200 and req("/api/core-settings",session=a)[0]==403)
  cb=begin(a,ac,"c","switch-after-unlink")
  check("new_subject_after_unlink", "core=linked" in req(cb,session=a)[2]["Location"])
+ cancel_release.set()
+ cancel_waiting.join(5)
+ check("cancel_late_result_denied_to_relinked_subject", len(pending_cancel) == 1
+       and pending_cancel[0][0] == 403 and cancel_delayed_id not in json.dumps(pending_cancel[0][1])
+       and cancel_calls[-1] == ("a", {"jobId": cancel_delayed_id, "view": "summary-v1"}))
  summary_release.set()
  waiting.join(5)
  check("native_jobs_late_response_denied_after_relink", len(pending_summary) == 1

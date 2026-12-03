@@ -207,9 +207,9 @@ JOB_STATUS_ERRORS = (
 )
 
 
-def _advertises_job_summary(descriptors):
+def _advertises_job_summary(descriptors, tool_name):
     for descriptor in descriptors:
-        if descriptor["name"] != "job_list":
+        if descriptor["name"] != tool_name:
             continue
         schema = descriptor.get("inputSchema")
         properties = schema.get("properties") if isinstance(schema, dict) else None
@@ -279,15 +279,75 @@ def read_native_jobs(connect, uid, sid):
         client, _, descriptors = _discover(binding["token"])
         if _current_binding(connect, uid, sid) is not binding:
             return 403, None
-        if _advertises_job_summary(descriptors):
+        if _advertises_job_summary(descriptors, "job_list"):
             reply = client.call("job_list", {"view": JOB_SUMMARY_VIEW})
             if isinstance(reply, dict):
                 payload = _job_summary_payload(reply, binding["subject"])
+                if payload is not None:
+                    payload["canCancel"] = _advertises_job_summary(descriptors, "job_cancel")
     except mcp.LinkError:
         pass
     if _current_binding(connect, uid, sid) is not binding:
         return 403, None
     return (503, None) if payload is None else (200, payload)
+
+
+def _cancel_result(reply, job_id, subject):
+    if not isinstance(reply, dict):
+        return None
+    missing = (404, {"ok": False, "error": "JOB_NOT_FOUND"})
+    if (reply.get("ok") is False and reply.get("error") == "job_not_found"
+            or any(reply.get(key, subject) != subject for key in JOB_OWNER_FIELDS)):
+        return missing
+    job = reply.get("job")
+    if not isinstance(job, dict) or job.get("id") != job_id:
+        return None
+    if any(job.get(key, subject) != subject for key in JOB_OWNER_FIELDS):
+        return missing
+
+    state = job.get("state")
+    status = {"id": job_id, "state": state}
+    if reply.get("ok") is False and reply.get("error") == "job_already_claimed" and state == "CLAIMED":
+        for field in ("outcomeUnknown", "retryAllowed"):
+            if type(job.get(field)) is bool:
+                status[field] = job[field]
+        return 409, {"ok": False, "error": "JOB_ALREADY_CLAIMED", "job": status}
+    if reply.get("ok") is not True or state != "DONE":
+        return None
+    cancelled, already_done = reply.get("cancelled", False), reply.get("alreadyDone", False)
+    if type(cancelled) is not bool or type(already_done) is not bool or cancelled == already_done:
+        return None
+    if isinstance(job.get("error"), str):
+        status["error"] = job["error"] if job["error"] in JOB_STATUS_ERRORS else "JOB_FAILED"
+    flag = "cancelled" if cancelled else "alreadyDone"
+    return 200, {"ok": True, flag: True, "job": status}
+
+
+def cancel_native_job(connect, uid, sid, data):
+    job_id = data.get("jobId")
+    if set(data) != {"jobId"} or not isinstance(job_id, str) or not native_file.NATIVE_JOB_ID.fullmatch(job_id):
+        return 400, {"ok": False, "error": "INVALID_JOB_ID"}
+    binding_required = (403, {"ok": False, "error": "CORE_BINDING_REQUIRED"})
+    binding = _current_binding(connect, uid, sid)
+    if binding is None:
+        return binding_required
+
+    result = (503, {"ok": False, "error": "CANCEL_UNAVAILABLE"})
+    try:
+        client, _, descriptors = _discover(binding["token"])
+        if _current_binding(connect, uid, sid) is not binding:
+            return binding_required
+        if _advertises_job_summary(descriptors, "job_cancel"):
+            result = (503, {"ok": False, "error": "CANCEL_UNCONFIRMED"})
+            reply = client.call("job_cancel", {"jobId": job_id, "view": JOB_SUMMARY_VIEW})
+            projected = _cancel_result(reply, job_id, binding["subject"])
+            if projected is not None:
+                result = projected
+    except mcp.LinkError:
+        pass
+    if _current_binding(connect, uid, sid) is not binding:
+        return binding_required
+    return result
 
 
 def read_artifact(connect, uid, sid, job_id):

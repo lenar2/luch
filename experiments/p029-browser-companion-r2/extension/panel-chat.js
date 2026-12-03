@@ -100,7 +100,13 @@ function clearMemoryForAuth(){
 function authChanged(){
  clearMemoryForAuth();peerAuth?.postMessage('auth-change');
 }
-if(peerAuth)peerAuth.onmessage=event=>{if(event.data==='auth-change')clearMemoryForAuth()};
+if(peerAuth)peerAuth.onmessage=event=>{
+ if(event.data!=='auth-change')return;
+ ++authGeneration;
+ clearMemoryForAuth();resetHistoryPagination();
+ pendingSend=null;$('send').disabled=signingOut;
+ showTasks([]);balance(NaN);notice('');
+};
 if(!webMode&&ext.storage.onChanged)ext.storage.onChanged.addListener((changes,area)=>{
  if(area!=='local'||!changes.luch_agent_session)return;
  clearMemoryForAuth();
@@ -409,10 +415,14 @@ $('sign-out').onclick=async()=>{
  catch(e){
   if(currentAccount(logout)){releaseSend();notice(t('failed'));}
   return;
- }finally{signingOut=false;updateArtifactControl();}
+ }finally{
+  signingOut=false;updateArtifactControl();
+  if(!currentAccount(logout))$('send').disabled=Boolean(pendingSend);
+ }
  if(!currentAccount(logout))return;
  session='';claim='';resetHistoryPagination();resetArtifactReadback();clearComposer();showTasks([]);balance(NaN);notice('');
  await storage.remove(['luch_agent_session','luch_agent_claim']);
+ peerAuth?.postMessage('auth-change');
  if(authGeneration===logout.generation)locale();
 };
 $('lang').onchange=e=>{lang=e.target.value==='ru'?'ru':'en';localStorage.setItem('luch_locale',lang);locale();if(session)reload()};

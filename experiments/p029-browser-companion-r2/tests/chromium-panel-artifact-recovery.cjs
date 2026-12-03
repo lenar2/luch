@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
 const { mkdtemp, readFile, rm } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
@@ -27,11 +28,21 @@ async function run(zip) {
         set: async values => Object.assign(state, values),
         remove: async keys => { for (const key of [keys].flat()) delete state[key]; },
       }}, tabs: {create: async () => ({})}};
+      const digest = crypto.subtle.digest.bind(crypto.subtle);
+      window.artifactDigest = { held: false, waiting: false, release: null };
+      crypto.subtle.digest = async (...args) => {
+        if (window.artifactDigest.held) {
+          window.artifactDigest.waiting = true;
+          await new Promise(resolve => { window.artifactDigest.release = resolve; });
+        }
+        return digest(...args);
+      };
     });
     const requests = [];
     const artifactStarted = Promise.withResolvers();
     const releaseArtifact = Promise.withResolvers();
     let holdA = false;
+    let damage = null;
     await context.route('**/*', async route => {
       const request = route.request();
       if (request.url().startsWith(panelOrigin + '/')) {
@@ -62,8 +73,12 @@ async function run(zip) {
           await releaseArtifact.promise;
         }
         if (body.jobId === jobs[account]) {
+          const content = Buffer.from(bytes[account]);
+          if (damage === 'bytes') content[0] ^= 1;
           result.artifact = {jobId: body.jobId, name: `${account}.bin`, size: bytes[account].length,
-                             base64: bytes[account].toString('base64')};
+                             base64: content.toString('base64')};
+          if (damage !== 'missing') result.artifact.sha256 = createHash('sha256').update(bytes[account]).digest('hex');
+          damage = null;
           if (account === 'A') result.artifact.preferredName = 'Отчёт 2026.csv';
         } else {
           status = 404;
@@ -90,6 +105,33 @@ async function run(zip) {
     assert.equal(downloadedA.suggestedFilename(), 'Отчёт 2026.csv');
     assert.deepEqual(await readFile(await downloadedA.path()), bytes.A);
 
+    for (const shape of ['bytes', 'missing']) {
+      await page.locator('#notice').evaluate(node => { node.textContent = ''; });
+      damage = shape;
+      const outcome = Promise.race([
+        page.waitForEvent('download').then(() => 'downloaded'),
+        page.getByText('This saved file is unavailable.').waitFor().then(() => 'rejected'),
+      ]);
+      await read(jobs.A);
+      assert.equal(await outcome, 'rejected', `Malformed artifact ${shape} must not download`);
+    }
+
+    await page.evaluate(() => { window.artifactDigest.held = true; });
+    await read(jobs.A);
+    await page.waitForFunction(() => window.artifactDigest.waiting);
+    const peer = await context.newPage();
+    await peer.goto(panelOrigin + '/panel.html');
+    await peer.getByText('Saved answer A').waitFor();
+    await peer.locator('#sign-out').click();
+    await peer.locator('#sign-in').waitFor();
+    await page.waitForFunction(() => document.getElementById('artifact-id').value === '');
+    await page.evaluate(() => {
+      window.artifactDigest.held = false;
+      window.artifactDigest.release();
+    });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(downloads.length, 1);
+
     holdA = true;
     await read(jobs.A);
     await artifactStarted.promise;
@@ -113,8 +155,9 @@ async function run(zip) {
     assert.equal(downloadedB.suggestedFilename(), 'B.bin');
     assert.deepEqual(await readFile(await downloadedB.path()), bytes.B);
     assert.equal(downloads.length, 2);
+
     assert.equal(requests.some(request => request.op === 'chat'), false);
-    console.log('PASS packaged Companion DOM preserves the preferred UTF-8 name and exact 2 MiB, uses legacy ASCII name, and suppresses stale or foreign downloads');
+    console.log('PASS packaged Companion verifies exact 2 MiB and Unicode filename, rejects changed bytes and missing digest, and suppresses stale or foreign downloads');
   } finally {
     await browser?.close();
     await rm(temp, {recursive: true, force: true});

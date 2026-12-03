@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash, webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
@@ -74,7 +75,8 @@ function fixture({ paginated = false, hasHistoryButton = true, oldChatError = fa
     },
     location: { protocol: 'chrome-extension:' },
     localStorage: { getItem: () => null },
-    crypto: { randomUUID: () => `00000000-0000-0000-0000-${String(++uuid).padStart(12, '0')}` },
+    crypto: { randomUUID: () => `00000000-0000-0000-0000-${String(++uuid).padStart(12, '0')}`,
+      subtle: webcrypto.subtle },
     atob,
     Blob,
     URL: {
@@ -105,7 +107,7 @@ function fixture({ paginated = false, hasHistoryButton = true, oldChatError = fa
         history: { tasks: [{ question: `Question ${account}`, answer: `Saved answer ${account}` }] },
         chat: { state: 'COMPLETED', remaining: account === 'A' ? 2000000 : 1000000 },
         artifact: { artifact: {jobId: body.jobId, name: `${account}.bin`, size: 1,
-          base64: Buffer.from(account).toString('base64')} },
+          base64: Buffer.from(account).toString('base64'), sha256: createHash('sha256').update(account).digest('hex')} },
         logout: { signed_in: false },
         'auth/start': { claim: 'fixture-claim', authorization_url: 'https://example.test/authorize' },
         'auth/finish': { session: 'account-b-session' },

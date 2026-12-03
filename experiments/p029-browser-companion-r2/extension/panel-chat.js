@@ -34,7 +34,7 @@ function closeMethodForms(){
  document.querySelectorAll('.method-form').forEach(form=>form.remove());
 }
 function clearMemoryForAuth(){
- cancelRecording();
+ cancelRecording();invalidateArtifact();
  if(restoredSession){$('message').value='';clearAttachment();$('file').value='';}
  restoredSession=null;clearBudgetAction();closeMethodForms();clearMemoryAnswer();
  if(isMemoryCommand($('message').value))$('message').value='';
@@ -280,12 +280,19 @@ function invalidateArtifact(){
  updateArtifactControl();
 }
 function resetArtifactReadback(){artifactReadback=false;invalidateArtifact();}
-function saveArtifact(file, jobId){
+async function verifiedArtifactBytes(file, jobId){
  if(file?.jobId!==jobId||typeof file.name!=='string'||!file.name||typeof file.base64!=='string'||
+    typeof file.sha256!=='string'||!/^[a-f0-9]{64}$/.test(file.sha256)||
     !Number.isSafeInteger(file.size)||file.size<0||file.size>2*1024*1024||file.base64.length!==4*Math.ceil(file.size/3))
   throw Error('artifact_unavailable');
  const bytes=Uint8Array.from(atob(file.base64),character=>character.charCodeAt(0));
  if(bytes.length!==file.size)throw Error('artifact_unavailable');
+ const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+ const sha256=Array.from(digest,byte=>byte.toString(16).padStart(2,'0')).join('');
+ if(sha256!==file.sha256)throw Error('artifact_unavailable');
+ return bytes;
+}
+function saveArtifact(file, bytes){
  const preferred=file.preferredName;
  const safePreferred=typeof preferred==='string'&&preferred.length<=180&&
   /^[\p{L}\p{M}\p{N}._ -]+$/u.test(preferred)&&!/^[ .]|[ .]$/.test(preferred)&&
@@ -304,7 +311,9 @@ if(artifactForm)artifactForm.onsubmit=async e=>{
  const active=()=>pendingArtifact===read&&currentAccount(read);
  try{
   const result=await request('artifact',{jobId},read.token);
-  if(active())saveArtifact(result.artifact,jobId);
+  if(!active())return;
+  const bytes=await verifiedArtifactBytes(result.artifact,jobId);
+  if(active())saveArtifact(result.artifact,bytes);
  }catch(e){
   if(!active())return;
   if(e.message==='sign_in_required')await expireSession();else notice(artifactCopy[lang].failed);
@@ -331,8 +340,9 @@ async function signIn(){
 $('sign-in').onclick=signIn;
 $('sign-out').onclick=async()=>{
  if(!session||signingOut)return;
+ signingOut=true;
  authChanged();++authGeneration;const logout=accountSnapshot();
- signingOut=true;$('send').disabled=true;resetHistoryPagination();invalidateArtifact();
+ $('send').disabled=true;resetHistoryPagination();
  try{await request('logout',{},logout.token)}
  catch(e){
   if(currentAccount(logout)){releaseSend();notice(t('failed'));}

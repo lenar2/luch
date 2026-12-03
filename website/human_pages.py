@@ -49,7 +49,7 @@ WORDS={
   "firstTask":"«Прочитай эту публичную страницу и дай короткое резюме с ссылкой». Сначала проверьте фактический результат.",
   "notes":"Не отправляйте пароли в чат, не подменяйте отключённое устройство другим и отдельно подтверждайте публикацию, удаление или покупки.",
   "host":[
-   ("ChatGPT","Обычный чат и Work","LUCH уже использовали в обычных чатах ChatGPT и в Work на подключённом аккаунте. Подключение нового пользователя проверяется отдельно.","Изучить подключение ChatGPT"),
+   ("ChatGPT","Обычный чат и Work","Установите опубликованное расширение Chrome Companion и подключите разрешённый аккаунт ИИ в четыре шага. Нужен совместимый ChatGPT и соответствующий доступ.","Подключить Chrome в четыре шага"),
    ("Claude","Использовался в реальной работе","LUCH уже применяли через Claude. Для другого аккаунта нужны поддерживаемое подключение и разрешения.","Открыть подключение Claude"),
    ("Grok","Использовался в реальной работе","LUCH уже применяли через Grok. Публичный путь самостоятельного подключения нового пользователя ещё не проверен.","Посмотреть статус доступа"),
    ("Cursor","Локальный плагин и OAuth","Есть инструкция для Cursor; вход нового независимого пользователя ещё требует проверки.","Открыть инструкцию Cursor"),
@@ -115,7 +115,7 @@ WORDS={
   "firstTask":"“Read this public page and summarize it with a source link.” Inspect the actual result before granting more access.",
   "notes":"Never paste passwords into chat, substitute an unavailable device, or let publication, deletion or purchases happen without specific approval.",
   "host":[
-   ("ChatGPT","Ordinary chat and Work","LUCH has been used in ordinary ChatGPT chats and Work with an authorized account. Fresh-user setup still needs separate verification.","Explore ChatGPT setup"),
+   ("ChatGPT","Ordinary chat and Work","Install the published Chrome Companion and follow four steps to pair an authorized AI account. Compatible ChatGPT hosts and permissions are required.","Connect Chrome in four steps"),
    ("Claude","Used in real work","LUCH has already been used through Claude. Another account needs a supported connection and permission.","Explore Claude setup"),
    ("Grok","Used in real work","LUCH has been used through Grok. A public self-service connection path for new users has not been verified.","See access status"),
    ("Cursor","Local plugin with OAuth","Installation instructions exist; independent fresh-user sign-in still needs verification.","See Cursor installation"),

@@ -24,11 +24,11 @@ PAGE={
 "browser":{
 "ru":("Меньше вкладок.<br><em>Больше ясности.</em>","Попросите ИИ разобраться на сайте, сравнить информацию или пройти разрешённый сценарий в браузере. Вам не нужно вручную переносить каждый шаг в чат.","Веб становится частью задачи, а не отдельной работой.","Посмотреть два способа работы","Два способа работать с вебом",[
 ("Отдельный браузер","Для исследования публичных сайтов LUCH может открывать изолированную браузерную сессию на сервере. Ваш Mac для этого не нужен."),
-("Ваш браузер","Для страниц в вашем аккаунте нужен подключённый компьютер и соответствующее разрешение. Это другой тип доступа."),
+("Ваш браузер","Для работы в своём браузере подключите опубликованное расширение Chrome Companion к разрешённому ИИ. Обычные вкладки этого профиля доступны до паузы или отключения; действуют разрешения браузера и ИИ."),
 ("Результат, который видно","Навигация, ввод, снимки и проверка страницы доступны там, где разрешены. Чувствительные действия требуют отдельного намерения.")],"Сценарий","«Сравни условия двух сервисов и покажи, где они действительно отличаются».","Ссылки на источники и ясное сравнение вместо десяти открытых вкладок."),
 "en":("Fewer tabs.<br><em>More clarity.</em>","Ask your AI to explore a page, compare information or follow an approved browser workflow. You shouldn't have to transfer every step back into a chat.","The web becomes part of the work, not a second job.","Two ways to browse","Two ways LUCH can reach the web",[
 ("A separate browser","For public-site research, LUCH can open an isolated browser on a server. Your Mac doesn't need to be online."),
-("Your own browser","For signed-in personal pages, access depends on a connected computer and explicit permissions. This is a separate mode."),
+("Your own browser","For your own signed-in browser, pair the published Chrome Companion with an authorized AI. Ordinary tabs in that profile are available until you pause or disconnect; browser and AI permissions apply."),
 ("An outcome you can check","Navigation, typing, screenshots and page checks can be available where authorized. Sensitive actions need specific intent.")],"An example","“Compare these two services and show me the meaningful differences.”","A concise comparison with sources, instead of ten open tabs.")},
 "computer":{
 "ru":("Пусть задача<br><em>не застревает в чате.</em>","Ваш ИИ может работать с разрешёнными файлами, окнами и программами подключённого устройства. Не по волшебству: только с доступом, который вы дали.","Вы выбираете устройство и рамки работы.","Как устроен доступ","Ваш компьютер — ваша территория",[

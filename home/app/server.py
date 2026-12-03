@@ -436,6 +436,13 @@ class Handler(BaseHTTPRequestHandler):
             f=WWW/"studio-sdk-check.py"
             if not f.is_file() or f.is_symlink():return self.problem(404,"Not found.")
             return self.send_payload(200,"text/plain; charset=utf-8",f.read_bytes())
+        if path.startswith("/api/studio/oauth-config/"):
+            with connect_db() as c:
+                s=self.session(c)
+                if not s:return self.problem(401,"Sign in to continue.")
+                config=studio.studio_oauth.export(c,s["uid"],path.rsplit("/",1)[1])
+                if not config:return self.problem(404,"Not found.")
+                return self.json(200,config)
         if path.startswith("/api/studio/sdk-config/"):
             with connect_db() as c:
                 s=self.session(c)

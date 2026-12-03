@@ -1,9 +1,10 @@
 """Private developer metadata. Requested scopes are not OAuth grants."""
 import re,secrets,time,hashlib,json
 import studio_sandbox
+import studio_oauth
 from urllib.parse import urlsplit,parse_qsl
 SCOPE="files_read"
-ROUTES=("/api/studio/register","/api/studio/configure","/api/studio/sandbox/start")
+ROUTES=("/api/studio/register","/api/studio/configure","/api/studio/sandbox/start","/api/studio/oauth/register")
 def initialize(c):
     c.execute("""CREATE TABLE IF NOT EXISTS studio_apps (
       id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -19,6 +20,7 @@ def initialize(c):
       configuration_digest TEXT NOT NULL, report_digest TEXT NOT NULL,
       check_count INTEGER NOT NULL, recorded_at INTEGER NOT NULL)""")
     studio_sandbox.initialize(c)
+    studio_oauth.initialize(c)
 def configuration_digest(manifest):
     return hashlib.sha256(json.dumps(manifest,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 
@@ -75,13 +77,18 @@ def view(c,uid):
           LEFT JOIN studio_registration_intents i ON i.app_id=a.id AND i.user_id=a.user_id
           WHERE a.user_id=? ORDER BY a.created,a.id""", (uid,)).fetchall()
         apps = [{
-            **dict(row), "visibility": "private", "oauth_status": "not_registered",
+            **dict(row), "visibility": "private",
             "execution_status": "not_connected",
             "draft_revision": draft_revision(row),
             "configuration_digest": configuration_digest(sdk_config(c, uid, row["id"])),
             "sandbox_receipt": sandbox_receipt(c, uid, row["id"]),
             "sandbox_job": studio_sandbox.view(c, uid, row["id"]),
         } for row in rows]
+        for app in apps:
+            registration=studio_oauth.view(c,uid,app["id"])
+            app["oauth_registration"]=registration
+            app["oauth_status"]=("not_registered" if registration is None else
+                registration["status"] if registration["configuration_current"] else "stale")
     finally:
         c.execute("RELEASE SAVEPOINT studio_preview")
     return {"ok": True, "apps": apps, "supported_requested_scopes": [SCOPE],
@@ -120,6 +127,7 @@ def config(data):
         raise ValueError("unsupported_requested_scope")
     return name.strip(),uri,SCOPE,desc.strip()
 def post(c,uid,path,data):
+    if path=="/api/studio/oauth/register":return studio_oauth.register(c,uid,data,draft_revision)
     if path=="/api/studio/sandbox/start":return studio_sandbox.start(c,uid,data)
     if path not in ROUTES:
         return 404,{"ok":False,"error":"not_found"}

@@ -9,7 +9,7 @@ const source=fs.readFileSync(path.join(__dirname,'../frontend/studio.js'),'utf8'
 const html=fs.readFileSync(path.join(__dirname,'../frontend/studio.html'),'utf8');
 const storage=new Map(),sandboxRuns=new Map(),apps=[],calls=[],checks=[];
 let lostPost=false,lostGet=false,loseBefore=false,invalid=false,account='a',sandboxEnabled=false,lostSandboxPost=false;
-let loseReadAfterSandboxReplay=false;
+let loseReadAfterSandboxReplay=false,lostOAuthReply=false;
 function check(label,condition){assert.ok(condition,label);checks.push(label);}
 function element(){return {value:'',textContent:'',hidden:false,disabled:false,dataset:{},children:[],handlers:{},focus(){},replaceChildren(){this.children=[];},append(x){this.children.push(x);},addEventListener(k,f){this.handlers[k]=f;}};}
 function setup(){
@@ -25,6 +25,13 @@ function setup(){
    return response(200,{ok:true,account_key:account,isolated_sandbox_available:sandboxEnabled,apps:apps.filter(x=>x.owner===account).map(x=>({...x,configuration_digest:x.configuration_digest||'a'.repeat(64)}))});
   }
   const body=JSON.parse(opts.body);
+  if(route==='studio/oauth/register'){
+   const app=apps.find(x=>x.id===body.id&&x.owner===account);
+   if(!app||body.draft_revision!==app.draft_revision)return response(409,{ok:false,error:'draft_changed'});
+   app.oauth_registration={status:'registered',configuration_current:true,client_id:'test-client-id'};
+   if(lostOAuthReply){lostOAuthReply=false;throw new Error('injected reply loss');}
+   return response(201,{ok:true,registration:app.oauth_registration});
+  }
   if(route==='studio/sandbox/start'){
    const app=apps.find(x=>x.id===body.id&&x.owner===account);
    if(!app||body.synthetic_consent!==true)return response(400,{ok:false});
@@ -152,5 +159,14 @@ const registers=()=>calls.filter(x=>x.route==='studio/register');
  check('fresh consent sends exact new digest',calls.at(-1).body.configuration_digest==='b'.repeat(64)&&n['sandbox-job'].textContent.includes('Queued'));
  sandboxEnabled=false;n=setup();await tick();await n.apps.children[0].handlers.click();
  check('launch hidden without isolated staging capability',n['sandbox-launch'].hidden);
+ apps[0].draft_revision='d'.repeat(64);n=setup();await tick();await n.apps.children[0].handlers.click();
+ check('OAuth registration available for saved draft',!n['oauth-register'].disabled);
+ n.name.value='unsaved OAuth input';lostOAuthReply=true;let dcrStart=calls.length;await n['oauth-register'].handlers.click();
+ check('OAuth lost POST reply recovered with owner GET and no repeat',calls.slice(dcrStart).map(x=>x.method).join(',')==='POST,GET'&&calls[dcrStart].body.draft_revision==='d'.repeat(64));
+ check('real registration separate from Core grant and preserves editor',n['oauth-status'].textContent.includes('Core access are not verified')&&n['oauth-client-id'].textContent==='test-client-id'&&!n['oauth-config'].hidden&&n.name.value==='unsaved OAuth input');
+ check('registered app cannot accidentally create second client',n['oauth-register'].disabled);
+ apps[0].oauth_registration.configuration_current=false;await n['refresh-result'].handlers.click();
+ check('stale client not offered as current OAuth configuration',n['oauth-config'].hidden&&n['oauth-register'].disabled&&n['oauth-status'].textContent.includes('configuration changed'));
+ n.language.handlers.click();check('OAuth stale status localized',n['oauth-status'].textContent.includes('OAuth-конфигурация изменилась'));
  console.log(JSON.stringify({passed:checks.length,checks,mode:'actual JS in Node; DOM/fetch fixtures, not browser'},null,2));
 })().catch(e=>{console.error(e);process.exitCode=1;});

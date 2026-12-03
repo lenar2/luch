@@ -5,9 +5,30 @@ ru.recover="Проверить сохранённый черновик";
 ru.refreshResult="Обновить результат проверки";
 Object.assign(ru,{pending:"Регистрация OAuth-клиента и запуск Core пока не подключены. Доступ и публичная карточка не созданы.",quickstart:"SDK: быстрый старт",quickNote:"Скачайте конфигурацию и Python-скрипт, чтобы проверить манифест локально.",configDownload:"Скачать сохранённую конфигурацию",checkerDownload:"Скачать Python-скрипт",sdkSource:"Исходник закреплённого SDK (нужен доступ к репозиторию)",quickPin:"Добавьте --sdk-file luch_core_sdk.py к локальной команде, чтобы сверить байты SDK с закреплённой версией.",quickHelp:"Для получения списка доступных инструментов в тестовой среде используйте закреплённую версию SDK, зарегистрированный тестовый клиент и разрешение владельца ресурса."});
 Object.assign(ru,{sandboxTitle:"Запуск изолированного теста",sandboxNote:"Тест подключает сохранённое приложение к существующему изолированному OAuth/Core. Используются синтетические владельцы и ресурсы, а не ваш личный аккаунт или файлы. Реальный OAuth-клиент не регистрируется.",sandboxConsent:"Разрешаю проверить сохранённую конфигурацию на синтетических ресурсах.",sandboxStart:"Запустить тест сохранённого приложения"});
+Object.assign(ru,{oauthTitle:"OAuth-клиент",oauthNote:"Зарегистрируйте сохранённое приложение в действующем OAuth-сервисе LUCH. Используйте callback, которым управляет ваше приложение. Регистрация не выдаёт доступ к ресурсам и не публикует приложение.",oauthRegister:"Зарегистрировать OAuth-клиент",oauthDownload:"Скачать OAuth-конфигурацию",quickNote:"Скачайте манифест изолированной среды и Python-скрипт для локальной проверки.",configDownload:"Скачать манифест Sandbox"});
 const en=Object.fromEntries([...document.querySelectorAll("[data-t]")].map(e=>[e.dataset.t,e.textContent]));
 let lang=new URLSearchParams(location.search).get("lang")==="ru"?"ru":"en",csrf="",selected=null,busy=false,pending=null,storageKey="",readbackId=null,previewReceipt=null,sandboxAvailable=false,previewJob=null,previewDigest=null;
-let editorRevision = null;
+let editorRevision = null,oauthRevision=null,previewOAuth=null;
+function renderOAuth(){
+    const r=previewOAuth;
+    const pair=!r?["Not registered.","Не зарегистрирован."]:
+        !r.configuration_current?["Saved OAuth configuration changed. The previous registration is retained; contact support to reconcile it.","OAuth-конфигурация изменилась. Предыдущая регистрация сохранена; обратитесь в поддержку для её обновления."]:
+        ({registered:["Client registered with the issuer. Owner authorization and Core access are not verified.","Клиент зарегистрирован у издателя. Согласие владельца и доступ к Core ещё не проверены."],
+          rejected:["Issuer rejected registration. Check the saved configuration and retry.","OAuth-сервис отклонил регистрацию. Проверьте конфигурацию и повторите."],
+          pending:["Registration is pending or unconfirmed. Refresh the saved app; do not create a duplicate.","Регистрация выполняется или не подтверждена. Обновите карточку; не создавайте дубликат."],
+          unknown:["Registration outcome unknown. Refresh or contact support to reconcile; no automatic retry.","Результат регистрации неизвестен. Обновите карточку или обратитесь в поддержку; автоповтора нет."]})[r.status];
+    $("oauth-status").textContent=pair?pair[lang==="ru"?1:0]:"";
+    const current=!!(r&&r.configuration_current&&r.status==="registered");
+    $("oauth-client-row").hidden=!current;
+    $("oauth-client-id").textContent=current?r.client_id:"";
+    $("oauth-config").hidden=!current;
+    $("oauth-config").href=current?"/home/api/studio/oauth-config/"+encodeURIComponent(selected):"";
+}
+function showOAuth(app){
+    oauthRevision=app?.draft_revision||null;
+    previewOAuth=app?.oauth_registration||null;
+    renderOAuth();
+}
 function renderSandbox(){
     const el=$("sandbox-evidence"),r=previewReceipt;
     el.hidden=!r;
@@ -29,7 +50,7 @@ function renderLaunch(){
     const pair=j?(j.configuration_current?statuses[j.status]:statuses.stale):null;
     $("sandbox-job").textContent=pair?pair[lang==="ru"?1:0]:"";
 }
-function localize(){document.documentElement.lang=lang;$("language").textContent=lang==="ru"?"EN":"РУ";for(const e of document.querySelectorAll("[data-t]"))e.textContent=(lang==="ru"?ru:en)[e.dataset.t];renderSandbox();renderLaunch();}
+function localize(){document.documentElement.lang=lang;$("language").textContent=lang==="ru"?"EN":"РУ";for(const e of document.querySelectorAll("[data-t]"))e.textContent=(lang==="ru"?ru:en)[e.dataset.t];renderSandbox();renderLaunch();renderOAuth();}
 let reloadingSession=false;
 function status(a,b){if(!reloadingSession)$("status").textContent=lang==="ru"?b:a;}
 async function api(path,body){
@@ -51,6 +72,7 @@ function select(a) {
     editorRevision = a?.draft_revision || null;
     previewReceipt = a?.sandbox_receipt || null;
     selected = a?.id || null;
+    showOAuth(a);
     previewJob = a?.sandbox_job || null;
     previewDigest = a?.configuration_digest || null;
     $("sandbox-consent").checked = false;
@@ -74,6 +96,7 @@ $("new").addEventListener("click",()=>{if(pending||busy||readbackId)return;selec
 function key(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");}
 function body(){return {name:$("name").value,redirect_uri:$("redirect").value,description:$("description").value,requested_scope:$("scope").value};}
 function lock(){const hold=!!pending||!!readbackId;for(const id of ["name","redirect","description","scope","new"])$(id).disabled=hold||busy;$("save").disabled=busy||hold;$("recover").hidden=!hold;$("recover").disabled=busy;$("refresh-result").disabled=busy||hold||!selected;
+    $("oauth-register").disabled=busy||hold||!selected||!oauthRevision||!!(previewOAuth&&previewOAuth.status!=="rejected");
     const active=previewJob&&["queued","running"].includes(previewJob.status);
     $("sandbox-consent").disabled=busy||hold||!sandboxAvailable||!selected||!previewDigest||!!active;
     $("sandbox-start").disabled=$("sandbox-consent").disabled||!$("sandbox-consent").checked;}
@@ -107,6 +130,7 @@ function showSavedSandbox(app, available) {
     }
     previewDigest = digest;
     sandboxAvailable = available === true;
+    showOAuth(app);
     $("preview-name").textContent = app.name;
     $("preview-description").textContent = app.description;
     $("preview-scope").textContent = app.requested_scope;
@@ -123,6 +147,26 @@ $("refresh-result").addEventListener("click",async()=>{
         showSavedSandbox(app, x.isolated_sandbox_available);
         status(previewReceipt?"Saved test result refreshed.":"No saved test result yet.",previewReceipt?"Сохранённый результат обновлён.":"Сохранённого результата пока нет.");
     }catch(e){status("Could not refresh. The previous saved result is still shown.","Не удалось обновить. Показан предыдущий сохранённый результат.");}
+    finally{busy=false;lock();}
+});
+$("oauth-register").addEventListener("click",async()=>{
+    if($("oauth-register").disabled||busy||!selected||!oauthRevision)return;
+    const id=selected,revision=oauthRevision;
+    busy=true;lock();
+    try{
+        let error=null;
+        try{await api("studio/oauth/register",{id,draft_revision:revision});}catch(e){error=e;}
+        // Authoritative owner-scoped readback, even after an ambiguous POST.
+        // Never repeat DCR automatically.
+        const x=await api("studio"),app=x.apps.find(a=>a.id===id);
+        if(!app){select(null);return;}
+        showSavedSandbox(app,x.isolated_sandbox_available);
+        if(error&&error.httpStatus===409&&error.message==="draft_changed"){
+            status("Saved app changed. Review it before registering.","Черновик изменился. Проверьте его перед регистрацией.");
+        }else if(!app.oauth_registration){
+            status("Registration not confirmed. Review the saved app before trying again.","Регистрация не подтверждена. Проверьте карточку перед повтором.");
+        }else status("OAuth registration status refreshed.","Состояние OAuth-регистрации обновлено.");
+    }catch(e){status("Registration not confirmed. Refresh the saved app before retrying.","Регистрация не подтверждена. Обновите карточку перед повтором.");}
     finally{busy=false;lock();}
 });
 $("sandbox-consent").addEventListener("change",lock);

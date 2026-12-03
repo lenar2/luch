@@ -21,6 +21,35 @@ artifact_projection = set()
 artifact_available = {"a": True, "b": True, "c": True}
 artifact_mode = "valid"
 artifact_entered, artifact_release = threading.Event(), threading.Event()
+native_jobs_path = "/api/core/native-jobs"
+native_ids = {"a": "ace60209-c30a-4208-afad-d0dbb78c2bfd", "b": "17d72e48-80a6-42c6-9989-91123e1bb251"}
+summary_schemas, summary_disabled, summary_calls = {}, set(), []
+summary_call_denied = set()
+summary_blocked = None
+summary_entered, summary_release = threading.Event(), threading.Event()
+
+
+def summary_reply(sub):
+    status = {
+        "id": native_ids.get(sub), "tool": "terminal_exec", "deviceId": "dev_" + sub, "listingSource": "companion",
+        "state": "CLAIMED", "createdAt": 1710000000000, "claimedAt": 1710000001000, "leaseUntil": 1710000031000,
+        "attempts": 1, "completedAt": 0, "outcomeUnknown": True, "retryAllowed": False,
+    }
+    if sub == "b":
+        status.update(state="DONE", completedAt=1710000011000, error="provider-private-diagnostic")
+    jobs = []
+    if sub in native_ids:
+        jobs = [
+            {**status, "result": "result-private-data", "resultByteReceipt": "receipt-private-data", "args": "args-private-data"},
+            {**status, "listingSource": "transport_router", "id": "dec698d1-1b4e-4128-888a-2cb0428c990f"},
+            {**status, "id": "rtr:opaque"},
+            {**status, "id": "3532b49d-b26d-431b-b86b-3ef86b288f7f", "userId": "other-account"},
+        ]
+    return {"ok": True, "jobs": jobs, "partial": sub == "a", "sources": {
+        "companion": {"available": True, "partial": False, "count": len(jobs), "warnings": ["provider-private-warning"]},
+        "transport_router": {"available": sub != "a", "partial": sub == "a", "error": "provider-private-error"},
+        "direct_agent_relay": {"available": True, "partial": False},
+    }}
 
 
 def artifact_reply(sub, job_id, view=None):
@@ -96,6 +125,16 @@ class Fixture(BaseHTTPRequestHandler):
        {"name":"job_status","inputSchema":{"type":"object","properties":job_properties},
         "_meta":{"luch/availability":"AVAILABLE" if artifact_available[sub] else "UNAVAILABLE","luch/enabled":artifact_available[sub]}},
    ]}
+   if cursor and sub in summary_schemas:
+    summary_properties = {"limit": {"type": "integer"}}
+    if summary_schemas[sub] is not None:
+     summary_properties["view"] = summary_schemas[sub]
+    enabled = sub not in summary_disabled
+    result["tools"].append({"name": "job_list", "inputSchema": {"properties": summary_properties},
+                            "_meta": {"luch/availability": "AVAILABLE" if enabled else "UNAVAILABLE", "luch/enabled": enabled}})
+    if summary_blocked == ("catalogue", sub):
+     summary_entered.set()
+     assert summary_release.wait(8)
   elif method=="tools/call":
    if d["params"]["name"]=="job_status":
     arguments = d["params"]["arguments"]
@@ -103,6 +142,16 @@ class Fixture(BaseHTTPRequestHandler):
     assert "view" not in arguments or (sub in artifact_projection and arguments["view"] == "artifact-bytes-v1")
     artifact_arguments.append((sub, arguments))
     result={"content":[{"type":"text","text":json.dumps(artifact_reply(sub,arguments["jobId"],arguments.get("view")))}]}
+   elif d["params"]["name"] == "job_list":
+    arguments = d["params"]["arguments"]
+    summary_calls.append((sub, arguments))
+    assert arguments == {"view": "summary-v1"}
+    if sub in summary_call_denied:
+     return self.reply(403, {"error": "provider-private-grant-revoked"})
+    if summary_blocked == ("call", sub):
+     summary_entered.set()
+     assert summary_release.wait(8)
+    result = {"structuredContent": summary_reply(sub)}
    else:
     assert d["params"]=={"name":"device_list","arguments":{}}
     calls.append(sub)
@@ -159,6 +208,8 @@ with tempfile.TemporaryDirectory() as d:
   raise AssertionError("pending timeout")
  a,ac=user("fixturea");b,bc=user("fixtureb")
  artifact_path = "/api/core/artifacts/" + ARTIFACT_ID
+ check("native_jobs_requires_home_session", req(native_jobs_path)[0] == 401 and not provider_events)
+ check("native_jobs_requires_core_binding", req(native_jobs_path, session=a)[0] == 403 and not provider_events)
  check("anonymous_status",req("/api/core")[0]==401)
  check("artifact_requires_home_session",req(artifact_path,raw_response=True)[0]==401 and not artifact_calls)
  check("artifact_requires_core_link",req(artifact_path,session=a,raw_response=True)[0]==403 and not artifact_calls)
@@ -202,6 +253,43 @@ with tempfile.TemporaryDirectory() as d:
  check("head_has_no_core_read",req(artifact_path,session=a,method="HEAD",raw_response=True)[0]==405 and not artifact_calls)
  check("carrier_alias_only",req("/api/core/artifacts/rtr:fixture",session=a,raw_response=True)[0]==404 and not artifact_calls)
  single_lookup = [(method,"a") for method in ("initialize","notifications/initialized","tools/list","tools/list","tools/call")]
+ check("native_jobs_head_no_provider_call", req(native_jobs_path, session=a, method="HEAD")[0] == 405 and not summary_calls)
+ check("native_jobs_missing_tool_no_fallback", req(native_jobs_path, session=a)[0] == 503 and not summary_calls)
+ for schema in (None, {"type": "string"}, {"enum": ["wrong-view"]}, {"enum": ["summary-v1"], "const": "wrong-view"}):
+  summary_schemas["a"] = schema
+  first_operation = len(provider_events)
+  check("native_jobs_requires_explicit_view", req(native_jobs_path, session=a)[0] == 503 and not summary_calls
+        and provider_events[first_operation:] == single_lookup[:-1])
+ summary_schemas["a"] = {"type": "string", "enum": ["summary-v1"]}
+ summary_schemas["b"] = {"type": "string", "const": "summary-v1"}
+ summary_disabled.add("a")
+ check("native_jobs_grant_required", req(native_jobs_path, session=a)[0] == 503 and not summary_calls)
+ summary_disabled.remove("a")
+ first_operation = len(provider_events)
+ status, projected, headers = req(native_jobs_path + "?owner=b", session=a)
+ check("native_jobs_a_one_projected_lookup", status == 200 and summary_calls == [("a", {"view": "summary-v1"})]
+       and provider_events[first_operation:] == single_lookup and headers["Cache-Control"] == "no-store")
+ check("native_jobs_only_account_a_native_status", projected["jobs"] == [dict(
+       id=native_ids["a"], tool="terminal_exec", deviceId="dev_a", listingSource="companion",
+       state="CLAIMED", createdAt=1710000000000, claimedAt=1710000001000, leaseUntil=1710000031000,
+       attempts=1, completedAt=0, outcomeUnknown=True, retryAllowed=False)])
+ check("native_jobs_partial_preserved_without_diagnostics", projected["partial"] is True
+       and projected["sources"]["companion"] == {"available": True, "partial": False}
+       and projected["sources"]["transport_router"] == {"available": False, "partial": True}
+       and "private" not in json.dumps(projected))
+ status, projected, _ = req(native_jobs_path, session=b)
+ check("native_jobs_b_separate_and_errors_safe", status == 200
+       and [row["id"] for row in projected["jobs"]] == [native_ids["b"]]
+       and projected["jobs"][0]["error"] == "JOB_FAILED" and "private" not in json.dumps(projected)
+       and summary_calls[-1] == ("b", {"view": "summary-v1"}))
+ summary_call_denied.add("b")
+ first_operation = len(provider_events)
+ status, rejected, _ = req(native_jobs_path, session=b)
+ check("native_jobs_denied_by_provider_without_retry_or_leak", status == 503
+       and provider_events[first_operation:] == [(method, "b") for method, _ in single_lookup]
+       and "private" not in json.dumps(rejected) and native_ids["b"] not in json.dumps(rejected))
+ summary_call_denied.remove("b")
+ check("native_jobs_no_state_mutation", view(a)["jobs"] == before_artifact and calls == ["a", "b"])
  first_operation = len(provider_events)
  status,content,headers=req(artifact_path,session=a,raw_response=True)
  check("verified_artifact_exact",status==200 and content==ARTIFACT_BYTES and artifact_calls==[("a",ARTIFACT_ID)])
@@ -282,7 +370,24 @@ with tempfile.TemporaryDirectory() as d:
  cb=begin(a,ac,"c","cross-subject");check("settings_first_task_wrong_subject_denied","not-connected" in req(cb,session=a)[2]["Location"])
  cb=begin(a,ac,"a","same-subject");check("settings_first_task_same_subject","core=linked" in req(cb,session=a)[2]["Location"])
  check("settings_disconnect_leaves_task",req("/api/core-settings-disconnect",{},a,ac)[0]==200 and view(a)["session_ready"])
+ summary_blocked = ("catalogue", "b")
+ pending_summary = []
+ waiting = threading.Thread(target=lambda: pending_summary.append(req(native_jobs_path, session=b)), daemon=True)
+ waiting.start()
+ check("native_jobs_catalogue_in_flight", summary_entered.wait(5))
+ summary_before_revoke = len(summary_calls)
  check("task_disconnect_leaves_settings",req("/api/core/revoke",{},b,bc)[0]==200 and req("/api/core-settings",session=b)[1]["account"]=="b")
+ summary_release.set()
+ waiting.join(5)
+ check("native_jobs_revoked_after_catalogue_no_call", len(pending_summary) == 1
+       and pending_summary[0][0] == 403 and len(summary_calls) == summary_before_revoke)
+ summary_entered.clear()
+ summary_release.clear()
+ summary_blocked = ("call", "a")
+ pending_summary = []
+ waiting = threading.Thread(target=lambda: pending_summary.append(req(native_jobs_path, session=a)), daemon=True)
+ waiting.start()
+ check("native_jobs_status_in_flight", summary_entered.wait(5))
  artifact_mode = "blocked"
  pending_download = []
  release_download = threading.Thread(target=lambda:pending_download.append(req(artifact_path,session=a,raw_response=True)),daemon=True)
@@ -291,6 +396,14 @@ with tempfile.TemporaryDirectory() as d:
  check("both_scopes_disconnected",req("/api/core/revoke",{},a,ac)[0]==200 and req("/api/core-settings",session=a)[0]==403)
  cb=begin(a,ac,"c","switch-after-unlink")
  check("new_subject_after_unlink", "core=linked" in req(cb,session=a)[2]["Location"])
+ summary_release.set()
+ waiting.join(5)
+ check("native_jobs_late_response_denied_after_relink", len(pending_summary) == 1
+       and pending_summary[0][0] == 403 and native_ids["a"] not in json.dumps(pending_summary[0][1]))
+ summary_schemas["c"] = {"enum": ["summary-v1"]}
+ status, projected, _ = req(native_jobs_path, session=a)
+ check("native_jobs_relinked_subject_reads_empty_own_list", status == 200 and projected["jobs"] == []
+       and summary_calls[-1] == ("c", {"view": "summary-v1"}))
  artifact_release.set()
  release_download.join(5)
  check("late_artifact_denied_after_relink",len(pending_download)==1 and pending_download[0][0]==403

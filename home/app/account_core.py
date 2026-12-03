@@ -198,6 +198,98 @@ def _current_binding(connect, uid, sid):
         return _binding(c, uid, sid)[1]
 
 
+JOB_SUMMARY_VIEW = "summary-v1"
+JOB_SOURCES = ("companion", "transport_router", "direct_agent_relay")
+JOB_OWNER_FIELDS = ("ownerKey", "userId", "executionSubject")
+JOB_STATUS_ERRORS = (
+    "", "CANCELLED_BY_USER", "DEVICE_REVOKED", "TIMEOUT_BEFORE_CLAIM",
+    "RESOURCE_GRANT_REVOKED_BEFORE_CLAIM",
+)
+
+
+def _advertises_job_summary(descriptors):
+    for descriptor in descriptors:
+        if descriptor["name"] != "job_list":
+            continue
+        schema = descriptor.get("inputSchema")
+        properties = schema.get("properties") if isinstance(schema, dict) else None
+        view = properties.get("view") if isinstance(properties, dict) else None
+        if not isinstance(view, dict) or view.get("type", "string") != "string":
+            return False
+        if view.get("const", JOB_SUMMARY_VIEW) != JOB_SUMMARY_VIEW:
+            return False
+        if "enum" in view:
+            values = view["enum"]
+            return isinstance(values, list) and JOB_SUMMARY_VIEW in values
+        return "const" in view
+    return False
+
+
+def _job_summary_payload(reply, subject):
+    if (reply.get("ok") is not True or not isinstance(reply.get("jobs"), list)
+            or type(reply.get("partial")) is not bool or not isinstance(reply.get("sources"), dict)
+            or any(reply.get(key, subject) != subject for key in JOB_OWNER_FIELDS)):
+        return None
+
+    sources = {}
+    partial = reply["partial"]
+    for name in JOB_SOURCES:
+        source = reply["sources"].get(name)
+        if not isinstance(source, dict) or type(source.get("available")) is not bool:
+            partial = True
+            continue
+        sources[name] = {"available": source["available"], "partial": source.get("partial") is True}
+        partial = partial or not source["available"] or sources[name]["partial"]
+    if "companion" not in sources:
+        return None
+
+    jobs = []
+    for row in reply["jobs"] if sources["companion"]["available"] else ():
+        if not isinstance(row, dict) or row.get("listingSource") != "companion":
+            continue
+        job_id, tool, device_id, state = (row.get(key) for key in ("id", "tool", "deviceId", "state"))
+        if not isinstance(job_id, str) or not native_file.NATIVE_JOB_ID.fullmatch(job_id):
+            continue
+        if (state not in ("PENDING", "CLAIMED", "DONE")
+                or not isinstance(tool, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", tool)
+                or not isinstance(device_id, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,512}", device_id)
+                or any(row.get(key, subject) != subject for key in JOB_OWNER_FIELDS)):
+            partial = True
+            continue
+        status = {"id": job_id, "tool": tool, "deviceId": device_id, "state": state, "listingSource": "companion"}
+        for field in ("createdAt", "claimedAt", "leaseUntil", "attempts", "completedAt"):
+            value = row.get(field)
+            if type(value) is int and 0 <= value <= 2**53 - 1:
+                status[field] = value
+        for field in ("outcomeUnknown", "retryAllowed"):
+            if type(row.get(field)) is bool:
+                status[field] = row[field]
+        if isinstance(row.get("error"), str):
+            status["error"] = row["error"] if row["error"] in JOB_STATUS_ERRORS else "JOB_FAILED"
+        jobs.append(status)
+    return {"ok": True, "jobs": jobs, "partial": partial, "sources": sources}
+
+
+def read_native_jobs(connect, uid, sid):
+    binding = _current_binding(connect, uid, sid)
+    if binding is None:
+        return 403, None
+    payload = None
+    try:
+        client, _, descriptors = _discover(binding["token"])
+        if _current_binding(connect, uid, sid) is not binding:
+            return 403, None
+        if _advertises_job_summary(descriptors):
+            reply = client.call("job_list", {"view": JOB_SUMMARY_VIEW})
+            if isinstance(reply, dict):
+                payload = _job_summary_payload(reply, binding["subject"])
+    except mcp.LinkError:
+        pass
+    if _current_binding(connect, uid, sid) is not binding:
+        return 403, None
+    return (503, None) if payload is None else (200, payload)
+
+
 def read_artifact(connect, uid, sid, job_id):
     if not native_file.NATIVE_JOB_ID.fullmatch(job_id):
         return 404, None

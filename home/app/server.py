@@ -439,6 +439,18 @@ class Handler(BaseHTTPRequestHandler):
                 session=self.session(c)
                 if not session:return self.problem(401,"Sign in to continue.")
                 return self.json(200,account_core.view(c,session["uid"],session["digest"]))
+        if path == "/api/core/native-jobs":
+            if self.command != "GET":
+                return self.problem(405, "GET required.")
+            with connect_db() as c:
+                session = self.session(c)
+            if not session:
+                return self.problem(401, "Sign in to continue.")
+            status, payload = account_core.read_native_jobs(connect_db, session["uid"], session["digest"])
+            if status != 200:
+                return self.problem(status, {403: "Connect your Core account first.",
+                                             503: "Native job status is unavailable."}[status])
+            return self.json(200, payload)
         if path.startswith("/api/core/artifacts/"):
             if self.command != "GET":
                 return self.problem(405, "GET required.")

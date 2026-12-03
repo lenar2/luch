@@ -92,9 +92,34 @@ async function request(path,data={},token=session){
 async function put(data){await storage.set(data)}
 function accountSnapshot(){return {token:session,generation:authGeneration};}
 function currentAccount(snapshot){return session===snapshot.token&&authGeneration===snapshot.generation;}
+function appendAnswer(parent,text){
+ // Keep the stored answer text and link only the source-list URLs.
+ const appendText=value=>parent.append(document.createTextNode(value));
+ const lines=text.split('\n'),heading=lines.lastIndexOf('Sources / Источники:');
+ if(heading===-1){appendText(text);return;}
+ appendText(lines.slice(0,heading+1).join('\n'));
+ let inSources=true;
+ for(const line of lines.slice(heading+1)){
+  if(!line.trim())inSources=false;
+  const citation=inSources&&line.match(/^(.+ — )(https?:\/\/[^\s<>"\\\x00-\x1f\x7f]+)$/i);
+  if(!citation){appendText('\n'+line);continue;}
+  const [,title,url]=citation;
+  try{
+   const parsed=new URL(url);
+   if(parsed.username||parsed.password){appendText('\n'+line);continue;}
+  }catch{appendText('\n'+line);continue;}
+  const link=document.createElement('a');
+  link.href=url;link.target='_blank';link.rel='noopener noreferrer';link.textContent=url;
+  appendText('\n'+title);parent.append(link);
+ }
+}
 function bubble(role,text,pending=false){
  const div=document.createElement('div');div.className='bubble '+role+(pending?' pending':'');
- const label=document.createElement('span');label.className='who';label.textContent=role==='user'?t('you'):'LUCH';div.append(label,document.createTextNode(String(text||'')));return div;
+ const label=document.createElement('span');label.className='who';label.textContent=role==='user'?t('you'):'LUCH';div.append(label);
+ const content=String(text||'');
+ if(role==='assistant'&&!pending)appendAnswer(div,content);
+ else div.append(document.createTextNode(content));
+ return div;
 }
 function add(role,text,pending=false){
  $('welcome').hidden=true;

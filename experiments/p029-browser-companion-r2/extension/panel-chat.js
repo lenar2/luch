@@ -22,6 +22,7 @@ function clearBudgetAction(){
 function editedDraft(){
  ++draftRevision;clearBudgetAction();
  if(!$('message').value&&!attachment)restoredSession=null;
+ if(isFindRequest($('message').value)&&$('memory-answer').querySelector('button'))clearMemoryAnswer();
 }
 const peerAuth=typeof BroadcastChannel==='function'?new BroadcastChannel('luch-agent-panel-auth'):null;
 function clearMemoryAnswer(){
@@ -30,6 +31,63 @@ function clearMemoryAnswer(){
  output.textContent='';output.hidden=true;
 }
 const isMemoryCommand=text=>/^\s*\/memory(?:@luchagentbot)?(?:\s|$)/i.test(text);
+const findAlias=/^[\p{L}\p{N}][\p{L}\p{N}_-]{0,63}$/u;
+const isFindRequest=text=>/^\s*\/memory(?:@luchagentbot)?\s+find(?:\s|$)/i.test(text);
+function findRequest(text){
+ if(!isFindRequest(text))return null;
+ const [,action,...args]=text.trim().split(/[\s\u0085\u001c-\u001f]+/u);
+ if(action!=='find')return null;
+ let after='';
+ if(args[0]==='--after'){
+  if(!args[1]||!findAlias.test(args[1]))return null;
+  after=args[1];args.splice(0,2);
+ }
+ const query=args.join(' ');
+ if(!query||args.length>8||new TextEncoder().encode(query).length>256)return null;
+ return {query,after};
+}
+function findChoices(search,answer){
+ if(!search)return null;
+ const lines=answer.split('\n'),rows=[],aliases=new Set();
+ const ru=lang==='ru',empty=ru?'На этой странице совпадений нет.':'No matching entries on this page.';
+ const types=ru?['заметка','способ']:['note','method'];
+ if(lines.length>26)return null;
+ for(const [index,line] of lines.entries()){
+  if(index===0&&line===empty){rows.push({text:line});continue;}
+  const next=line.match(/^\/memory find --after (\S+) (.+)$/u);
+  if(next){
+   if(index===0||index!==lines.length-1||!findAlias.test(next[1])||next[1]===search.after||next[2]!==search.query)return null;
+   rows.push({text:line,label:ru?'Следующие результаты':'Next results',command:'/memory find --after '+next[1]+' '+search.query,next:true});
+   continue;
+  }
+  const [name,kind,...extra]=line.split(' — ');
+  if(extra.length||!findAlias.test(name)||!types.includes(kind)||aliases.has(name)||aliases.size===25||lines[0]===empty)return null;
+  aliases.add(name);
+  rows.push({text:name,kind,label:(ru?'Открыть ':'Open ')+name,command:'/memory show '+name});
+ }
+ return rows.some(row=>row.command)?rows:null;
+}
+function displayMemoryAnswer(output,control){
+ if(!control.choices){output.textContent=control.answer;output.hidden=false;return;}
+ output.textContent='';
+ for(const [index,row] of control.choices.entries()){
+  if(index)output.append('\n');
+  if(!row.command){output.append(row.text);continue;}
+  const button=document.createElement('button');
+  button.type='button';button.className='subtle';button.setAttribute('aria-label',row.label);
+  button.textContent=row.next?row.label:row.text;
+  button.onclick=()=>{
+   if(control.generation===memoryGeneration&&!document.hidden&&output.contains(button)){
+    sendMessage(row.command,null,null,control.session,true);
+   }
+  };
+  if(row.next)output.append(row.text+'\n');
+  output.append(button);
+  if(row.kind)output.append(' — '+row.kind);
+ }
+ output.hidden=false;
+}
+
 function closeMethodForms(){
  document.querySelectorAll('.method-form').forEach(form=>form.remove());
 }
@@ -231,8 +289,12 @@ async function reload(control,expectedSession=null){
   artifactReadback=a.artifact_readback===true;
   balance(a.remaining);showTasks(h.tasks||[]);locale();notice('');
   if(control&&control.generation===memoryGeneration&&control.session===a.memory_session&&!document.hidden){
-   const output=$('memory-answer');
-   output.textContent=control.answer;output.hidden=false;
+   if(control.choices||control.fromFind){
+    // History is a separate authenticated read. Check the recipient again before displaying a search choice or its answer.
+    const current=await request('status',{memory_session:true},read.token);
+    if(!activeHistoryRead(read)||control.generation!==memoryGeneration||control.session!==current.memory_session||document.hidden)return;
+   }
+   displayMemoryAnswer($('memory-answer'),control);
   }
   return a.memory_session;
 
@@ -419,7 +481,7 @@ function offerSavedEntry(name,marker,role='entry'){
  button.onclick=()=>{if(budgetButtons.includes(button)&&!document.hidden)sendMessage('/memory show '+name.normalize('NFC'),null,null,marker)};
  (budgetButtons.at(-1)||$('notice')).after(button);budgetButtons.push(button);
 }
-async function sendMessage(text,a,source=null,viewSession=null){
+async function sendMessage(text,a,source=null,viewSession=null,fromFind=false){
  if(pendingSend||signingOut||(!text&&!a))return;
  // A revision has two references. Keep both choices available while explicitly reading them.
  if(!viewSession||budgetButtons.length<2)clearBudgetAction();
@@ -478,7 +540,8 @@ async function sendMessage(text,a,source=null,viewSession=null){
   if(!activeSend(send)||(managed&&generation!==memoryGeneration))return;
   if(viewSession&&r.memory_session!==viewSession){clearMemoryForAuth();return;}
   const control=managed&&typeof r.memory_session==='string'&&typeof r.answer==='string'
-   ?{answer:r.answer,session:r.memory_session,generation}:null;
+   ?{answer:r.answer,session:r.memory_session,generation,fromFind,
+      choices:r.state==='COMPLETED'&&/^[A-Za-z0-9_-]{43}$/.test(r.memory_session)?findChoices(findRequest(text),r.answer):null}:null;
   const displayedSession=await reload(control,expectedSession);
   if(!activeSend(send)||(expectedSession&&displayedSession!==expectedSession))return;
   if(r.state!=='COMPLETED'&&!hasIncompleteResult(r))notice(t('unknown'));

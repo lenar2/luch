@@ -51,11 +51,18 @@ function showTasks(tasks){
  for(const x of tasks){add('user',x.question);add('assistant',x.answer||t(x.state==='PROCESSING'?'thinking':'unknown'),!x.answer)}
 }
 async function reload(){
- if(!session){locale();balance(NaN);return}
+ const token=session,generation=authGeneration;
+ if(!token){locale();balance(NaN);return}
+ const stillActive=()=>session===token&&authGeneration===generation;
  try{
-  const a=await request('status'),h=await request('history');
+  const a=await request('status',{},token);
+  if(!stillActive())return;
+  const h=await request('history',{},token);
+  if(!stillActive())return;
   balance(a.remaining);showTasks(h.tasks||[]);locale();notice('');
- }catch(e){if(e.message==='sign_in_required'){session='';await storage.remove('luch_agent_session');locale();notice(t('loginNeeded'));balance(NaN)}else notice(t('failed'))}
+ }catch(e){if(!stillActive())return;
+  if(e.message==='sign_in_required'){session='';await storage.remove('luch_agent_session');locale();notice(t('loginNeeded'));balance(NaN)}else notice(t('failed'))
+ }
 }
 async function pollLogin(g){
  for(let i=0;i<200&&g===authGeneration&&claim;i++){

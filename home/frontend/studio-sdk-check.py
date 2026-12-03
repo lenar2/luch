@@ -53,8 +53,18 @@ def run(manifest,sdk_bytes,env,read=False,expected=None,fixture=False,validate_o
     except ValueError:return out(2,"INVALID_SDK_CONFIGURATION")
     phase="discovery"
     try:
-        tools=core.tools()
-        if "files_read" not in tools:return out(3,"NO_FILES_READ_GRANT",phase=phase)
+        # The pinned SDK's tools() returns only names. Core keeps disabled
+        # tools in its catalogue and describes their state in the descriptor.
+        tools=core.request("tools/list").get("tools")
+        if not isinstance(tools,list) or any(
+                not isinstance(tool,dict) or not isinstance(tool.get("name"),str) for tool in tools):
+            raise sdk.LuchMcpError("MCP_TOOLS_INVALID")
+        descriptor=next((tool for tool in tools if tool["name"]=="files_read"),None)
+        if descriptor is None:return out(3,"NO_FILES_READ_GRANT",phase=phase)
+        meta=descriptor.get("_meta")
+        if isinstance(meta,dict) and (meta.get("luch/enabled",True) is not True
+                                     or meta.get("luch/availability","AVAILABLE")!="AVAILABLE"):
+            return out(3,"NO_FILES_READ_GRANT",phase=phase,files_read_available=False)
         if not read:return out(0,"DISCOVERY_RETURNED",files_read_available=True)
         phase="read"
         result=core.call("files_read",deviceId=dev,path=path,operation="read")

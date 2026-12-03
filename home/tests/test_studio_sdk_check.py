@@ -12,7 +12,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         q=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         requests.append(q)
         if mode=="denied":self.send_error(403);return
-        if q["method"]=="tools/list":result={"tools":[] if mode=="revoked" else [{"name":"files_read"}]}
+        if q["method"]=="tools/list":
+            tool={"name":"files_read"}
+            availability={
+                "disabled":("USER_DISABLED",False),
+                "unavailable":("RESOURCE_GRANT_REQUIRED",True),
+                "enabled":("AVAILABLE",True),
+            }
+            if mode in availability:
+                status,enabled=availability[mode]
+                tool["_meta"]={"luch/availability":status,"luch/enabled":enabled}
+            result={"tools":[] if mode=="revoked" else [tool]}
         else:result={"structuredContent":{"data":"fixture content"}}
         if q["method"]=="tools/call" and mode=="unknown":self.send_error(503);return
         if q["method"]=="tools/call" and mode=="invalid_result":result={"structuredContent":{"other":True}}
@@ -40,7 +50,7 @@ try:
     ck("missing bearer stops before HTTP",check.run(m,sdk,{**env,"LUCH_OWNER_GRANTED_OAUTH_TOKEN":""},fixture=True)[1]["status"]=="STAGING_ENDPOINT_AND_CONSENT_REQUIRED" and not requests)
     ck("callback mismatch stops before HTTP",check.run(m,sdk,{**env,"LUCH_REGISTERED_REDIRECT_URI":"https://wrong.invalid/cb"},fixture=True)[1]["status"]=="REGISTERED_CLIENT_CONFIG_REQUIRED" and not requests)
     ck("nonfixture HTTP disallowed",check.run(m,sdk,env)[1]["status"]=="HTTPS_REQUIRED" and not requests)
-    ck("default discovery only",run()[1]["status"]=="DISCOVERY_RETURNED" and len(requests)==1 and requests[0]["method"]=="tools/list")
+    ck("legacy catalogue without availability metadata still works",run()[1]["status"]=="DISCOVERY_RETURNED" and len(requests)==1 and requests[0]["method"]=="tools/list")
     ck("read requires explicit resource",check.run(m,sdk,{**env,"LUCH_GRANTED_TEST_FILE":""},read=True,fixture=True)[1]["status"]=="EXPLICIT_TEST_RESOURCE_REQUIRED" and len(requests)==1)
     expected=hashlib.sha256(b"fixture content").hexdigest()
     code,res=run(read=True,expected=expected)
@@ -50,6 +60,15 @@ try:
     ck("wrong expected digest not success",run(read=True,expected="0"*64)[1]["status"]=="RESULT_MISMATCH")
     mode="revoked";n=len(requests)
     ck("no discovered grant means no call",run(read=True)[1]["status"]=="NO_FILES_READ_GRANT" and len(requests)==n+1)
+    mode="disabled";n=len(requests)
+    code,res=run()
+    ck("listed disabled tool is unavailable during discovery",code==3 and res["status"]=="NO_FILES_READ_GRANT" and res["files_read_available"] is False and len(requests)==n+1)
+    n=len(requests)
+    ck("listed disabled tool stops before an explicit read",run(read=True)[1]["status"]=="NO_FILES_READ_GRANT" and len(requests)==n+1)
+    mode="unavailable";n=len(requests)
+    ck("listed unavailable tool stops before an explicit read",run(read=True)[1]["status"]=="NO_FILES_READ_GRANT" and len(requests)==n+1)
+    mode="enabled";n=len(requests)
+    ck("explicitly available tool supports discovery",run()[1]["status"]=="DISCOVERY_RETURNED" and len(requests)==n+1)
     mode="denied";ck("denied distinguished",run()[1]["status"]=="ACCESS_DENIED_OR_REVOKED")
     mode="unknown";n=len(requests)
     ck("503 call outcome unknown not retried",run(read=True)[1]["status"]=="OUTCOME_UNKNOWN" and len(requests)==n+2)

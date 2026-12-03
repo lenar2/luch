@@ -57,8 +57,8 @@ if(webMode){
  if(new URLSearchParams(location.search).get('open')==='browser')$('browser-guide').hidden=false;
 }
 const copy={
- en:{beta:'Free beta',signed:'Signed in to LUCH',unsigned:'Sign in to LUCH',login:'Sign in',logout:'Sign out',title:'What can I do for you?',intro:'Ask a question, explore the web, or delegate a task in your connected browser.',placeholder:'Ask or delegate a task…',footer:'Free beta · Check important results.',settings:'Browser connection',weather:'Weather',research:'Research',browser:'Browser task',thinking:'Working on your task…',loginWait:'Finish signing in in the browser tab, then return here.',loginNeeded:'Sign in to LUCH to start chatting.',unknown:'Result is not confirmed. Check history before repeating this task.',failed:'Could not complete the request.',allowance:'Free balance',recording:'Recording… tap the microphone to stop.',voiceFailed:'Microphone unavailable. You can attach an audio file.',large:'Choose a file up to 20 MB.',budget:'Your free beta allowance has been used.',you:'You'},
- ru:{beta:'Бесплатная бета',signed:'Аккаунт LUCH подключён',unsigned:'Войдите в LUCH',login:'Войти',logout:'Выйти',title:'Что мне сделать для вас?',intro:'Задайте вопрос, найдите информацию или поручите работу в подключённом браузере.',placeholder:'Спросите или поручите задачу…',footer:'Бесплатная бета · Проверяйте важные результаты.',settings:'Подключение браузера',weather:'Погода',research:'Исследование',browser:'Задача в браузере',thinking:'Выполняю поручение…',loginWait:'Завершите вход в открытой вкладке и вернитесь сюда.',loginNeeded:'Войдите в аккаунт LUCH, чтобы начать диалог.',unknown:'Результат не подтверждён. Проверьте историю перед повтором задачи.',failed:'Не удалось завершить запрос.',allowance:'Бесплатный баланс',recording:'Запись… нажмите микрофон, чтобы остановить.',voiceFailed:'Микрофон недоступен. Можно прикрепить аудиофайл.',large:'Выберите файл до 20 МБ.',budget:'Бесплатный бюджет бета-версии исчерпан.',you:'Вы'}
+ en:{beta:'Free beta',signed:'Signed in to LUCH',unsigned:'Sign in to LUCH',login:'Sign in',logout:'Sign out',title:'What can I do for you?',intro:'Ask a question, explore the web, or delegate a task in your connected browser.',placeholder:'Ask or delegate a task…',footer:'Free beta · Check important results.',settings:'Browser connection',weather:'Weather',research:'Research',browser:'Browser task',thinking:'Working on your task…',loginWait:'Finish signing in in the browser tab, then return here.',loginNeeded:'Sign in to LUCH to start chatting.',incomplete:'Incomplete result',unknown:'Result is not confirmed. Check history before repeating this task.',failed:'Could not complete the request.',allowance:'Free balance',recording:'Recording… tap the microphone to stop.',voiceFailed:'Microphone unavailable. You can attach an audio file.',large:'Choose a file up to 20 MB.',budget:'Your free beta allowance has been used.',you:'You'},
+ ru:{beta:'Бесплатная бета',signed:'Аккаунт LUCH подключён',unsigned:'Войдите в LUCH',login:'Войти',logout:'Выйти',title:'Что мне сделать для вас?',intro:'Задайте вопрос, найдите информацию или поручите работу в подключённом браузере.',placeholder:'Спросите или поручите задачу…',footer:'Бесплатная бета · Проверяйте важные результаты.',settings:'Подключение браузера',weather:'Погода',research:'Исследование',browser:'Задача в браузере',thinking:'Выполняю поручение…',loginWait:'Завершите вход в открытой вкладке и вернитесь сюда.',loginNeeded:'Войдите в аккаунт LUCH, чтобы начать диалог.',incomplete:'Неполный результат',unknown:'Результат не подтверждён. Проверьте историю перед повтором задачи.',failed:'Не удалось завершить запрос.',allowance:'Бесплатный баланс',recording:'Запись… нажмите микрофон, чтобы остановить.',voiceFailed:'Микрофон недоступен. Можно прикрепить аудиофайл.',large:'Выберите файл до 20 МБ.',budget:'Бесплатный бюджет бета-версии исчерпан.',you:'Вы'}
 };
 const historyCopy={
  en:{older:'Load older messages',refresh:'Refresh history',expired:'This history page expired. Refresh history to start again.'},
@@ -92,6 +92,9 @@ async function request(path,data={},token=session){
 async function put(data){await storage.set(data)}
 function accountSnapshot(){return {token:session,generation:authGeneration};}
 function currentAccount(snapshot){return session===snapshot.token&&authGeneration===snapshot.generation;}
+function hasIncompleteResult(task){
+ return task.state==='INCOMPLETE'&&typeof task.answer==='string'&&task.answer.trim()!=='';
+}
 function appendAnswer(parent,text){
  // Keep the stored answer text and link only the source-list URLs.
  const appendText=value=>parent.append(document.createTextNode(value));
@@ -113,9 +116,11 @@ function appendAnswer(parent,text){
   appendText('\n'+title);parent.append(link);
  }
 }
-function bubble(role,text,pending=false){
+function bubble(role,text,pending=false,incomplete=false){
  const div=document.createElement('div');div.className='bubble '+role+(pending?' pending':'');
- const label=document.createElement('span');label.className='who';label.textContent=role==='user'?t('you'):'LUCH';div.append(label);
+ const label=document.createElement('span');label.className='who';
+ label.textContent=role==='user'?t('you'):incomplete?'LUCH · '+t('incomplete'):'LUCH';
+ div.append(label);
  const content=String(text||'');
  if(role==='assistant'&&!pending)appendAnswer(div,content);
  else div.append(document.createTextNode(content));
@@ -156,7 +161,7 @@ function methodButton(task){
 }
 function taskBubbles(tasks){
  return tasks.flatMap(task=>{
-  const answer=bubble('assistant',task.answer||t(task.state==='PROCESSING'?'thinking':'unknown'),!task.answer);
+  const answer=bubble('assistant',task.answer||t(task.state==='PROCESSING'?'thinking':'unknown'),!task.answer,hasIncompleteResult(task));
   if(task.state==='COMPLETED'&&typeof task.memory_source==='string'&&task.memory_source)
    answer.append(methodButton(task));
   return [bubble('user',task.question),answer];
@@ -354,7 +359,7 @@ async function sendMessage(text,a,source=null){
  let rendered=false;
  try{
   const input={id:crypto.randomUUID().replace(/-/g,''),text};
-  if(managed)input.lang=lang;
+  if(managed||a)input.lang=lang;
   if(source){
    // Older handlers reject this source ID if they receive a previously staged save.
    input.text=text+'@reviewed';
@@ -372,7 +377,7 @@ async function sendMessage(text,a,source=null){
    ?{answer:r.answer,session:r.memory_session,generation}:null;
   await reload(control);
   if(!activeSend(send))return;
-  if(r.state!=='COMPLETED')notice(t('unknown'));
+  if(r.state!=='COMPLETED'&&!hasIncompleteResult(r))notice(t('unknown'));
   if(!control)balance(r.remaining);
  }catch(e){
   if(!activeSend(send)||(managed&&generation!==memoryGeneration))return;

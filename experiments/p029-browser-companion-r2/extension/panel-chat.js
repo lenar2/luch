@@ -10,9 +10,10 @@ const API='https://luch.lenarsalimov.ru/home/telegram/oauth/agent';
 const $=id=>document.getElementById(id);
 const historyButton=$('history-older');
 const historyPageSize=40;
-let session='',claim='',busy=false,attachment=null,recorder=null,recordStart=0,stream=null,lang=localStorage.getItem('luch_locale')==='ru'?'ru':'en';
+let session='',claim='',attachment=null,recorder=null,recordStart=0,stream=null,lang=localStorage.getItem('luch_locale')==='ru'?'ru':'en';
 let authGeneration=0;
 let historyCursor=null,historyExpired=false,historyRead=null,showingOlderHistory=false;
+let pendingSend=null,signingOut=false;
 if(webMode){
  document.body.classList.add('website');
  const frame=document.querySelector('#browser-settings iframe');if(frame)frame.removeAttribute('src');
@@ -90,7 +91,7 @@ function resetHistoryPagination(){
  historyRead=null;historyCursor=null;historyExpired=false;showingOlderHistory=false;updateHistoryButton();
 }
 async function expireSession(){
- ++authGeneration;session='';resetHistoryPagination();showTasks([]);locale();balance(NaN);notice(t('loginNeeded'));
+ ++authGeneration;session='';resetHistoryPagination();clearComposer();showTasks([]);locale();balance(NaN);notice(t('loginNeeded'));
  await storage.remove('luch_agent_session');
 }
 async function reload(){
@@ -150,7 +151,20 @@ async function signIn(){
  }catch(e){notice(t('failed'))}
 }
 $('sign-in').onclick=signIn;
-$('sign-out').onclick=async()=>{++authGeneration;resetHistoryPagination();try{await request('logout')}catch(e){notice(t('failed'));return}session='';claim='';resetHistoryPagination();await storage.remove(['luch_agent_session','luch_agent_claim']);showTasks([]);locale();balance(NaN);notice('')};
+$('sign-out').onclick=async()=>{
+ if(!session||signingOut)return;
+ const token=session,generation=++authGeneration;
+ signingOut=true;$('send').disabled=true;resetHistoryPagination();
+ try{await request('logout',{},token)}
+ catch(e){
+  if(session===token&&authGeneration===generation){releaseSend();notice(t('failed'));}
+  return;
+ }finally{signingOut=false;}
+ if(session!==token||authGeneration!==generation)return;
+ session='';claim='';resetHistoryPagination();clearComposer();showTasks([]);balance(NaN);notice('');
+ await storage.remove(['luch_agent_session','luch_agent_claim']);
+ if(authGeneration===generation)locale();
+};
 $('lang').onchange=e=>{lang=e.target.value==='ru'?'ru':'en';localStorage.setItem('luch_locale',lang);locale();if(session)reload()};
 $('settings-toggle').onclick=()=>{$('browser-settings').hidden=false};
 $('close-settings').onclick=()=>{$('browser-settings').hidden=true};
@@ -160,7 +174,8 @@ function attach(file,duration){
  attachment={file,duration};$('attachment-name').textContent=file.name;$('attachment-chip').hidden=false;
 }
 $('file').onchange=e=>{if(e.target.files[0])attach(e.target.files[0]);e.target.value=''};
-$('remove-attachment').onclick=()=>{attachment=null;$('attachment-chip').hidden=true};
+function clearAttachment(){attachment=null;$('attachment-name').textContent='';$('attachment-chip').hidden=true;}
+$('remove-attachment').onclick=clearAttachment;
 $('record').onclick=async()=>{
  if(recorder&&recorder.state==='recording'){recorder.stop();return}
  try{
@@ -174,26 +189,38 @@ $('record').onclick=async()=>{
  }catch(e){if(stream)stream.getTracks().forEach(x=>x.stop());notice(t('voiceFailed'))}
 };
 function encode(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file)})}
+function activeSend(send){return pendingSend===send&&session===send.token&&authGeneration===send.generation;}
+function releaseSend(){pendingSend=null;$('send').disabled=false;}
+function clearComposer(){releaseSend();clearAttachment();$('message').value='';$('file').value='';}
 $('composer').onsubmit=async e=>{
- e.preventDefault();if(busy)return;
+ e.preventDefault();if(pendingSend||signingOut)return;
  const text=$('message').value.trim(),a=attachment;if(!text&&!a)return;
  if(!session){notice(t('loginNeeded'));return}
- busy=true;$('send').disabled=true;notice('');
- const id=crypto.randomUUID().replace(/-/g,'');
+ const send={token:session,generation:authGeneration};
+ pendingSend=send;$('send').disabled=true;notice('');
  let rendered=false;
  try{
-  const input={id,text};
+  const input={id:crypto.randomUUID().replace(/-/g,''),text};
   if(a)input.attachment={name:a.file.name,base64:await encode(a.file),duration:a.duration||0};
+  if(!activeSend(send))return;
   add('user',text+(a?'\n['+a.file.name+']':''));rendered=true;
-  $('message').value='';attachment=null;$('attachment-chip').hidden=true;add('assistant',t('thinking'),true);
-  const r=await request('chat',input);await reload();
+  $('message').value='';clearAttachment();add('assistant',t('thinking'),true);
+  const r=await request('chat',input,send.token);
+  if(!activeSend(send))return;
+  await reload();
+  if(!activeSend(send))return;
   if(r.state!=='COMPLETED')notice(t('unknown'));balance(r.remaining);
  }catch(e){
-  if(e.message==='sign_in_required')await expireSession();
-  else if(e.message==='beta_budget')notice(t('budget'));
-  else{if(rendered){await reload();notice(t('unknown'))}else notice(t('failed'))}
+  if(!activeSend(send))return;
+  if(e.message==='sign_in_required'){await expireSession();return;}
+  if(e.message==='beta_budget')notice(t('budget'));
+  else if(rendered){
+   await reload();
+   if(!activeSend(send))return;
+   notice(t('unknown'));
+  }else notice(t('failed'));
   if(!rendered){$('message').value=text;attachment=a}
- }finally{busy=false;$('send').disabled=false}
+ }finally{if(activeSend(send))releaseSend();}
 };
 $('message').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('composer').requestSubmit()}});
 const prompts={en:{weather:'What is the current weather in ',research:'Research ',browser:'In my connected browser, '},ru:{weather:'Какая сейчас погода в ',research:'Исследуй ',browser:'В моём подключённом браузере '}};document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>{$('message').value=prompts[lang][b.dataset.prompt];$('message').focus()});
@@ -204,4 +231,4 @@ const prompts={en:{weather:'What is the current weather in ',research:'Research 
  if(webMode)session='web';
  locale();if(session)await reload();
 }catch(e){notice(t('failed'))}})();
-window.addEventListener('focus',()=>{if(session&&!busy&&!claim&&!historyRead&&!historyExpired&&!showingOlderHistory)reload()});
+window.addEventListener('focus',()=>{if(session&&!pendingSend&&!signingOut&&!claim&&!historyRead&&!historyExpired&&!showingOlderHistory)reload()});

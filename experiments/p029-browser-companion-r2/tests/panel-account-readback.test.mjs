@@ -31,14 +31,17 @@ class Element {
   addEventListener() {}
 }
 
-function fixture({ paginated = false, hasHistoryButton = true } = {}) {
+function fixture({ paginated = false, hasHistoryButton = true, oldChatError = false } = {}) {
   const elements = new Map();
   const storage = { luch_agent_session: 'account-a-session' };
   const calls = [];
   const historyRequests = [];
+  const chatRequests = [];
+  const pendingRequests = new Map();
   const windowListeners = new Map();
   let olderResponse = 'normal';
-  let pendingRead;
+  let pendingEncode;
+  let uuid = 0;
   const element = id => {
     if (!elements.has(id)) elements.set(id, new Element());
     return elements.get(id);
@@ -63,6 +66,13 @@ function fixture({ paginated = false, hasHistoryButton = true } = {}) {
     },
     location: { protocol: 'chrome-extension:' },
     localStorage: { getItem: () => null },
+    crypto: { randomUUID: () => `00000000-0000-0000-0000-${String(++uuid).padStart(12, '0')}` },
+    FileReader: class {
+      readAsDataURL() {
+        this.result = 'data:text/plain;base64,QQ==';
+        (pendingEncode || Promise.resolve()).then(() => this.onload());
+      }
+    },
     window: { addEventListener(name, listener) { windowListeners.set(name, listener); } },
     fetch: async (url, options) => {
       const op = new URL(url).pathname.split('/agent/')[1];
@@ -70,16 +80,22 @@ function fixture({ paginated = false, hasHistoryButton = true } = {}) {
       calls.push({ op, token });
       const body = JSON.parse(options.body);
       if (op === 'history') historyRequests.push({ token, body });
-      if (token === 'account-a-session' && pendingRead?.op === op) await pendingRead.release;
+      if (op === 'chat') chatRequests.push({ token, body });
+      const pending = pendingRequests.get(`${token}:${op}`);
+      if (pending) await pending;
       const account = token === 'account-a-session' ? 'A' : 'B';
       const replies = {
         status: { remaining: account === 'A' ? 2000000 : 1000000 },
         history: { tasks: [{ question: `Question ${account}`, answer: `Saved answer ${account}` }] },
+        chat: { state: 'COMPLETED', remaining: account === 'A' ? 2000000 : 1000000 },
         logout: { signed_in: false },
         'auth/start': { claim: 'fixture-claim', authorization_url: 'https://example.test/authorize' },
         'auth/finish': { session: 'account-b-session' },
       };
       assert.ok(Object.hasOwn(replies, op), `Unexpected operation ${op}`);
+      if (op === 'chat' && account === 'A' && oldChatError) {
+        return { ok: false, json: async () => ({ ok: false, error: 'sign_in_required' }) };
+      }
       if (op === 'history' && paginated && body.limit === 40) {
         if (body.cursor) {
           assert.equal(body.cursor, `cursor-${account}`);
@@ -96,17 +112,33 @@ function fixture({ paginated = false, hasHistoryButton = true } = {}) {
   });
   vm.runInContext(source, context);
   const history = () => element('messages').querySelectorAll('.bubble').map(bubble => bubble.children[1].textContent);
+  const delayAccount = (account, op) => {
+    const { promise, resolve } = Promise.withResolvers();
+    pendingRequests.set(`account-${account.toLowerCase()}-session:${op}`, promise);
+    return resolve;
+  };
   return {
     calls,
     element,
     history,
     historyRequests,
+    chatRequests,
+    storedSession: () => storage.luch_agent_session,
     setOlderResponse: response => { olderResponse = response; },
     focus: () => windowListeners.get('focus')(),
     reload: () => vm.runInContext('reload()', context),
-    delayOldAccount(op) {
-      const { promise: release, resolve } = Promise.withResolvers();
-      pendingRead = { op, release };
+    submit(text) {
+      element('message').value = text;
+      return element('composer').onsubmit({ preventDefault() {} });
+    },
+    attach(name) {
+      element('file').onchange({ target: { files: [{ name, size: 1 }] } });
+    },
+    delayAccount,
+    delayOldAccount: op => delayAccount('A', op),
+    delayEncode() {
+      const { promise, resolve } = Promise.withResolvers();
+      pendingEncode = promise;
       return resolve;
     },
     async waitForAccount(account) {
@@ -240,4 +272,82 @@ test('an old status response cannot start a history request for the new session'
   assert.equal(panel.calls.length, count);
   assert.deepEqual(panel.history(), ['Question B', 'Saved answer B']);
   assert.match(panel.element('balance').textContent, /\$1\.00$/);
+});
+
+async function signInAsB(panel) {
+  await panel.element('sign-out').onclick();
+  await panel.element('sign-in').onclick();
+  await panel.waitForAccount('B');
+}
+
+for (const oldChatError of [false, true]) {
+  test(`old chat ${oldChatError ? 'authentication error' : 'success'} cannot change account B`, async () => {
+    const panel = fixture({ oldChatError });
+    await panel.waitForAccount('A');
+    const release = panel.delayOldAccount('chat');
+    const send = panel.submit('Task A');
+    assert.equal(panel.chatRequests[0].token, 'account-a-session');
+    await signInAsB(panel);
+    const count = panel.calls.length;
+    release();
+    await send;
+    assert.match(panel.element('balance').textContent, /\$1\.00$/);
+    assert.equal(panel.storedSession(), 'account-b-session');
+    assert.deepEqual(panel.history(), ['Question B', 'Saved answer B']);
+    assert.equal(panel.calls.length, count);
+    assert.equal(panel.chatRequests.length, 1);
+  });
+}
+
+test('an attachment encoded after switching accounts is never submitted with the new session', async () => {
+  const panel = fixture();
+  await panel.waitForAccount('A');
+  panel.attach('Private A.txt');
+  const release = panel.delayEncode();
+  const send = panel.submit('Task A with attachment');
+  await signInAsB(panel);
+  panel.element('message').value = 'Draft B';
+  panel.attach('Attachment B.txt');
+  release();
+  await send;
+  assert.deepEqual(panel.chatRequests, []);
+  assert.equal(panel.element('message').value, 'Draft B');
+  assert.equal(panel.element('attachment-name').textContent, 'Attachment B.txt');
+  assert.equal(panel.element('attachment-chip').hidden, false);
+  assert.deepEqual(panel.history(), ['Question B', 'Saved answer B']);
+});
+
+test('account B can submit while A is pending and A cannot unlock the active send', async () => {
+  const panel = fixture();
+  await panel.waitForAccount('A');
+  const releaseA = panel.delayOldAccount('chat');
+  const sendA = panel.submit('Task A');
+  await signInAsB(panel);
+  const releaseB = panel.delayAccount('B', 'chat');
+  const sendB = panel.submit('Task B');
+  assert.deepEqual(panel.chatRequests.map(({ token, body }) => [token, body.text]), [
+    ['account-a-session', 'Task A'], ['account-b-session', 'Task B'],
+  ]);
+  releaseA();
+  await sendA;
+  assert.equal(panel.element('send').disabled, true);
+  assert.match(panel.element('balance').textContent, /\$1\.00$/);
+  releaseB();
+  await sendB;
+  assert.equal(panel.element('send').disabled, false);
+  assert.equal(panel.storedSession(), 'account-b-session');
+});
+
+test('an account change during post-chat refresh discards the old remaining balance', async () => {
+  const panel = fixture();
+  await panel.waitForAccount('A');
+  const release = panel.delayOldAccount('status');
+  const send = panel.submit('Task A');
+  await setImmediate();
+  assert.deepEqual(panel.calls.at(-1), { op: 'status', token: 'account-a-session' });
+  await signInAsB(panel);
+  release();
+  await send;
+  assert.match(panel.element('balance').textContent, /\$1\.00$/);
+  assert.deepEqual(panel.history(), ['Question B', 'Saved answer B']);
 });

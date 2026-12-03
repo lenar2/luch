@@ -29,8 +29,22 @@ function renderLaunch(){
     $("sandbox-job").textContent=pair?pair[lang==="ru"?1:0]:"";
 }
 function localize(){document.documentElement.lang=lang;$("language").textContent=lang==="ru"?"EN":"РУ";for(const e of document.querySelectorAll("[data-t]"))e.textContent=(lang==="ru"?ru:en)[e.dataset.t];renderSandbox();renderLaunch();}
-function status(a,b){$("status").textContent=lang==="ru"?b:a;}
-async function api(path,body){let opts={credentials:"same-origin",cache:"no-store"};if(body!==undefined)opts={...opts,method:"POST",headers:{"Content-Type":"application/json","X-LUCH-CSRF":csrf},body:JSON.stringify(body)};const r=await fetch("/home/api/"+path,opts);const x=await r.json();if(!r.ok||!x.ok){const e=new Error(x.error||"request_failed");e.httpStatus=r.status;throw e;}return x;}
+let reloadingSession=false;
+function status(a,b){if(!reloadingSession)$("status").textContent=lang==="ru"?b:a;}
+async function api(path,body){
+    let opts={credentials:"same-origin",cache:"no-store"};
+    if(body!==undefined)opts={...opts,method:"POST",headers:{"Content-Type":"application/json","X-LUCH-CSRF":csrf},body:JSON.stringify(body)};
+    const r=await fetch("/home/api/"+path,opts),x=await r.json();
+    if(storageKey&&(r.status===401||(r.ok&&x.ok&&path==="studio"&&storageKey!=="luch.studio.intent."+x.account_key))){
+        reloadingSession=true;
+        $("workspace").hidden=true;
+        $("status").textContent="";
+        location.reload();
+        throw new Error("studio_session_changed");
+    }
+    if(!r.ok||!x.ok){const e=new Error(x.error||"request_failed");e.httpStatus=r.status;throw e;}
+    return x;
+}
 function select(a){previewReceipt=a?.sandbox_receipt||null;selected=a?.id||null;previewJob=a?.sandbox_job||null;previewDigest=a?.configuration_digest||null;$("sandbox-consent").checked=false;renderSandbox();renderLaunch();$("name").value=a?.name||"";$("redirect").value=a?.redirect_uri||"";$("description").value=a?.description||"";$("preview").hidden=!a;if(a){$("preview-name").textContent=a.name;$("preview-description").textContent=a.description;$("preview-scope").textContent=a.requested_scope;$("preview-callback").textContent=a.redirect_uri;$("sdk-config").href="/home/api/studio/sdk-config/"+encodeURIComponent(a.id);}}
 async function refresh(id){const x=await api("studio");sandboxAvailable=x.isolated_sandbox_available===true;$("apps").replaceChildren();$("empty").hidden=x.apps.length!==0;for(const a of x.apps){const b=document.createElement("button");b.type="button";b.textContent=a.name;b.addEventListener("click",async()=>{if(pending||busy||readbackId)return;busy=true;lock();try{await refresh(a.id);}catch(e){status("Could not reopen the saved draft. Try again.","Не удалось открыть сохранённый черновик. Попробуйте снова.");}finally{busy=false;lock();}});$("apps").append(b);}const found=x.apps.find(a=>a.id===id);if(id&&!found)throw new Error("saved_draft_readback_missing");select(found);}
 $("language").addEventListener("click",()=>{lang=lang==="ru"?"en":"ru";localize();});

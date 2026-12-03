@@ -16,7 +16,8 @@ const assets = {
 };
 const id = 'a0b1c2d3-0123-4abc-8def-0123456789ab';
 const artifactPath = '/home/api/core/artifacts/' + id;
-const bytes = Buffer.concat([Buffer.from([0]), Buffer.from('exact saved fixture bytes\n'), Buffer.from([255])]);
+const pattern = Buffer.from(Array.from({length: 256}, (_, index) => (index * 97 + 53) % 256));
+const bytes = Buffer.alloc(2 * 1024 * 1024, pattern);
 
 function json(res, status, data) {
   res.writeHead(status, {'Content-Type': 'application/json', 'Cache-Control': 'no-store'});
@@ -106,7 +107,7 @@ function json(res, status, data) {
     assert.equal(download.suggestedFilename(), 'saved.bin');
     assert.deepEqual(await fs.readFile(await download.path()), bytes);
     assert.deepEqual(downloads, [{path: artifactPath, account: 'A', authorization: undefined}]);
-    console.log('PASS explicit same-origin cookie download with original filename and exact bytes');
+    console.log('PASS same-origin cookie download with original filename and exact 2 MiB file');
 
     // Keep an old A discovery request open while the same document refreshes to B.
     holdA = true;

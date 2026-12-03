@@ -388,7 +388,13 @@ async function sendMessage(text,a,source=null,viewSession=null){
  if(!viewSession||budgetButtons.length<2)clearBudgetAction();
  clearMemoryAnswer();closeMethodForms();
  if(!session){notice(t('loginNeeded'));return}
- const send=accountSnapshot(),managed=isMemoryCommand(text),generation=memoryGeneration;
+ const managed=isMemoryCommand(text);
+ if(managed&&a){
+  notice(lang==='ru'?'Команды памяти принимают только текст. Уберите вложение для отправки.':
+   'Memory commands accept text only. Remove the attachment to send.');
+  return;
+ }
+ const send=accountSnapshot(),generation=memoryGeneration;
  const recovery=!a&&!viewSession&&text.match(/^\s*\/memory(?:@luchagentbot)?\s+(use|revise)\s+(\S+)\s+(\S+)/i);
  const expectedSession=viewSession||(!source&&restoredSession);
  const guardedDraft=Boolean(expectedSession&&!viewSession&&!source);

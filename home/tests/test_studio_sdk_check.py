@@ -27,6 +27,13 @@ env={"LUCH_MCP_ENDPOINT":"http://127.0.0.1:"+str(server.server_port)+"/mcp","LUC
 def run(**kwargs):return check.run(m,sdk,env,fixture=True,**kwargs)
 try:
     ck("pinned exact SDK bytes",hashlib.sha256(sdk).hexdigest()==check.SDK_SHA256)
+    local_code,local=check.run(m,None,{},validate_only=True)
+    ck("local manifest accepted before SDK access or credentials",local_code==0 and local["status"]=="LOCAL_INPUTS_VALID" and local["sdk_bytes_verified"] is False and local["core_launch_verified"] is False and not requests)
+    ck("local check verifies exact supplied SDK without contacting configured endpoint",check.run(m,sdk,env,validate_only=True)[1]["sdk_bytes_verified"] is True and not requests)
+    ck("local check rejects modified SDK bytes",check.run(m,sdk+b" ",{},validate_only=True)[1]["status"]=="SDK_PIN_MISMATCH" and not requests)
+    ck("local check rejects incorrect manifest declarations",check.run({**m,"sdk_sha256":"0"*64},None,{},validate_only=True)[1]["status"]=="INVALID_MANIFEST" and not requests)
+    ck("local check cannot stand in for requested execution",check.run(m,sdk,env,read=True,validate_only=True)[1]["status"]=="INVALID_LOCAL_OPTIONS" and not requests)
+    ck("staging still requires SDK bytes",check.run(m,None,env)[1]["status"]=="SDK_FILE_REQUIRED" and not requests)
     ck("wrong pin makes no HTTP",check.run(m,sdk+b" ",env,fixture=True)[1]["status"]=="SDK_PIN_MISMATCH" and not requests)
     ck("metadata cannot elevate scope",check.run({**m,"requested_scope":"server_exec"},sdk,env,fixture=True)[1]["status"]=="INVALID_MANIFEST" and not requests)
     ck("manifest cannot claim OAuth registered",check.run({**m,"oauth_registered":True},sdk,env,fixture=True)[1]["status"]=="INVALID_MANIFEST" and not requests)

@@ -19,13 +19,17 @@ def validate(m):
     u=urlsplit(m["redirect_uri"])
     if u.scheme!="https" or not u.hostname or u.username is not None or u.password is not None or u.fragment or not u.path.startswith("/"):
         raise ValueError("INVALID_MANIFEST")
-def run(manifest,sdk_bytes,env,read=False,expected=None,fixture=False):
-    base={"app_id":None,"mode":"isolated_fixture" if fixture else "configured_staging","oauth_binding":"not_verified_by_checker","core_launch_verified":False}
+def run(manifest,sdk_bytes,env,read=False,expected=None,fixture=False,validate_only=False):
+    mode="local_validation" if validate_only else ("isolated_fixture" if fixture else "configured_staging")
+    base={"app_id":None,"mode":mode,"oauth_binding":"not_verified_by_checker","core_launch_verified":False}
     def out(code,status,**kw):return code,{**base,"status":status,**kw}
+    if validate_only and (read or expected is not None or fixture):return out(2,"INVALID_LOCAL_OPTIONS")
     try:validate(manifest)
     except (TypeError,ValueError,KeyError):return out(2,"INVALID_MANIFEST")
     base["app_id"]=manifest["app_id"]
-    if hashlib.sha256(sdk_bytes).hexdigest()!=SDK_SHA256:return out(2,"SDK_PIN_MISMATCH")
+    if sdk_bytes is not None and hashlib.sha256(sdk_bytes).hexdigest()!=SDK_SHA256:return out(2,"SDK_PIN_MISMATCH")
+    if validate_only:return out(0,"LOCAL_INPUTS_VALID",sdk_bytes_verified=sdk_bytes is not None)
+    if sdk_bytes is None:return out(2,"SDK_FILE_REQUIRED")
     endpoint=env.get("LUCH_MCP_ENDPOINT","")
     token=env.get("LUCH_OWNER_GRANTED_OAUTH_TOKEN","")
     if not endpoint or not token:return out(2,"STAGING_ENDPOINT_AND_CONSENT_REQUIRED")
@@ -66,13 +70,16 @@ def run(manifest,sdk_bytes,env,read=False,expected=None,fixture=False):
         return out(5,"SDK_REQUEST_FAILED",phase=phase,retryable=bool(e.retryable))
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("manifest",type=Path);p.add_argument("--sdk-file",required=True,type=Path)
+    p.add_argument("manifest",type=Path);p.add_argument("--sdk-file",type=Path)
+    p.add_argument("--validate-only",action="store_true",help="validate the manifest and optionally verify the pinned SDK file locally")
     p.add_argument("--read",action="store_true",help="explicitly read the authorized test file")
     p.add_argument("--expected-sha256");p.add_argument("--isolated-fixture",action="store_true",help="only the existing isolated gate or loopback fixture")
     a=p.parse_args()
+    if a.sdk_file is None and not a.validate_only:p.error("--sdk-file is required for a staging check")
     try:
-        m=json.loads(a.manifest.read_text(encoding="utf-8"));b=a.sdk_file.read_bytes()
-        code,result=run(m,b,os.environ,read=a.read,expected=a.expected_sha256,fixture=a.isolated_fixture)
+        m=json.loads(a.manifest.read_text(encoding="utf-8"))
+        b=a.sdk_file.read_bytes() if a.sdk_file is not None else None
+        code,result=run(m,b,os.environ,read=a.read,expected=a.expected_sha256,fixture=a.isolated_fixture,validate_only=a.validate_only)
     except (OSError,ValueError,UnicodeError):
         code,result=2,{"status":"CONFIGURATION_UNREADABLE","core_launch_verified":False}
     print(json.dumps(result,ensure_ascii=False));return code

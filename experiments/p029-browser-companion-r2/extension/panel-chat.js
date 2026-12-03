@@ -351,7 +351,11 @@ async function sendMessage(text,a,source=null){
  try{
   const input={id:crypto.randomUUID().replace(/-/g,''),text};
   if(managed)input.lang=lang;
-  if(source)input.memory_source=source;
+  if(source){
+   // Older handlers reject this source ID if they receive a previously staged save.
+   input.text=text+'@reviewed';
+   input.memory_source=source;
+  }
   if(a)input.attachment={name:a.file.name,base64:await encode(a.file),duration:a.duration||0};
   if(!activeSend(send)||(managed&&generation!==memoryGeneration))return;
   if(!managed)add('user',text+(a?'\n['+a.file.name+']':''));

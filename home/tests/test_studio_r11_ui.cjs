@@ -33,6 +33,7 @@ function setup(){
    return response(202,{ok:true,...app.sandbox_job});
   }
   if(route==='studio/configure'){
+   if(invalid){invalid=false;return response(400,{ok:false,error:'invalid_redirect'});}
    const a=apps.find(x=>x.id===body.id&&x.owner===account);if(!a)return response(404,{ok:false});Object.assign(a,body);return response(200,{ok:true,id:a.id});
   }
   if(route==='studio/register'){
@@ -56,6 +57,9 @@ const registers=()=>calls.filter(x=>x.route==='studio/register');
  let n=setup();await tick();check('workspace visible',n.workspace.hidden===false);
  await form(n);check('normal create',apps.length===1&&n['preview-name'].textContent==='Reader'&&n.status.textContent==='Private draft saved.');
  await form(n,'Updated');check('edit does not create',apps.length===1&&registers().length===1&&n['preview-name'].textContent==='Updated');
+ invalid=true;n.redirect.value='http://example.com/callback';n.description.value='Unsaved input';
+ await n.form.handlers.submit({preventDefault(){}});
+ check('definite edit validation rejection preserves the editable form',apps[0].redirect_uri==='https://example.com/callback'&&n.redirect.value==='http://example.com/callback'&&n.description.value==='Unsaved input'&&!n.save.disabled&&n.status.textContent.startsWith('Check the exact'));
  n.new.handlers.click();lostGet=true;await form(n,'GET fails');
  check('known committed POST + failed GET distinguished',apps.length===2&&n.status.textContent.startsWith('Draft saved.')&&n.save.disabled);
  n=setup();await tick();check('known commit survives reload with accurate status',n.name.value==='GET fails'&&n.status.textContent.startsWith('Draft saved.')&&n.save.disabled);

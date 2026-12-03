@@ -45,6 +45,7 @@ function showPending(){if(pending){$("name").value=pending.name;$("redirect").va
 function remember(value){sessionStorage.setItem(storageKey,JSON.stringify(value));pending=value;}
 function forget(){sessionStorage.removeItem(storageKey);pending=null;}
 function unknown(){status("Save outcome unknown. Check the existing draft before retrying.","Результат сохранения неизвестен. Сначала проверьте существующий черновик.");}
+function invalidDraft(){status("Check the exact HTTPS callback and required fields.","Проверьте HTTPS callback и обязательные поля.");}
 function savedPending(){status("Draft saved. Refresh the private listing to continue.","Черновик сохранён. Обновите приватную карточку, чтобы продолжить.");}
 async function finish(id){
     selected=id;readbackId=id;
@@ -59,7 +60,7 @@ async function recover(){
         if(found){await finish(found.id);return;}
         const r=await api("studio/register",pending);
         await finish(r.id);
-    }catch(e){if(e.httpStatus===400){forget();status("Check the exact HTTPS callback and required fields.","Проверьте HTTPS callback и обязательные поля.");}else unknown();}
+    }catch(e){if(e.httpStatus===400){forget();invalidDraft();}else unknown();}
 }
 $("refresh-result").addEventListener("click",async()=>{
     if(!selected||busy||pending||readbackId)return;
@@ -117,9 +118,12 @@ $("form").addEventListener("submit",async e=>{
         else{
             try{remember({...value,intent_key:key()});}catch(e){status("Cannot store a safe draft identifier. No request sent.","Не удалось сохранить идентификатор черновика. Запрос не отправлен.");return;}
             try{const r=await api("studio/register",pending);await finish(r.id);}
-            catch(e){if(e.httpStatus===400){forget();status("Check the exact HTTPS callback and required fields.","Проверьте HTTPS callback и обязательные поля.");}else unknown();}
+            catch(e){if(e.httpStatus===400){forget();invalidDraft();}else unknown();}
         }
-    }catch(e){status("Configuration update not confirmed. Reopen the private draft to check.","Изменение не подтверждено. Откройте черновик для проверки.");}
+    }catch(e){
+        if(e.httpStatus===400)invalidDraft();
+        else status("Configuration update not confirmed. Reopen the private draft to check.","Изменение не подтверждено. Откройте черновик для проверки.");
+    }
     finally{busy=false;lock();}
 });
 (async()=>{localize();try{

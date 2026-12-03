@@ -10,6 +10,6 @@
   <code>python3 studio-sdk-check.py studio-app.json --validate-only</code>
   <p class="note" data-t="quickPin">Add --sdk-file luch_core_sdk.py to the local command to check the SDK bytes against the pinned version.</p>
   <p><a href="https://github.com/lenar2/ai-factory-evidence/blob/7fc4a54f1fdd3a037c4d07aefc3f53ca77936f49/P029_LUCH/r15-6-1-developer-sdk-20261113/luch_core_sdk.py" data-t="sdkSource">Pinned SDK source (repository access required)</a></p>
-  <p class="note" data-t="quickHelp">To discover available tools in staging, use the pinned SDK with a registered test client and resource owner consent.</p>
-  <code>python3 studio-sdk-check.py studio-app.json --sdk-file luch_core_sdk.py</code>
+  <p class="note" data-t="quickHelp">After registering the client, download both configurations and run the command below on your developer computer. Open the authorization URL in your browser and return the callback URL privately to the checker. Authorize the exact resource separately in LUCH; OAuth registration or login does not grant file access.</p>
+  <code>python3 studio-sdk-check.py studio-app.json --sdk-file luch_core_sdk.py --oauth-config studio-oauth-client.json</code>
 </section></div><p id="status" role="status" aria-live="polite"></p></main></body></html>

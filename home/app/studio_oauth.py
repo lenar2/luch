@@ -37,7 +37,7 @@ def view(c,uid,appid):
 def export(c,uid,appid):
     x=view(c,uid,appid)
     if not x or x["status"]!="registered" or not x["configuration_current"]:return None
-    return {"schema":"luch.studio.oauth-client.v1","client_id":x["client_id"],
+    return {"schema":"luch.studio.oauth-client.v1","app_id":appid,"client_id":x["client_id"],
             "client_name":x["client_name"],"redirect_uri":x["redirect_uri"],
             "issuer":ISSUER,"authorization_endpoint":ISSUER+"/oauth/authorize",
             "token_endpoint":ISSUER+"/oauth/token","scope":OAUTH_SCOPE,

@@ -1,9 +1,10 @@
 """Developer-side test using the existing source-pinned R15.6.1 SDK.
 The Studio manifest is private metadata, NOT a registered OAuth client/grant.
-Use only an explicitly configured staging endpoint and owner-granted token.
+Use an explicitly configured staging endpoint or the registered app's existing LUCH issuer and Core.
 No credentials in the manifest, command arguments, or printed results.
 """
-import argparse,hashlib,json,os,re,sys,types
+import argparse,base64,getpass,hashlib,hmac,http.client,json,os,re,secrets,sys,time,types,urllib.request,uuid,warnings
+from urllib.parse import parse_qsl,urlencode
 from pathlib import Path
 from urllib.parse import urlsplit
 SDK_REF="7fc4a54f1fdd3a037c4d07aefc3f53ca77936f49"
@@ -19,8 +20,90 @@ def validate(m):
     u=urlsplit(m["redirect_uri"])
     if u.scheme!="https" or not u.hostname or u.username is not None or u.password is not None or u.fragment or not u.path.startswith("/"):
         raise ValueError("INVALID_MANIFEST")
+ISSUER="https://axeudbiyabdqtdvjjhns.supabase.co/auth/v1"
+RESOURCE="https://api.lenarsalimov.ru/luch/core/mcp"
+OAUTH_FIELDS={"schema","app_id","client_id","client_name","redirect_uri","issuer","authorization_endpoint","token_endpoint","scope","resource","grant_type","token_endpoint_auth_method","code_challenge_method","core_grant_verified"}
+
+def validate_oauth(m,c):
+    validate(m)
+    if (not isinstance(c,dict) or set(c)!=OAUTH_FIELDS
+        or c["schema"]!="luch.studio.oauth-client.v1" or c["app_id"]!=m["app_id"]
+        or c["redirect_uri"]!=m["redirect_uri"] or c["issuer"]!=ISSUER
+        or c["authorization_endpoint"]!=ISSUER+"/oauth/authorize"
+        or c["token_endpoint"]!=ISSUER+"/oauth/token"
+        or c["resource"]!=RESOURCE or c["scope"]!="openid email profile"
+        or c["grant_type"]!="authorization_code" or c["token_endpoint_auth_method"]!="none"
+        or c["code_challenge_method"]!="S256" or c["core_grant_verified"] is not False
+        or not isinstance(c["client_name"],str) or not isinstance(c["client_id"],str)):
+        raise ValueError("OAUTH_CONFIG_MISMATCH")
+    if str(uuid.UUID(c["client_id"]))!=c["client_id"].lower():
+        raise ValueError("OAUTH_CLIENT_INVALID")
+    if any(k in ("code","state","error","error_description","iss") for k,v in parse_qsl(urlsplit(c["redirect_uri"]).query,keep_blank_values=True)):
+        raise ValueError("OAUTH_CALLBACK_RESERVED_QUERY")
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*a,**kw): return None
+
+class OAuthAttempt:
+    """One local in-memory PKCE attempt; never exports or stores the bearer."""
+    def __init__(self,m,c):
+        validate_oauth(m,c)
+        self.config=dict(c)
+        self.state=secrets.token_urlsafe(32)
+        self.verifier=secrets.token_urlsafe(48)
+        self.deadline=time.monotonic()+600
+        self.used=False
+    def url(self):
+        if self.used:raise ValueError("OAUTH_ATTEMPT_USED")
+        c=self.config
+        challenge=base64.urlsafe_b64encode(hashlib.sha256(self.verifier.encode()).digest()).decode().rstrip("=")
+        return c["authorization_endpoint"]+"?"+urlencode({"client_id":c["client_id"],"redirect_uri":c["redirect_uri"],"response_type":"code","scope":c["scope"],"state":self.state,"code_challenge":challenge,"code_challenge_method":"S256"})
+    def exchange(self,callback,opener=None):
+        if self.used or time.monotonic()>self.deadline:raise ValueError("OAUTH_ATTEMPT_EXPIRED_OR_USED")
+        self.used=True
+        c=self.config
+        verifier=self.verifier
+        self.verifier=""
+        if not isinstance(callback,str) or len(callback)>8192 or any(ord(x)<32 for x in callback):raise ValueError("OAUTH_CALLBACK_INVALID")
+        got,want=urlsplit(callback),urlsplit(c["redirect_uri"])
+        if got.fragment or (got.scheme,got.netloc,got.path)!=(want.scheme,want.netloc,want.path):raise ValueError("OAUTH_CALLBACK_INVALID")
+        pairs=parse_qsl(got.query,keep_blank_values=True,max_num_fields=100)
+        for pair in parse_qsl(want.query,keep_blank_values=True):
+            if pair not in pairs:raise ValueError("OAUTH_CALLBACK_INVALID")
+            pairs.remove(pair)
+        params={}
+        for k,v in pairs:
+            if k in params or k not in ("code","state","error","error_description","iss"):raise ValueError("OAUTH_CALLBACK_INVALID")
+            params[k]=v
+        if not hmac.compare_digest(params.get("state","").encode(),self.state.encode()):raise ValueError("OAUTH_STATE_INVALID")
+        if "error" in params:raise ValueError("OAUTH_CONSENT_NOT_GRANTED")
+        if params.get("iss",c["issuer"])!=c["issuer"] or not params.get("code"):raise ValueError("OAUTH_CALLBACK_INVALID")
+        body=urlencode({"grant_type":"authorization_code","code":params["code"],"client_id":c["client_id"],"redirect_uri":c["redirect_uri"],"code_verifier":verifier}).encode()
+        req=urllib.request.Request(c["token_endpoint"],body,{"Content-Type":"application/x-www-form-urlencoded","Accept":"application/json"})
+        try:
+            with (opener or urllib.request.build_opener(NoRedirect())).open(req,timeout=15) as response:
+                raw=response.read(32769)
+                if response.status!=200 or len(raw)>32768:raise ValueError("OAUTH_TOKEN_RESPONSE_INVALID")
+                d=json.loads(raw)
+        except (OSError,ValueError,TypeError,http.client.HTTPException):
+            raise ValueError("OAUTH_EXCHANGE_UNCONFIRMED") from None
+        if not isinstance(d,dict) or str(d.get("token_type","")).lower()!="bearer" or not isinstance(d.get("access_token"),str) or not d["access_token"] or any(ord(x)<33 for x in d["access_token"]):
+            raise ValueError("OAUTH_TOKEN_RESPONSE_INVALID")
+        return d["access_token"]
+
+def interactive_oauth(m,c,env):
+    attempt=OAuthAttempt(m,c)
+    print("Open this URL in your browser and authorize ONLY your own app/account:",file=sys.stderr)
+    print(attempt.url(),file=sys.stderr)
+    print("Return from your developer-controlled callback. OAuth login is not a Core resource grant; authorize the exact resource separately in LUCH.",file=sys.stderr)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error",getpass.GetPassWarning)
+        callback=getpass.getpass("Paste the returned callback URL (hidden): ")
+    token=attempt.exchange(callback)
+    return {**env,"LUCH_MCP_ENDPOINT":c["resource"],"LUCH_OWNER_GRANTED_OAUTH_TOKEN":token,
+            "LUCH_REGISTERED_REDIRECT_URI":c["redirect_uri"],"LUCH_OAUTH_CLIENT_ID":c["client_id"]}
 def run(manifest,sdk_bytes,env,read=False,expected=None,fixture=False,validate_only=False):
-    mode="local_validation" if validate_only else ("isolated_fixture" if fixture else "configured_staging")
+    mode="local_validation" if validate_only else ("isolated_fixture" if fixture else ("configured_public" if env.get("LUCH_MCP_ENDPOINT")==RESOURCE else "configured_staging"))
     base={"app_id":None,"mode":mode,"oauth_binding":"not_verified_by_checker","core_launch_verified":False}
     def out(code,status,**kw):return code,{**base,"status":status,**kw}
     if validate_only and (read or expected is not None or fixture):return out(2,"INVALID_LOCAL_OPTIONS")
@@ -82,6 +165,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("manifest",type=Path);p.add_argument("--sdk-file",type=Path)
     p.add_argument("--validate-only",action="store_true",help="validate the manifest and optionally verify the pinned SDK file locally")
+    p.add_argument("--oauth-config",type=Path,help="use downloaded OAuth configuration and developer-controlled callback")
     p.add_argument("--read",action="store_true",help="explicitly read the authorized test file")
     p.add_argument("--expected-sha256");p.add_argument("--isolated-fixture",action="store_true",help="only the existing isolated gate or loopback fixture")
     a=p.parse_args()
@@ -89,7 +173,19 @@ def main():
     try:
         m=json.loads(a.manifest.read_text(encoding="utf-8"))
         b=a.sdk_file.read_bytes() if a.sdk_file is not None else None
-        code,result=run(m,b,os.environ,read=a.read,expected=a.expected_sha256,fixture=a.isolated_fixture,validate_only=a.validate_only)
+        env=os.environ
+        if a.oauth_config:
+            if a.validate_only or a.isolated_fixture:p.error("--oauth-config requires a real SDK check")
+            validate(m)
+            if hashlib.sha256(b).hexdigest()!=SDK_SHA256:raise ValueError("SDK_PIN_MISMATCH")
+            if a.read and (not env.get("LUCH_GRANTED_DEVICE_ID") or not env.get("LUCH_GRANTED_TEST_FILE")):raise ValueError("EXPLICIT_TEST_RESOURCE_REQUIRED")
+            if a.expected_sha256 is not None and (not a.read or not re.fullmatch(r"[a-f0-9]{64}",a.expected_sha256)):raise ValueError("INVALID_EXPECTED_SHA256")
+            config=json.loads(a.oauth_config.read_text(encoding="utf-8"))
+            try:env=interactive_oauth(m,config,env)
+            except (ValueError,getpass.GetPassWarning,EOFError,KeyboardInterrupt):
+                print(json.dumps({"status":"OAUTH_NOT_COMPLETED","core_launch_verified":False}));return 2
+        code,result=run(m,b,env,read=a.read,expected=a.expected_sha256,fixture=a.isolated_fixture,validate_only=a.validate_only)
+        if a.oauth_config:result["oauth_exchange_completed"]=True
     except (OSError,ValueError,UnicodeError):
         code,result=2,{"status":"CONFIGURATION_UNREADABLE","core_launch_verified":False}
     print(json.dumps(result,ensure_ascii=False));return code

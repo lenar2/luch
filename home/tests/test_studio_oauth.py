@@ -68,7 +68,7 @@ def main():
             v=app(i);ck("issuer registration distinct from runtime",v["oauth_status"]=="registered" and v["execution_status"]=="not_connected")
             ck("repeat returns original ID without new POST",req(path,body,a,ac)[1]["registration"]["client_id"]==ident and len(requests)==1)
             st,x,_=req(export,cookie=a)
-            ck("owner OAuth export has exact callback/client and no grant",st==200 and x["client_id"]==ident and x["redirect_uri"]==data["redirect_uri"] and x["core_grant_verified"] is False and x["code_challenge_method"]=="S256" and "client_secret" not in x)
+            ck("owner OAuth export has exact callback/client and no grant",st==200 and x["app_id"]==i and x["client_id"]==ident and x["redirect_uri"]==data["redirect_uri"] and x["core_grant_verified"] is False and x["code_challenge_method"]=="S256" and "client_secret" not in x)
             ck("OAuth export requires own session",req(export)[0]==401 and req(export,cookie=b)[0]==404)
             ck("other owner listing excludes client",req("/api/studio",cookie=b)[1]["apps"]==[])
             change={k:v for k,v in data.items() if k!="intent_key"};change.update(id=i,redirect_uri="https://app.example.com/changed")

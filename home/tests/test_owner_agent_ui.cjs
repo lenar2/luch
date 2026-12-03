@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const source = fs.readFileSync(process.argv[2] || path.join(__dirname, '../frontend/app.js'), 'utf8');
 const start = source.indexOf('let agentEpoch=');
-const end = source.indexOf('\nfunction render(){', start);
+const end = source.indexOf('\nlet coreEpoch=', start);
 assert(start >= 0);
 const block = source.slice(start, end < 0 ? undefined : end);
 function node(){return {hidden:false,disabled:false,textContent:'',value:'',children:[],replaceChildren(){this.children=[]},append(x){this.children.push(x)},addEventListener(){}}}
@@ -31,7 +31,7 @@ async function check(lang, fixture){
     assert(!$('agent-send').disabled && $('agent-core-status').hidden && !$('agent-revoke').hidden);count++;
     $=await check(lang,make(false,false,true,[{message:'status',state:'done',tool:'chat_bridge_status',receipt:{ready:false,request_id:'proof'}}]));
     assert($('agent-send').disabled && $('agent-core-status').hidden && !$('agent-revoke').hidden);
-    assert.match($('agent-dialogue').children[0].textContent,/historical|прошлым запросам/);
+    assert.match($('agent-dialogue').children[0].textContent,/previous observations|предыдущие результаты/);
     assert.match($('agent-dialogue').children[2].textContent,/Observed route status|Наблюдавшийся статус/);count++;
     $=await check(lang,make(false,true,true,[{message:'status',state:'pending',tool:'chat_bridge_status'}]));
     assert($('agent-core-status').disabled && $('agent-send').disabled);

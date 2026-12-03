@@ -9,6 +9,8 @@
   <title>LUCH Home — your workspace</title>
   <link rel="icon" type="image/svg+xml" href="mark.svg">
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="core-settings-panel.css">
+  <script defer src="core-settings-panel.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -27,7 +29,7 @@
       <button type="button" class="nav-link" data-go="permissions"><span aria-hidden="true">◈</span><span data-i18n="permissions">Permissions</span></button>
       <button type="button" class="nav-link" data-go="activity"><span aria-hidden="true">◷</span><span data-i18n="activity">Activity</span></button>
     </nav>
-    <div class="side-bottom"><div class="platform-side-nav"><p data-i18n="platformNav">LUCH PLATFORM</p><a data-platform-path="platform" href="/en/platform/">LUCH Core ↗</a><a data-platform-path="studio" href="/en/studio/">Developer Studio ↗</a><a data-platform-path="apps" href="/en/apps/">LUCH Apps ↗</a></div>
+    <div class="side-bottom"><div class="platform-side-nav"><p data-i18n="platformNav">LUCH PLATFORM</p><a data-platform-path="platform" href="/en/platform/">LUCH Core ↗</a><a data-studio-entry href="/home/studio?lang=en">Developer Studio ↗</a><a data-platform-path="apps" href="/en/apps/">LUCH Apps ↗</a></div>
       <p class="side-note" data-i18n="controlLabel">Your choices. Your permissions. Verifiable results.</p>
       <a href="/" class="site-link" data-i18n="backSite">← Explore LUCH website</a>
     </div>
@@ -212,6 +214,7 @@
         <section class="page" data-page="permissions" hidden>
           <div class="page-heading"><p class="eyebrow" data-i18n="permissions">PERMISSIONS</p><h1><span data-i18n="permissionHeadOne">Your tools.</span><br><em data-i18n="permissionHeadTwo">Your choice.</em></h1>
             <p data-i18n="permissionIntro">Access is limited to a public HTTPS homepage you selected. You can stop further checks immediately.</p></div>
+          <div class="surface wide-surface" id="core-settings-panel" hidden></div>
           <div class="surface wide-surface">
             <div class="surface-top"><span class="eyebrow" data-i18n="activeGrant">WEBSITE CHECK PERMISSION</span><span class="tiny-badge" id="permission-badge" data-i18n="notGranted">NOT GRANTED</span></div>
             <h2 id="permission-title" data-i18n="noPermission">No website selected.</h2>
@@ -252,12 +255,30 @@
               <div class="agent-dialogue" id="agent-dialogue"><h3 data-i18n="agentPrivateProof">Previously verified in private testing</h3><p data-i18n="agentPrivateExplanation">This assistant received a real ChatGPT response in an earlier private test. That personal relay is not available in this public workspace. No simulated replies.</p><p data-i18n="agentUnavailable">To send messages here, a personal model connection must be established. The owner’s private ChatGPT conversation is never shared with public accounts.</p></div>
               <div class="agent-compose"><label for="agent-input" data-i18n="agentMessage">Message your assistant</label><textarea id="agent-input" rows="3" maxlength="450" disabled aria-describedby="agent-blocked" placeholder="Chat unavailable"></textarea><button id="agent-send" class="button primary" type="button" disabled data-i18n="agentSend">Send</button><button id="agent-core-status" class="button secondary" type="button" hidden>Check Agent 001 connection</button><button id="agent-grant" class="button secondary" type="button" hidden>Authorize private chat</button><button id="agent-revoke" class="button secondary" type="button" hidden>Revoke private chat</button><p class="field-note" id="agent-blocked" data-i18n="agentUnavailableShort">Sending disabled until a personal connection is available.</p></div>
             </section>
-            <aside class="surface agent-info"><p class="eyebrow" data-i18n="agentConnections">CONNECTIONS & PERMISSIONS</p><h3>LUCH Core</h3><p data-i18n="agentCoreDescription">You can connect compatible AI clients separately through Core, with your own authorization. This does not automatically connect the Home chat.</p><a class="button secondary" data-platform-path="connect" href="/en/connect/" data-i18n="connectExisting">Connect existing AI ↗</a><h3>SO 6.2</h3><p data-i18n="soPlanned">Planned model integration. Not connected.</p><button class="button secondary" data-go="check" type="button" data-i18n="useAvailableTool">Use the available website check</button></aside>
+            <aside class="surface agent-info"><p class="eyebrow" data-i18n="agentConnections">CONNECTIONS & PERMISSIONS</p><h3>LUCH Core</h3><section id="home-core-panel" aria-label="Account Core">
+<p id="home-core-state" role="status">Not connected.</p>
+<button id="home-core-link" class="button secondary" type="button" hidden>Connect my LUCH account</button>
+<button id="home-core-read" class="button primary" type="button" hidden>Read my devices</button>
+<button id="home-core-revoke" class="button secondary" type="button" hidden>Disconnect from Home</button>
+<p class="field-note" id="home-core-note"></p>
+<p class="field-note" id="home-core-scope"></p>
+<button id="home-core-jobs-refresh" class="button secondary" type="button" aria-controls="home-core-jobs" hidden>Check recent Core jobs</button>
+<p class="field-note" id="home-core-jobs-state" role="status" hidden></p>
+<ul id="home-core-jobs" class="core-jobs" hidden></ul>
+<p class="field-note" id="home-core-artifact-state" role="status" hidden></p>
+<form id="home-core-artifact" hidden>
+  <label id="home-core-artifact-label" for="home-core-artifact-id">Core job UUID</label>
+  <input id="home-core-artifact-id" type="text" maxlength="64" required autocomplete="off" autocapitalize="off" spellcheck="false">
+  <button id="home-core-artifact-download" class="button secondary" type="submit" disabled>Download saved file</button>
+</form>
+<details id="home-core-catalog" hidden><summary id="home-core-count"></summary><ul id="home-core-tools"></ul></details>
+<div id="home-core-history" aria-live="polite"></div>
+</section><p data-i18n="agentCoreDescription">You can connect compatible AI clients separately through Core, with your own authorization. This does not automatically connect the Home chat.</p><a class="button secondary" data-platform-path="connect" href="/en/connect/" data-i18n="connectExisting">Connect existing AI ↗</a><h3>SO 6.2</h3><p data-i18n="soPlanned">Planned model integration. Not connected.</p><button class="button secondary" data-go="check" type="button" data-i18n="useAvailableTool">Use the available website check</button></aside>
           </div>
         </section>
       </div>
     </main>
-    <footer class="app-footer"><nav class="footer-platform" aria-label="LUCH platform"><a href="/en/platform/" data-platform-path="platform">Core</a><a href="/en/studio/" data-platform-path="studio">Studio</a><a href="/en/apps/" data-platform-path="apps">Apps</a><a href="/" data-i18n="backSite">Main site</a></nav><span>LUCH Home · <span data-i18n="publicBeta">Public beta</span></span><span><a href="/en/privacy/" data-privacy data-i18n="privacy">Privacy</a> · <a href="/en/terms/" data-terms data-i18n="terms">Terms</a> · <a href="/" data-i18n="backSite">Main site</a></span></footer>
+    <footer class="app-footer"><nav class="footer-platform" aria-label="LUCH platform"><a href="/en/platform/" data-platform-path="platform">Core</a><a href="/home/studio?lang=en" data-studio-entry>Studio</a><a href="/en/apps/" data-platform-path="apps">Apps</a><a href="/" data-i18n="backSite">Main site</a></nav><span>LUCH Home · <span data-i18n="publicBeta">Public beta</span></span><span><a href="/en/privacy/" data-privacy data-i18n="privacy">Privacy</a> · <a href="/en/terms/" data-terms data-i18n="terms">Terms</a> · <a href="/" data-i18n="backSite">Main site</a></span></footer>
   </div>
 </div>
 <dialog id="recovery-dialog" class="recovery-dialog" aria-labelledby="recovery-dialog-title">

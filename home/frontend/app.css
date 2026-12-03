@@ -430,6 +430,13 @@ main{flex:1;max-width:1510px;width:100%;margin:0 auto;padding:clamp(25px,4vw,61p
 .public-agent-shell button:disabled{opacity:.55;cursor:not-allowed}
 .public-agent-shell .agent-info h3{margin:20px 0 8px;font-size:18px}
 .public-agent-shell .agent-info .button{margin-bottom:8px}
+#home-core-artifact{display:grid;gap:8px;margin:12px 0}
+#home-core-artifact button{justify-self:start}
+.core-jobs{list-style:none;padding:0;margin:8px 0}
+.core-jobs li{display:grid;gap:6px;padding:8px 0}
+.core-jobs li p{margin:0}
+.core-jobs li code{overflow-wrap:anywhere}
+.core-jobs li button{justify-self:start}
 @media(max-width:850px){.public-agent-shell{grid-template-columns:1fr}.workspace-agent-banner{align-items:flex-start;flex-wrap:wrap}.platform-preview{max-width:none}}
 @media(max-width:600px){.platform-side-nav{display:none}.home-start-actions{flex-direction:column;align-items:stretch}.workspace-agent-banner>button{width:100%}.platform-preview{padding:17px}}
 

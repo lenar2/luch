@@ -16,6 +16,14 @@ import developer_studio as studio
 _agent_spec=importlib.util.spec_from_file_location('owner_agent',pathlib.Path(__file__).with_name('owner_agent.py'))
 agent=importlib.util.module_from_spec(_agent_spec)
 _agent_spec.loader.exec_module(agent)
+_core_spec=importlib.util.spec_from_file_location('account_core',pathlib.Path(__file__).with_name('account_core.py'))
+account_core=importlib.util.module_from_spec(_core_spec)
+_core_spec.loader.exec_module(account_core)
+_settings_spec=importlib.util.spec_from_file_location('core_settings_link',pathlib.Path(__file__).with_name('core_settings_link.py'))
+corelink=importlib.util.module_from_spec(_settings_spec)
+_settings_spec.loader.exec_module(corelink)
+
+
 HERE = pathlib.Path(__file__).resolve().parent.parent
 WWW = HERE / "frontend"
 DB = pathlib.Path(os.environ.get("LUCH_HOME_DB", "/state/home.sqlite"))
@@ -77,6 +85,7 @@ def initialize():
         """)
         agent.initialize(c)
         studio.initialize(c)
+        account_core.initialize(c)
         cols={row["name"] for row in c.execute("PRAGMA table_info(users)").fetchall()}
         if "recovery_digest" not in cols:
             c.execute("ALTER TABLE users ADD COLUMN recovery_digest TEXT")
@@ -84,6 +93,7 @@ def initialize():
             c.execute("ALTER TABLE users ADD COLUMN terms_version TEXT")
         if "terms_accepted_at" not in cols:
             c.execute("ALTER TABLE users ADD COLUMN terms_accepted_at INTEGER")
+        corelink.initialize(c)
     prune_expired_records()
 
 RETENTION_SECONDS=90*86400
@@ -92,7 +102,10 @@ def prune_expired_records(now=None):
     now=int(time.time()) if now is None else int(now)
     with connect_db() as c:
         c.execute("DELETE FROM sessions WHERE expires < ?",(now,))
+        corelink.prune(c,now)
         cutoff=now-RETENTION_SECONDS
+        c.commit()
+        account_core.prune(c,now,cutoff)
         c.execute("DELETE FROM checks WHERE at < ?",(cutoff,))
         c.execute("DELETE FROM activity WHERE at < ?",(cutoff,))
         c.execute("DELETE FROM agent_jobs WHERE created < ? AND state != 'pending'",(cutoff,))
@@ -318,7 +331,7 @@ class Handler(BaseHTTPRequestHandler):
         # No path/query/body/password or session token in logs.
         print(json.dumps({"at":int(time.time()),"method":self.command,"code":args[1] if len(args)>1 else "-", "event":"http"}), flush=True)
 
-    def send_payload(self, status, ctype, data, cookie=None):
+    def send_payload(self, status, ctype, data, cookie=None, *, attachment=None):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
@@ -329,6 +342,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
         self.send_header("Content-Security-Policy",
                          "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+        if attachment is not None:
+            disposition = f'attachment; filename="{attachment.name}"'
+            if attachment.preferred_name:
+                encoded_name = urllib.parse.quote(attachment.preferred_name, safe="")
+                disposition += f"; filename*=UTF-8''{encoded_name}"
+            self.send_header("Content-Disposition", disposition)
         if cookie:
             self.send_header("Set-Cookie", cookie)
         self.end_headers()
@@ -404,7 +423,7 @@ class Handler(BaseHTTPRequestHandler):
             if not f.is_file() or f.is_symlink():return self.problem(404,"Not found.")
             mime={"html":"text/html; charset=utf-8","css":"text/css; charset=utf-8","js":"application/javascript; charset=utf-8"}
             return self.send_payload(200,mime[name.split(".")[-1]],f.read_bytes())
-        if path in ("/","/index.html","/app.css","/app.js","/mark.svg","/brand-wordmark.svg"):
+        if path in ("/","/index.html","/app.css","/app.js","/mark.svg","/brand-wordmark.svg","/core-settings-panel.js","/core-settings-panel.css"):
             name="index.html" if path in ("/","/index.html") else path[1:]
             f=WWW/name
             if not f.is_file() or f.is_symlink():
@@ -429,11 +448,78 @@ class Handler(BaseHTTPRequestHandler):
                 s=self.session(c)
                 if not s:return self.problem(401,"Sign in to continue.")
                 return self.json(200,studio.view(c,s["uid"]))
+        if path == "/api/core/callback":
+            if self.command!="GET":return self.problem(405,"GET required.")
+            with connect_db() as c:
+                session=self.session(c)
+            query=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query,keep_blank_values=True)
+            valid=session and len(query.get("state",[]))==1 and len(query.get("code",[]))==1 and "error" not in query
+            ok=bool(valid and account_core.complete(connect_db,session["uid"],session["digest"],query["state"][0],query["code"][0]))
+            self.send_response(303)
+            self.send_header("Location","/home/?core="+("linked" if ok else "not-connected")+"#assistants")
+            self.send_header("Cache-Control","no-store")
+            self.send_header("Referrer-Policy","no-referrer")
+            self.send_header("Content-Length","0")
+            self.end_headers()
+            return
+        if path == "/api/core":
+            with connect_db() as c:
+                session=self.session(c)
+                if not session:return self.problem(401,"Sign in to continue.")
+                return self.json(200,account_core.view(c,session["uid"],session["digest"]))
+        if path == "/api/core/native-jobs":
+            if self.command != "GET":
+                return self.problem(405, "GET required.")
+            with connect_db() as c:
+                session = self.session(c)
+            if not session:
+                return self.problem(401, "Sign in to continue.")
+            status, payload = account_core.read_native_jobs(connect_db, session["uid"], session["digest"])
+            if status != 200:
+                return self.problem(status, {403: "Connect your Core account first.",
+                                             503: "Native job status is unavailable."}[status])
+            return self.json(200, payload)
+        if path.startswith("/api/core/artifacts/"):
+            if self.command != "GET":
+                return self.problem(405, "GET required.")
+            with connect_db() as c:
+                session = self.session(c)
+            if not session:
+                return self.problem(401, "Sign in to continue.")
+            if limited("core-artifact:" + session["uid"], 24, 60):
+                return self.problem(429, "Too many requests. Try again later.")
+            job_id = path.removeprefix("/api/core/artifacts/")
+            status, artifact = account_core.read_artifact(connect_db, session["uid"], session["digest"], job_id)
+            if status != 200:
+                return self.problem(status, {403: "Connect your Core account first.",
+                                             404: "Verified artifact not found.",
+                                             503: "Artifact read is unavailable."}[status])
+            return self.send_payload(200, "application/octet-stream", artifact.data, attachment=artifact)
         if path == "/api/agent":
             with connect_db() as c:
                 s=self.session(c)
                 if not s:return self.problem(401,"Sign in to continue.")
                 return self.json(200,agent.view(c,s["uid"]))
+        if path in ("/api/core-settings","/api/core-settings-link","/api/core-settings-callback"):
+            with connect_db() as c:
+                session=self.session(c)
+                if not session:return self.problem(401,"Sign in to continue.")
+                sid=session["digest"]
+            try:
+                if path=="/api/core-settings-callback":
+                    if getattr(self,"_head_only",False):return self.problem(405,"Method not allowed.")
+                    corelink.callback(connect_db,sid,urllib.parse.urlsplit(self.path).query)
+                    self.send_response(303)
+                    self.send_header("Location","/home/#permissions")
+                    self.send_header("Cache-Control","no-store")
+                    self.send_header("Referrer-Policy","no-referrer")
+                    self.send_header("Content-Length","0")
+                    self.end_headers();return
+                with connect_db() as c:
+                    if not self.session(c):return self.problem(401,"Sign in to continue.")
+                    data=corelink.state(c,sid) if path.endswith("-link") else corelink.settings(c,sid)
+                return self.json(200,data)
+            except corelink.LinkError as e:return self.json(e.status,{"ok":False,"error":e.code})
         if path == "/api/state":
             with connect_db() as c:
                 s=self.session(c)
@@ -453,7 +539,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path=urllib.parse.urlsplit(self.path).path
-        if path not in ("/api/register","/api/login","/api/logout","/api/delete-account","/api/consent","/api/revoke","/api/check","/api/recovery/reset","/api/recovery/rotate","/api/agent/grant","/api/agent/revoke","/api/agent/send","/api/agent/core-status",*studio.ROUTES):
+        if path not in ("/api/register","/api/login","/api/logout","/api/delete-account","/api/consent","/api/revoke","/api/check","/api/recovery/reset","/api/recovery/rotate","/api/agent/grant","/api/agent/revoke","/api/agent/send","/api/agent/core-status","/api/core/link","/api/core/devices","/api/core/revoke","/api/core/native-jobs/cancel","/api/core-settings","/api/core-settings-connect","/api/core-settings-confirm","/api/core-settings-disconnect",*studio.ROUTES):
             return self.problem(404,"Not found.")
         if not self.check_origin():
             return self.problem(403,"Request origin not authorized.")
@@ -477,12 +563,37 @@ class Handler(BaseHTTPRequestHandler):
             if path in studio.ROUTES:
                 status,payload=studio.post(c,s["uid"],path,data)
                 return self.json(status,payload)
+            if path.startswith("/api/core/"):
+                uid,sid=s["uid"],s["digest"]
+                if path.endswith("/link"):status,payload=account_core.start(c,uid,sid,data)
+                elif path.endswith("/devices"):status,payload=account_core.task(c,uid,sid,data,connect_db,limited)
+                elif path=="/api/core/native-jobs/cancel":status,payload=account_core.cancel_native_job(connect_db,uid,sid,data)
+                elif data:status,payload=400,{"error":"Unexpected fields."}
+                else:status,payload=account_core.revoke(c,uid)
+                return self.json(status,payload)
             if path.startswith("/api/agent/"):
                 status,payload=agent.post(c,s["uid"],path,data,connect_db,limited)
                 return self.json(status,payload)
+            if path.startswith("/api/core-settings"):
+                try:
+                    sid=s["digest"]
+                    if path=="/api/core-settings": result=corelink.settings(c,sid,data)
+                    elif path=="/api/core-settings-connect" and not data: result=corelink.start(c,sid)
+                    elif path=="/api/core-settings-confirm" and set(data)=={"subject"}:
+                        c.execute("BEGIN IMMEDIATE")
+                        if not account_core.subject_compatible(c,s["uid"],data["subject"]):
+                            return self.json(409,{"ok":False,"error":"CORE_ACCOUNT_MISMATCH"})
+                        result=corelink.confirm(c,sid,data["subject"])
+                    elif path=="/api/core-settings-disconnect" and not data: result=corelink.disconnect(c,sid)
+                    else:return self.problem(400,"Invalid settings request.")
+                    c.commit() # durable before acknowledgement
+                    return self.json(200,result)
+                except corelink.LinkError as e:return self.json(e.status,{"ok":False,"error":e.code})
             if path == "/api/logout":
                 with c:
+                    corelink.disconnect(c,s["digest"])
                     c.execute("DELETE FROM sessions WHERE digest=?",(s["digest"],))
+                account_core.logout(s["uid"],s["digest"])
                 return self.json(200,{"ok":True},
                     "luch_home_sid=; Path=/home; HttpOnly; Secure; SameSite=Lax; Max-Age=0")
             if path == "/api/delete-account":
@@ -490,6 +601,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.problem(400,"Enter your exact username to delete the account.")
                 with c:
                     c.execute("DELETE FROM users WHERE id=?",(s["uid"],))
+                account_core.remove_account(s["uid"])
                 return self.json(200,{"ok":True,"deleted":True},
                     "luch_home_sid=; Path=/home; HttpOnly; Secure; SameSite=Lax; Max-Age=0")
             if path == "/api/recovery/rotate":
@@ -586,6 +698,7 @@ class Handler(BaseHTTPRequestHandler):
                 if updated!=1:return self.problem(403,"Recovery code has been used.")
                 c.execute("DELETE FROM sessions WHERE user_id=?",(user["id"],))
                 add_event(c,user["id"],"ACCOUNT_RECOVERED","Password reset; old sessions and recovery code revoked.")
+        account_core.remove_account(user["id"])
         return self.json(200,{"ok":True,"reset":True})
 
     def auth(self,path,data,ip):

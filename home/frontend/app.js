@@ -550,7 +550,6 @@ function setCoreArtifactState(message){
 function showCoreArtifact(available=!coreArtifactForm.hidden){
  coreArtifactForm.hidden=!available;
  if(!available){
-  coreArtifactId.value='';
   coreArtifactRequest?.abort();coreArtifactRequest=null;
   setCoreArtifactState('');
  }
@@ -559,6 +558,10 @@ function showCoreArtifact(available=!coreArtifactForm.hidden){
  for(const button of coreJobs.querySelectorAll('[data-core-artifact-check]')){
   button.hidden=!available;button.disabled=disabled;
  }
+}
+function clearCoreArtifact(){
+ coreArtifactId.value='';
+ showCoreArtifact(false);
 }
 async function downloadCoreArtifact(id,identity){
  if(!identity||coreIdentity()!==identity||coreArtifactForm.hidden||busy||coreBusy||coreArtifactRequest||!nativeCoreJobId.test(id))return;
@@ -574,6 +577,12 @@ async function downloadCoreArtifact(id,identity){
   if(!current())return;
   if(response.status===404){
    setCoreArtifactState(al('No verified file is available for this job.','Для этого задания нет доступного проверенного файла.'));
+   return;
+  }
+  if(response.status===401||response.status===403){
+   clearCoreArtifact();
+   setCoreArtifactState(response.status===401?tx('sessionExpired'):
+    al('Reconnect your Core account to download saved files.','Подключите аккаунт Core заново, чтобы скачивать сохранённые файлы.'));
    return;
   }
   const attachment=/^attachment; filename="([A-Za-z0-9._ -]{1,180})"(?:; filename\*=UTF-8''((?:[A-Za-z0-9._-]|%[0-9A-F]{2}){1,180}))?$/.exec(response.headers.get('Content-Disposition')||'');
@@ -674,7 +683,7 @@ function clearCore(){
  coreAwaitingResult=false;corePollDelay=corePollInterval;
  $('home-core-link').hidden=true;$('home-core-read').hidden=true;$('home-core-revoke').hidden=true;
  $('home-core-catalog').hidden=true;$('home-core-tools').replaceChildren();$('home-core-history').replaceChildren();
- showCoreArtifact(false);
+ clearCoreArtifact();
  showCoreJobs(false);
  text('home-core-state',al('Not connected.','Не подключён.'));text('home-core-note','');
 }
@@ -687,7 +696,8 @@ function renderCore(v){
  $('home-core-read').hidden=!canRead;
  $('home-core-revoke').hidden=!linked;
  $('home-core-link').disabled=coreBusy;$('home-core-read').disabled=coreBusy||processing;
- showCoreArtifact(active&&catalog.some(t=>t.name==='job_status'&&t.available===true));
+ if(active&&catalog.some(t=>t.name==='job_status'&&t.available===true))showCoreArtifact(true);
+ else clearCoreArtifact();
  showCoreJobs(active&&catalog.some(t=>t.name==='job_list'&&t.available===true));
  text('home-core-artifact-label',al('Core job UUID','UUID задания Core'));
  text('home-core-artifact-download',al('Download saved file','Скачать сохранённый файл'));
@@ -730,9 +740,11 @@ async function refreshCore(){
  }catch(e){
   if(epoch!==coreEpoch||coreIdentity()!==identity)return;
   $('home-core-read').disabled=true;
-  showCoreArtifact(false);
+  const interrupted=!e.status||e.status===408||e.status===429||e.status>=500;
+  if(interrupted)showCoreArtifact(false);
+  else clearCoreArtifact();
   showCoreJobs(false);
-  if(coreAwaitingResult&&(!e.status||e.status===408||e.status===429||e.status>=500)){
+  if(coreAwaitingResult&&interrupted){
    text('home-core-state',al('Connection interrupted. Checking saved status again…','Связь прервалась. Повторно проверяем сохранённый статус…'));
    coreTimer=setTimeout(refreshCore,corePollDelay);
    corePollDelay=Math.min(corePollDelay*2,15000);

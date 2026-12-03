@@ -45,6 +45,7 @@ function json(res, status, data) {
   const blockedJobsA = new Promise(resolve => { releaseJobsA = resolve; });
   let holdArtifactA = false, releaseArtifactA, finishedArtifactA;
   let disposition = 'attachment; filename="saved file.bin"';
+  let artifactStatus = 200;
   const blockedArtifactA = new Promise(resolve => { releaseArtifactA = resolve; });
   const sentArtifactA = new Promise(resolve => { finishedArtifactA = resolve; });
   const server = http.createServer(async (req, res) => {
@@ -59,6 +60,12 @@ function json(res, status, data) {
       for await (const chunk of req) raw += chunk;
       assert.equal(JSON.parse(raw).username, 'B');
       res.setHeader('Set-Cookie', 'fixture=B; Path=/');
+      return json(res, 200, {ok: true});
+    }
+    if (req.method === 'POST' && url.pathname === '/home/api/core/revoke') {
+      assert.equal(account, 'A');
+      assert.equal(req.headers['x-luch-csrf'], 'fixture-A');
+      links.A = false;
       return json(res, 200, {ok: true});
     }
     if (req.method === 'POST' && url.pathname === jobsPath + '/cancel') {
@@ -109,6 +116,7 @@ function json(res, status, data) {
     if (url.pathname === artifactPath || url.pathname === statArtifactPath) {
       artifactReads.push({path: req.url, account, authorization: req.headers.authorization});
       if (url.pathname === statArtifactPath || account !== 'A' || !links.A || !grants.A) return json(res, 404, {});
+      if (artifactStatus !== 200) return json(res, artifactStatus, {});
       res.writeHead(200, {
         'Content-Type': 'application/octet-stream',
         'Content-Disposition': disposition,
@@ -258,6 +266,105 @@ function json(res, status, data) {
     assert.equal(artifactReads.length, 5);
     assert.equal(downloadedFiles.length, 2);
     console.log('PASS bound job_status required; B gets the same unavailable result for a foreign UUID and never downloads A bytes');
+
+    await context.addCookies([{name: 'fixture', value: 'A', url: origin}]);
+    await page.goto(origin + '/home/#assistants');
+    await form.waitFor();
+    const draft = page.locator('#home-core-artifact-id');
+    const draftDownload = page.locator('#home-core-artifact-download');
+    async function refreshCatalogue(status = 200) {
+      if (status !== 200) {
+        await page.route('**/home/api/core', route => route.fulfill({
+          status, contentType: 'application/json', body: JSON.stringify({error: 'fixture unavailable'}),
+        }), {times: 1});
+      }
+      const [response] = await Promise.all([page.waitForResponse(isCoreResponse), language.click()]);
+      assert.equal(response.status(), status);
+    }
+    async function suspendDraft() {
+      await draft.fill(id);
+      await refreshCatalogue(503);
+      await form.waitFor({state: 'hidden'});
+      assert.equal(await draftDownload.isDisabled(), true);
+      assert.equal(await draft.inputValue(), id, 'transient catalogue fault must retain the unsent draft');
+    }
+    async function sameSessionRestored(expected) {
+      await refreshCatalogue();
+      await form.waitFor();
+      assert.equal(await draft.inputValue(), expected);
+      assert.equal(await draftDownload.isDisabled(), !expected);
+    }
+
+    const readsBeforeDraftRecovery = artifactReads.length;
+    await suspendDraft();
+    await sameSessionRestored(id);
+    assert.equal(artifactReads.length, readsBeforeDraftRecovery);
+    const [recoveredDownload] = await Promise.all([page.waitForEvent('download'), draftDownload.click()]);
+    assert.deepEqual(await fs.readFile(await recoveredDownload.path()), bytes);
+    assert.deepEqual(artifactReads.slice(readsBeforeDraftRecovery), [
+      {path: artifactPath, account: 'A', authorization: undefined},
+    ]);
+    console.log('PASS same-session recovery retains the UUID and only one explicit click reads the file');
+
+    await suspendDraft();
+    await refreshCatalogue(401);
+    await page.waitForFunction(() => document.getElementById('home-core-artifact-id').value === '');
+    await sameSessionRestored('');
+    await suspendDraft();
+    grants.A = false;
+    await refreshCatalogue();
+    await page.waitForFunction(() => document.getElementById('home-core-artifact-id').value === '');
+    grants.A = true;
+    await sameSessionRestored('');
+    await suspendDraft();
+    await Promise.all([page.waitForResponse(isCoreResponse), page.locator('#home-core-revoke').click()]);
+    assert.equal(links.A, false);
+    assert.equal(await draft.inputValue(), '');
+    links.A = true;
+    await sameSessionRestored('');
+    console.log('PASS confirmed 401, missing job_status grant and explicit unlink clear the suspended UUID');
+
+    await suspendDraft();
+    await page.locator('#logout').click();
+    await page.locator('[data-login-shortcut]').click();
+    await page.locator('#login-username').fill('B');
+    await page.locator('#login-password').fill('fixture-only-password');
+    await Promise.all([page.waitForResponse(isCoreResponse), page.locator('#login-form button[type=submit]').click()]);
+    await page.locator('.workspace-agent-banner [data-go="assistants"]').click();
+    await form.waitFor();
+    assert.equal(await page.locator('#user-chip').textContent(), 'B');
+    assert.equal(await draft.inputValue(), '');
+    assert.equal(await draftDownload.isDisabled(), true);
+    assert.equal(artifactReads.length, readsBeforeDraftRecovery + 1);
+    assert.deepEqual(unexpected, []);
+    console.log('PASS a same-page switch to an eligible B clears the suspended A draft with no read');
+
+    await context.addCookies([{name: 'fixture', value: 'A', url: origin}]);
+    await page.goto(origin + '/home/#assistants');
+    await form.waitFor();
+    await suspendDraft();
+    await page.reload();
+    await form.waitFor();
+    assert.equal(await draft.inputValue(), '');
+    assert.equal(artifactReads.length, readsBeforeDraftRecovery + 1);
+    console.log('PASS a suspended draft is not restored after a page reload');
+
+    const downloadsBeforeDenial = downloadedFiles.length;
+    for (const status of [401, 403]) {
+      artifactStatus = status;
+      await draft.fill(id);
+      const [response] = await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).pathname === artifactPath),
+        draftDownload.click(),
+      ]);
+      assert.equal(response.status(), status);
+      await form.waitFor({state: 'hidden'});
+      assert.equal(await draft.inputValue(), '');
+      await sameSessionRestored('');
+    }
+    assert.equal(downloadedFiles.length, downloadsBeforeDenial);
+    assert.equal(artifactReads.length, readsBeforeDraftRecovery + 3);
+    console.log('PASS direct 401 and 403 file responses clear the draft and never download');
   } finally {
     releaseA();
     releaseJobsA();

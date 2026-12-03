@@ -39,6 +39,16 @@ def main():
             ck("csrf required",req("/api/studio/register",data,a)[0]==403)
             ck("wrong origin denied",req("/api/studio/register",data,a,ac,"https://other.invalid")[0]==403)
             ck("initial empty",req("/api/studio",cookie=a)[1]["apps"]==[])
+            ck("anonymous composed Core denied",req("/api/core")[0]==401 and req("/api/core-settings-link")[0]==401)
+            for label,cookie in (("A",a),("B",b)):
+                st,core,_=req("/api/core",cookie=cookie)
+                ck("same Home session reads Core "+label,st==200 and core["linked"] is False and core["session_ready"] is False)
+                st,settings,_=req("/api/core-settings-link",cookie=cookie)
+                ck("same Home session reads settings "+label,st==200 and settings["stage"]=="UNLINKED")
+            st,home,_=req("/")
+            ck("Home links directly to Studio",st==200 and home.count(b'href="/home/studio?lang=en"')==2)
+            st,js,_=req("/app.js")
+            ck("Studio entry language retained",st==200 and b"'/home/studio?lang='+lang" in js)
             for name,change in [("http rejected",{"redirect_uri":"http://example.com/callback"}),("fragment rejected",{"redirect_uri":"https://example.com/callback#x"}),("userinfo rejected",{"redirect_uri":"https://user@example.com/callback"}),("unsupported scope",{"requested_scope":"server_exec"}),("extra grant field",{"granted":True})]:
                 ck(name,req("/api/studio/register",{**data,**change},a,ac)[0]==400)
             for query in ("code=", "%73tate=existing"):
@@ -49,6 +59,7 @@ def main():
             ck("private persisted",st==200 and app["name"]==data["name"] and app["visibility"]=="private")
             ck("no execution or grant claimed",app["oauth_status"]=="not_registered" and app["execution_status"]=="not_connected" and not x["runtime_connected"] and "token" not in app)
             ck("B cannot list A",req("/api/studio",cookie=b)[1]["apps"]==[])
+            ck("Studio draft does not grant Home Core",req("/api/core",cookie=a)[1]["linked"] is False and req("/api/core-settings-link",cookie=a)[1]["stage"]=="UNLINKED")
             export="/api/studio/sdk-config/"+i
             ck("SDK config requires login",req(export)[0]==401)
             ck("SDK config owner only",req(export,cookie=b)[0]==404)
@@ -88,6 +99,7 @@ def main():
             ck("queue readback exact owner",next(v for v in req("/api/studio",cookie=a)[1]["apps"] if v["id"]==i)["sandbox_job"]["status"]=="queued")
 
             ck("logout clears session",req("/api/logout",{},a,ac)[0]==200 and req("/api/studio",cookie=a)[0]==401)
+            ck("same logout invalidates Core and settings",req("/api/core",cookie=a)[0]==401 and req("/api/core-settings-link",cookie=a)[0]==401)
             st,x,c=req("/api/login",{"username":"studioa","password":"isolated-studio-test-password"});assert st==200
             a,ac=c.split(";")[0],x["csrf"]
             ck("metadata survives login",any(v["id"]==i for v in req("/api/studio",cookie=a)[1]["apps"]))

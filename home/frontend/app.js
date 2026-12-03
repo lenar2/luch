@@ -193,6 +193,7 @@ async function request(path,payload=null,needsCsrf=true){
  }
  return json;
 }
+const corePanel=window.createCoreSettingsPanel($('core-settings-panel'),request);
 function text(id,value){$(id).textContent=escapeText(value)}
 function showToast(message){
  const el=$('toast');el.textContent=message;el.hidden=false;
@@ -216,6 +217,7 @@ function setBusy(on){
 function showPage(next){
  if(!state.authenticated)return;
  page=next;
+ if(next==='permissions')corePanel.enter();
  document.querySelectorAll('[data-page]').forEach(n=>n.hidden=n.dataset.page!==next);
  document.querySelectorAll('[data-go]').forEach(n=>{
    let active=n.dataset.go===next && n.classList.contains('nav-link');
@@ -551,6 +553,7 @@ function renderCore(v){
  text('home-core-read',al('Read my devices','Получить список моих устройств'));
  text('home-core-revoke',al('Disconnect from Home','Отключить от Home'));
  text('home-core-state',active?al('Account connected in this session.','Аккаунт подключён в этой сессии.'):linked?al('Account link saved; reconnect to use Core.','Связь с аккаунтом сохранена; подключитесь заново.'):configured?al('Connect your own LUCH account.','Подключите собственный аккаунт LUCH.'):al('Home OAuth client is not available yet.','OAuth-подключение Home пока недоступно.'));
+ text('home-core-scope',al('Tools and function settings use separate grants to the same LUCH account. Manage function settings in Permissions.','Инструменты и настройки функций используют отдельные разрешения одного аккаунта LUCH. Настройки функций находятся в разделе «Разрешения».'));
  text('home-core-note',active?al('One explicit click reads your device inventory. The catalogue is a recorded observation, not permission to run every tool. Disconnect removes this Home session’s access and saved results. Model chat is separate.','Одно явное нажатие читает список ваших устройств. Каталог — наблюдение, а не разрешение на запуск всех инструментов. Отключение отзывает доступ Home и удаляет сохранённые результаты. Чат с моделью подключается отдельно.'):al('No owner credentials or shared ChatGPT session are used.','Учётные данные владельца платформы и общий чат ChatGPT не используются.'));
  $('home-core-catalog').hidden=!active||!v.catalog;
  const tools=$('home-core-tools');tools.replaceChildren();
@@ -606,6 +609,7 @@ function render(){
  $('guest').hidden=signed;$('workspace').hidden=!signed;
  $('side-nav').hidden=!signed;$('user-chip').hidden=!signed;$('logout').hidden=!signed;
  document.body.classList.toggle('signed-in',signed);
+ corePanel.sync(signed,lang,signed?state.csrf:null);
  if(!signed){
   clearAgent();clearCore();
   $('guest').hidden=false;

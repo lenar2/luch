@@ -1,7 +1,7 @@
 """R93 loopback integration: actual Home HTTP + SQLite + OAuth/MCP fixture.
 No external credentials, real provider, or production claim.
 """
-import base64, hashlib, importlib.util, json, pathlib, tempfile, threading, time
+import base64, hashlib, importlib.util, json, os, pathlib, tempfile, threading, time
 import urllib.parse as u
 import urllib.request as q
 import urllib.error
@@ -11,7 +11,7 @@ m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 core=m.account_core
 core.CLIENT_ID="11111111-2222-4333-8444-555555555555"
 codes={};tokens={};calls=[];provider_events=[]
-available={"a":True,"b":True}
+available={"a":True,"b":True,"c":True}
 entered=threading.Event();release=threading.Event();block=[False]
 class Fixture(BaseHTTPRequestHandler):
  def log_message(self,*a):pass
@@ -110,6 +110,13 @@ with tempfile.TemporaryDirectory() as d:
  core.CLIENT_ID=core.TELEGRAM_CLIENT
  check("telegram_client_rejected",req("/api/core/link",{},a,ac)[0]==503)
  core.CLIENT_ID=prev
+ saved_settings_client=os.environ.get("LUCH_HOME_SETTINGS_CLIENT_ID")
+ try:
+  os.environ["LUCH_HOME_SETTINGS_CLIENT_ID"]=prev
+  check("settings_client_not_execution_client",req("/api/core/link",{},a,ac)[0]==503)
+ finally:
+  if saved_settings_client is None:os.environ.pop("LUCH_HOME_SETTINGS_CLIENT_ID",None)
+  else:os.environ["LUCH_HOME_SETTINGS_CLIENT_ID"]=saved_settings_client
  cb=begin(a,ac,"a","code-a")
  check("callback_head_no_exchange",req(cb,session=a,method="HEAD")[0]==405 and not provider_events)
  check("wrong_session_callback",req(cb,session=b)[2]["Location"].find("not-connected")>=0 and not provider_events)
@@ -147,6 +154,37 @@ with tempfile.TemporaryDirectory() as d:
  with m.connect_db() as c:
   rows=c.execute("SELECT state,result FROM home_core_jobs WHERE id=?",("3"*32,)).fetchall()
   check("late_result_not_persisted",len(rows)==1 and rows[0]["state"]=="revoked" and rows[0]["result"] is None)
+ # Composition tests: distinct settings bearer/client, same Home workspace subject.
+ link=m.corelink
+ link.config=lambda:("fixture-settings-client","https://api.lenarsalimov.ru/browser-bridge-v1/v1/settings/tools")
+ prefs={}
+ def settings_fixture(url,method="GET",form=None,body=None,token=None):
+  if url==link.ISSUER+"/oauth/token":
+   assert form["client_id"]=="fixture-settings-client" and form["redirect_uri"]==link.REDIRECT
+   return {"access_token":"settings-fixture-"+form["code"],"expires_in":900,"token_type":"Bearer"}
+  assert token.startswith("settings-fixture-")
+  sub=token.removeprefix("settings-fixture-")
+  if url==link.ISSUER+"/oauth/userinfo":return {"sub":sub}
+  assert url==link.config()[1]
+  if method=="PUT":prefs[sub]=body
+  return {"ok":True,"account":sub,"revision":0,"tools":[]}
+ link.json_request=settings_fixture
+ def settings_authorize(sid,csrf,sub):
+  status,p,_=req("/api/core-settings-connect",{},sid,csrf);assert status==200
+  params=u.parse_qs(u.urlsplit(p["authorize_url"]).query)
+  assert params["client_id"]==["fixture-settings-client"] and params["redirect_uri"]==[link.REDIRECT]
+  cb="/api/core-settings-callback?"+u.urlencode({"state":params["state"][0],"code":sub})
+  assert req(cb,session=sid)[0]==303
+  return req("/api/core-settings-confirm",{"subject":sub},sid,csrf)
+ check("task_first_settings_wrong_subject_denied",settings_authorize(b,bc,"a")[0]==409)
+ check("task_first_settings_same_subject",settings_authorize(b,bc,"b")[0]==200)
+ check("separate_settings_bearer",req("/api/core-settings",session=b)[1]["account"]=="b")
+ check("settings_first_confirm",settings_authorize(a,ac,"a")[0]==200)
+ cb=begin(a,ac,"c","cross-subject");check("settings_first_task_wrong_subject_denied","not-connected" in req(cb,session=a)[2]["Location"])
+ cb=begin(a,ac,"a","same-subject");check("settings_first_task_same_subject","core=linked" in req(cb,session=a)[2]["Location"])
+ check("settings_disconnect_leaves_task",req("/api/core-settings-disconnect",{},a,ac)[0]==200 and view(a)["session_ready"])
+ check("task_disconnect_leaves_settings",req("/api/core/revoke",{},b,bc)[0]==200 and req("/api/core-settings",session=b)[1]["account"]=="b")
+ check("both_scopes_disconnected",req("/api/core/revoke",{},a,ac)[0]==200 and req("/api/core-settings",session=a)[0]==403)
  check("logout",req("/api/logout",{},b,bc)[0]==200 and req("/api/core",session=b)[0]==401)
  check("no_bearer_persisted",all(b"fixture." not in p.read_bytes() for p in pathlib.Path(d).glob("home.sqlite*")))
  server.shutdown()

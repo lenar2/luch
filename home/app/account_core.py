@@ -16,7 +16,8 @@ pending={}
 sessions={}
 
 def configured():
-    return bool(CLIENT_ID!=TELEGRAM_CLIENT and re.fullmatch(r"[a-fA-F0-9-]{36}",CLIENT_ID))
+    separate_clients={TELEGRAM_CLIENT.lower(),os.getenv("LUCH_HOME_SETTINGS_CLIENT_ID","").lower()}
+    return bool(CLIENT_ID.lower() not in separate_clients and re.fullmatch(r"[a-fA-F0-9-]{36}",CLIENT_ID))
 
 def initialize(c):
     c.executescript("""
@@ -109,6 +110,20 @@ def _discover(token):
     enabled=set(mcp.public_account_tools(Snapshot()))
     return client,{"observed_at":int(time.time()),"tools":[{"name":r["name"],"available":r["name"] in enabled} for r in rows]}
 
+def subject_compatible(c,uid,sub):
+    """Both independently authorized Core scopes use one workspace identity.
+    Caller holds the SQLite write transaction when confirming either link.
+    Do not copy tokens or infer an issuer subject from a Home username.
+    """
+    if not isinstance(sub,str) or not sub:return False
+    task=c.execute("SELECT subject FROM home_core_links WHERE user_id=? AND active=1",(uid,)).fetchone()
+    if task and task["subject"]!=sub:return False
+    now=int(time.time())
+    other=c.execute("""SELECT 1 FROM core_settings_link l JOIN sessions s ON s.digest=l.sid
+        WHERE s.user_id=? AND s.expires>=? AND l.expires>? AND l.stage='LINKED' AND l.sub!=?""",
+        (uid,now,now,sub)).fetchone()
+    return other is None
+
 def start(c,uid,sid,data):
     if data!={}:return 400,{"error":"Unexpected fields."}
     if not configured():return 503,{"error":"Home Core OAuth client not configured."}
@@ -139,7 +154,9 @@ def complete(connect,uid,sid,state,code):
         sub,token,expires=_exchange(code,p["verifier"])
         _,catalog=_discover(token)
         with lock,connect() as c:
+            c.execute("BEGIN IMMEDIATE")
             if pending.get(key) is not p or p["expires"]<=time.time() or not _alive(c,uid,sid):return False
+            if not subject_compatible(c,uid,sub):return False
             old=c.execute("SELECT subject,generation FROM home_core_links WHERE user_id=?",(uid,)).fetchone()
             if old and old["subject"] and old["subject"]!=sub:return False
             if c.execute("SELECT 1 FROM home_core_links WHERE subject=? AND user_id!=?",(sub,uid)).fetchone():return False

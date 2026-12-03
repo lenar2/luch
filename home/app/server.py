@@ -18,6 +18,10 @@ _agent_spec.loader.exec_module(agent)
 _core_spec=importlib.util.spec_from_file_location('account_core',pathlib.Path(__file__).with_name('account_core.py'))
 account_core=importlib.util.module_from_spec(_core_spec)
 _core_spec.loader.exec_module(account_core)
+_settings_spec=importlib.util.spec_from_file_location('core_settings_link',pathlib.Path(__file__).with_name('core_settings_link.py'))
+corelink=importlib.util.module_from_spec(_settings_spec)
+_settings_spec.loader.exec_module(corelink)
+
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 WWW = HERE / "frontend"
@@ -87,6 +91,7 @@ def initialize():
             c.execute("ALTER TABLE users ADD COLUMN terms_version TEXT")
         if "terms_accepted_at" not in cols:
             c.execute("ALTER TABLE users ADD COLUMN terms_accepted_at INTEGER")
+        corelink.initialize(c)
     prune_expired_records()
 
 RETENTION_SECONDS=90*86400
@@ -95,6 +100,7 @@ def prune_expired_records(now=None):
     now=int(time.time()) if now is None else int(now)
     with connect_db() as c:
         c.execute("DELETE FROM sessions WHERE expires < ?",(now,))
+        corelink.prune(c,now)
         cutoff=now-RETENTION_SECONDS
         c.commit()
         account_core.prune(c,now,cutoff)
@@ -403,7 +409,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(200,{"ok":True,"service":"luch-home-r7","ai_connected":False})
             except Exception:
                 return self.problem(503,"Service unavailable.")
-        if path in ("/","/index.html","/app.css","/app.js","/mark.svg","/brand-wordmark.svg"):
+        if path in ("/","/index.html","/app.css","/app.js","/mark.svg","/brand-wordmark.svg","/core-settings-panel.js","/core-settings-panel.css"):
             name="index.html" if path in ("/","/index.html") else path[1:]
             f=WWW/name
             if not f.is_file() or f.is_symlink():
@@ -436,6 +442,26 @@ class Handler(BaseHTTPRequestHandler):
                 s=self.session(c)
                 if not s:return self.problem(401,"Sign in to continue.")
                 return self.json(200,agent.view(c,s["uid"]))
+        if path in ("/api/core-settings","/api/core-settings-link","/api/core-settings-callback"):
+            with connect_db() as c:
+                session=self.session(c)
+                if not session:return self.problem(401,"Sign in to continue.")
+                sid=session["digest"]
+            try:
+                if path=="/api/core-settings-callback":
+                    if getattr(self,"_head_only",False):return self.problem(405,"Method not allowed.")
+                    corelink.callback(connect_db,sid,urllib.parse.urlsplit(self.path).query)
+                    self.send_response(303)
+                    self.send_header("Location","/home/#permissions")
+                    self.send_header("Cache-Control","no-store")
+                    self.send_header("Referrer-Policy","no-referrer")
+                    self.send_header("Content-Length","0")
+                    self.end_headers();return
+                with connect_db() as c:
+                    if not self.session(c):return self.problem(401,"Sign in to continue.")
+                    data=corelink.state(c,sid) if path.endswith("-link") else corelink.settings(c,sid)
+                return self.json(200,data)
+            except corelink.LinkError as e:return self.json(e.status,{"ok":False,"error":e.code})
         if path == "/api/state":
             with connect_db() as c:
                 s=self.session(c)
@@ -455,7 +481,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path=urllib.parse.urlsplit(self.path).path
-        if path not in ("/api/register","/api/login","/api/logout","/api/delete-account","/api/consent","/api/revoke","/api/check","/api/recovery/reset","/api/recovery/rotate","/api/agent/grant","/api/agent/revoke","/api/agent/send","/api/agent/core-status","/api/core/link","/api/core/devices","/api/core/revoke"):
+        if path not in ("/api/register","/api/login","/api/logout","/api/delete-account","/api/consent","/api/revoke","/api/check","/api/recovery/reset","/api/recovery/rotate","/api/agent/grant","/api/agent/revoke","/api/agent/send","/api/agent/core-status","/api/core/link","/api/core/devices","/api/core/revoke","/api/core-settings","/api/core-settings-connect","/api/core-settings-confirm","/api/core-settings-disconnect"):
             return self.problem(404,"Not found.")
         if not self.check_origin():
             return self.problem(403,"Request origin not authorized.")
@@ -486,8 +512,24 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/api/agent/"):
                 status,payload=agent.post(c,s["uid"],path,data,connect_db,limited)
                 return self.json(status,payload)
+            if path.startswith("/api/core-settings"):
+                try:
+                    sid=s["digest"]
+                    if path=="/api/core-settings": result=corelink.settings(c,sid,data)
+                    elif path=="/api/core-settings-connect" and not data: result=corelink.start(c,sid)
+                    elif path=="/api/core-settings-confirm" and set(data)=={"subject"}:
+                        c.execute("BEGIN IMMEDIATE")
+                        if not account_core.subject_compatible(c,s["uid"],data["subject"]):
+                            return self.json(409,{"ok":False,"error":"CORE_ACCOUNT_MISMATCH"})
+                        result=corelink.confirm(c,sid,data["subject"])
+                    elif path=="/api/core-settings-disconnect" and not data: result=corelink.disconnect(c,sid)
+                    else:return self.problem(400,"Invalid settings request.")
+                    c.commit() # durable before acknowledgement
+                    return self.json(200,result)
+                except corelink.LinkError as e:return self.json(e.status,{"ok":False,"error":e.code})
             if path == "/api/logout":
                 with c:
+                    corelink.disconnect(c,s["digest"])
                     c.execute("DELETE FROM sessions WHERE digest=?",(s["digest"],))
                 account_core.logout(s["uid"],s["digest"])
                 return self.json(200,{"ok":True},

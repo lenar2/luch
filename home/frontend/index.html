@@ -9,6 +9,8 @@
   <title>LUCH Home — your workspace</title>
   <link rel="icon" type="image/svg+xml" href="mark.svg">
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="core-settings-panel.css">
+  <script defer src="core-settings-panel.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -212,6 +214,7 @@
         <section class="page" data-page="permissions" hidden>
           <div class="page-heading"><p class="eyebrow" data-i18n="permissions">PERMISSIONS</p><h1><span data-i18n="permissionHeadOne">Your tools.</span><br><em data-i18n="permissionHeadTwo">Your choice.</em></h1>
             <p data-i18n="permissionIntro">Access is limited to a public HTTPS homepage you selected. You can stop further checks immediately.</p></div>
+          <div class="surface wide-surface" id="core-settings-panel" hidden></div>
           <div class="surface wide-surface">
             <div class="surface-top"><span class="eyebrow" data-i18n="activeGrant">WEBSITE CHECK PERMISSION</span><span class="tiny-badge" id="permission-badge" data-i18n="notGranted">NOT GRANTED</span></div>
             <h2 id="permission-title" data-i18n="noPermission">No website selected.</h2>
@@ -258,6 +261,7 @@
 <button id="home-core-read" class="button primary" type="button" hidden>Read my devices</button>
 <button id="home-core-revoke" class="button secondary" type="button" hidden>Disconnect from Home</button>
 <p class="field-note" id="home-core-note"></p>
+<p class="field-note" id="home-core-scope"></p>
 <details id="home-core-catalog" hidden><summary id="home-core-count"></summary><ul id="home-core-tools"></ul></details>
 <div id="home-core-history" aria-live="polite"></div>
 </section><p data-i18n="agentCoreDescription">You can connect compatible AI clients separately through Core, with your own authorization. This does not automatically connect the Home chat.</p><a class="button secondary" data-platform-path="connect" href="/en/connect/" data-i18n="connectExisting">Connect existing AI ↗</a><h3>SO 6.2</h3><p data-i18n="soPlanned">Planned model integration. Not connected.</p><button class="button secondary" data-go="check" type="button" data-i18n="useAvailableTool">Use the available website check</button></aside>

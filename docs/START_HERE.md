@@ -14,7 +14,7 @@ Start with [**LUCH Agent in Telegram**](https://t.me/LuchAgentBot). If you are n
 
 Owner-account reading has been demonstrated. A fresh customer's extension-only connection to Telegram, automatic incoming-message alerts and actual reply delivery still require end-to-end verification; installation alone does not grant Telegram access.
 
-For a pilot inquiry, use the existing [LUCH support issue list](https://github.com/lenar2/luch/issues) and mention **Telegram FL.ru pilot**, your browser and whether you already have LUCH access. This helps us distinguish a real onboarding request from a general question.
+For a pilot inquiry, use the existing [Telegram pilot inquiry form](https://github.com/lenar2/luch/issues/new?template=telegram-pilot.yml) to describe your first task, browser and current access. This helps us distinguish a real onboarding request from a general question.
 
 ## If you're already connected
 

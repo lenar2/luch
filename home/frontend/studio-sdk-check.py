@@ -102,11 +102,12 @@ def interactive_oauth(m,c,env):
     token=attempt.exchange(callback)
     return {**env,"LUCH_MCP_ENDPOINT":c["resource"],"LUCH_OWNER_GRANTED_OAUTH_TOKEN":token,
             "LUCH_REGISTERED_REDIRECT_URI":c["redirect_uri"],"LUCH_OAUTH_CLIENT_ID":c["client_id"]}
-def run(manifest,sdk_bytes,env,read=False,expected=None,fixture=False,validate_only=False):
+def run(manifest,sdk_bytes,env,read=False,expected=None,fixture=False,validate_only=False,revoke_probe=False):
     mode="local_validation" if validate_only else ("isolated_fixture" if fixture else ("configured_public" if env.get("LUCH_MCP_ENDPOINT")==RESOURCE else "configured_staging"))
     base={"app_id":None,"mode":mode,"oauth_binding":"not_verified_by_checker","core_launch_verified":False}
     def out(code,status,**kw):return code,{**base,"status":status,**kw}
-    if validate_only and (read or expected is not None or fixture):return out(2,"INVALID_LOCAL_OPTIONS")
+    if revoke_probe and not read:return out(2,"INVALID_LOCAL_OPTIONS")
+    if validate_only and (read or expected is not None or fixture or revoke_probe):return out(2,"INVALID_LOCAL_OPTIONS")
     try:validate(manifest)
     except (TypeError,ValueError,KeyError):return out(2,"INVALID_MANIFEST")
     base["app_id"]=manifest["app_id"]
@@ -136,19 +137,20 @@ def run(manifest,sdk_bytes,env,read=False,expected=None,fixture=False,validate_o
     except ValueError:return out(2,"INVALID_SDK_CONFIGURATION")
     phase="discovery"
     try:
-        # The pinned SDK's tools() returns only names. Core keeps disabled
-        # tools in its catalogue and describes their state in the descriptor.
-        tools=core.request("tools/list").get("tools")
-        if not isinstance(tools,list) or any(
-                not isinstance(tool,dict) or not isinstance(tool.get("name"),str) for tool in tools):
-            raise sdk.LuchMcpError("MCP_TOOLS_INVALID")
-        descriptor=next((tool for tool in tools if tool["name"]=="files_read"),None)
-        if descriptor is None:return out(3,"NO_FILES_READ_GRANT",phase=phase)
-        meta=descriptor.get("_meta")
-        if isinstance(meta,dict) and (meta.get("luch/enabled",True) is not True
-                                     or meta.get("luch/availability","AVAILABLE")!="AVAILABLE"):
-            return out(3,"NO_FILES_READ_GRANT",phase=phase,files_read_available=False)
-        if not read:return out(0,"DISCOVERY_RETURNED",files_read_available=True)
+        if not revoke_probe:
+            # The pinned SDK's tools() returns only names. Core keeps disabled
+            # tools in its catalogue and describes their state in the descriptor.
+            tools=core.request("tools/list").get("tools")
+            if not isinstance(tools,list) or any(
+                    not isinstance(tool,dict) or not isinstance(tool.get("name"),str) for tool in tools):
+                raise sdk.LuchMcpError("MCP_TOOLS_INVALID")
+            descriptor=next((tool for tool in tools if tool["name"]=="files_read"),None)
+            if descriptor is None:return out(3,"NO_FILES_READ_GRANT",phase=phase)
+            meta=descriptor.get("_meta")
+            if isinstance(meta,dict) and (meta.get("luch/enabled",True) is not True
+                                         or meta.get("luch/availability","AVAILABLE")!="AVAILABLE"):
+                return out(3,"NO_FILES_READ_GRANT",phase=phase,files_read_available=False)
+            if not read:return out(0,"DISCOVERY_RETURNED",files_read_available=True)
         phase="read"
         result=core.call("files_read",deviceId=dev,path=path,operation="read")
         if not isinstance(result,dict) or not isinstance(result.get("data"),str):
@@ -161,14 +163,25 @@ def run(manifest,sdk_bytes,env,read=False,expected=None,fixture=False,validate_o
         if e.outcome_unknown:return out(4,"OUTCOME_UNKNOWN",phase=phase)
         if e.http_status in (401,403):return out(3,"ACCESS_DENIED_OR_REVOKED",phase=phase)
         return out(5,"SDK_REQUEST_FAILED",phase=phase,retryable=bool(e.retryable))
+def verify_old_bearer(manifest,sdk_bytes,env,*,fixture=False):
+    """One direct read with the original bearer; refusal is not proof of its cause."""
+    code,result=run(manifest,sdk_bytes,env,read=True,fixture=fixture,revoke_probe=True)
+    if code==3 and result["status"]=="ACCESS_DENIED_OR_REVOKED" and result.get("phase")=="read":
+        return 0,{"status":"OLD_BEARER_DENIED","probe":result}
+    if code==0 and result["status"]=="READ_RETURNED":
+        return 6,{"status":"OLD_BEARER_STILL_READS","probe":result}
+    return 7,{"status":"OLD_BEARER_DENIAL_UNCONFIRMED","probe":result}
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("manifest",type=Path);p.add_argument("--sdk-file",type=Path)
     p.add_argument("--validate-only",action="store_true",help="validate the manifest and optionally verify the pinned SDK file locally")
     p.add_argument("--oauth-config",type=Path,help="use downloaded OAuth configuration and developer-controlled callback")
     p.add_argument("--read",action="store_true",help="explicitly read the authorized test file")
+    p.add_argument("--verify-revoke",action="store_true",help="probe the same bearer after the owner revokes the exact resource grant")
     p.add_argument("--expected-sha256");p.add_argument("--isolated-fixture",action="store_true",help="only the existing isolated gate or loopback fixture")
     a=p.parse_args()
+    if a.verify_revoke and (not a.oauth_config or not a.read or a.validate_only or a.isolated_fixture):p.error("--verify-revoke requires --oauth-config and --read")
     if a.sdk_file is None and not a.validate_only:p.error("--sdk-file is required for a staging check")
     try:
         m=json.loads(a.manifest.read_text(encoding="utf-8"))
@@ -186,6 +199,19 @@ def main():
                 print(json.dumps({"status":"OAUTH_NOT_COMPLETED","core_launch_verified":False}));return 2
         code,result=run(m,b,env,read=a.read,expected=a.expected_sha256,fixture=a.isolated_fixture,validate_only=a.validate_only)
         if a.oauth_config:result["oauth_exchange_completed"]=True
+        if a.verify_revoke and code==0:
+            initial=result
+            print(json.dumps(initial,ensure_ascii=False),file=sys.stderr)
+            print("Revoke the exact resource grant in LUCH as its owner. Keep this process open; no new OAuth token will be requested.",file=sys.stderr)
+            try:
+                print("After owner revocation, type REVOKED to run one read with the original bearer (anything else cancels): ",end="",flush=True,file=sys.stderr)
+                confirmation=input()
+            except (EOFError,KeyboardInterrupt):confirmation=""
+            if confirmation!="REVOKED":
+                code,result=7,{"status":"REVOCATION_NOT_CHECKED","initial_read":initial,"core_launch_verified":False}
+            else:
+                code,probe=verify_old_bearer(m,b,env)
+                result={"status":probe["status"],"initial_read":initial,"revocation_probe":probe["probe"],"owner_revocation_reported":True,"core_launch_verified":False}
     except (OSError,ValueError,UnicodeError):
         code,result=2,{"status":"CONFIGURATION_UNREADABLE","core_launch_verified":False}
     print(json.dumps(result,ensure_ascii=False));return code

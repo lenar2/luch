@@ -7,7 +7,7 @@ check=importlib.util.module_from_spec(spec);spec.loader.exec_module(check)
 m={"schema":"luch.studio.sdk-config.v1","app_id":"a"*32,"name":"Reader","redirect_uri":"https://app.example.invalid/callback?variant=studio","requested_scope":"files_read","oauth_registered":False,"sdk_ref":check.SDK_REF,"sdk_sha256":check.SDK_SHA256}
 c={"schema":"luch.studio.oauth-client.v1","app_id":m["app_id"],"client_id":str(uuid.uuid4()),"client_name":"Reader","redirect_uri":m["redirect_uri"],"issuer":check.ISSUER,"authorization_endpoint":check.ISSUER+"/oauth/authorize","token_endpoint":check.ISSUER+"/oauth/token","scope":"openid email profile","resource":check.RESOURCE,"grant_type":"authorization_code","token_endpoint_auth_method":"none","code_challenge_method":"S256","core_grant_verified":False}
 sdk=pathlib.Path(sys.argv[1]).read_bytes()
-requests=[];challenge=None;revoked=False;checks=[]
+requests=[];challenge=None;revoked=False;unavailable=False;checks=[]
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self,*a):pass
     def do_POST(self):
@@ -20,6 +20,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             result={"token_type":"Bearer","access_token":"synthetic-private-app-token"}
         elif self.path=="/mcp":
             q=json.loads(raw);requests.append(("mcp",q))
+            if unavailable:
+                self.send_error(503);return
             if revoked or self.headers.get("Authorization")!="Bearer synthetic-private-app-token":
                 self.send_error(403);return
             result={"jsonrpc":"2.0","id":q["id"],"result":{"tools":[{"name":"files_read"}]} if q["method"]=="tools/list" else {"structuredContent":{"data":"source-backed fixture"}}}
@@ -64,7 +66,19 @@ try:
     code,result=check.run(m,sdk,env,read=True,expected=expected,fixture=True)
     ck("pinned SDK performs useful fixture read",code==0 and result["sha256"]==expected and result["status"]=="EXPECTED_RESULT_MATCH")
     ck("read result never prints bearer",token not in json.dumps(result))
+    before=len(requests)
+    result=check.verify_old_bearer(m,sdk,env,fixture=True)
+    ck("old bearer still reads before revoke",result[0]==6 and result[1]["status"]=="OLD_BEARER_STILL_READS")
+    ck("one actual call not discovery or fresh OAuth",len(requests)==before+1 and requests[-1][1]["method"]=="tools/call" and requests[-1][1]["params"]["arguments"]["path"]==env["LUCH_GRANTED_TEST_FILE"])
+    unavailable=True
+    result=check.verify_old_bearer(m,sdk,env,fixture=True)
+    ck("outage is not proof of denial",result[0]==7 and result[1]["status"]=="OLD_BEARER_DENIAL_UNCONFIRMED")
+    unavailable=False
     revoked=True
+    before=len(requests)
+    result=check.verify_old_bearer(m,sdk,env,fixture=True)
+    ck("same bearer direct read denied after revoke",result[0]==0 and result[1]["status"]=="OLD_BEARER_DENIED" and len(requests)==before+1 and requests[-1][1]["method"]=="tools/call")
+    ck("no token in new receipt",token not in json.dumps(result))
     ck("fixture old bearer denied after revoke",check.run(m,sdk,env,read=True,fixture=True)[1]["status"]=="ACCESS_DENIED_OR_REVOKED")
     print(json.dumps({"passed":len(checks),"checks":checks,"mode":"synthetic local issuer/resource with actual pinned SDK HTTP; not live Core"}))
 finally:server.shutdown();server.server_close()

@@ -1,5 +1,5 @@
 """Actual pinned SDK HTTP protocol fixture; NOT the Core or independent QA."""
-import hashlib,http.server,importlib.util,json,os,pathlib,sys,threading
+import base64,hashlib,http.server,importlib.util,json,os,pathlib,sys,threading
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location("check",ROOT/"frontend/studio-sdk-check.py")
 check=importlib.util.module_from_spec(spec);spec.loader.exec_module(check)
@@ -25,6 +25,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             result={"tools":[] if mode=="revoked" else [tool]}
         else:result={"structuredContent":{"data":"fixture content"}}
         if q["method"]=="tools/call" and mode=="unknown":self.send_error(503);return
+        if q["method"]=="tools/call" and mode.startswith("native_"):
+            raw="fixture content".encode()
+            payload={"path":"/synthetic/example.txt","size":len(raw),"sha256":hashlib.sha256(raw).hexdigest(),
+                     "truncated":False,"encoding":"utf8","data":raw.decode()}
+            envelope={"ok":True,"provider":"luch.files.v0.1","operation":"read","result":payload}
+            if mode=="native_base64":
+                payload.update(encoding="base64",data=base64.b64encode(raw).decode())
+            if mode=="native_truncated":payload["truncated"]=True
+            if mode=="native_size":payload["size"]+=1
+            if mode=="native_hash":payload["sha256"]="0"*64
+            if mode=="native_error":envelope["ok"]=False
+            if mode=="native_text":result={"content":[{"type":"text","text":json.dumps(envelope)}]}
+            else:result={"structuredContent":envelope}
         if q["method"]=="tools/call" and mode=="invalid_result":result={"structuredContent":{"other":True}}
         if q["method"]=="tools/call" and mode in ("scope_denial","authority_down","forged_denial"):
             result={"isError":True,"content":[{"type":"text","text":json.dumps({"ok":False,"error":"AUTHORITY_UNAVAILABLE" if mode=="authority_down" else "APP_TOOL_DENIED",**({"data":"unexpected"} if mode=="forged_denial" else {})})}]}
@@ -75,6 +88,14 @@ try:
     mode="unknown";n=len(requests)
     ck("503 call outcome unknown not retried",run(read=True)[1]["status"]=="OUTCOME_UNKNOWN" and len(requests)==n+2)
     mode="invalid_result";ck("invalid result not success",run(read=True)[1]["status"]=="OUTCOME_UNKNOWN")
+    for mode in ("native_utf8","native_base64","native_text"):
+        n=len(requests)
+        code,res=run(read=True,expected=expected)
+        ck(mode+" exact result accepted",code==0 and res["status"]=="EXPECTED_RESULT_MATCH" and res["sha256"]==expected and len(requests)==n+2)
+    for mode in ("native_truncated","native_size","native_hash","native_error"):
+        n=len(requests)
+        ck(mode+" not success",run(read=True,expected=expected)[1]["status"]=="OUTCOME_UNKNOWN" and len(requests)==n+2)
+
     mode="scope_denial";n=len(requests)
     code,res=check.verify_old_bearer(m,sdk,env,fixture=True)
     ck("R15.6 explicit MCP scope denial is a refusal not an unknown transport outcome",code==0 and res["probe"].get("scope_denial")=="APP_TOOL_DENIED" and len(requests)==n+1)

@@ -151,6 +151,43 @@ def scoped_read_core(sdk,endpoint,token,*,require_https):
             return reply
     return ScopedReadCore(endpoint,token,require_https=require_https)
 
+def _read_result_bytes(result):
+    """Decode a complete, successful read without trusting provider metadata."""
+    if not isinstance(result,dict):
+        return None
+    if "provider" in result or "operation" in result or "result" in result:
+        if (result.get("ok") is not True or result.get("provider")!="luch.files.v0.1"
+            or result.get("operation")!="read" or "error" in result or "data" in result):
+            return None
+        payload=result.get("result")
+        if not isinstance(payload,dict) or not {"path","size","sha256","truncated","encoding","data"} <= payload.keys():
+            return None
+        if not isinstance(payload["path"],str) or not payload["path"] or payload["truncated"] is not False:
+            return None
+    else:
+        payload=result
+    if ("ok" in payload and payload["ok"] is not True) or "error" in payload:
+        return None
+    if "truncated" in payload and payload["truncated"] is not False:
+        return None
+    if not isinstance(payload.get("data"),str):
+        return None
+    try:
+        encoding=payload.get("encoding","utf8")
+        if encoding=="utf8":
+            data=payload["data"].encode("utf-8")
+        elif encoding=="base64":
+            data=base64.b64decode(payload["data"],validate=True)
+        else:
+            return None
+    except (ValueError,UnicodeError):
+        return None
+    if "size" in payload and (type(payload["size"]) is not int or payload["size"]!=len(data)):
+        return None
+    if "sha256" in payload and payload["sha256"]!=hashlib.sha256(data).hexdigest():
+        return None
+    return data
+
 def run(manifest,sdk_bytes,env,read=False,expected=None,fixture=False,validate_only=False,revoke_probe=False):
     mode="local_validation" if validate_only else ("isolated_fixture" if fixture else ("configured_public" if env.get("LUCH_MCP_ENDPOINT")==RESOURCE else "configured_staging"))
     base={"app_id":None,"mode":mode,"oauth_binding":"not_verified_by_checker","core_launch_verified":False}
@@ -202,9 +239,9 @@ def run(manifest,sdk_bytes,env,read=False,expected=None,fixture=False,validate_o
             if not read:return out(0,"DISCOVERY_RETURNED",files_read_available=True)
         phase="read"
         result=core.call("files_read",deviceId=dev,path=path,operation="read")
-        if not isinstance(result,dict) or not isinstance(result.get("data"),str):
+        data=_read_result_bytes(result)
+        if data is None:
             return out(4,"OUTCOME_UNKNOWN",phase=phase)
-        data=result["data"].encode("utf-8")
         digest=hashlib.sha256(data).hexdigest()
         if expected is not None and digest!=expected:return out(5,"RESULT_MISMATCH",bytes=len(data),sha256=digest)
         return out(0,"EXPECTED_RESULT_MATCH" if expected is not None else "READ_RETURNED",bytes=len(data),sha256=digest)

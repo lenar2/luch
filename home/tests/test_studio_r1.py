@@ -69,6 +69,23 @@ def main():
             ck("SDK pin exact",manifest["sdk_sha256"]=="0fb75debd4fbf7eb507ef07890e864cad1c87b7038e6f55d3f6f624e8a4a5a94" and manifest["sdk_ref"]=="7fc4a54f1fdd3a037c4d07aefc3f53ca77936f49")
             ck("unknown app SDK config denied",req("/api/studio/sdk-config/"+"f"*32,cookie=a)[0]==404)
             ck("Python checker actually served",req("/studio-sdk-check.py")[0]==200 and b"SDK_PIN_MISMATCH" in req("/studio-sdk-check.py")[1])
+            import hashlib
+            for doc_path in ("/developers","/developers/"):
+                st,docs,_=req(doc_path)
+                ck("public docs "+doc_path,st==200 and b'id="ru"' in docs and b'id="en"' in docs and b'/home/luch_core_sdk.py' in docs and b'--verify-revoke' in docs)
+            st,download,_=req("/luch_core_sdk.py")
+            ck("public SDK exact pin",st==200 and hashlib.sha256(download).hexdigest()==manifest["sdk_sha256"])
+            st,checker,_=req("/studio-sdk-check.py")
+            with tempfile.TemporaryDirectory() as downloaded:
+                target=pathlib.Path(downloaded)
+                (target/"luch_core_sdk.py").write_bytes(download)
+                (target/"studio-sdk-check.py").write_bytes(checker)
+                (target/"studio-app.json").write_text(json.dumps(manifest))
+                validation=subprocess.run([sys.executable,"studio-sdk-check.py","studio-app.json","--sdk-file","luch_core_sdk.py","--validate-only"],cwd=target,capture_output=True,text=True,timeout=10)
+                ck("downloaded SDK and checker execute",validation.returncode==0 and json.loads(validation.stdout)["status"]=="LOCAL_INPUTS_VALID" and json.loads(validation.stdout)["sdk_bytes_verified"] is True)
+            st,studio_html,_=req("/studio")
+            ck("Studio links actual docs and download",st==200 and b'href="/home/developers"' in studio_html and b'href="/home/luch_core_sdk.py"' in studio_html)
+            ck("no arbitrary frontend source route",req("/developers.html")[0]==404)
             st,replay,_=req("/api/studio/register",data,a,ac)
             ck("same intent returns same ID",st==200 and replay["id"]==i and replay["replayed"])
             ck("changed payload same intent conflict",req("/api/studio/register",{**data,"name":"Changed"},a,ac)[0]==409)

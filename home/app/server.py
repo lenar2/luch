@@ -433,8 +433,20 @@ class Handler(BaseHTTPRequestHandler):
                   "js":"application/javascript; charset=utf-8","svg":"image/svg+xml"}
             data=f.read_bytes()
             return self.send_payload(200,mime[name.split(".")[-1]],data)
-        if path == "/studio-sdk-check.py":
-            f=WWW/"studio-sdk-check.py"
+        if path in ("/catalog","/catalog/","/api/catalog"):
+            query=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            raw=query.get("page",["1"])[0]
+            if not re.fullmatch(r"[1-9][0-9]{0,5}",raw):return self.problem(400,"Invalid catalog page.")
+            with connect_db() as c:data=studio.catalog(c,int(raw))
+            if path=="/api/catalog":return self.json(200,data)
+            lang="ru" if query.get("lang",["en"])[0]=="ru" else "en"
+            return self.send_payload(200,"text/html; charset=utf-8",studio.catalog_html(data,lang).encode())
+        if path in ("/developers","/developers/"):
+            f=WWW/"developers.html"
+            if not f.is_file() or f.is_symlink():return self.problem(404,"Not found.")
+            return self.send_payload(200,"text/html; charset=utf-8",f.read_bytes())
+        if path in ("/studio-sdk-check.py","/luch_core_sdk.py"):
+            f=WWW/path[1:]
             if not f.is_file() or f.is_symlink():return self.problem(404,"Not found.")
             return self.send_payload(200,"text/plain; charset=utf-8",f.read_bytes())
         if path.startswith("/api/studio/oauth-config/"):
@@ -481,6 +493,12 @@ class Handler(BaseHTTPRequestHandler):
                 session=self.session(c)
                 if not session:return self.problem(401,"Sign in to continue.")
                 return self.json(200,account_core.view(c,session["uid"],session["digest"]))
+        if path == "/api/core/chats":
+            with connect_db() as c:
+                session=self.session(c)
+                if not session:return self.problem(401,"Sign in to continue.")
+                status,payload=account_core.chat_history(c,session["uid"],session["digest"])
+                return self.json(status,payload)
         if path == "/api/core/native-jobs":
             if self.command != "GET":
                 return self.problem(405, "GET required.")
@@ -553,7 +571,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path=urllib.parse.urlsplit(self.path).path
-        if path not in ("/api/register","/api/login","/api/logout","/api/delete-account","/api/consent","/api/revoke","/api/check","/api/recovery/reset","/api/recovery/rotate","/api/agent/grant","/api/agent/revoke","/api/agent/send","/api/agent/core-status","/api/core/link","/api/core/devices","/api/core/revoke","/api/core/native-jobs/cancel","/api/core-settings","/api/core-settings-connect","/api/core-settings-confirm","/api/core-settings-disconnect",*studio.ROUTES):
+        if path not in ("/api/register","/api/login","/api/logout","/api/delete-account","/api/consent","/api/revoke","/api/check","/api/recovery/reset","/api/recovery/rotate","/api/agent/grant","/api/agent/revoke","/api/agent/send","/api/agent/core-status","/api/core/link","/api/core/devices","/api/core/revoke","/api/core/native-jobs/cancel","/api/core/chats/options","/api/core/chats/send","/api/core/chats/result","/api/core-settings","/api/core-settings-connect","/api/core-settings-confirm","/api/core-settings-disconnect",*studio.ROUTES):
             return self.problem(404,"Not found.")
         if not self.check_origin():
             return self.problem(403,"Request origin not authorized.")
@@ -582,6 +600,9 @@ class Handler(BaseHTTPRequestHandler):
                 if path.endswith("/link"):status,payload=account_core.start(c,uid,sid,data)
                 elif path.endswith("/devices"):status,payload=account_core.task(c,uid,sid,data,connect_db,limited)
                 elif path=="/api/core/native-jobs/cancel":status,payload=account_core.cancel_native_job(connect_db,uid,sid,data)
+                elif path=="/api/core/chats/options":status,payload=account_core.chat_options(connect_db,uid,sid,data)
+                elif path=="/api/core/chats/send":status,payload=account_core.chat_send(connect_db,uid,sid,data)
+                elif path=="/api/core/chats/result":status,payload=account_core.chat_result(connect_db,uid,sid,data)
                 elif data:status,payload=400,{"error":"Unexpected fields."}
                 else:status,payload=account_core.revoke(c,uid)
                 return self.json(status,payload)

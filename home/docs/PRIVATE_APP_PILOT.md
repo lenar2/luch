@@ -44,3 +44,24 @@ Home labels it as a test result, not present access. Production writing needs
 the real app-granted Core adapter and a verified Home-to-issuer subject
 binding. The fixture still calls the issuer for revoke; removal from Home is
 not revocation, and no live grant-management control is implied.
+
+### Recipient controls sign-in authorization at the issuer
+```sh
+python3 home/deploy/issuer-permissions/assemble.py consent.before.js consent.candidate.js
+CHROMIUM_PATH=/path/to/chromium python3 home/deploy/issuer-permissions/test_browser.py consent.html consent.before.js
+```
+The generator accepts only the pinned shared Google-first consent asset and writes a new file.
+Set `LUCH_STUDIO_ISSUER_PERMISSIONS=1` in the existing Home configuration **only after**
+the current auth release owner has installed and verified the companion consent asset
+using the existing release plumbing, preserved Google sign-in and verified the exact
+OAuth return path and provider configuration. Both pilot flags default off.
+The Home link binds the installed issuer client ID, not a mutable draft. It remains
+visible after removal because removal isn't revocation. No account session or token
+is passed from Home. At the issuer screen the owner reuses the normal first-party
+sign-in, sees their account and target application, and confirms only that grant.
+The screen does one DELETE with the exact captured first-party token and checks the
+grant list readback; it does not automatically retry on ambiguous loss. It never
+reports that Core access ended on the basis of OAuth API success alone.
+The Chrome suite uses a disposable provider HTTP fixture. Before enabling for a
+pilot customer, verify production same-bearer denial at the actual scoped Core,
+another grant unaffected, and an in-flight authorized operation reconciled after revoke.

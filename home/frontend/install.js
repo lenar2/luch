@@ -35,9 +35,9 @@ async function run(button,fn){
 async function list(){
     const x=await api("studio/private/installs");
     $("apps").replaceChildren();
-    for(const a of x.installs.filter(y=>y.removed===null)){
+    for(const a of x.installs.filter(y=>y.removed===null||y.issuer_permission_url)){
         const li=document.createElement("li"), remove=document.createElement("button"), prepare=document.createElement("button");
-        li.textContent=a.name+" · "+t("not connected","не подключено")+" ";
+        li.textContent=a.name+" · "+(a.removed===null?t("not connected","не подключено"):t("removed from list","удалено из списка"))+" ";
         remove.textContent=t("Remove from list","Удалить из списка");
         remove.addEventListener("click",()=>run(remove,async()=>{await api("studio/private/remove",{id:a.id});await list();
             tell("Removed from the app list. OAuth permissions are separate.","Удалено из списка приложений. Разрешения OAuth управляются отдельно.");}));
@@ -55,7 +55,15 @@ async function list(){
                 "Результат на стенде: прочитан разрешённый файл, "+a.last_test_result.bytes+" байт. Это не рабочее разрешение.");
             li.append(result);
         }
-        li.append(prepare,remove);$("apps").append(li);
+        if(a.removed===null)li.append(prepare,remove);
+        if(/^https:\/\/api\.lenarsalimov\.ru\/browser-bridge-v1\/oauth\/consent\?manage_client=[a-f0-9-]{36}$/.test(a.issuer_permission_url||"")){
+            const manage=document.createElement("a");
+            manage.href=a.issuer_permission_url;
+            manage.rel="noreferrer";
+            manage.textContent=t("Manage sign-in authorization","Управление авторизацией входа");
+            li.append(manage);
+        }
+        $("apps").append(li);
     }
 }
 async function load(){

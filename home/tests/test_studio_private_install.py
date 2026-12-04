@@ -27,6 +27,7 @@ class InstallHttpTests(unittest.TestCase):
             sock.bind(("127.0.0.1",0));port = sock.getsockname()[1]
         self.base = f"http://127.0.0.1:{port}"
         env = {**os.environ,"LUCH_HOME_DB":str(self.db),"LUCH_STUDIO_PRIVATE_PILOT":"1"}
+        env["LUCH_STUDIO_ISSUER_PERMISSIONS"] = "1" if self._testMethodName=="test_permission_link_stays_exact_after_remove" else "0"
         cmd = f"import server;server.initialize();server.BoundedServer(('127.0.0.1',{port}),server.Handler).serve_forever()"
         self.proc = subprocess.Popen([sys.executable,"-c",cmd],cwd=HOME/"app",env=env,
                                      stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -126,6 +127,21 @@ class InstallHttpTests(unittest.TestCase):
             self.assertIsNone(c.execute("SELECT digest FROM studio_private_invites WHERE digest=?",(token,)).fetchone())
             self.assertEqual(c.execute("SELECT COUNT(*) FROM grants").fetchone()[0],0)
 
+    def test_permission_link_stays_exact_after_remove(self):
+        token=self.issue()
+        ident=self.install(token)[1]["install"]["id"]
+        want="https://api.lenarsalimov.ru/browser-bridge-v1/oauth/consent?manage_client=12345678-1000-4000-8000-0123456789ab"
+        def permission(who):
+            return self.req(P+"installs",who=who)
+        self.assertEqual(permission(None)[0],401)
+        self.assertEqual(permission(self.dev)[1]["installs"],[])
+        self.assertEqual(permission(self.other)[1]["installs"],[])
+        self.assertEqual(permission(self.buyer)[1]["installs"][0]["issuer_permission_url"],want)
+        st,x,_=self.req(P+"remove",{"id":ident},self.buyer)
+        self.assertEqual(st,200)
+        self.assertFalse(x["core_grant_revoked"])
+        self.assertEqual(permission(self.buyer)[1]["installs"][0]["issuer_permission_url"],want)
+
     def test_removed_app_cannot_be_reinstalled_by_old_link(self):
         token=self.issue()
         ident=self.install(token)[1]["install"]["id"]
@@ -133,7 +149,9 @@ class InstallHttpTests(unittest.TestCase):
         st,x,_=self.req(P+"remove",{"id":ident},self.buyer)
         self.assertEqual(st,200);self.assertFalse(x["core_grant_revoked"])
         self.assertEqual(self.install(token)[0],404)
-        self.assertIsNotNone(self.req(P+"installs",who=self.buyer)[1]["installs"][0]["removed"])
+        row=self.req(P+"installs",who=self.buyer)[1]["installs"][0]
+        self.assertIsNotNone(row["removed"])
+        self.assertNotIn("issuer_permission_url",row)
 
     def test_changed_draft_and_expired_invite_rejected(self):
         token=self.issue()

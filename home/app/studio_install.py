@@ -57,7 +57,18 @@ def _item(row):
 
 def list_installs(c, uid):
     rows = c.execute("SELECT * FROM studio_private_installs WHERE recipient_id=? ORDER BY installed DESC,id LIMIT 50", (uid,))
-    return {"ok":True,"installs":[{**_item(row),"last_test_result":studio_private_result.latest(c,uid,row["id"])} for row in rows]}
+    items = []
+    for row in rows:
+        item = {**_item(row),"last_test_result":studio_private_result.latest(c,uid,row["id"])}
+        # Do not expose a link until the shared issuer consent asset is actually deployed.
+        # The prior client snapshot remains the revoke target even after removal or a draft edit.
+        if (os.environ.get("LUCH_STUDIO_ISSUER_PERMISSIONS") == "1"
+                and type(row["client_id"]) is str
+                and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",row["client_id"])):
+            item["issuer_permission_url"] = (
+                "https://api.lenarsalimov.ru/browser-bridge-v1/oauth/consent?manage_client="+row["client_id"])
+        items.append(item)
+    return {"ok":True,"installs":items}
 
 
 def post(c, uid, path, data, *, draft_revision, oauth_view, oauth_export, sdk_config, now=None):

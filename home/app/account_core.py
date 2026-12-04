@@ -31,8 +31,14 @@ def initialize(c):
         user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         id TEXT NOT NULL, generation INTEGER NOT NULL, state TEXT NOT NULL,
         created INTEGER NOT NULL, result TEXT, PRIMARY KEY(user_id,id));
+    CREATE TABLE IF NOT EXISTS home_core_chat(
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        id TEXT NOT NULL, subject TEXT NOT NULL, device TEXT NOT NULL, provider TEXT NOT NULL,
+        thread TEXT NOT NULL, message TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL,
+        job_id TEXT, reply TEXT, receipt TEXT, PRIMARY KEY(user_id,id));
     """)
     c.execute("UPDATE home_core_jobs SET state='unknown' WHERE state='pending'")
+    c.execute("UPDATE home_core_chat SET state='unknown' WHERE state='admitting'")
 
 def _alive(c,uid,sid):
     return bool(c.execute("SELECT 1 FROM sessions WHERE digest=? AND user_id=? AND expires>=?",(sid,uid,int(time.time()))).fetchone())
@@ -62,6 +68,7 @@ def prune(c,now,cutoff):
         for uid,sid in list(sessions):
             if not _alive(c,uid,sid):sessions.pop((uid,sid),None)
     c.execute("DELETE FROM home_core_jobs WHERE created<? AND state!='pending'",(cutoff,))
+    c.execute("DELETE FROM home_core_chat WHERE created<? AND state NOT IN ('pending','admitting')",(cutoff,))
 
 def _digest(s):return hashlib.sha256(s.encode()).hexdigest()
 def _b64(b):return base64.urlsafe_b64encode(b).decode().rstrip("=")
@@ -379,6 +386,7 @@ def revoke(c,uid):
         _forget(uid)
         c.execute("UPDATE home_core_links SET active=0,subject=NULL,generation=generation+1 WHERE user_id=?",(uid,))
         c.execute("UPDATE home_core_jobs SET state='revoked',result=NULL WHERE user_id=?",(uid,))
+        c.execute("UPDATE home_core_chat SET state='revoked',subject='',message='',reply=NULL,receipt=NULL,job_id=NULL WHERE user_id=?",(uid,))
         c.commit()
     return 200,{"ok":True}
 
@@ -440,3 +448,124 @@ def task(c,uid,sid,data,connect,limited):
         c.commit()
         threading.Thread(target=execute,args=(connect,uid,sid,rid,gen),daemon=True).start()
     return 202,{"ok":True,"id":rid,"state":"pending"}
+
+
+# Account-owned assistant conversations via the existing public Core.
+# Home stores admission/receipt references, never a second execution queue.
+_CHAT_TOOLS = {"device_list","chat_bridge_status","chat_bridge_threads","chat_bridge_send","chat_bridge_result"}
+_CHAT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
+_CHAT_UUID = re.compile(r"[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}")
+def _chat_ready(b, tool):
+    return b and tool in _CHAT_TOOLS and any(x.get("name")==tool and x.get("available") is True for x in b["catalog"]["tools"])
+
+def _chat_call(connect,uid,sid,b,tool,args):
+    if not _chat_ready(b,tool):raise ValueError("Core tool unavailable.")
+    if _current_binding(connect,uid,sid) is not b:raise ValueError("Core connection changed.")
+    client=mcp.MCP(mcp.ENDPOINTS["public"],b["token"])
+    client.init()
+    return client.call(tool,args)
+
+def _chat_row(r):
+    return {k:r[k] for k in ("id","device","provider","thread","message","state","created","job_id","reply","receipt")}
+
+def chat_history(c,uid,sid):
+    with lock:
+        _,b=_binding(c,uid,sid)
+        if not b:return 403,{"error":"Connect your Core account first."}
+        rows=c.execute("""SELECT * FROM home_core_chat WHERE user_id=? AND subject=? AND state!='revoked'
+            ORDER BY created DESC,rowid DESC LIMIT 20""",(uid,b["subject"])).fetchall()
+        return 200,{"ok":True,"jobs":[_chat_row(r) for r in reversed(rows)]}
+
+def chat_options(connect,uid,sid,data):
+    if set(data) not in (set(),{"deviceId"}):return 400,{"error":"Invalid request."}
+    b=_current_binding(connect,uid,sid)
+    if not b:return 403,{"error":"Connect your Core account first."}
+    try:
+        if not data:
+            x=_chat_call(connect,uid,sid,b,"device_list",{})
+            if not isinstance(x,dict) or x.get("ok") is False or not isinstance(x.get("devices"),list):raise ValueError("Device inventory unavailable.")
+            devices=[]
+            for d in x["devices"]:
+                did=d.get("deviceId") if isinstance(d,dict) else None
+                if isinstance(did,str) and did and d.get("online") is True:
+                    devices.append({"id":did,"name":str(d.get("deviceName") or d.get("name") or did)})
+            if _current_binding(connect,uid,sid) is not b:return 409,{"error":"Core connection changed."}
+            return 200,{"ok":True,"devices":devices}
+        did=data["deviceId"]
+        if not isinstance(did,str) or not did:return 400,{"error":"Choose a connected device."}
+        with lock:b.setdefault("chat_routes",{}).pop(did,None)
+        x=_chat_call(connect,uid,sid,b,"chat_bridge_status",{"deviceId":did})
+        if not isinstance(x,dict) or x.get("ok") is not True or x.get("deviceId")!=did or x.get("sendAvailable") is not True:
+            return 200,{"ok":True,"ready":False,"threads":[]}
+        y=_chat_call(connect,uid,sid,b,"chat_bridge_threads",{"deviceId":did})
+        if not isinstance(y,dict) or y.get("ok") is not True or y.get("deviceId")!=did or not isinstance(y.get("threads"),list):raise ValueError("Conversation list unavailable.")
+        threads=[]
+        for t in y["threads"]:
+            if isinstance(t,dict) and t.get("ready") is True and t.get("provider") in ("chatgpt","claude") and isinstance(t.get("thread"),str) and _CHAT_NAME.fullmatch(t["thread"]):
+                threads.append({"provider":t["provider"],"thread":t["thread"]})
+        with lock:
+            if _current_binding(connect,uid,sid) is not b:return 409,{"error":"Core connection changed."}
+            b.setdefault("chat_routes",{})[did]={(t["provider"],t["thread"]) for t in threads}
+        return 200,{"ok":True,"ready":bool(threads),"threads":threads}
+    except Exception:return 503,{"error":"Could not read connected AI conversations."}
+
+def chat_send(connect,uid,sid,data):
+    if set(data)!={"id","deviceId","provider","thread","message"}:return 400,{"error":"Invalid message request."}
+    rid,did,provider,thread,message=(data[k] for k in ("id","deviceId","provider","thread","message"))
+    if not all(isinstance(x,str) for x in (rid,did,provider,thread,message)) or not re.fullmatch(r"[a-f0-9]{32}",rid) or not did or provider not in ("chatgpt","claude") or not _CHAT_NAME.fullmatch(thread) or not message.strip():
+        return 400,{"error":"Choose a conversation and enter a message."}
+    with lock,connect() as c:
+        _,b=_binding(c,uid,sid)
+        if not b:return 403,{"error":"Connect your Core account first."}
+        old=c.execute("SELECT * FROM home_core_chat WHERE user_id=? AND id=?",(uid,rid)).fetchone()
+        if old:
+            if old["subject"]!=b["subject"] or old["state"]=="revoked" or (old["device"],old["provider"],old["thread"],old["message"])!=(did,provider,thread,message):
+                return 409,{"error":"This request belongs to a different message."}
+            return 200,{"ok":True,"job":_chat_row(old)}
+        if not _chat_ready(b,"chat_bridge_send") or (provider,thread) not in b.get("chat_routes",{}).get(did,set()):
+            return 409,{"error":"Load your connected conversations first."}
+        c.execute("""INSERT INTO home_core_chat(user_id,id,subject,device,provider,thread,message,state,created)
+            VALUES(?,?,?,?,?,?,?,'admitting',?)""",(uid,rid,b["subject"],did,provider,thread,message,int(time.time())))
+        c.commit()
+    job=None;status="unknown"
+    try:
+        x=_chat_call(connect,uid,sid,b,"chat_bridge_send",{"deviceId":did,"provider":provider,"thread":thread,"message":message,"idempotencyKey":"home:"+rid})
+        if isinstance(x,dict) and x.get("ok") is True and x.get("accepted") is True and x.get("provider")==provider and x.get("thread")==thread and isinstance(x.get("jobId"),str) and _CHAT_UUID.fullmatch(x["jobId"]):
+            job=x["jobId"];status="pending"
+    except Exception:pass
+    with lock,connect() as c:
+        _,current=_binding(c,uid,sid)
+        if current is not b:
+            # Preserve the admitted job identity for the same account, never expose it to another session.
+            c.execute("UPDATE home_core_chat SET state=?,job_id=? WHERE user_id=? AND id=? AND subject=? AND state='admitting'",(status,job,uid,rid,b["subject"]))
+            return 409,{"error":"Core connection changed. Reconnect to read the saved status."}
+        c.execute("UPDATE home_core_chat SET state=?,job_id=? WHERE user_id=? AND id=? AND subject=? AND state='admitting'",(status,job,uid,rid,b["subject"]))
+        row=c.execute("SELECT * FROM home_core_chat WHERE user_id=? AND id=? AND subject=?",(uid,rid,b["subject"])).fetchone()
+        return 200,{"ok":True,"job":_chat_row(row)}
+
+def chat_result(connect,uid,sid,data):
+    if set(data)!={"id"} or not isinstance(data["id"],str) or not re.fullmatch(r"[a-f0-9]{32}",data["id"]):return 400,{"error":"Invalid request."}
+    rid=data["id"]
+    with lock,connect() as c:
+        _,b=_binding(c,uid,sid)
+        if not b:return 403,{"error":"Connect your Core account first."}
+        row=c.execute("SELECT * FROM home_core_chat WHERE user_id=? AND id=? AND subject=? AND state!='revoked'",(uid,rid,b["subject"])).fetchone()
+        if not row:return 404,{"error":"Message not found."}
+        if row["state"] not in ("pending","unknown") or not row["job_id"]:return 200,{"ok":True,"job":_chat_row(row)}
+        saved=dict(row)
+    try:x=_chat_call(connect,uid,sid,b,"chat_bridge_result",{"jobId":saved["job_id"]})
+    except Exception:return 503,{"error":"Result unavailable. The message has not been resent."}
+    if not isinstance(x,dict) or x.get("jobId")!=saved["job_id"]:return 503,{"error":"Result not confirmed."}
+    status="pending";reply=None;receipt=None
+    if x.get("done") is True:
+        z=x.get("result")
+        if (x.get("ok") is True and x.get("executionProven") is True and isinstance(z,dict) and z.get("provider")==saved["provider"] and z.get("thread")==saved["thread"] and z.get("messageSha256")==_digest(saved["message"]) and isinstance(z.get("reply"),str) and z["reply"].strip() and isinstance(x.get("receiptSha256"),str) and re.fullmatch(r"[a-f0-9]{64}",x["receiptSha256"])):
+            status="done";reply=z["reply"];receipt=x["receiptSha256"]
+        else:status="unknown"
+    elif x.get("ok") is not True:return 503,{"error":"Result not confirmed."}
+    elif x.get("outcomeUnknown") is True:status="unknown"
+    with lock,connect() as c:
+        if _binding(c,uid,sid)[1] is not b:return 409,{"error":"Core connection changed."}
+        c.execute("UPDATE home_core_chat SET state=?,reply=?,receipt=? WHERE user_id=? AND id=? AND subject=? AND state IN ('pending','unknown') AND job_id=?",(status,reply,receipt,uid,rid,b["subject"],saved["job_id"]))
+        row=c.execute("SELECT * FROM home_core_chat WHERE user_id=? AND id=? AND subject=?",(uid,rid,b["subject"])).fetchone()
+        return 200,{"ok":True,"job":_chat_row(row)}

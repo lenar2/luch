@@ -98,10 +98,12 @@ def main():
                 with sqlite3.connect(db) as c:
                     c.execute("INSERT INTO studio_private_results VALUES(?,?,?,?,?)",
                               ("1"*32, setup["install_id"], setup["configuration_revision"],
-                               int(time.time()), json.dumps({"bytes":42,"sha256":"a"*64})))
+                               int(time.time()), json.dumps({"bytes":42,"sha256":"a"*64,"release_notes":{
+                                   "app_version":"2.0.0","summary":"2 releases","latest_release":"Release 2026.12"}})))
                 buyer.reload()
                 expect(buyer.locator("#apps")).to_contain_text("Release notes reader")
                 expect(buyer.locator("#apps")).to_contain_text("Результат на стенде: прочитан разрешённый файл, 42 байт.")
+                expect(buyer.locator("#apps")).to_contain_text("v2.0.0 · Выпусков: 2 · Последний: Release 2026.12")
                 other.reload()
                 expect(other.locator("#apps")).not_to_contain_text("Результат на стенде")
                 def offer_version(description):

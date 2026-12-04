@@ -71,3 +71,14 @@ another grant unaffected, and an in-flight authorized operation reconciled after
 For a compatible revision of the same app, the developer saves the new draft and sends a fresh private invitation. The signed-in recipient compares the revision and explicitly switches; the invitation is bound to the exact previous installation. The replacement and previous deactivation are atomic. A competing invitation cannot overwrite the new choice. Only the same registered client ID and scope can be switched in place; this does not create, transfer or revoke OAuth rights. Download consent setup is available only for the current installation.
 
 To roll back, restore the exact previous draft and issue a new invitation. Accepting it creates a fresh installation of the earlier revision, not a revival of a consumed link. Previous test results remain attached to their own installations; the restored version does not inherit a prior run. This is a private distribution/configuration switch, not production executable artifact rollout or a live OAuth test.
+
+#### Executable release-notes rehearsal
+
+From the repository root run `python3 home/tests/test_studio_release_notes_lifecycle.py`.
+This uses real Home HTTP/SQLite and the pinned SDK over a loopback provider double,
+with an exact isolated registry mapping the two draft revisions to the existing
+first-app code. The recipient gets three fresh useful reads (v1 count, v2 count plus
+latest heading, v1 again after rollback); the version switch itself never triggers
+a read. Home stores bounded result summaries against their original installations
+and rejects a foreign account. The rehearsal is not a public release registry,
+customer consent issuance, production Core call or live deployment.

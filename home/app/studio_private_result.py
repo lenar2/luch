@@ -17,7 +17,7 @@ def initialize(c):
         ON studio_private_results(install_id, recorded_at DESC, run_id DESC)""")
 
 
-def record_isolated(c, *, install_handoff, uid, run_id, sdk_result, exact_handoff):
+def record_isolated(c, *, install_handoff, uid, run_id, sdk_result, exact_handoff, release_notes=None):
     """Call only from the isolated runner after its in-process real scoped SDK call.
 
     No HTTP writer. A passed SDK CLI report from an arbitrary client is not trusted.
@@ -32,6 +32,27 @@ def record_isolated(c, *, install_handoff, uid, run_id, sdk_result, exact_handof
             or type(result["bytes"]) is not int or not 1 <= result["bytes"] <= 2097152
             or not isinstance(result["sha256"], str) or not HEX64.fullmatch(result["sha256"])):
         raise ValueError("unverified_reference_result")
+    if release_notes is not None:
+        # Only the trusted isolated reference runner supplies this; retain bounded
+        # presentation fields, never the source file, callback or bearer.
+        if (type(release_notes) is not dict
+                or release_notes.get("document_sha256") != result["sha256"]
+                or not isinstance(release_notes.get("summary"), str)
+                or not re.fullmatch(r"[0-9]{1,5} releases", release_notes["summary"])):
+            raise ValueError("unverified_reference_report")
+        version = release_notes.get("app_version")
+        latest = release_notes.get("latest_release")
+        expected = {"app_version", "document_sha256", "summary"}
+        if version == "2.0.0":
+            expected.add("latest_release")
+            if latest is not None and (not isinstance(latest, str)
+                    or not re.fullmatch(r"Release [0-9]{4}\.[0-9]{2}", latest)):
+                raise ValueError("invalid_reference_heading")
+        elif version != "1.0.0":
+            raise ValueError("invalid_reference_version")
+        if set(release_notes) != expected:
+            raise ValueError("unexpected_reference_report")
+        result["release_notes"] = {k: release_notes[k] for k in expected-{"document_sha256"}}
     payload = json.dumps(result, sort_keys=True, separators=(",", ":"))
     revision = install_handoff["configuration_revision"]
     with c:

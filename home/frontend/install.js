@@ -54,6 +54,14 @@ async function list(){
             result.textContent=t("Test result: authorized file read, "+a.last_test_result.bytes+" bytes. This is not a live permission.",
                 "Результат на стенде: прочитан разрешённый файл, "+a.last_test_result.bytes+" байт. Это не рабочее разрешение.");
             li.append(result);
+            const view=a.last_test_result.release_notes;
+            if(view){
+                const summary=document.createElement("p");
+                const count=/^([0-9]{1,5}) releases$/.exec(view.summary)?.[1];
+                summary.textContent="v"+view.app_version+" · "+t(view.summary,"Выпусков: "+count)+
+                    (view.latest_release?" · "+t("Latest: ","Последний: ")+view.latest_release:"");
+                li.append(summary);
+            }
         }
         if(a.removed===null)li.append(prepare,remove);
         if(/^https:\/\/api\.lenarsalimov\.ru\/browser-bridge-v1\/oauth\/consent\?manage_client=[a-f0-9-]{36}$/.test(a.issuer_permission_url||"")){

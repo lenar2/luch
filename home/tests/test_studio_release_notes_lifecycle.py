@@ -1,0 +1,140 @@
+"""One real Home + pinned SDK HTTP run per version on an isolated fixture."""
+import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import sqlite3
+import sys
+import threading
+import unittest
+
+from test_studio_private_install import HOME, P
+import test_studio_private_install as home_fixture
+
+# Only this isolated process can call the result writer; the Home API still cannot.
+sys.path[:0] = [str(HOME / x) for x in ("frontend", "tests/fixtures", "app")]
+import developer_studio as studio
+from luch_core_sdk import LuchCore
+from release_notes import index_notes
+from studio_private_result import record_isolated
+
+DOC = "## Release 2026.12\nNew feature.\n## Release 2026.11\nFixed issue."
+DEVICE, FILE, TOKEN = "dev_p029_delta", "/synthetic/releases.md", "local-fixture-only"
+
+
+class Lifecycle(unittest.TestCase):
+    def test_selected_version_runs_and_history_survives_rollback(self):
+        # Use the same real Home HTTP/SQLite harness without inheriting its test methods.
+        home = home_fixture.InstallHttpTests()
+        self.addCleanup(home.doCleanups)
+        home.setUp()
+        sdk = HOME / "frontend/luch_core_sdk.py"
+        self.assertEqual(hashlib.sha256(sdk.read_bytes()).hexdigest(), studio.SDK_SHA256)
+        inv1 = home.issue()
+        one = home.install(inv1)[1]["install"]
+        revision1 = one["draft_revision"]
+
+        def configured(description):
+            data = {k:v for k,v in home.data.items() if k != "intent_key"} | {"id": home.app, "description": description}
+            self.assertEqual(home.req("/api/studio/configure", data, home.dev)[0], 200)
+            home.revision = home.req("/api/studio", who=home.dev)[1]["apps"][0]["draft_revision"]
+            return home.revision
+
+        rev2 = configured("Private test · Release Notes 2.0.0")
+        self.assertEqual(configured(home.data["description"]), revision1)
+        # Exact closed release registry, never a request parameter or an arbitrary description.
+        versions = {revision1: "1.0.0", rev2: "2.0.0"}
+        seen = []
+
+        class Provider(BaseHTTPRequestHandler):
+            def log_message(self, *_): pass
+
+            def do_POST(self):
+                req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                seen.append(req["method"])
+                if self.headers.get("Authorization") != "Bearer "+TOKEN:
+                    self.send_error(403)
+                    return
+                if req["method"] == "tools/list":
+                    result = {"tools": [{"name": "files_read"}]}
+                elif req["method"] == "tools/call" and req.get("params") == {
+                    "name":"files_read","arguments":{"deviceId":DEVICE,"path":FILE,"operation":"read"}
+                }:
+                    result = {"structuredContent": {"data": DOC}}
+                else:
+                    self.send_error(403)
+                    return
+                body = json.dumps({"jsonrpc":"2.0", "id":req["id"], "result": result}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type","application/json")
+                self.end_headers()
+                self.wfile.write(body)
+
+        provider = ThreadingHTTPServer(("127.0.0.1",0), Provider)
+        th = threading.Thread(target=provider.serve_forever, kwargs={"poll_interval":.01}, daemon=True)
+        th.start()
+        self.addCleanup(provider.server_close)
+        self.addCleanup(th.join, 2)
+        self.addCleanup(provider.shutdown)
+        core = LuchCore("http://127.0.0.1:"+str(provider.server_port)+"/mcp", TOKEN)
+
+        def handoff(c, uid, ident):
+            return studio.studio_install._handoff(c,uid,ident,studio.draft_revision,studio.studio_oauth.export,studio.sdk_config)
+
+        def run(row, run_id):
+            ident = row["id"]
+            st, active, _ = home.req(P+"handoff", {"id":ident}, home.buyer)
+            self.assertEqual(st,200)
+            report = index_notes(core, version=versions[active["configuration_revision"]], device=DEVICE, file=FILE)
+            digest = hashlib.sha256(DOC.encode()).hexdigest()
+            self.assertEqual(report["document_sha256"], digest)
+            with sqlite3.connect(home.db) as c:
+                c.row_factory = sqlite3.Row
+                uid = c.execute("SELECT id FROM users WHERE username='clientone'").fetchone()[0]
+                args=dict(install_handoff=active,uid=uid,run_id=run_id,
+                    sdk_result={"status":"EXPECTED_RESULT_MATCH","app_id":home.app,"sha256":digest,"bytes":len(DOC.encode())},
+                    exact_handoff=handoff)
+                with self.assertRaisesRegex(ValueError,"unverified_reference_report"):
+                    record_isolated(c,**args,release_notes=report|{"document_sha256":"0"*64})
+                with self.assertRaisesRegex(ValueError,"unexpected_reference_report"):
+                    record_isolated(c,**args,release_notes=report|{"raw_file":DOC})
+                if "latest_release" in report:
+                    with self.assertRaisesRegex(ValueError,"invalid_reference_heading"):
+                        record_isolated(c,**args,release_notes=report|{"latest_release":"Unexpected heading"})
+                self.assertTrue(record_isolated(c,**args,release_notes=report))
+                self.assertFalse(record_isolated(c,**args,release_notes=report))
+            return report
+
+        def swap(description, previous):
+            rev = configured(description)
+            st, invite, _ = home.share(home.code())
+            self.assertEqual(st, 201)
+            token = invite["invite"]
+            st, out, _ = home.req(P+"install", {"invite":token,"confirmed":True,"replace_install_id":previous["id"]}, home.buyer)
+            self.assertEqual(st,201)
+            self.assertEqual(out["install"]["draft_revision"],rev)
+            return out["install"]
+
+        a = run(one, "1"*32)
+        two = swap("Private test · Release Notes 2.0.0", one)
+        self.assertEqual(seen.count("tools/call"), 1)
+        b = run(two, "2"*32)
+        restored = swap(home.data["description"], two)
+        self.assertEqual(seen.count("tools/call"), 2)
+        self.assertEqual(run(restored, "3"*32), a)
+        self.assertEqual(b["latest_release"], "Release 2026.12")
+        self.assertNotIn("latest_release", a)
+        self.assertEqual(seen, ["tools/list", "tools/call"]*3)
+        self.assertEqual(home.req(P+"handoff", {"id":two["id"]}, home.buyer)[0],404)
+        data = home.req(P+"installs",who=home.buyer)[1]["installs"]
+        receipts = {r["id"]:r["last_test_result"] for r in data}
+        self.assertEqual(receipts[two["id"]]["release_notes"]["latest_release"],"Release 2026.12")
+        self.assertEqual(receipts[restored["id"]]["run_id"],"3"*32)
+        self.assertEqual(receipts[one["id"]]["run_id"],"1"*32)
+        self.assertNotIn(DOC,json.dumps(data))
+        self.assertNotIn(TOKEN,json.dumps(data))
+        self.assertEqual(home.req(P+"installs",who=home.other)[1]["installs"],[])
+
+
+if __name__ == "__main__":
+    unittest.main()

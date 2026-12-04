@@ -799,8 +799,8 @@ ac('load').addEventListener('click',accountChatLoad);ac('device').addEventListen
 ac('thread').addEventListener('change',accountChatControls);ac('message').addEventListener('input',accountChatControls);ac('send').addEventListener('click',accountChatSend);
 
 function clearCore(){
- text('browser-core-status',al('Checking your account connection…','Проверяем подключение аккаунта…'));
  clearAccountChat();
+ text('browser-core-status',al('Checking your account connection…','Проверяем подключение аккаунта…'));
  coreEpoch++;clearTimeout(coreTimer);coreBusy=false;coreRetry=null;
  coreAwaitingResult=false;corePollDelay=corePollInterval;
  $('home-core-link').hidden=true;$('home-core-read').hidden=true;$('home-core-revoke').hidden=true;
@@ -815,8 +815,8 @@ function coreArtifactAvailable(view){
 }
 function renderCore(v){
  const active=Boolean(v.session_ready), linked=Boolean(v.linked), configured=Boolean(v.configured);
- text('browser-core-status',active?al('Core connected in this session. Browser access is separate.','Core подключён в этой сессии. Доступ к браузеру настраивается отдельно.'):linked?al('Reconnect your Core account to continue.','Чтобы продолжить, переподключите аккаунт Core.'):al('Core account is not connected.','Аккаунт Core не подключён.'));
  syncAccountChat(v);
+ text('browser-core-status',active?al('Core connected in this session. Browser access is separate.','Core подключён в этой сессии. Доступ к браузеру настраивается отдельно.'):linked?al('Reconnect your Core account to continue.','Чтобы продолжить, переподключите аккаунт Core.'):al('Core account is not connected.','Аккаунт Core не подключён.'));
  const catalog=v.catalog?.tools||[], jobs=v.jobs||[], processing=jobs.some(j=>j.state==='pending');
  const canRead=active;
  $('home-core-link').hidden=!configured||active;

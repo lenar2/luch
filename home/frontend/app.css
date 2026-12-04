@@ -445,6 +445,7 @@ main{flex:1;max-width:1510px;width:100%;margin:0 auto;padding:clamp(25px,4vw,61p
 .side-note{color:#a5c6b5!important}
 @media(max-width:600px){.app-footer{display:block}.footer-platform{margin-bottom:12px}}
 
+#account-chat-panel{margin-bottom:20px;padding:20px} #account-chat-panel select{width:100%;padding:10px;font:inherit;border:1px solid currentColor;border-radius:8px;background:inherit;color:inherit} #account-chat-history{max-height:520px;overflow:auto} #account-chat-history:empty{display:none}
 /* HEA browser workspace — shared Home identity and verified mode availability. */
 .browser-guest-entry{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:18px 0;border-top:1px solid var(--line);margin-top:20px;flex-wrap:wrap}
 .browser-guest-entry>div{flex:1;min-width:170px}.browser-guest-entry strong{font-size:15px;letter-spacing:-.02em}
@@ -482,4 +483,3 @@ main{flex:1;max-width:1510px;width:100%;margin:0 auto;padding:clamp(25px,4vw,61p
 
 @media(min-width:1181px){.browser-mode-note{min-height:62px}}
 @media(max-width:760px){.signed-in .side-nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.signed-in .side-nav .nav-link[data-go="assistants"]{display:flex}.signed-in .side-nav .nav-link{min-height:46px;font-size:11px;padding:7px 4px;line-height:1.3}.app-footer>span{display:block;line-height:1.7;margin-top:8px}.footer-platform{flex-wrap:wrap}}
-#account-chat-panel{margin-bottom:20px;padding:20px} #account-chat-panel select{width:100%;padding:10px;font:inherit;border:1px solid currentColor;border-radius:8px;background:inherit;color:inherit} #account-chat-history{max-height:520px;overflow:auto} #account-chat-history:empty{display:none}

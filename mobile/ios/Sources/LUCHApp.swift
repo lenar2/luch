@@ -29,8 +29,7 @@ final class VoiceBridge: NSObject, WKScriptMessageHandler {
               let source = message.frameInfo.request.url, RoutePolicy.isHomeWorkspace(source),
               let current = web?.url, RoutePolicy.isHomeWorkspace(current),
               let body = message.body as? [String: String], let action = body["action"],
-              let incoming = body["id"], !incoming.isEmpty, incoming.count <= 20,
-              incoming.allSatisfy({ $0.isASCII && $0.isNumber }) else { return }
+              let incoming = body["id"], UUID(uuidString: incoming) != nil else { return }
         if action == "start", let language = body["lang"], ["ru-RU", "en-US"].contains(language) {
             guard id == nil else { return }
             id = incoming; latest = ""; stopping = false

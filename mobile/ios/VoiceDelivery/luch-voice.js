@@ -4,7 +4,7 @@
   const ids = ['account-chat-message','agent-input'];
   const native = window.webkit?.messageHandlers?.luchVoice;
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let active = null, serial = 0;
+  let active = null;
   const tr = (en,ru) => document.documentElement.lang.toLowerCase().startsWith('ru') ? ru : en;
   const context = () => ['account-chat-device','account-chat-thread'].map(id => {
     const s = document.getElementById(id);
@@ -34,7 +34,7 @@
     a.status.textContent = tr('Speech added to draft.','Речь добавлена в черновик.');
   }
   function stop(a, cancel=false) {
-    if (active !== a || a.stopping) return;
+    if (active !== a || (a.stopping && !cancel)) return;
     a.stopping = true;
     if (cancel) {
       finish(a,'',tr('Recording canceled.','Запись отменена.'));
@@ -51,7 +51,7 @@
     if (!native && !Recognition) {
       status.textContent = tr('Speech recognition is unavailable here. Use keyboard dictation or the LUCH iOS app.','Распознавание здесь недоступно. Используйте диктовку клавиатуры или приложение LUCH.'); return;
     }
-    const a = {id:String(++serial),input,button,status,context:JSON.stringify(context()),stopping:false,final:'',interim:''};
+    const a = {id:crypto.randomUUID(),input,button,status,context:JSON.stringify(context()),stopping:false,final:'',interim:''};
     active = a;
     button.setAttribute('aria-pressed','true'); button.textContent = '■';
     status.textContent = tr('Opening microphone…','Подключение микрофона…');
@@ -87,8 +87,8 @@
     input.dataset.luchVoice='1';
     const row=document.createElement('div'); row.className='luch-voice-row';
     const button=document.createElement('button'); button.type='button'; button.className='luch-voice-button';
-    button.textContent='🎙'; button.setAttribute('aria-pressed','false');
-    const status=document.createElement('span'); status.className='luch-voice-status'; status.setAttribute('role','status');
+    button.id=input.id+'-voice'; button.textContent='🎙'; button.setAttribute('aria-pressed','false');
+    const status=document.createElement('span'); status.id=input.id+'-voice-status'; status.className='luch-voice-status'; status.setAttribute('role','status');
     input.before(row); row.append(input,button); row.after(status);
     button.addEventListener('click',()=>start(input,button,status));
     const sync=()=>{

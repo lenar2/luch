@@ -71,7 +71,7 @@ class OAuthAttempt:
         c=self.config
         challenge=base64.urlsafe_b64encode(hashlib.sha256(self.verifier.encode()).digest()).decode().rstrip("=")
         params={"client_id":c["client_id"],"redirect_uri":c["redirect_uri"],"response_type":"code","scope":c["scope"],"state":self.state,"code_challenge":challenge,"code_challenge_method":"S256"}
-        if self.fixture:params["resource"]=c["resource"]
+        params["resource"]=c["resource"]
         return c["authorization_endpoint"]+"?"+urlencode(params)
     def exchange(self,callback,opener=None):
         if self.used or time.monotonic()>self.deadline:raise ValueError("OAUTH_ATTEMPT_EXPIRED_OR_USED")
@@ -94,7 +94,7 @@ class OAuthAttempt:
         if "error" in params:raise ValueError("OAUTH_CONSENT_NOT_GRANTED")
         if params.get("iss",c["issuer"])!=c["issuer"] or not params.get("code"):raise ValueError("OAUTH_CALLBACK_INVALID")
         fields={"grant_type":"authorization_code","code":params["code"],"client_id":c["client_id"],"redirect_uri":c["redirect_uri"],"code_verifier":verifier}
-        if self.fixture:fields["resource"]=c["resource"]
+        fields["resource"]=c["resource"]
         body=urlencode(fields).encode()
         req=urllib.request.Request(c["token_endpoint"],body,{"Content-Type":"application/x-www-form-urlencoded","Accept":"application/json"})
         try:

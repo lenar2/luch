@@ -117,7 +117,7 @@ def config(data):
             raise ValueError()
         # These fields belong to the OAuth authorization response, not the
         # registered callback query. Duplicate fields make the response ambiguous.
-        if any(k in {"code","state"} for k,v in parse_qsl(u.query,keep_blank_values=True)):
+        if any(k in {"code","state","error","error_description","iss"} for k,v in parse_qsl(u.query,keep_blank_values=True)):
             raise ValueError()
         if not re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?",u.hostname) or "." not in u.hostname:
             raise ValueError()

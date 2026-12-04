@@ -15,7 +15,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path=="/token":
             q=parse_qs(raw.decode());requests.append(("token",q))
             observed=base64.urlsafe_b64encode(hashlib.sha256(q["code_verifier"][0].encode()).digest()).decode().rstrip("=")
-            if observed!=challenge or q["client_id"]!=[c["client_id"]] or q["redirect_uri"]!=[m["redirect_uri"]] or q["code"]!=["synthetic-code"]:
+            if observed!=challenge or q["client_id"]!=[c["client_id"]] or q["redirect_uri"]!=[m["redirect_uri"]] or q["code"]!=["synthetic-code"] or q.get("resource")!=[c["resource"]]:
                 self.send_error(400);return
             result={"token_type":"Bearer","access_token":"synthetic-private-app-token"}
         elif self.path=="/mcp":
@@ -48,7 +48,7 @@ try:
     denied("other endpoint",lambda:check.OAuthAttempt(m,{**c,"token_endpoint":"https://other.invalid/token"}))
     denied("different callback",lambda:check.OAuthAttempt(m,{**c,"redirect_uri":"https://other.invalid/callback"}))
     a=check.OAuthAttempt(m,c);q=parse_qs(urlsplit(a.url()).query)
-    ck("PKCE URL bound to exact client and callback",q["client_id"]==[c["client_id"]] and q["redirect_uri"]==[m["redirect_uri"]] and q["code_challenge_method"]==["S256"] and q["response_type"]==["code"] and q["scope"]==[c["scope"]])
+    ck("PKCE URL bound to exact client and callback",q["client_id"]==[c["client_id"]] and q["redirect_uri"]==[m["redirect_uri"]] and q["code_challenge_method"]==["S256"] and q["response_type"]==["code"] and q["scope"]==[c["scope"]] and q.get("resource")==[c["resource"]])
     for label,make in [
       ("wrong state",lambda a:m["redirect_uri"]+"&state=wrong&code=synthetic-code"),
       ("wrong callback",lambda a:"https://other.invalid/callback?variant=studio&state="+a.state+"&code=synthetic-code"),
@@ -59,7 +59,7 @@ try:
     challenge=q["code_challenge"][0]
     callback=m["redirect_uri"]+"&state="+a.state+"&code=synthetic-code"
     token=a.exchange(callback,LocalIssuer())
-    ck("actual HTTP exchange uses original PKCE verifier",token=="synthetic-private-app-token" and len(requests)==1)
+    ck("actual HTTP exchange uses original PKCE verifier",token=="synthetic-private-app-token" and len(requests)==1 and requests[0][1].get("resource")==[c["resource"]])
     denied("same code not replayed",lambda:a.exchange(callback,LocalIssuer()))
     env={"LUCH_MCP_ENDPOINT":base+"/mcp","LUCH_OWNER_GRANTED_OAUTH_TOKEN":token,"LUCH_REGISTERED_REDIRECT_URI":m["redirect_uri"],"LUCH_OAUTH_CLIENT_ID":c["client_id"],"LUCH_GRANTED_DEVICE_ID":"fixture-device","LUCH_GRANTED_TEST_FILE":"/synthetic/reader.txt"}
     expected=hashlib.sha256(b"source-backed fixture").hexdigest()

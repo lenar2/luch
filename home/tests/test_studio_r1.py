@@ -51,7 +51,7 @@ def main():
             ck("Studio entry language retained",st==200 and b"'/home/studio?lang='+lang" in js)
             for name,change in [("http rejected",{"redirect_uri":"http://example.com/callback"}),("fragment rejected",{"redirect_uri":"https://example.com/callback#x"}),("userinfo rejected",{"redirect_uri":"https://user@example.com/callback"}),("unsupported scope",{"requested_scope":"server_exec"}),("extra grant field",{"granted":True})]:
                 ck(name,req("/api/studio/register",{**data,**change},a,ac)[0]==400)
-            for query in ("code=", "%73tate=existing"):
+            for query in ("code=", "%73tate=existing", "error=existing", "error_description=existing", "%69ss=existing"):
                 ck("ambiguous OAuth query rejected "+query,req("/api/studio/register",{**data,"redirect_uri":data["redirect_uri"]+"?"+query},a,ac)[0]==400)
             data["redirect_uri"]+="?view=private&tag=a%2Bb&tag=two"
             st,x,_=req("/api/studio/register",data,a,ac);ck("register",st==201);i=x["id"]

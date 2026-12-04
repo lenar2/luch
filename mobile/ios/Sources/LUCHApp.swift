@@ -17,7 +17,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     private var sharing: URL?
     let web: WKWebView
 
-    override init() {
+    init(initial: URL? = RoutePolicy.home) {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
@@ -26,7 +26,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
-        open(RoutePolicy.home)
+        if let initial { open(initial) }
     }
 
     func open(_ url: URL) {
@@ -48,14 +48,27 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         """
         web.evaluateJavaScript(script) { [weak self] value, _ in
             guard let self, self.web.url == current else { return }
-            if (value as? Bool) != true { self.open(target) }
+            if (value as? Bool) != true {
+                self.status = "Open the desired section in Home after signing in."
+            }
         }
     }
 
     func downloadArtifact(_ raw: String) {
-        guard let url = RoutePolicy.artifact(raw) else { status = "Enter a valid Core job UUID."; return }
-        // Same WKWebView session, same Home cookie, existing receipt-verified GET.
-        open(url)
+        guard let script = RoutePolicy.artifactAction(raw) else { status = "Enter a valid Core job UUID."; return }
+        guard let current = web.url, RoutePolicy.isHomeWorkspace(current) else {
+            status = "Open Home and connect your own Core account first."; return
+        }
+        // Enter the exact existing form only while the Home document remains current.
+        // Never navigate away or replay an uncertain download.
+        web.evaluateJavaScript(script) { [weak self] value, _ in
+            guard let self, self.web.url == current else { return }
+            if (value as? Bool) != true {
+                self.status = "Open Assistants, connect Core and wait for any active task before downloading."
+            } else {
+                self.status = ""
+            }
+        }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -181,29 +194,51 @@ struct ShareSheet: UIViewControllerRepresentable {
 
 struct WorkspaceView: View {
     @StateObject private var session = BrowserSession()
+    @StateObject private var companion = BrowserSession(initial: nil)
+    @State private var showingCompanion = false
     @State private var showFile = false
     @State private var jobID = ""
+    private var active: BrowserSession { showingCompanion ? companion : session }
+    private func home(_ section: RoutePolicy.HomeSection) {
+        showingCompanion = false
+        session.openSection(section)
+    }
+    private func showCompanion() {
+        showingCompanion = true
+        if companion.web.url == nil && !companion.loading { companion.open(RoutePolicy.companion) }
+    }
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button("Home") { session.openSection(.overview) }
+                Button("Home") { home(.overview) }
                 Spacer()
                 Menu("Workspace") {
-                    Button("Assistants & Core") { session.openSection(.assistants) }
-                    Button("Activity & results") { session.openSection(.activity) }
-                    Button("Saved file") { jobID = ""; showFile = true }
-                    Button("iPhone / iPad Companion") { session.open(RoutePolicy.companion) }
+                    Button("Assistants & Core") { home(.assistants) }
+                    Button("Website check") { home(.check) }
+                    Button("Permissions") { home(.permissions) }
+                    Button("Activity & results") { home(.activity) }
+                    Button("Saved file") { home(.assistants); jobID = ""; showFile = true }
+                    Button("iPhone / iPad Companion") { showCompanion() }
                 }
                 Spacer()
-                Button { if session.web.canGoBack { session.web.goBack() } } label: { Image(systemName: "chevron.backward") }
+                Button { if active.web.canGoBack { active.web.goBack() } } label: { Image(systemName: "chevron.backward") }
                     .accessibilityLabel("Back")
             }.padding(.horizontal).padding(.vertical, 10)
-            if session.loading { ProgressView().progressViewStyle(.linear) }
-            if !session.status.isEmpty {
-                Text(session.status).font(.footnote).padding(10).frame(maxWidth: .infinity, alignment: .leading)
+            if active.loading { ProgressView().progressViewStyle(.linear) }
+            if !active.status.isEmpty {
+                Text(active.status).font(.footnote).padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("luch-status")
             }
-            WebSurface(web: session.web)
+            ZStack {
+                WebSurface(web: session.web)
+                    .opacity(showingCompanion ? 0 : 1)
+                    .allowsHitTesting(!showingCompanion)
+                    .accessibilityHidden(showingCompanion)
+                WebSurface(web: companion.web)
+                    .opacity(showingCompanion ? 1 : 0)
+                    .allowsHitTesting(showingCompanion)
+                    .accessibilityHidden(!showingCompanion)
+            }
         }
         .alert("Download saved file", isPresented: $showFile) {
             TextField("Core job UUID", text: $jobID).textInputAutocapitalization(.never).autocorrectionDisabled()

@@ -36,12 +36,20 @@ async function list(){
     const x=await api("studio/private/installs");
     $("apps").replaceChildren();
     for(const a of x.installs.filter(y=>y.removed===null)){
-        const li=document.createElement("li"), remove=document.createElement("button");
+        const li=document.createElement("li"), remove=document.createElement("button"), prepare=document.createElement("button");
         li.textContent=a.name+" · "+t("not connected","не подключено")+" ";
         remove.textContent=t("Remove from list","Удалить из списка");
         remove.addEventListener("click",()=>run(remove,async()=>{await api("studio/private/remove",{id:a.id});await list();
             tell("Removed from the app list. OAuth permissions are separate.","Удалено из списка приложений. Разрешения OAuth управляются отдельно.");}));
-        li.append(remove);$("apps").append(li);
+        prepare.textContent=t("Download consent setup","Скачать настройки согласия");
+        prepare.addEventListener("click",()=>run(prepare,async()=>{
+            const x=await api("studio/private/handoff",{id:a.id});
+            const data=new Blob([JSON.stringify(x,null,2)],{type:"application/json"}), url=URL.createObjectURL(data);
+            const link=document.createElement("a");link.href=url;link.download="luch-install-handoff.json";
+            link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+            tell("Setup saved. Core access still requires your separate consent.","Настройки сохранены. Для доступа к Core нужно отдельное согласие.");
+        }));
+        li.append(prepare,remove);$("apps").append(li);
     }
 }
 async function load(){

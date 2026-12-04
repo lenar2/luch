@@ -4,6 +4,18 @@
 
 LUCH extends the AI you already use. Setup varies by client. The important distinction is between **a connection shown in real work** and **a self-service path verified for new users**.
 
+## Try the Telegram work-conversation pilot
+
+Start with [**LUCH Agent in Telegram**](https://t.me/LuchAgentBot). If you are new to LUCH, use [connection support](https://luchone.com/support/) to check pilot access before installing anything.
+
+- **Desktop browser:** the official [LUCH Browser Companion for Chrome](https://chromewebstore.google.com/detail/luch-browser-companion/lbijjcmjnlcbooadjgjignfmhaiealpd) is published. Follow its supported pairing instructions with your own authorized account. Review the browser access scope; Pause or Disconnect when you no longer need it.
+- **First useful task:** with an already authorized browser connection, open the relevant FL.ru conversation and ask the Telegram Agent: “Summarize what the client needs and suggest the next step. Do not send anything.”
+- **Check the outcome:** compare the answer with the conversation in your browser. Do not share passwords, login codes or private conversation contents in public support issues.
+
+Owner-account reading has been demonstrated. A fresh customer's extension-only connection to Telegram, automatic incoming-message alerts and actual reply delivery still require end-to-end verification; installation alone does not grant Telegram access.
+
+For a pilot inquiry, use the existing support page and mention **Telegram FL.ru pilot**, your browser and whether you already have LUCH access. This helps us distinguish a real onboarding request from a general question.
+
 ## If you're already connected
 
 1. Open the AI chat or client where LUCH is already authorized.

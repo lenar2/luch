@@ -16,6 +16,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     private var waiting: [ExportedFile] = []
     private var sharing: URL?
     private var revealMediaAfterLoad = false
+    private var sectionRequest = 0
     let web: WKWebView
 
     init(initial: URL? = RoutePolicy.home) {
@@ -32,32 +33,35 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
 
     func open(_ url: URL) {
         guard RoutePolicy.trusted(url) else { return }
+        sectionRequest += 1
         status = ""
         web.load(URLRequest(url: url))
     }
 
-    func openSection(_ section: RoutePolicy.HomeSection) {
+    func openSection(_ section: RoutePolicy.HomeSection, focus: RoutePolicy.HomeFocus? = nil) {
         let current = web.url
         let target = RoutePolicy.homeSection(section, current: current)
         guard let current, RoutePolicy.isHomeWorkspace(current) else { open(target); return }
-        // Home reads the hash on startup only. Use its existing visible navigation button
-        // to retain the current session, running task state and selected language.
-        let script = """
-        (() => {
-          const candidates = Array.from(document.querySelectorAll('button[data-go="\(section.rawValue)"]'));
-          const b = candidates.find(x => !x.disabled && x.getClientRects().length)
-                    || candidates.find(x => !x.disabled && x.classList.contains('nav-link'));
-          if (!b) return false;
-          b.click();
-          const pane = document.querySelector('[data-page="\(section.rawValue)"]');
-          return !!pane && !pane.hidden && !!pane.getClientRects().length;
-        })()
-        """
-        web.evaluateJavaScript(script) { [weak self] value, _ in
-            guard let self, self.web.url == current else { return }
-            if (value as? Bool) != true {
-                self.status = "Open the desired section in Home after signing in."
+        guard !loading else {
+            status = "Home is opening. Choose the section again when ready."
+            return
+        }
+        sectionRequest += 1
+        let request = sectionRequest
+        status = ""
+        // Home changes its fragment synchronously. Comparing the complete old URL
+        // incorrectly discards the callback after a successful section change.
+        web.evaluateJavaScript(RoutePolicy.homeSectionScript(section, focus: focus)) { [weak self] value, error in
+            guard let self, self.sectionRequest == request,
+                  let latest = self.web.url, RoutePolicy.isHomeWorkspace(latest) else { return }
+            if error == nil, let outcome = value as? String {
+                if outcome == "ready" { return }
+                if outcome == "section-only" {
+                    self.status = "The section is open. The requested panel is not available yet."
+                    return
+                }
             }
+            self.status = "Open the desired section in Home after signing in."
         }
     }
 
@@ -182,7 +186,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         decisionHandler(.allow)
     }
 
-    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { loading = true; status = "" }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { sectionRequest += 1; loading = true; status = "" }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loading = false
         if revealMediaAfterLoad {
@@ -262,9 +266,9 @@ struct WorkspaceView: View {
     @State private var showFile = false
     @State private var jobID = ""
     private var active: BrowserSession { showingCompanion ? companion : session }
-    private func home(_ section: RoutePolicy.HomeSection) {
+    private func home(_ section: RoutePolicy.HomeSection, focus: RoutePolicy.HomeFocus? = nil) {
         showingCompanion = false
-        session.openSection(section)
+        session.openSection(section, focus: focus)
     }
     private func showCompanion() {
         showingCompanion = true
@@ -275,7 +279,12 @@ struct WorkspaceView: View {
             HStack {
                 Button("Home") { home(.overview) }
                 Spacer()
-                Menu("Workspace") {
+                Button("Browser") { home(.browser) }
+                    .accessibilityLabel("Personal browser")
+                Button("AI") { home(.assistants, focus: .accountChat) }
+                    .accessibilityLabel("Connected AI conversation")
+                Spacer()
+                Menu("More") {
                     Button("Assistants & Core") { home(.assistants) }
                     Button("Website check") { home(.check) }
                     Button("Permissions") { home(.permissions) }

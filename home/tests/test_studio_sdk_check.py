@@ -26,6 +26,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         else:result={"structuredContent":{"data":"fixture content"}}
         if q["method"]=="tools/call" and mode=="unknown":self.send_error(503);return
         if q["method"]=="tools/call" and mode=="invalid_result":result={"structuredContent":{"other":True}}
+        if q["method"]=="tools/call" and mode in ("scope_denial","authority_down","forged_denial"):
+            result={"isError":True,"content":[{"type":"text","text":json.dumps({"ok":False,"error":"AUTHORITY_UNAVAILABLE" if mode=="authority_down" else "APP_TOOL_DENIED",**({"data":"unexpected"} if mode=="forged_denial" else {})})}]}
         b=json.dumps({"jsonrpc":"2.0","id":q["id"],"result":result}).encode()
         self.send_response(200);self.send_header("Content-Type","application/json");self.send_header("Content-Length",str(len(b)));self.end_headers();self.wfile.write(b)
 def ck(label,v):
@@ -73,5 +75,12 @@ try:
     mode="unknown";n=len(requests)
     ck("503 call outcome unknown not retried",run(read=True)[1]["status"]=="OUTCOME_UNKNOWN" and len(requests)==n+2)
     mode="invalid_result";ck("invalid result not success",run(read=True)[1]["status"]=="OUTCOME_UNKNOWN")
+    mode="scope_denial";n=len(requests)
+    code,res=check.verify_old_bearer(m,sdk,env,fixture=True)
+    ck("R15.6 explicit MCP scope denial is a refusal not an unknown transport outcome",code==0 and res["probe"].get("scope_denial")=="APP_TOOL_DENIED" and len(requests)==n+1)
+    mode="authority_down";n=len(requests)
+    ck("authority unavailable is not revoke proof",check.verify_old_bearer(m,sdk,env,fixture=True)[0]==7 and len(requests)==n+1)
+    mode="forged_denial";n=len(requests)
+    ck("unexpected denial shape remains unknown",check.verify_old_bearer(m,sdk,env,fixture=True)[0]==7 and len(requests)==n+1)
     print(json.dumps({"passed":len(checks),"checks":checks,"mode":"real pinned SDK over isolated HTTP fixture; not Core"},indent=2))
 finally:server.shutdown();server.server_close()

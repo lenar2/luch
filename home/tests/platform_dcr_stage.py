@@ -11,7 +11,7 @@ def issuer_overlay(s):
     # Reuse the pinned signing, login, owner consent, Authority and token paths.
     # DCR creates a public UUID at runtime; no fixed client or implicit grant.
     s=swap(s,"const CLIENT='p029-thirdparty-oauth-e2e';\nconst REDIRECT='https://p029-developer-app.invalid/callback';","const clients=new Map();")
-    s=swap(s,"return x.client_id===CLIENT&&x.redirect_uri===REDIRECT&&x.resource===AUDIENCE;","return clients.get(x.client_id)?.redirect_uris[0]===x.redirect_uri&&x.resource===AUDIENCE;")
+    s=swap(s,"return x.client_id===CLIENT&&x.redirect_uri===REDIRECT&&x.resource===AUDIENCE;","return clients.has(x.client_id)&&clients.get(x.client_id).redirect_uris[0]===x.redirect_uri&&x.resource===AUDIENCE;")
     s=swap(s,"try{x=JSON.parse(raw)}catch{return reply(res,400,{error:'invalid_json'})}",'''try{x=req.headers['content-type']==='application/x-www-form-urlencoded'?Object.fromEntries(new URLSearchParams(raw)):JSON.parse(raw)}catch{return reply(res,400,{error:'invalid_json'})}''')
     s=swap(s," if(req.method==='POST'&&url.pathname==='/login'){",''' if(req.method==='POST'&&url.pathname==='/oauth/clients/register'){
   if(!x||typeof x.client_name!=='string'||!x.client_name||x.client_name.length>100||

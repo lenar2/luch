@@ -119,6 +119,38 @@ def interactive_oauth(m,c,env):
     token=attempt.exchange(callback)
     return {**env,"LUCH_MCP_ENDPOINT":c["resource"],"LUCH_OWNER_GRANTED_OAUTH_TOKEN":token,
             "LUCH_REGISTERED_REDIRECT_URI":c["redirect_uri"],"LUCH_OAUTH_CLIENT_ID":c["client_id"]}
+# R15.6 uses HTTP 200 / MCP isError for an explicit app-scope denial.
+# Keep the pinned SDK's validated response-ID/transport/no-retry behavior.
+# Only this read-only checker interprets exact known denial codes; generic
+# provider errors, uncertain transport, malformed replies remain unknown.
+APP_SCOPE_DENIALS=frozenset(("APP_TOOL_DENIED","APP_RESOURCE_DENIED",
+                            "APP_PATH_OR_OPERATION_DENIED","R12_EXTERNAL_AUTH_DENIED",
+                            "APP_GRANT_REVOKED"))
+def scoped_read_core(sdk,endpoint,token,*,require_https):
+    class ScopedReadCore(sdk.LuchCore):
+        last_scope_denial=None
+        def request(self,method,params=None):
+            self.last_scope_denial=None
+            self.inspect_scope_denial=(method=="tools/call" and isinstance(params,dict)
+                and params.get("name")=="files_read" and isinstance(params.get("arguments"),dict)
+                and params["arguments"].get("operation")=="read")
+            return super().request(method,params)
+        def _decode_response(self,data,content_type,request_id):
+            reply=super()._decode_response(data,content_type,request_id)
+            result=reply.get("result")
+            if not self.inspect_scope_denial or not isinstance(result,dict) or result.get("isError") is not True or result.get("structuredContent") is not None:
+                return reply
+            nodes=result.get("content")
+            if not isinstance(nodes,list) or len(nodes)!=1 or not isinstance(nodes[0],dict) or nodes[0].get("type")!="text":
+                return reply
+            try:detail=json.loads(nodes[0]["text"])
+            except (TypeError,ValueError,KeyError):return reply
+            if (isinstance(detail,dict) and set(detail)=={"ok","error"} and detail["ok"] is False
+                and isinstance(detail["error"],str) and detail["error"] in APP_SCOPE_DENIALS):
+                self.last_scope_denial=detail["error"]
+            return reply
+    return ScopedReadCore(endpoint,token,require_https=require_https)
+
 def run(manifest,sdk_bytes,env,read=False,expected=None,fixture=False,validate_only=False,revoke_probe=False):
     mode="local_validation" if validate_only else ("isolated_fixture" if fixture else ("configured_public" if env.get("LUCH_MCP_ENDPOINT")==RESOURCE else "configured_staging"))
     base={"app_id":None,"mode":mode,"oauth_binding":"not_verified_by_checker","core_launch_verified":False}
@@ -150,7 +182,7 @@ def run(manifest,sdk_bytes,env,read=False,expected=None,fixture=False,validate_o
         return out(2,"INVALID_EXPECTED_SHA256")
     sdk=types.ModuleType("pinned_luch_core_sdk")
     exec(compile(sdk_bytes,"luch_core_sdk.py","exec"),sdk.__dict__)
-    try:core=sdk.LuchCore(endpoint,token,require_https=not fixture)
+    try:core=scoped_read_core(sdk,endpoint,token,require_https=not fixture)
     except ValueError:return out(2,"INVALID_SDK_CONFIGURATION")
     phase="discovery"
     try:
@@ -177,6 +209,8 @@ def run(manifest,sdk_bytes,env,read=False,expected=None,fixture=False,validate_o
         if expected is not None and digest!=expected:return out(5,"RESULT_MISMATCH",bytes=len(data),sha256=digest)
         return out(0,"EXPECTED_RESULT_MATCH" if expected is not None else "READ_RETURNED",bytes=len(data),sha256=digest)
     except sdk.LuchMcpError as e:
+        if phase=="read" and e.code=="MCP_TOOL_REPORTED_ERROR" and core.last_scope_denial:
+            return out(3,"ACCESS_DENIED_OR_REVOKED",phase=phase,scope_denial=core.last_scope_denial)
         if e.outcome_unknown:return out(4,"OUTCOME_UNKNOWN",phase=phase)
         if e.http_status in (401,403):return out(3,"ACCESS_DENIED_OR_REVOKED",phase=phase)
         return out(5,"SDK_REQUEST_FAILED",phase=phase,retryable=bool(e.retryable))

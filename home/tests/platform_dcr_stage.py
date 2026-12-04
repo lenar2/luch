@@ -63,7 +63,7 @@ def main():
         registration=r'''
 docker network create --internal "$CLIENT_NET" >/dev/null
 docker network connect --alias issuer "$CLIENT_NET" "$NET-issuer"
-docker run --rm --network "$CLIENT_NET" --user "$UIDN:$GIDN" --read-only --memory 112m --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,mode=1777 -e "PLATFORM_PRIVATE_INSTALL=$PLATFORM_PRIVATE_INSTALL" -v "$STUDIO_HOME:/home-source:ro" -v "$TMP/tests:/tests:ro" -v "$TMP/results:/results" python:3.12-slim python /tests/platform_dcr_client.py register
+docker run --rm --network "$CLIENT_NET" --user "$UIDN:$GIDN" --read-only --memory 112m --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,mode=1777 -e "PLATFORM_PRIVATE_INSTALL=$PLATFORM_PRIVATE_INSTALL" -e "PLATFORM_KEEP_PRIVATE_RESULT=$PLATFORM_PRIVATE_INSTALL" -v "$STUDIO_HOME:/home-source:ro" -v "$TMP/tests:/tests:ro" -v "$TMP/results:/results" python:3.12-slim python /tests/platform_dcr_client.py register
 CLIENT="$(python3 - "$TMP/results/platform-registration.json" <<'PYID'
 import json,sys,uuid
 x=json.load(open(sys.argv[1]))["oauth"]["client_id"]
@@ -86,7 +86,7 @@ PYID
         h=swap(h,'cp "$ROOT/app/luch_core_sdk.py" "$TMP/tests/"','cp "$ROOT/app/luch_core_sdk.py" "$TMP/tests/"\ncp "$ROOT/tests/"{studio_sdk_check.py,platform_dcr_client.py} "$TMP/tests/"')
         h=swap(h,'python /tests/test_external_oauth_app.py','python /tests/platform_dcr_client.py launch')
         h=swap(h,'-v "$TMP/fixtures/private/oauth-users.json:/private/oauth-users.json:ro" -v "$TMP/results:/results" python:3.12-slim python /tests/platform_dcr_client.py launch',
-            '-v "$TMP/fixtures/private/oauth-users.json:/private/oauth-users.json:ro" -v "$TMP/fixtures/private/signup-invite.json:/private/signup-invite.json:ro" -v "$TMP/results:/results" python:3.12-slim python /tests/platform_dcr_client.py launch')
+            '-v "$TMP/fixtures/private/oauth-users.json:/private/oauth-users.json:ro" -v "$TMP/fixtures/private/signup-invite.json:/private/signup-invite.json:ro" -v "$TMP/results:/results" -v "$STUDIO_HOME:/home-source:ro" python:3.12-slim python /tests/platform_dcr_client.py launch')
         h="".join(line for line in h.splitlines(keepends=True)
             if 'python /tests/test_first_user_signup.py' not in line and 'cp "$TMP/results/r15-first-user-signup.json"' not in line)
         h=swap(h,'cp "$TMP/results/r15-6-network-isolated-developer.json" "$ROOT/results/r15-6-network-isolated-developer.json"','cp "$TMP/results/platform-result.json" "$ROOT/results/platform-result.json"')
@@ -102,7 +102,8 @@ PYID
         if a.private_install:
             required.update(("private_recipient_code_issued","private_recipient_handoff_exact",
                 "private_developer_cannot_get_handoff","private_install_active_without_grant",
-                "private_export_checked_before_consent"))
+                "private_export_checked_before_consent","private_result_home_durable_readback",
+                "private_result_same_run_idempotent","private_result_no_public_writer"))
         assert report["passed"]==report["total"]==len(report["checks"])
         assert required.issubset(report["checks"]) and all(report["checks"].values())
         print(json.dumps(report),flush=True)

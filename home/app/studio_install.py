@@ -5,6 +5,8 @@ import re
 import secrets
 import time
 
+import studio_private_result
+
 ROUTES = tuple("/api/studio/private/" + x for x in ("recipient-code", "invite", "preview", "install", "handoff", "remove"))
 TTL = 3600
 
@@ -29,6 +31,7 @@ def initialize(c):
       invite_digest TEXT NOT NULL UNIQUE)""")
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS studio_private_active ON studio_private_installs(app_id,recipient_id) WHERE removed IS NULL")
     c.execute("CREATE INDEX IF NOT EXISTS studio_private_recipient ON studio_private_installs(recipient_id,installed)")
+    studio_private_result.initialize(c)
 
 
 def _token():
@@ -54,7 +57,7 @@ def _item(row):
 
 def list_installs(c, uid):
     rows = c.execute("SELECT * FROM studio_private_installs WHERE recipient_id=? ORDER BY installed DESC,id LIMIT 50", (uid,))
-    return {"ok":True,"installs":[_item(row) for row in rows]}
+    return {"ok":True,"installs":[{**_item(row),"last_test_result":studio_private_result.latest(c,uid,row["id"])} for row in rows]}
 
 
 def post(c, uid, path, data, *, draft_revision, oauth_view, oauth_export, sdk_config, now=None):

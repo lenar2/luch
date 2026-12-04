@@ -94,8 +94,16 @@ def main():
                 assert setup["schema"]=="luch.studio.install-handoff.v1"
                 assert setup["sdk_config"]["app_id"]==app and not setup["core_grant_created"]
                 expect(buyer.locator("#message")).to_contain_text("Для доступа к Core нужно отдельное согласие")
+                # Browser rendering only: the composed DCR suite checks the trusted write path.
+                with sqlite3.connect(db) as c:
+                    c.execute("INSERT INTO studio_private_results VALUES(?,?,?,?,?)",
+                              ("1"*32, setup["install_id"], setup["configuration_revision"],
+                               int(time.time()), json.dumps({"bytes":42,"sha256":"a"*64})))
                 buyer.reload()
                 expect(buyer.locator("#apps")).to_contain_text("Release notes reader")
+                expect(buyer.locator("#apps")).to_contain_text("Результат на стенде: прочитан разрешённый файл, 42 байт.")
+                other.reload()
+                expect(other.locator("#apps")).not_to_contain_text("Результат на стенде")
                 buyer.get_by_role("button",name="Удалить из списка").click()
                 expect(buyer.locator("#apps")).not_to_contain_text("Release notes reader")
                 buyer.goto(link)
@@ -104,7 +112,7 @@ def main():
                 browser.close()
         finally:
             proc.terminate();proc.wait(timeout=10)
-    print("BROWSER_PASS owner Studio -> private link -> other-account denial -> buyer Home -> reload -> remove -> old link denied")
+    print("BROWSER_PASS owner Studio -> private link -> other-account denial -> buyer Home -> receipt reload and tenant isolation -> remove -> old link denied")
 
 
 if __name__=="__main__":

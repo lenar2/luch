@@ -32,3 +32,15 @@ On a test host with the existing pinned R15.6 images and fixture directory, run:
 python3 home/tests/platform_dcr_stage.py /path/to/pinned-r15-6-stage /path/to/pinned/luch_core_sdk.py --private-install
 ```
 The sequence creates separate Home developer and recipient accounts, uses actual Home registration against the staging issuer's dynamic client registration, installs from the recipient account, then uses that exact exported config for the fresh fixture resource owner’s consent, SDK result and revoke. The fixture test operator drives both of the customer roles; it does not assert production identity linking between the Home session and the issuer subject. It also does not provision a live app or grant. No public ports, production tokens or user files belong in this runner.
+
+### Readback in the existing Home private list
+The opt-in composed rehearsal keeps its disposable Home SQLite across the two
+isolated stages. The trusted in-process Core runner keeps one bounded result
+summary (byte count and SHA-256, no file body, token, or path) for the exact
+recipient install and configuration. It is read back through the normal Home
+session after a new login. A retry of that receipt cannot change it; only the
+recipient can see it. There is deliberately no public result-upload route.
+Home labels it as a test result, not present access. Production writing needs
+the real app-granted Core adapter and a verified Home-to-issuer subject
+binding. The fixture still calls the issuer for revoke; removal from Home is
+not revocation, and no live grant-management control is implied.

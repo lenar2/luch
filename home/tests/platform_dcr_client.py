@@ -48,6 +48,15 @@ def install_for_recipient(req, dev, recipient, app, manifest, oauth):
         and export["core_grant_created"] is False)
     return export
 
+def configure_fixture_issuer(server):
+    oauth=server.studio.studio_oauth
+    oauth.ISSUER="https://p029-r6-fixture.invalid"
+    oauth.REGISTRATION_ENDPOINT=I+"/oauth/clients/register"
+    oauth.AUTHORIZATION_ENDPOINT=I+"/oauth/authorize"
+    oauth.TOKEN_ENDPOINT=I+"/oauth/token"
+    oauth.OAUTH_RESOURCE=AUD
+    oauth.OAUTH_SCOPE="files_read"
+
 def register():
     # Current Home server, current owner/session/CSRF, actual DCR HTTP issuer.
     sys.path.insert(0,"/home-source/app")
@@ -56,13 +65,7 @@ def register():
         if os.environ.get("PLATFORM_PRIVATE_INSTALL")=="1":
             os.environ["LUCH_STUDIO_PRIVATE_PILOT"]="1"
         import server
-        oauth=server.studio.studio_oauth
-        oauth.ISSUER="https://p029-r6-fixture.invalid"
-        oauth.REGISTRATION_ENDPOINT=I+"/oauth/clients/register"
-        oauth.AUTHORIZATION_ENDPOINT=I+"/oauth/authorize"
-        oauth.TOKEN_ENDPOINT=I+"/oauth/token"
-        oauth.OAUTH_RESOURCE=AUD
-        oauth.OAUTH_SCOPE="files_read"
+        configure_fixture_issuer(server)
         for _ in range(40):
             try:
                 if http(I,"/health")[0]==200:break
@@ -94,9 +97,69 @@ def register():
             ck("other_home_account_cannot_export",req("/api/studio/oauth-config/"+appid,cookie=b)[0]==404 and req("/api/studio/sdk-config/"+appid,cookie=b)[0]==404)
             ck("registration_no_resource_grant",c["core_grant_verified"] is False and req("/api/studio",cookie=a)[1]["apps"][0]["execution_status"]=="not_connected")
             export=install_for_recipient(req,(a,ac),(b,bc),app,m,c) if server.studio.studio_install.enabled() else None
+            if export and os.environ.get("PLATFORM_KEEP_PRIVATE_RESULT")=="1":
+                import sqlite3
+                target=P("/results/isolated-private-home.sqlite")
+                assert not target.exists()
+                with server.connect_db() as src, sqlite3.connect(target) as dst:
+                    src.backup(dst)
+                target.chmod(0o600)
             P("/results/platform-registration.json").write_text(json.dumps({"manifest":m,"oauth":c,"checks":checks,"private_handoff":export}))
             print("PLATFORM_DCR_HTTP_REGISTERED",len(checks),flush=True)
         finally:home.shutdown();home.server_close()
+def persist_and_read_home_result(handoff, report):
+    # This is the existing isolated trusted runner process, never an HTTP writer.
+    old=P("/results/isolated-private-home.sqlite")
+    if not old.is_file():
+        return
+    sys.path.insert(0,"/home-source/app")
+    os.environ["LUCH_HOME_DB"]=str(old)
+    os.environ["LUCH_STUDIO_PRIVATE_PILOT"]="1"
+    import server
+    from studio_private_result import record_isolated
+    configure_fixture_issuer(server)
+    studio=server.studio
+    run_id=secrets.token_hex(16)
+    def exact(c,uid,ident):
+        return studio.studio_install._handoff(c,uid,ident,studio.draft_revision,
+            studio.studio_oauth.export,studio.sdk_config)
+    with server.connect_db() as c:
+        uid=c.execute("SELECT id FROM users WHERE username='platformb'").fetchone()[0]
+        other=c.execute("SELECT id FROM users WHERE username='platforma'").fetchone()[0]
+        args={"install_handoff":handoff,"run_id":run_id,"sdk_result":report,"exact_handoff":exact}
+        ck("private_result_committed",record_isolated(c,uid=uid,**args))
+        ck("private_result_same_run_idempotent",not record_isolated(c,uid=uid,**args))
+        for label, candidate, owner in (("other_account",args,other),
+                ("changed_result",{**args,"sdk_result":{**report,"sha256":"0"*64}}, uid),
+                ("wrong_revision",{**args,"install_handoff":{**handoff,"configuration_revision":"0"*64}},uid)):
+            try:record_isolated(c,uid=owner,**candidate)
+            except ValueError:ck("private_result_denies_"+label,True)
+            else:ck("private_result_denies_"+label,False)
+        ck("private_result_saved_one_row",c.execute("SELECT count(*) FROM studio_private_results").fetchone()[0]==1)
+    # Fresh Home server connection and recipient sign-in after the stage boundary.
+    home=server.BoundedServer(("127.0.0.1",0),server.Handler)
+    thread=threading.Thread(target=home.serve_forever,daemon=True);thread.start()
+    base="http://127.0.0.1:"+str(home.server_port)
+    try:
+        def login(name):
+            st,x,h=http(base,"/api/login",{"username":name,
+                "password":"isolated-studio-platform-password"},origin=server.PUBLIC_ORIGIN)
+            ck("private_result_home_login_"+name,st==200 and bool(session(h)))
+            return session(h),x["csrf"]
+        a,_=login("platforma");b,bc=login("platformb")
+        endpoint="/api/studio/private/installs"
+        ck("private_result_anonymous_denied",http(base,endpoint)[0]==401)
+        ck("private_result_not_shared_with_developer",http(base,endpoint,cookie=a)[1]["installs"]==[])
+        st,out,_=http(base,endpoint,cookie=b)
+        result=out["installs"][0]["last_test_result"]
+        ck("private_result_home_durable_readback",st==200 and result["mode"]=="isolated_reference"
+            and result["run_id"]==run_id and result["sha256"]==report["sha256"]
+            and result["configuration_revision"]==handoff["configuration_revision"])
+        st,_,_=http(base,"/api/studio/private/result",{"id":handoff["install_id"],"result":report},
+                     b,bc,server.PUBLIC_ORIGIN)
+        ck("private_result_no_public_writer",st in (400,404,405))
+    finally:home.shutdown();home.server_close();old.unlink(missing_ok=True)
+
 def launch():
     from studio_sdk_check import OAuthAttempt,run,validate_install_handoff,verify_old_bearer
     from luch_core_sdk import LuchCore,LuchMcpError
@@ -197,6 +260,8 @@ def launch():
         ck("cross_user_"+label+"_explicit_denial",code==0 and result["probe"].get("scope_denial")=="APP_RESOURCE_DENIED")
     sf,rf=read(tf,inv["device"],inv["path"],"R15_FIRST_USER_ONBOARDING_RESOURCE")
     ck("fresh_owner_useful_sdk_result",sf==0 and rf["status"]=="EXPECTED_RESULT_MATCH")
+    if registered.get("private_handoff") is not None:
+        persist_and_read_home_result(registered["private_handoff"],rf)
     st,rev,_=http(I,"/revoke-consent",{"client_id":ident},fresh)
     ck("fresh_owner_revokes",st==200 and rev.get("revoked") is True)
     code,probe=verify_old_bearer(m,sdk,read_env(tf,inv["device"],inv["path"]),fixture=True)

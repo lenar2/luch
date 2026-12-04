@@ -49,6 +49,12 @@ async function list(){
             link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
             tell("Setup saved. Core access still requires your separate consent.","Настройки сохранены. Для доступа к Core нужно отдельное согласие.");
         }));
+        if(a.last_test_result?.mode==="isolated_reference"){
+            const result=document.createElement("p");
+            result.textContent=t("Test result: authorized file read, "+a.last_test_result.bytes+" bytes. This is not a live permission.",
+                "Результат на стенде: прочитан разрешённый файл, "+a.last_test_result.bytes+" байт. Это не рабочее разрешение.");
+            li.append(result);
+        }
         li.append(prepare,remove);$("apps").append(li);
     }
 }

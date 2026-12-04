@@ -1,5 +1,5 @@
 """Actual Home registration + existing pinned SDK authorization and Core run."""
-import base64,hashlib,http.client,json,os,pathlib,socket,sys,tempfile,threading,time
+import base64,hashlib,http.client,json,os,pathlib,secrets,socket,sys,tempfile,threading,time
 import urllib.request as u,urllib.error as e
 from urllib.parse import urlsplit,parse_qs,urlencode
 P=pathlib.Path
@@ -78,7 +78,7 @@ def launch():
         st,x,h=http(I,"/login",{"username":name,"password":users[name]["password"]})
         ck("issuer_login_"+name,st==200 and bool(session(h)))
         return session(h)
-    def authorize(name,cookie,config=None,*,approve=True,wrong_verifier=False):
+    def authorize(name,cookie,config=None,*,approve=True,wrong_verifier=False,expected_owner=None):
         config=config or c
         attempt=OAuthAttempt(m,config,fixture=True)
         path=urlsplit(attempt.url()).path+"?"+urlsplit(attempt.url()).query
@@ -87,6 +87,8 @@ def launch():
             ck("reject_"+field+"_"+name,http(I,"/oauth/authorize?"+urlencode(parts),cookie=cookie)[0]==400)
         st,form,_=http(I,path,cookie=cookie)
         ck("consent_for_dynamic_client_"+name,st==200 and form["client_id"]==config["client_id"] and form["requested_scope"]=="files_read")
+        if expected_owner is not None:
+            ck("exact_fresh_owner_consent_resource",form.get("device")==expected_owner["device"] and form.get("path")==expected_owner["path"])
         st,out,_=http(I,"/consent",{"consentId":form["consentId"],"csrf":form["csrf"],"approve":approve},cookie)
         if not approve:
             ck("explicit_decline_no_code_"+name,st==403 and out.get("error")=="consent_denied" and "redirect" not in out)
@@ -106,6 +108,8 @@ def launch():
         ck("issuer_code_one_use_"+name,st==400 and replay.get("error")=="invalid_grant")
         raw=bearer.split(".")[1];claims=json.loads(base64.urlsafe_b64decode(raw+"="*(-len(raw)%4)))
         ck("signed_token_dynamic_identity_"+name,claims["client_id"]==config["client_id"] and claims["aud"]==AUD)
+        if expected_owner is not None:
+            ck("fresh_owner_token_subject_matches_invitation",claims["sub"]==expected_owner["subject"])
         try:attempt.exchange(out["redirect"])
         except ValueError:ck("local_attempt_one_use_"+name,True)
         else:ck("local_attempt_one_use_"+name,False)
@@ -139,6 +143,31 @@ def launch():
     sb,rb=read(tb,"dev_p029_gamma","/synthetic/gamma.txt","R13_SYNTHETIC_GAMMA_RESOURCE")
     ck("actual_sdk_owner_a_result",sa==0 and ra["status"]=="EXPECTED_RESULT_MATCH")
     ck("actual_sdk_owner_b_result",sb==0 and rb["status"]=="EXPECTED_RESULT_MATCH")
+    # Original R15.6.1 invite-only signup, using this dynamically issued app.
+    inv=json.loads(P("/private/signup-invite.json").read_text())
+    name="firstuser_"+secrets.token_hex(5);password=secrets.token_urlsafe(24)
+    creds={"username":name,"password":password}
+    ck("fresh_owner_not_preseeded",http(I,"/login",creds)[0]==401)
+    ck("fresh_owner_invalid_invite_denied",http(I,"/signup",{**creds,"invite":"wrong"})[0]==403)
+    st,x,_=http(I,"/signup",{**creds,"invite":inv["invite"]})
+    ck("fresh_owner_self_signup",st==201 and x.get("requires_login") is True)
+    ck("fresh_owner_invite_one_use",http(I,"/signup",{**creds,"username":"seconduser_"+secrets.token_hex(4),"invite":inv["invite"]})[0]==409)
+    ck("fresh_owner_bad_password_denied",http(I,"/login",{**creds,"password":"incorrect"})[0]==401)
+    st,x,h=http(I,"/login",creds);fresh=session(h)
+    ck("fresh_owner_login",st==200 and bool(fresh))
+    tf=authorize("fresh-owner",fresh,expected_owner=inv)
+    ck("fresh_owner_only_file_tool",LuchCore(G+"/mcp",tf).tools()==["files_read"])
+    for label,token,device,path in (("fresh_to_b",tf,"dev_p029_gamma","/synthetic/gamma.txt"),("b_to_fresh",tb,inv["device"],inv["path"])):
+        code,result=verify_old_bearer(m,sdk,read_env(token,device,path),fixture=True)
+        ck("cross_user_"+label+"_explicit_denial",code==0 and result["probe"].get("scope_denial")=="APP_RESOURCE_DENIED")
+    sf,rf=read(tf,inv["device"],inv["path"],"R15_FIRST_USER_ONBOARDING_RESOURCE")
+    ck("fresh_owner_useful_sdk_result",sf==0 and rf["status"]=="EXPECTED_RESULT_MATCH")
+    st,rev,_=http(I,"/revoke-consent",{"client_id":ident},fresh)
+    ck("fresh_owner_revokes",st==200 and rev.get("revoked") is True)
+    code,probe=verify_old_bearer(m,sdk,read_env(tf,inv["device"],inv["path"]),fixture=True)
+    ck("fresh_owner_original_bearer_denied",code==0 and probe["probe"].get("scope_denial")=="APP_TOOL_DENIED")
+    ck("fresh_owner_old_bearer_discovery_empty",LuchCore(G+"/mcp",tf).tools()==[])
+    ck("fresh_owner_login_survives_revocation",http(I,"/login",creds)[0]==200)
     st,rev,_=http(I,"/revoke-consent",{"client_id":ident},a)
     ck("owner_a_revoked",st==200 and rev.get("revoked") is True)
     code,probe=verify_old_bearer(m,sdk,read_env(ta,"dev_p029_alpha","/synthetic/alpha.txt"),fixture=True)
@@ -146,7 +175,7 @@ def launch():
     ck("old_bearer_discovery_empty",LuchCore(G+"/mcp",ta).tools()==[])
     sb2,rb2=read(tb,"dev_p029_gamma","/synthetic/gamma.txt","R13_SYNTHETIC_GAMMA_RESOURCE")
     ck("owner_b_still_reads",sb2==0 and rb2["sha256"]==rb["sha256"])
-    report={"passed":len(checks),"total":len(checks),"checks":checks,"app_id":m["app_id"],"client_id":ident,"resource_result_a":ra["sha256"],"resource_result_b":rb["sha256"],"mode":"actual isolated Home DCR issuer PKCE SDK Gateway Core Authority guarded provider; synthetic owners/resources; operator boot admission","independent":False}
+    report={"passed":len(checks),"total":len(checks),"checks":checks,"app_id":m["app_id"],"client_id":ident,"resource_result_a":ra["sha256"],"resource_result_b":rb["sha256"],"resource_result_fresh":rf["sha256"],"mode":"actual isolated Home DCR issuer PKCE SDK Gateway Core Authority guarded provider; synthetic owners/resources; operator boot admission","independent":False}
     P("/results/platform-result.json").write_text(json.dumps(report))
     print("PLATFORM_DCR_CORE_E2E",len(checks),flush=True)
 if __name__=="__main__":

@@ -255,7 +255,20 @@
           <div class="page-heading"><p class="eyebrow" data-i18n="assistants">ASSISTANTS</p><h1><span data-i18n="assistantHeadOne">Your AI.</span><br><em data-i18n="assistantHeadTwo">With your permission.</em></h1>
             <p data-i18n="assistantIntro">This is where AI assistants will work with the connections and permissions you choose.</p></div>
           <div class="agent-shell public-agent-shell">
-            <section class="surface agent-thread"><div class="agent-topline"><div class="workspace-agent-icon">✧</div><div><h2>LUCH Agent 001</h2><p>ChatGPT · <span id="agent-state-label">Not connected</span></p></div></div>
+            <section class="surface agent-thread"><section id="account-chat-panel" class="surface" aria-label="Connected AI conversations">
+              <div class="agent-topline"><div class="workspace-agent-icon">✧</div><div><h2 id="account-chat-title">Your connected AI</h2><p id="account-chat-state" role="status">Connect your Core account first.</p></div></div>
+              <div class="agent-compose">
+                <button id="account-chat-connect" class="button secondary" type="button">Connect Core</button>
+                <button id="account-chat-load" class="button secondary" type="button" disabled>Load my connected devices</button>
+                <label id="account-chat-device-label" for="account-chat-device">Device</label><select id="account-chat-device" disabled></select>
+                <label id="account-chat-thread-label" for="account-chat-thread">Conversation</label><select id="account-chat-thread" disabled></select>
+                <label id="account-chat-message-label" for="account-chat-message">Message</label><textarea id="account-chat-message" rows="4" disabled></textarea>
+                <button id="account-chat-send" class="button primary" type="button" disabled>Send to selected AI</button>
+                <p id="account-chat-note" class="field-note">Replies are retrieved from your selected AI conversation through Core.</p>
+              </div>
+              <div id="account-chat-history" class="agent-dialogue" aria-live="polite"></div>
+            </section>
+            <div class="agent-topline"><div class="workspace-agent-icon">✧</div><div><h2>LUCH Agent 001</h2><p>ChatGPT · <span id="agent-state-label">Not connected</span></p></div></div>
               <div class="agent-dialogue" id="agent-dialogue"><h3 data-i18n="agentPrivateProof">Previously verified in private testing</h3><p data-i18n="agentPrivateExplanation">This assistant received a real ChatGPT response in an earlier private test. That personal relay is not available in this public workspace. No simulated replies.</p><p data-i18n="agentUnavailable">To send messages here, a personal model connection must be established. The owner’s private ChatGPT conversation is never shared with public accounts.</p></div>
               <div class="agent-compose"><label for="agent-input" data-i18n="agentMessage">Message your assistant</label><textarea id="agent-input" rows="3" maxlength="450" disabled aria-describedby="agent-blocked" placeholder="Chat unavailable"></textarea><button id="agent-send" class="button primary" type="button" disabled data-i18n="agentSend">Send</button><button id="agent-core-status" class="button secondary" type="button" hidden>Check Agent 001 connection</button><button id="agent-grant" class="button secondary" type="button" hidden>Authorize private chat</button><button id="agent-revoke" class="button secondary" type="button" hidden>Revoke private chat</button><p class="field-note" id="agent-blocked" data-i18n="agentUnavailableShort">Sending disabled until a personal connection is available.</p></div>
             </section>

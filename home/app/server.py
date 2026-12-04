@@ -486,6 +486,12 @@ class Handler(BaseHTTPRequestHandler):
                 session=self.session(c)
                 if not session:return self.problem(401,"Sign in to continue.")
                 return self.json(200,account_core.view(c,session["uid"],session["digest"]))
+        if path == "/api/core/chats":
+            with connect_db() as c:
+                session=self.session(c)
+                if not session:return self.problem(401,"Sign in to continue.")
+                status,payload=account_core.chat_history(c,session["uid"],session["digest"])
+                return self.json(status,payload)
         if path == "/api/core/native-jobs":
             if self.command != "GET":
                 return self.problem(405, "GET required.")
@@ -558,7 +564,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path=urllib.parse.urlsplit(self.path).path
-        if path not in ("/api/register","/api/login","/api/logout","/api/delete-account","/api/consent","/api/revoke","/api/check","/api/recovery/reset","/api/recovery/rotate","/api/agent/grant","/api/agent/revoke","/api/agent/send","/api/agent/core-status","/api/core/link","/api/core/devices","/api/core/revoke","/api/core/native-jobs/cancel","/api/core-settings","/api/core-settings-connect","/api/core-settings-confirm","/api/core-settings-disconnect",*studio.ROUTES):
+        if path not in ("/api/register","/api/login","/api/logout","/api/delete-account","/api/consent","/api/revoke","/api/check","/api/recovery/reset","/api/recovery/rotate","/api/agent/grant","/api/agent/revoke","/api/agent/send","/api/agent/core-status","/api/core/link","/api/core/devices","/api/core/revoke","/api/core/native-jobs/cancel","/api/core/chats/options","/api/core/chats/send","/api/core/chats/result","/api/core-settings","/api/core-settings-connect","/api/core-settings-confirm","/api/core-settings-disconnect",*studio.ROUTES):
             return self.problem(404,"Not found.")
         if not self.check_origin():
             return self.problem(403,"Request origin not authorized.")
@@ -587,6 +593,9 @@ class Handler(BaseHTTPRequestHandler):
                 if path.endswith("/link"):status,payload=account_core.start(c,uid,sid,data)
                 elif path.endswith("/devices"):status,payload=account_core.task(c,uid,sid,data,connect_db,limited)
                 elif path=="/api/core/native-jobs/cancel":status,payload=account_core.cancel_native_job(connect_db,uid,sid,data)
+                elif path=="/api/core/chats/options":status,payload=account_core.chat_options(connect_db,uid,sid,data)
+                elif path=="/api/core/chats/send":status,payload=account_core.chat_send(connect_db,uid,sid,data)
+                elif path=="/api/core/chats/result":status,payload=account_core.chat_result(connect_db,uid,sid,data)
                 elif data:status,payload=400,{"error":"Unexpected fields."}
                 else:status,payload=account_core.revoke(c,uid)
                 return self.json(status,payload)

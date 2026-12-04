@@ -682,8 +682,125 @@ async function refreshCoreJobs(){
   text('home-core-jobs-state',al('Recent Core jobs are unavailable.','Недавние задания Core недоступны.'));
  }finally{if(current())coreJobsRefresh.disabled=false;}
 }
+
+let accountChatIdentity=null,accountChatReady=false,accountChatBusy=false,accountChatEpoch=0,accountChatTimer=null,accountChatRows=[],accountChatThreads=[];
+const ac=id=>$('account-chat-'+id);
+function accountChatLabels(){
+ for(const [id,en,ru] of [
+ ['title','Your connected AI','Ваши подключённые ИИ'],['connect','Connect Core','Подключить CORE'],
+ ['load','Load my connected devices','Загрузить мои подключённые устройства'],['device-label','Device','Устройство'],
+ ['thread-label','Conversation','Чат'],['message-label','Message','Сообщение'],['send','Send to selected AI','Отправить выбранному ИИ'],
+ ['note','Replies come from your selected conversation through Core.','Ответы поступают из выбранного чата через CORE.']
+ ])text('account-chat-'+id,al(en,ru));
+}
+function accountChatControls(){
+ ac('connect').hidden=accountChatReady;
+ ac('load').disabled=!accountChatReady||accountChatBusy;
+ ac('device').disabled=!accountChatReady||accountChatBusy||ac('device').options.length===0;
+ ac('thread').disabled=!accountChatReady||accountChatBusy||accountChatThreads.length===0;
+ const selected=accountChatThreads[Number(ac('thread').value)];
+ ac('message').disabled=!accountChatReady||accountChatBusy||!selected;
+ ac('send').disabled=ac('message').disabled||!ac('message').value.trim();
+}
+function clearAccountChat(){
+ accountChatEpoch++;clearTimeout(accountChatTimer);accountChatIdentity=null;accountChatReady=false;accountChatBusy=false;accountChatRows=[];accountChatThreads=[];
+ ac('device').replaceChildren();ac('thread').replaceChildren();ac('message').value='';ac('history').replaceChildren();
+ accountChatLabels();text('account-chat-state',al('Connect your Core account first.','Сначала подключите свой аккаунт CORE.'));accountChatControls();
+}
+function accountChatCurrent(epoch){return epoch===accountChatEpoch&&coreIdentity()===accountChatIdentity&&accountChatReady}
+function accountChatRender(){
+ const panel=ac('history');panel.replaceChildren();
+ for(const j of accountChatRows){
+  const row=document.createElement('div');row.className='agent-history-row';
+  const label=document.createElement('strong');label.textContent=j.provider+' · '+j.thread;row.append(label);
+  const u=document.createElement('p');u.style.whiteSpace='pre-wrap';u.style.overflowWrap='anywhere';u.textContent=al('You: ','Вы: ')+j.message;row.append(u);
+  const answer=document.createElement('p');answer.style.whiteSpace='pre-wrap';answer.style.overflowWrap='anywhere';
+  answer.textContent=j.state==='done'&&j.reply?j.reply:j.state==='pending'||j.state==='admitting'?al('Awaiting response…','Ожидается ответ…'):al('Outcome not confirmed. No automatic resend.','Результат не подтверждён. Автоматического повтора нет.');
+  row.append(answer);
+  if((j.state==='pending'||j.state==='unknown')&&j.job_id){
+   const b=document.createElement('button');b.type='button';b.className='button secondary';b.textContent=al('Read result','Получить ответ');b.addEventListener('click',()=>accountChatResult(j.id));row.append(b);
+  }
+  panel.append(row);
+ }
+}
+function accountChatRemember(job){
+ const i=accountChatRows.findIndex(x=>x.id===job.id);
+ if(i>=0)accountChatRows[i]=job;else accountChatRows.push(job);
+ accountChatRender();
+}
+async function accountChatHistory(){
+ const epoch=accountChatEpoch;
+ try{const x=await request('core/chats');if(accountChatCurrent(epoch)){accountChatRows=x.jobs||[];accountChatRender();}}
+ catch(e){if(accountChatCurrent(epoch))text('account-chat-state',e.message)}
+}
+function syncAccountChat(v){
+ const identity=coreIdentity();
+ if(identity!==accountChatIdentity||accountChatReady!==Boolean(v.session_ready)){
+  clearAccountChat();accountChatIdentity=identity;accountChatReady=Boolean(v.session_ready);
+  text('account-chat-state',accountChatReady?al('Choose one of your connected devices.','Выберите одно из подключённых устройств.'):al('Connect your Core account first.','Сначала подключите свой аккаунт CORE.'));
+  accountChatControls();if(accountChatReady)accountChatHistory();
+ }else{accountChatLabels();accountChatRender();accountChatControls();}
+}
+ac('connect').addEventListener('click',()=>coreAction('link',{}));
+function accountChatOption(select,label,value){const opt=document.createElement('option');opt.value=value;opt.textContent=label;select.append(opt);}
+async function accountChatLoad(){
+ if(!accountChatReady||accountChatBusy)return;
+ const epoch=accountChatEpoch;accountChatBusy=true;accountChatControls();
+ ac('device').replaceChildren();ac('thread').replaceChildren();accountChatThreads=[];
+ try{
+  const x=await request('core/chats/options',{});
+  if(!accountChatCurrent(epoch))return;
+  accountChatOption(ac('device'),al('Choose a device','Выберите устройство'),'');
+  for(const d of x.devices||[])accountChatOption(ac('device'),d.name,d.id);
+  text('account-chat-state',(x.devices||[]).length?al('Choose a device to load its conversations.','Выберите устройство, чтобы загрузить его чаты.'):al('No online devices. Connect your Companion.','Нет устройств в сети. Подключите Companion.'));
+ }catch(e){if(accountChatCurrent(epoch))text('account-chat-state',e.message)}
+ finally{if(accountChatCurrent(epoch)){accountChatBusy=false;accountChatControls()}}
+}
+async function accountChatLoadThreads(){
+ if(!accountChatReady||accountChatBusy)return;
+ const epoch=accountChatEpoch,did=ac('device').value;
+ accountChatThreads=[];ac('thread').replaceChildren();accountChatControls();
+ if(!did)return;
+ accountChatBusy=true;accountChatControls();
+ try{
+  const x=await request('core/chats/options',{deviceId:did});if(!accountChatCurrent(epoch))return;
+  accountChatThreads=x.ready?x.threads||[]:[];
+  accountChatOption(ac('thread'),al('Choose a conversation','Выберите чат'),'-1');
+  accountChatThreads.forEach((t,i)=>accountChatOption(ac('thread'),t.provider+' · '+t.thread,String(i)));
+  text('account-chat-state',accountChatThreads.length?al('Choose a conversation.','Выберите чат.'):al('No ready AI conversations on this device.','На этом устройстве нет готовых чатов ИИ.'));
+ }catch(e){if(accountChatCurrent(epoch))text('account-chat-state',e.message)}
+ finally{if(accountChatCurrent(epoch)){accountChatBusy=false;accountChatControls()}}
+}
+async function accountChatResult(id,auto=false){
+ const epoch=accountChatEpoch;if(!accountChatCurrent(epoch))return;
+ try{
+  const x=await request('core/chats/result',{id});if(!accountChatCurrent(epoch))return;
+  accountChatRemember(x.job);
+  if(auto&&x.job.state==='pending'&&!document.hidden)accountChatTimer=setTimeout(()=>accountChatResult(id,true),3000);
+ }catch(e){if(accountChatCurrent(epoch))text('account-chat-state',e.message)}
+}
+async function accountChatSend(){
+ if(!accountChatReady||accountChatBusy||ac('send').disabled)return;
+ const epoch=accountChatEpoch,route=accountChatThreads[Number(ac('thread').value)];if(!route)return;
+ const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+ const message=ac('message').value.trim(),payload={id,deviceId:ac('device').value,provider:route.provider,thread:route.thread,message};
+ if(new TextEncoder().encode(JSON.stringify(payload)).length>2048){text('account-chat-state',al('Message exceeds the current Home request size. Shorten it.','Сообщение превышает текущий размер запроса Home. Сократите его.'));return;}
+ accountChatBusy=true;accountChatControls();
+ try{
+  const x=await request('core/chats/send',payload);if(!accountChatCurrent(epoch))return;
+  accountChatRemember(x.job);ac('message').value='';
+  if(x.job.state==='pending'){clearTimeout(accountChatTimer);accountChatTimer=setTimeout(()=>accountChatResult(id,true),1000);}
+  text('account-chat-state',x.job.state==='pending'?al('Accepted by Core. Awaiting response.','Принято CORE. Ожидается ответ.'):al('Outcome not confirmed.','Результат не подтверждён.'));
+ }catch(e){
+  if(accountChatCurrent(epoch)){if(e.status>=400&&e.status<500){text('account-chat-state',e.message)}else{text('account-chat-state',al('Submission not confirmed. Read saved history before sending again.','Отправка не подтверждена. Перед повтором прочтите сохранённую историю.'));ac('message').value='';await accountChatHistory();}}
+ }finally{if(accountChatCurrent(epoch)){accountChatBusy=false;accountChatControls()}}
+}
+ac('load').addEventListener('click',accountChatLoad);ac('device').addEventListener('change',accountChatLoadThreads);
+ac('thread').addEventListener('change',accountChatControls);ac('message').addEventListener('input',accountChatControls);ac('send').addEventListener('click',accountChatSend);
+
 function clearCore(){
  text('browser-core-status',al('Checking your account connection…','Проверяем подключение аккаунта…'));
+ clearAccountChat();
  coreEpoch++;clearTimeout(coreTimer);coreBusy=false;coreRetry=null;
  coreAwaitingResult=false;corePollDelay=corePollInterval;
  $('home-core-link').hidden=true;$('home-core-read').hidden=true;$('home-core-revoke').hidden=true;
@@ -699,6 +816,7 @@ function coreArtifactAvailable(view){
 function renderCore(v){
  const active=Boolean(v.session_ready), linked=Boolean(v.linked), configured=Boolean(v.configured);
  text('browser-core-status',active?al('Core connected in this session. Browser access is separate.','Core подключён в этой сессии. Доступ к браузеру настраивается отдельно.'):linked?al('Reconnect your Core account to continue.','Чтобы продолжить, переподключите аккаунт Core.'):al('Core account is not connected.','Аккаунт Core не подключён.'));
+ syncAccountChat(v);
  const catalog=v.catalog?.tools||[], jobs=v.jobs||[], processing=jobs.some(j=>j.state==='pending');
  const canRead=active;
  $('home-core-link').hidden=!configured||active;

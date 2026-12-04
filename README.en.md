@@ -4,6 +4,14 @@
 <p align="center">Describe a task in the AI conversation you already use.<br>LUCH lets your AI reach authorized websites, files, devices and servers — and helps you verify what actually happened.</p>
 <p align="center"><a href="#how-luch-works">See real work</a> · <a href="#getting-started">Get started</a> · <a href="https://luchone.com/en/">Explore the site</a> · <a href="README.ru.md">Русский</a></p>
 
+## Work conversations, through Telegram
+
+[**Open LUCH Agent in Telegram**](https://t.me/LuchAgentBot)
+
+If your browser is already connected and authorized, start with a read-only request: “Find my latest work conversation on FL.ru and summarize what the client needs. Do not send anything.”
+
+LUCH uses the authorized connections available to it. New users may need an invitation and account setup. Automatic incoming-message alerts, sending replies, and the separate customer cloud-browser experience are still undergoing end-to-end testing. [Current availability](https://luchone.com/en/status/) · [Connection support](https://luchone.com/support/).
+
 ## How LUCH works
 
 **The problem:** two people paid for transcription minutes, but the minutes never reached their accounts.

@@ -1,5 +1,6 @@
 """Actual Chromium, standalone existing Home with temporary DB and DCR fixture only."""
 import os
+import json
 from pathlib import Path
 import socket
 import sqlite3
@@ -87,7 +88,12 @@ def main():
                 expect(buyer.locator("#scope")).to_contain_text("browserdev")
                 buyer.get_by_role("button",name="Установить приложение без выдачи доступа").click()
                 expect(buyer.locator("#apps")).to_contain_text("Release notes reader · не подключено")
-                expect(buyer.locator("#message")).to_contain_text("Доступ к вашим ресурсам не выдан")
+                with buyer.expect_download() as downloaded:
+                    buyer.get_by_role("button",name="Скачать настройки согласия").click()
+                setup=json.loads(Path(downloaded.value.path()).read_text())
+                assert setup["schema"]=="luch.studio.install-handoff.v1"
+                assert setup["sdk_config"]["app_id"]==app and not setup["core_grant_created"]
+                expect(buyer.locator("#message")).to_contain_text("Для доступа к Core нужно отдельное согласие")
                 buyer.reload()
                 expect(buyer.locator("#apps")).to_contain_text("Release notes reader")
                 buyer.get_by_role("button",name="Удалить из списка").click()

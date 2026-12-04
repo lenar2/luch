@@ -60,6 +60,21 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         }
     }
 
+    func performCoreAction(_ action: RoutePolicy.CoreAction) {
+        guard !loading, let current = web.url, RoutePolicy.isHomeWorkspace(current) else {
+            if !loading { openSection(.assistants) }
+            status = "Open Home and sign in first. Choose the action again when ready."
+            return
+        }
+        // One explicit native menu choice -> one existing Home control; no new API,
+        // new consent, background submission, or automatic retry.
+        web.evaluateJavaScript(RoutePolicy.coreActionScript(action)) { [weak self] value, _ in
+            guard let self, self.web.url == current else { return }
+            self.status = (value as? String) == "activated" ? "" :
+                "Connect your own Core account and wait for any active request. No new action was started."
+        }
+    }
+
     func downloadArtifact(_ raw: String) {
         guard let script = RoutePolicy.artifactAction(raw) else { status = "Enter a valid Core job UUID."; return }
         guard let current = web.url, RoutePolicy.isHomeWorkspace(current) else {
@@ -223,6 +238,8 @@ struct WorkspaceView: View {
                     Button("Website check") { home(.check) }
                     Button("Permissions") { home(.permissions) }
                     Button("Activity & results") { home(.activity) }
+                    Button("Read my devices") { showingCompanion = false; session.performCoreAction(.readDevices) }
+                    Button("Recent Core jobs") { showingCompanion = false; session.performCoreAction(.recentJobs) }
                     Button("Saved file") { home(.assistants); jobID = ""; showFile = true }
                     Button("iPhone / iPad Companion") { showCompanion() }
                 }
@@ -244,6 +261,7 @@ struct WorkspaceView: View {
                     .opacity(showingCompanion ? 1 : 0)
                     .allowsHitTesting(showingCompanion)
                     .accessibilityHidden(!showingCompanion)
+                    .sheet(item: $companion.exported, onDismiss: companion.finishSharing) { ShareSheet(url: $0.url) }
             }
         }
         .alert("Download saved file", isPresented: $showFile) {

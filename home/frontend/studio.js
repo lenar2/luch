@@ -8,7 +8,15 @@ Object.assign(ru,{sandboxTitle:"Запуск изолированного тес
 Object.assign(ru,{oauthTitle:"OAuth-клиент",oauthNote:"Зарегистрируйте сохранённое приложение в действующем OAuth-сервисе LUCH. Используйте callback, которым управляет ваше приложение. Регистрация не выдаёт доступ к ресурсам и не публикует приложение.",oauthRegister:"Зарегистрировать OAuth-клиент",oauthDownload:"Скачать OAuth-конфигурацию",quickNote:"Скачайте манифест изолированной среды и Python-скрипт для локальной проверки.",configDownload:"Скачать манифест Sandbox"});
 Object.assign(ru,{catalog:"Каталог приложений",publication:"Публичная карточка",publicationNote:"После OAuth-регистрации опубликуйте сохранённое название, описание и публичный сайт. Это не выдаёт доступ и не подтверждает работу интеграции. Изменение черновика снимает карточку с публикации до повторного размещения.",website:"Публичный HTTPS-сайт (не callback, без запроса и фрагмента)",publicationConsent:"Сделать сохранённое название, описание и сайт публичными.",publish:"Опубликовать карточку",unpublish:"Снять с публикации"});
 const en=Object.fromEntries([...document.querySelectorAll("[data-t]")].map(e=>[e.dataset.t,e.textContent]));
-let lang=new URLSearchParams(location.search).get("lang")==="ru"?"ru":"en",csrf="",selected=null,busy=false,pending=null,storageKey="",readbackId=null,previewReceipt=null,sandboxAvailable=false,previewJob=null,previewDigest=null;
+function luchReadLanguage(){
+ const q=new URLSearchParams(location.search).get('lang');
+ try { if(q==='en'||q==='ru'){localStorage.setItem('luch.website.language',q);return q;} const saved=localStorage.getItem('luch.website.language');return saved==='ru'?'ru':'en'; } catch(_) { return q==='ru'?'ru':'en'; }
+}
+function luchChooseLanguage(value){
+ try{localStorage.setItem('luch.website.language',value)}catch(_){}
+ const u=new URL(location.href);u.searchParams.set('lang',value);history.replaceState(null,'',u.pathname+u.search+u.hash);
+}
+let lang=luchReadLanguage(),csrf="",selected=null,busy=false,pending=null,storageKey="",readbackId=null,previewReceipt=null,sandboxAvailable=false,previewJob=null,previewDigest=null;
 let editorRevision = null,oauthRevision=null,previewOAuth=null,previewListing=null;
 function renderPublication(){
     $("catalog-link").href="/home/catalog?lang="+lang;
@@ -129,7 +137,7 @@ function select(a) {
     }
 }
 async function refresh(id){const x=await api("studio");sandboxAvailable=x.isolated_sandbox_available===true;$("apps").replaceChildren();$("empty").hidden=x.apps.length!==0;for(const a of x.apps){const b=document.createElement("button");b.type="button";b.textContent=a.name;b.addEventListener("click",async()=>{if(pending||busy||readbackId)return;busy=true;lock();try{await refresh(a.id);}catch(e){status("Could not reopen the saved draft. Try again.","Не удалось открыть сохранённый черновик. Попробуйте снова.");}finally{busy=false;lock();}});$("apps").append(b);}const found=x.apps.find(a=>a.id===id);if(id&&!found)throw new Error("saved_draft_readback_missing");select(found);}
-$("language").addEventListener("click",()=>{lang=lang==="ru"?"en":"ru";localize();});
+$("language").addEventListener("click",()=>{lang=lang==="ru"?"en":"ru";luchChooseLanguage(lang);localize();});
 $("new").addEventListener("click",()=>{if(pending||busy||readbackId)return;select(null);lock();$("name").focus();});
 function key(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");}
 function body(){return {name:$("name").value,redirect_uri:$("redirect").value,description:$("description").value,requested_scope:$("scope").value};}

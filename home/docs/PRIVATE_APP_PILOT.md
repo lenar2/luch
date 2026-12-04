@@ -20,3 +20,8 @@ New HTTP/browser fixtures use real Home + disposable SQLite, seed an issuer regi
 
 ## Still open
 Connect this exact private install/version identity to the existing per-app Gateway/Authority grant, through the real issuer/consent. Ordinary Home account access must not stand in for app consent. Then run the Release Notes SDK reference app, prove a useful result and durable receipt in Home, check same-account file scope and in-flight/past result after revoke, publish v2 and roll back without rerunning or overwriting saved work. Keep customer alpha consent and independent acceptance separate; no Claude tests have been run in this slice.
+
+## Recipient-bound OAuth setup handoff
+An installed, still-active recipient can download `luch-install-handoff.json` from Home. It contains only the public configs for the exact saved app revision and issuer client linked to that installation. A changed client/draft, removed install or separate account cannot retrieve it. It is not consent, a credential, runtime authorization or an execution receipt.
+
+For the existing SDK check, add `--install-handoff luch-install-handoff.json` to the ordinary command with the matching downloaded Studio manifest and OAuth config. The command compares the actual public parameters before requesting separate OAuth consent, and still relies on the real Gateway/Authority for resource access. A local file comparison never attests that the token or user was authorized. The browser test also checks the actual private Home download.

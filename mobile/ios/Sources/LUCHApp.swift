@@ -35,6 +35,23 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         web.load(URLRequest(url: url))
     }
 
+    func openSection(_ section: RoutePolicy.HomeSection) {
+        let current = web.url
+        let target = RoutePolicy.homeSection(section, current: current)
+        guard let current, RoutePolicy.isHomeWorkspace(current) else { open(target); return }
+        // Home reads the hash on startup only. Use its existing visible navigation button
+        // to retain the current session, running task state and selected language.
+        let script = """
+        (() => { const b = document.querySelector('button[data-go="\(section.rawValue)"]');
+        if (!b || b.disabled || !b.getClientRects().length) return false;
+        b.click(); return true; })()
+        """
+        web.evaluateJavaScript(script) { [weak self] value, _ in
+            guard let self, self.web.url == current else { return }
+            if (value as? Bool) != true { self.open(target) }
+        }
+    }
+
     func downloadArtifact(_ raw: String) {
         guard let url = RoutePolicy.artifact(raw) else { status = "Enter a valid Core job UUID."; return }
         // Same WKWebView session, same Home cookie, existing receipt-verified GET.
@@ -169,11 +186,11 @@ struct WorkspaceView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button("Home") { session.open(RoutePolicy.home) }
+                Button("Home") { session.openSection(.overview) }
                 Spacer()
                 Menu("Workspace") {
-                    Button("Assistants & Core") { session.open(RoutePolicy.assistants) }
-                    Button("Activity & results") { session.open(RoutePolicy.activity) }
+                    Button("Assistants & Core") { session.openSection(.assistants) }
+                    Button("Activity & results") { session.openSection(.activity) }
                     Button("Saved file") { jobID = ""; showFile = true }
                     Button("iPhone / iPad Companion") { session.open(RoutePolicy.companion) }
                 }

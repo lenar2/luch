@@ -11,6 +11,23 @@ enum RoutePolicy {
     // The existing ordinary entry works before and after the managed 307 release.
     static let companion = URL(string: "https://\(apiHost)/browser-bridge-v1/iphone?brand=39")!
 
+    enum HomeSection: String { case overview, assistants, activity }
+
+    static func isHomeWorkspace(_ url: URL) -> Bool {
+        return trusted(url) && url.host?.lowercased() == homeHost && URLComponents(url: url, resolvingAgainstBaseURL: false)?.path == "/home/"
+    }
+
+    static func homeSection(_ section: HomeSection, current: URL?) -> URL {
+        var c = URLComponents(url: home, resolvingAgainstBaseURL: false)!
+        if let current, isHomeWorkspace(current),
+           let language = URLComponents(url: current, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "lang" })?.value,
+           ["en", "ru"].contains(language) {
+            c.queryItems = [URLQueryItem(name: "lang", value: language)]
+        }
+        c.fragment = section == .overview ? nil : section.rawValue
+        return c.url!
+    }
+
     static func trusted(_ url: URL) -> Bool {
         guard let c = URLComponents(url: url, resolvingAgainstBaseURL: false),
               c.scheme?.lowercased() == "https", c.user == nil, c.password == nil,

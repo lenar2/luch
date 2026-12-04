@@ -417,8 +417,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(200,{"ok":True,"service":"luch-home-r7","ai_connected":False})
             except Exception:
                 return self.problem(503,"Service unavailable.")
-        if path in ("/studio","/studio/","/studio.html","/studio.css","/studio.js"):
-            name="studio.html" if path in ("/studio","/studio/") else path[1:]
+        if path in ("/studio","/studio/","/studio.html","/studio.css","/studio.js","/install","/install/","/install.js"):
+            if path in ("/install","/install/","/install.js") and not studio.studio_install.enabled():return self.problem(404,"Not found.")
+            name=("studio.html" if path in ("/studio","/studio/") else "install.html" if path in ("/install","/install/") else path[1:])
             f=WWW/name
             if not f.is_file() or f.is_symlink():return self.problem(404,"Not found.")
             mime={"html":"text/html; charset=utf-8","css":"text/css; charset=utf-8","js":"application/javascript; charset=utf-8"}
@@ -450,6 +451,12 @@ class Handler(BaseHTTPRequestHandler):
                 config=studio.sdk_config(c,s["uid"],path.rsplit("/",1)[1])
                 if not config:return self.problem(404,"Not found.")
                 return self.json(200,config)
+        if path == "/api/studio/private/installs":
+            if not studio.studio_install.enabled():return self.problem(404,"Not found.")
+            with connect_db() as c:
+                s=self.session(c)
+                if not s:return self.problem(401,"Sign in to continue.")
+                return self.json(200,studio.studio_install.list_installs(c,s["uid"]))
         if path == "/api/studio":
             with connect_db() as c:
                 s=self.session(c)

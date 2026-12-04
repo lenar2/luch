@@ -1,0 +1,164 @@
+"""Private pilot contract at the existing Home HTTP boundary, disposable SQLite only."""
+import concurrent.futures
+import json
+import pathlib
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import urllib.error
+import urllib.request
+import os
+
+HOME = pathlib.Path(__file__).resolve().parents[1]
+P = "/api/studio/private/"
+
+
+class InstallHttpTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.db = pathlib.Path(tmp.name)/"home.sqlite"
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1",0));port = sock.getsockname()[1]
+        self.base = f"http://127.0.0.1:{port}"
+        env = {**os.environ,"LUCH_HOME_DB":str(self.db),"LUCH_STUDIO_PRIVATE_PILOT":"1"}
+        cmd = f"import server;server.initialize();server.BoundedServer(('127.0.0.1',{port}),server.Handler).serve_forever()"
+        self.proc = subprocess.Popen([sys.executable,"-c",cmd],cwd=HOME/"app",env=env,
+                                     stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        self.addCleanup(self.stop)
+        for _ in range(60):
+            try:
+                if self.req("/healthz")[0]==200:break
+            except OSError:time.sleep(.025)
+        else:self.fail("server never started")
+        self.dev = self.account("appauthor")
+        self.buyer = self.account("clientone")
+        self.other = self.account("clienttwo")
+        self.data = {"name":"Release notes reader","redirect_uri":"https://demo.invalid/callback",
+                     "requested_scope":"files_read","description":"Private test","intent_key":"a"*32}
+        self.app = self.req("/api/studio/register", self.data, self.dev)[1]["id"]
+        self.revision = self.req("/api/studio", who=self.dev)[1]["apps"][0]["draft_revision"]
+
+    def stop(self):
+        self.proc.terminate()
+        self.proc.wait(timeout=10)
+
+    def req(self,path,body=None,who=None,*,csrf=True,origin="https://luch.lenarsalimov.ru"):
+        h = {"Origin":origin}
+        if who:
+            h["Cookie"]=who[0]
+            if csrf:h["X-LUCH-CSRF"]=who[1]
+        if body is not None:h["Content-Type"]="application/json"
+        q=urllib.request.Request(self.base+path,data=None if body is None else json.dumps(body).encode(),headers=h)
+        try:r=urllib.request.urlopen(q,timeout=4)
+        except urllib.error.HTTPError as e:r=e
+        with r:
+            return r.status, json.loads(r.read()) if "json" in r.headers.get("content-type","") else {},r.headers
+
+    def account(self,name):
+        st,x,h=self.req("/api/register",{"username":name,"password":"temporary-pilot-test-password","accepted_terms":True})
+        self.assertEqual(st,200)
+        return h["set-cookie"].split(";")[0],x["csrf"]
+
+    def register_fixture_client(self):
+        # No DCR claims: the separate existing Platform DCR integration suite covers issuance.
+        with sqlite3.connect(self.db) as c:
+            c.execute("INSERT INTO studio_oauth_clients VALUES(?,?,?,'registered',?,?)",
+                      (self.app,self.data["name"]+" (LUCH Studio "+self.app[:12]+")",self.data["redirect_uri"],
+                       "12345678-1000-4000-8000-0123456789ab",int(time.time())))
+
+    def code(self,who=None):
+        st,x,_=self.req(P+"recipient-code",{},who or self.buyer)
+        self.assertEqual(st,201)
+        return x["recipient_code"]
+
+    def share(self,code,who=None):
+        return self.req(P+"invite",{"id":self.app,"draft_revision":self.revision,"recipient_code":code},who or self.dev)
+
+    def issue(self):
+        self.register_fixture_client()
+        st,x,_=self.share(self.code())
+        self.assertEqual(st,201)
+        return x["invite"]
+
+    def install(self,token,who=None,confirmed=True):
+        return self.req(P+"install",{"invite":token,"confirmed":confirmed},who or self.buyer)
+
+    def test_owner_requires_current_issuer_registration_and_code_is_one_use(self):
+        code=self.code()
+        self.assertEqual(self.share(code)[0],409)
+        self.register_fixture_client()
+        self.assertEqual(self.share(code,self.other)[0],404)
+        self.assertEqual(self.share(code)[0],201)
+        self.assertEqual(self.share(code)[0],404)
+
+    def test_private_preview_explicit_install_and_no_core_grant(self):
+        token=self.issue()
+        self.assertEqual(self.req(P+"preview",{"invite":token},self.other)[0],404)
+        self.assertEqual(self.req(P+"preview",{"invite":token})[0],401)
+        self.assertEqual(self.req(P+"preview",{"invite":token},self.buyer,csrf=False)[0],403)
+        self.assertEqual(self.req(P+"preview",{"invite":token},self.buyer,origin="https://other.invalid")[0],403)
+        st,x,_=self.req(P+"preview",{"invite":token},self.buyer)
+        self.assertEqual(st,200);self.assertEqual(x["app"]["developer"],"appauthor")
+        self.assertFalse(x["core_grant_created"])
+        self.assertNotIn("client_id",oneline(x))
+        self.assertEqual(self.install(token,self.other)[0],404)
+        self.assertEqual(self.install(token,confirmed=False)[0],400)
+        st,x,_=self.install(token)
+        self.assertEqual(st,201);self.assertFalse(x["install"]["core_grant_created"])
+        self.assertEqual(x["install"]["execution_status"],"not_connected")
+        self.assertFalse(self.req("/api/core",who=self.buyer)[1]["linked"])
+        self.assertEqual(self.req(P+"installs",who=self.other)[1]["installs"],[])
+
+    def test_concurrent_redeem_and_lost_ack_return_same_install(self):
+        token=self.issue()
+        with concurrent.futures.ThreadPoolExecutor(4) as p:
+            receipts=list(p.map(lambda _:self.install(token), range(4)))
+        self.assertEqual(sorted(st for st,_,_ in receipts),[200,200,200,201])
+        self.assertEqual(len({x["install"]["id"] for _,x,_ in receipts}),1)
+        self.assertEqual(len(self.req(P+"installs",who=self.buyer)[1]["installs"]),1)
+        with sqlite3.connect(self.db) as c:
+            self.assertIsNone(c.execute("SELECT digest FROM studio_private_invites WHERE digest=?",(token,)).fetchone())
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM grants").fetchone()[0],0)
+
+    def test_removed_app_cannot_be_reinstalled_by_old_link(self):
+        token=self.issue()
+        ident=self.install(token)[1]["install"]["id"]
+        self.assertEqual(self.req(P+"remove",{"id":ident},self.other)[0],404)
+        st,x,_=self.req(P+"remove",{"id":ident},self.buyer)
+        self.assertEqual(st,200);self.assertFalse(x["core_grant_revoked"])
+        self.assertEqual(self.install(token)[0],404)
+        self.assertIsNotNone(self.req(P+"installs",who=self.buyer)[1]["installs"][0]["removed"])
+
+    def test_changed_draft_and_expired_invite_rejected(self):
+        token=self.issue()
+        update={k:v for k,v in self.data.items() if k!="intent_key"}|{"id":self.app,"description":"Changed"}
+        self.assertEqual(self.req("/api/studio/configure",update,self.dev)[0],200)
+        self.assertEqual(self.install(token)[0],409)
+        with sqlite3.connect(self.db) as c:c.execute("UPDATE studio_private_invites SET expires=0")
+        self.assertEqual(self.install(token)[0],404)
+
+    def test_same_account_cannot_offer_to_itself_and_code_rotation_revokes_previous(self):
+        self.register_fixture_client()
+        self.assertEqual(self.share(self.code(self.dev))[0],404)
+        old=self.code();new=self.code()
+        self.assertEqual(self.share(old)[0],404)
+        self.assertEqual(self.share(new)[0],201)
+
+    def test_ui_routes_and_sensitive_fragment_absent_from_requests(self):
+        st,_,headers=self.req("/install")
+        self.assertEqual(st,200);self.assertEqual(headers["Referrer-Policy"],"no-referrer")
+        self.assertIn("no-store",headers["Cache-Control"])
+        self.assertEqual(self.req("/install.js")[0],200)
+
+
+def oneline(x):
+    return json.dumps(x,separators=(",",":"))
+
+
+if __name__=="__main__":
+    unittest.main(verbosity=2)

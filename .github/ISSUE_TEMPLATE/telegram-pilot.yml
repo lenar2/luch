@@ -1,0 +1,66 @@
+{
+  "name": "Telegram Agent pilot / Пилот Telegram",
+  "description": "Ask about early access / Узнать о подключении к пилоту",
+  "title": "[Telegram pilot] ",
+  "body": [
+    {
+      "type": "markdown",
+      "attributes": {
+        "value": "Request early access to LUCH Agent for work conversations. This is a public support inquiry, not automatic enrollment.\n\nЗапросите участие в пилоте LUCH Agent для рабочих переписок. Это публичное обращение, не автоматическое подключение.\n\n**Do not include passwords, login codes, private messages, customer names or contact details. / Не указывайте пароли, коды, личные переписки, имена клиентов или контактные данные.**"
+      }
+    },
+    {
+      "type": "textarea",
+      "id": "workflow",
+      "attributes": {
+        "label": "First useful task / Первое полезное задание",
+        "description": "Describe the task without private data / Опишите задачу без личных данных",
+        "placeholder": "Example / Пример: summarize FL.ru requests and suggest next steps"
+      },
+      "validations": {
+        "required": true
+      }
+    },
+    {
+      "type": "dropdown",
+      "id": "browser",
+      "attributes": {
+        "label": "Desktop browser / Браузер на компьютере",
+        "options": [
+          "Chrome",
+          "Opera",
+          "Other / Другой",
+          "Not sure / Не знаю"
+        ]
+      }
+    },
+    {
+      "type": "dropdown",
+      "id": "connection",
+      "attributes": {
+        "label": "Current LUCH access / Текущий доступ к LUCH",
+        "options": [
+          "Already connected / Уже подключён",
+          "New user / Новый пользователь",
+          "Not sure / Не знаю"
+        ]
+      }
+    },
+    {
+      "type": "dropdown",
+      "id": "source",
+      "attributes": {
+        "label": "Where did you hear about LUCH? / Откуда узнали о LUCH?",
+        "options": [
+          "GitHub",
+          "Instagram",
+          "Telegram",
+          "Chrome Web Store",
+          "Google / Search",
+          "Referral / Рекомендация",
+          "Other / Другое"
+        ]
+      }
+    }
+  ]
+}

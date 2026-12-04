@@ -34,3 +34,27 @@ for(const c of [{name:'ready',ok:true},{name:'navigate',hidden:true,ok:true,navs
  assert.equal(input.value,c.ok?'00112233-4455-6677-8899-aabbccddeeff':'old');count++;
 }
 console.log(count+'/'+count+' total generated action-script cases passed');
+
+for(const c of [
+ {name:'already browser',kind:'browser',ok:'ready'},
+ {name:'open browser',kind:'browser',hidden:true,ok:'ready',navs:1},
+ {name:'collapsed mobile nav',kind:'browser',hidden:true,collapsed:true,ok:'ready',navs:1},
+ {name:'guest',kind:'browser',hidden:true,noNav:true,ok:'unavailable'},
+ {name:'disabled nav',kind:'browser',hidden:true,disabled:true,ok:'unavailable'},
+ {name:'guest ignored click',kind:'browser',hidden:true,noReveal:true,ok:'unavailable',navs:1},
+ {name:'chat visible',kind:'conversation',ok:'ready',scrolls:1},
+ {name:'chat navigate',kind:'conversation',hidden:true,ok:'ready',navs:1,scrolls:1},
+ {name:'chat missing',kind:'conversation',missing:true,ok:'section-only'},
+ {name:'chat foreign',kind:'conversation',foreign:true,ok:'section-only'},
+ {name:'chat hidden',kind:'conversation',focusHidden:true,ok:'section-only'}
+]){
+ let navs=0,scrolls=0,sideEffects=0;
+ const name=c.kind==='browser'?'browser':'assistants';
+ const pane={hidden:!!c.hidden,closest(){return this.hidden?this:null},getClientRects(){return this.hidden?[]:[1]},contains(x){return !c.foreign&&x===focus}};
+ const nav={disabled:!!c.disabled,closest(){return c.collapsed?this:null},getClientRects(){return c.collapsed?[]:[1]},classList:{contains:x=>x==='nav-link'},click(){navs++;if(!c.noReveal)pane.hidden=false}};
+ const focus={closest(){return c.focusHidden?this:null},getClientRects(){return c.focusHidden?[]:[1]},scrollIntoView(){scrolls++}};
+ const document={querySelector:s=>s==='[data-page="'+name+'"]'?pane:null,querySelectorAll:s=>s==='button[data-go="'+name+'"]'&&!c.noNav?[nav]:[],getElementById:id=>id==='account-chat-panel'&&!c.missing?focus:{click(){sideEffects++},closest(){return this},getClientRects(){return[]}}};
+ assert.equal(vm.runInNewContext(scripts[c.kind+'-section'],{document}),c.ok,c.name);
+ assert.equal(navs,c.navs||0,c.name);assert.equal(scrolls,c.scrolls||0,c.name);assert.equal(sideEffects,0,c.name);count++;
+}
+console.log(count+'/'+count+' total including browser and account conversation navigation');

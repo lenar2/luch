@@ -18,6 +18,8 @@ If your browser is already connected and authorized, start with a read-only requ
 
 LUCH uses the authorized connections available to it. New users may need an invitation and account setup. Automatic incoming-message alerts, sending replies, and the separate customer cloud-browser experience are still undergoing end-to-end testing. [Current availability](https://luchone.com/en/status/) · [Connection support](https://luchone.com/support/).
 
+**Want to try LUCH without a GitHub account?** [Open a public website check in LUCH Home](https://luchone.com/home/?lang=en). Enter a public HTTPS website, create or sign in to a LUCH workspace, approve the read-only check, then review and save the observed result. No email, credit card or AI API is required for this workspace. This is a separate first task, not admission to the Telegram pilot.
+
 ## How LUCH works
 
 **The problem:** two people paid for transcription minutes, but the minutes never reached their accounts.
@@ -36,7 +38,9 @@ LUCH is being built for work that needs to continue beyond an AI's advice — in
 
 **Servers and services.** Investigate issues, take explicitly approved actions and inspect results. Server tasks can run independently of your personal Mac.
 
-**One platform, not a separate product for every tool.** LUCH Core is intended as a free foundation for supported authorized resources, subject to safety and fair-use limits. The Developer Platform is a future path for third-party AI products to receive scoped access from resource owners; self-service developer onboarding is not claimed as available.
+**One platform, not a separate product for every tool.** LUCH Core is intended as a free foundation for supported authorized resources, subject to safety and fair-use limits. 
+
+**Developer Platform.** [Open Developer Studio](https://luchone.com/home/studio?lang=en) and [download the SDK and follow the private-pilot guide](https://luchone.com/home/developers). The guide, SDK and [app catalog](https://luchone.com/home/catalog) are online. New third-party resource access still requires explicit authorization and operator admission; independent end-to-end acceptance is outstanding.
 
 [All 12 capabilities](docs/CAPABILITIES.md) · [Safety and permissions](https://luchone.com/en/safety/) · [More real cases](docs/REAL_JOBS.md)
 

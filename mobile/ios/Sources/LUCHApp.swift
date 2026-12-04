@@ -42,9 +42,15 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         // Home reads the hash on startup only. Use its existing visible navigation button
         // to retain the current session, running task state and selected language.
         let script = """
-        (() => { const b = document.querySelector('button[data-go="\(section.rawValue)"]');
-        if (!b || b.disabled || !b.getClientRects().length) return false;
-        b.click(); return true; })()
+        (() => {
+          const candidates = Array.from(document.querySelectorAll('button[data-go="\(section.rawValue)"]'));
+          const b = candidates.find(x => !x.disabled && x.getClientRects().length)
+                    || candidates.find(x => !x.disabled && x.classList.contains('nav-link'));
+          if (!b) return false;
+          b.click();
+          const pane = document.querySelector('[data-page="\(section.rawValue)"]');
+          return !!pane && !pane.hidden && !!pane.getClientRects().length;
+        })()
         """
         web.evaluateJavaScript(script) { [weak self] value, _ in
             guard let self, self.web.url == current else { return }

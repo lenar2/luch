@@ -15,6 +15,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     private var destinations: [ObjectIdentifier: URL] = [:]
     private var waiting: [ExportedFile] = []
     private var sharing: URL?
+    private var revealMediaAfterLoad = false
     let web: WKWebView
 
     init(initial: URL? = RoutePolicy.home) {
@@ -82,20 +83,46 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         }
     }
 
+    func showMediaPicker() {
+        if loading, let url = web.url, RoutePolicy.isCompanionWorkspace(url) {
+            revealMediaAfterLoad = true
+            return
+        }
+        if !loading, let url = web.url, RoutePolicy.isCompanionWorkspace(url) {
+            revealExistingMediaCard()
+            return
+        }
+        // An explicit choice opens only the ordinary existing companion route.
+        revealMediaAfterLoad = true
+        open(RoutePolicy.companion)
+    }
+
+    private func revealExistingMediaCard() {
+        guard let current = web.url, RoutePolicy.isCompanionWorkspace(current) else { return }
+        web.evaluateJavaScript(RoutePolicy.companionMediaScript) { [weak self] value, error in
+            guard let self, self.web.url == current else { return }
+            if error == nil, (value as? Bool) == true {
+                self.status = "Choose photos or videos, then use the existing Sync button. Only metadata and previews are synced."
+            } else {
+                self.status = "Connect this app using the existing one-time pairing code or account. Then open Photos & video again."
+            }
+        }
+    }
+
     func downloadArtifact(_ raw: String) {
         guard let script = RoutePolicy.artifactAction(raw) else { status = "Enter a valid Core job UUID."; return }
-        guard let current = web.url, RoutePolicy.isHomeWorkspace(current) else {
+        guard !loading, let current = web.url, RoutePolicy.isHomeWorkspace(current) else {
             status = "Open Home and connect your own Core account first."; return
         }
         // Enter the exact existing form only while the Home document remains current.
         // Never navigate away or replay an uncertain download.
-        web.evaluateJavaScript(script) { [weak self] value, _ in
-            guard let self, self.web.url == current else { return }
-            if (value as? Bool) != true {
-                self.status = "Open Assistants, connect Core and wait for any active task before downloading."
-            } else {
-                self.status = ""
+        web.evaluateJavaScript(script) { [weak self] value, error in
+            guard let self else { return }
+            guard error == nil, self.web.url == current, let activated = value as? Bool else {
+                self.status = "Download outcome not confirmed. Check the existing Home result before trying again."
+                return
             }
+            self.status = activated ? "" : "Open Assistants, connect Core and wait for any active task before downloading."
         }
     }
 
@@ -156,13 +183,21 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { loading = true; status = "" }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loading = false }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        loading = false
+        if revealMediaAfterLoad {
+            revealMediaAfterLoad = false
+            revealExistingMediaCard()
+        }
+    }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error) }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        revealMediaAfterLoad = false
         loading = false; status = "The web process stopped. Open Home again; tasks are not automatically resubmitted."
     }
     private func failed(_ error: Error) {
+        revealMediaAfterLoad = false
         loading = false
         if (error as NSError).code == NSURLErrorCancelled { return }
         status = "Page not confirmed. Check the connection and reopen Home. No task was automatically retried."
@@ -247,7 +282,14 @@ struct WorkspaceView: View {
                     Button("Activity & results") { home(.activity) }
                     Button("Read my devices") { showingCompanion = false; session.performCoreAction(.readDevices) }
                     Button("Recent Core jobs") { showingCompanion = false; session.performCoreAction(.recentJobs) }
-                    Button("Saved file") { home(.assistants); jobID = ""; showFile = true }
+                    Button("Saved file") {
+                        showingCompanion = false
+                        if let url = session.web.url, RoutePolicy.isHomeWorkspace(url) {
+                            // The explicit download action will reveal the pane, without a separate race.
+                        } else { session.openSection(.assistants) }
+                        jobID = ""; showFile = true
+                    }
+                    Button("Photos & video") { showingCompanion = true; companion.showMediaPicker() }
                     Button("iPhone / iPad Companion") { showCompanion() }
                 }
                 Spacer()

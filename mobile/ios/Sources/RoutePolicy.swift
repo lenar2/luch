@@ -8,8 +8,8 @@ enum RoutePolicy {
     static let home = URL(string: "https://\(homeHost)/home/")!
     static let assistants = URL(string: "https://\(homeHost)/home/#assistants")!
     static let activity = URL(string: "https://\(homeHost)/home/#activity")!
-    // The existing ordinary entry works before and after the managed 307 release.
-    static let companion = URL(string: "https://\(apiHost)/browser-bridge-v1/iphone?brand=39")!
+    // Ordinary canonical route is live after the 2026-12-04 common release.
+    static let companion = URL(string: "https://\(apiHost)/browser-bridge-v1/iphone/?brand=39")!
 
     enum HomeSection: String { case overview, assistants, activity, check, permissions }
 
@@ -39,6 +39,28 @@ enum RoutePolicy {
     static func isHomeWorkspace(_ url: URL) -> Bool {
         return trusted(url) && url.host?.lowercased() == homeHost && URLComponents(url: url, resolvingAgainstBaseURL: false)?.path == "/home/"
     }
+
+    static func isCompanionWorkspace(_ url: URL) -> Bool {
+        guard trusted(url), url.host?.lowercased() == apiHost,
+              let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.path else { return false }
+        return ["/browser-bridge-v1/iphone", "/browser-bridge-v1/iphone/"].contains(path)
+    }
+
+    // Only reveal the existing picker. A real user gesture in WebKit opens it;
+    // selection, metadata processing, authentication and explicit sync remain in PWA.
+    static let companionMediaScript = """
+    (() => {
+      const card = document.getElementById('quickMediaCard');
+      const input = document.getElementById('quickFiles');
+      const button = document.getElementById('quickSync');
+      const visible = x => !!x && !x.closest('[hidden]') && !!x.getClientRects().length;
+      if (!visible(card) || !visible(input) || !visible(button) ||
+          input.disabled || button.disabled || input.type !== 'file' ||
+          !card.contains(input) || !card.contains(button)) return false;
+      card.scrollIntoView({block:'start'});
+      return true;
+    })()
+    """
 
     static func homeSection(_ section: HomeSection, current: URL?) -> URL {
         var c = URLComponents(url: home, resolvingAgainstBaseURL: false)!
@@ -76,10 +98,19 @@ enum RoutePolicy {
         guard let id = UUID(uuidString: value.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
         return """
         (() => {
+          const visible = x => !!x && !x.closest('[hidden]') && !!x.getClientRects().length;
+          const pane = document.querySelector('[data-page="assistants"]');
+          if (!visible(pane)) {
+            const nav = Array.from(document.querySelectorAll('button[data-go="assistants"]')).find(x => visible(x) && !x.disabled);
+            if (!nav) return false;
+            nav.click();
+          }
+          if (!visible(pane)) return false;
           const form = document.getElementById('home-core-artifact');
           const input = document.getElementById('home-core-artifact-id');
           const button = document.getElementById('home-core-artifact-download');
-          if (!form || !input || !button || form.hidden || !form.getClientRects().length || input.disabled) return false;
+          if (!form || form.hidden || !visible(form) || !visible(input) || !visible(button) ||
+              input.disabled || !pane.contains(form) || !form.contains(input) || !form.contains(button)) return false;
           const previous = input.value;
           input.value = '\(id.uuidString.lowercased())';
           input.dispatchEvent(new Event('input', {bubbles:true}));

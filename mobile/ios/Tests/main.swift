@@ -45,4 +45,10 @@ check(RoutePolicy.artifactAction("');alert(1);//") == nil, "no script interpolat
 check(RoutePolicy.artifactAction(id)?.contains("button.disabled") == true, "existing disabled state honored")
 check(RoutePolicy.artifactAction(id)?.contains("form.hidden") == true, "existing hidden form honored")
 check(RoutePolicy.artifactAction(id)?.contains("fetch(") == false, "no parallel independent file request")
+for action in RoutePolicy.CoreAction.allCases {
+    let script = RoutePolicy.coreActionScript(action)
+    check(script.contains(action.rawValue), "exact existing Home action \(action.rawValue)")
+    check(script.contains("!pane.contains(button)") && script.contains("!x.disabled"), "visible enabled owned pane \(action.rawValue)")
+    check(!script.contains("fetch("), "no second task submission path \(action.rawValue)")
+}
 print("\(count)/\(count) passed")

@@ -1,6 +1,7 @@
 """Private pilot contract at the existing Home HTTP boundary, disposable SQLite only."""
 import concurrent.futures
 import json
+import importlib.util
 import pathlib
 import socket
 import sqlite3
@@ -148,6 +149,37 @@ class InstallHttpTests(unittest.TestCase):
         old=self.code();new=self.code()
         self.assertEqual(self.share(old)[0],404)
         self.assertEqual(self.share(new)[0],201)
+
+    def test_consent_setup_only_from_exact_active_recipient_install(self):
+        token=self.issue()
+        installed=self.install(token)[1]["install"]
+        req={"id":installed["id"]}
+        self.assertEqual(self.req(P+"handoff",req,self.other)[0],404)
+        self.assertEqual(self.req(P+"handoff",req,self.dev)[0],404)
+        self.assertEqual(self.req(P+"handoff",req,self.buyer,csrf=False)[0],403)
+        st,x,_=self.req(P+"handoff",req,self.buyer)
+        self.assertEqual(st,200)
+        self.assertEqual(x["install_id"],installed["id"])
+        self.assertFalse(x["core_grant_created"])
+        self.assertEqual(x["oauth_config"]["client_id"],"12345678-1000-4000-8000-0123456789ab")
+        self.assertNotIn("access_token",oneline(x))
+        self.assertNotIn("client_secret",oneline(x))
+        self.assertFalse(self.req("/api/core",who=self.buyer)[1]["linked"])
+        spec=importlib.util.spec_from_file_location("sdk_check", HOME/"frontend/studio-sdk-check.py")
+        checker=importlib.util.module_from_spec(spec);spec.loader.exec_module(checker)
+        checker.validate_install_handoff(x,x["sdk_config"],x["oauth_config"])
+        alien={**x["oauth_config"],"client_id":"22345678-1000-4000-8000-0123456789ab"}
+        with self.assertRaisesRegex(ValueError,"INSTALL_HANDOFF_MISMATCH"):
+            checker.validate_install_handoff(x,x["sdk_config"],alien)
+        self.assertEqual(self.req(P+"remove",req,self.buyer)[0],200)
+        self.assertEqual(self.req(P+"handoff",req,self.buyer)[0],404)
+
+    def test_consent_setup_refuses_rotated_issuer_client_identity(self):
+        installed=self.install(self.issue())[1]["install"]
+        with sqlite3.connect(self.db) as c:
+            c.execute("UPDATE studio_oauth_clients SET client_id=? WHERE app_id=?",
+                      ("32345678-1000-4000-8000-0123456789ab",self.app))
+        self.assertEqual(self.req(P+"handoff",{"id":installed["id"]},self.buyer)[0],409)
 
     def test_ui_routes_and_sensitive_fragment_absent_from_requests(self):
         st,_,headers=self.req("/install")

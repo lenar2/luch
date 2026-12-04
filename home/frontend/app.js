@@ -149,14 +149,16 @@ document.querySelectorAll('[data-i18n]').forEach(n=>{n.dataset.enOriginal=n.text
 const escapeText=value=>String(value??'');
 let lang=new URLSearchParams(location.search).get('lang')==='ru'?'ru':'en';
 let state={authenticated:false}, page='overview', busy=false, lastResult=null, pendingGuestSite='', selectingOtherSite=false, failedAttempt=null;
+Object.assign(RU,{"browserNav":"Браузер","browserGuestTitle":"Работайте в браузере вместе с LUCH","browserGuestCopy":"Подключите свой браузер или познакомьтесь с персональным облачным пилотом.","browserExplore":"Варианты подключения ↗","browserEyebrow":"ВАШ БРАУЗЕР","browserOverviewTitle":"Браузер, который работает вместе с вами.","browserOverviewCopy":"Подключите свой браузер, познакомьтесь с облачным пилотом или проверьте публичный сайт.","browserOpen":"Открыть браузер","browserHeading":"Работайте в интернете.","browserIntro":"Выберите удобный способ работы.","cloudPilot":"ПИЛОТ · TELEGRAM","cloudTitle":"Персональный облачный браузер","cloudCopy":"Познакомьтесь с пилотом для FL.ru через LUCH Agent в Telegram. Он предназначен для работы без компьютера.","cloudOpen":"Познакомиться с облачным пилотом","cloudLimit":"Открытие и продолжение общей облачной сессии прямо в Home пока недоступны. У пилота отдельное подключение."});
+Object.assign(RU,{"localMode":"НА ВАШЕМ УСТРОЙСТВЕ","localTitle":"Ваш браузер","localCopy":"Подключите поддерживаемый настольный браузер через LUCH Browser Companion и работайте с привычными сайтами.","localOpen":"Подключить мой браузер","localLimit":"Подключение аккаунта Core само по себе не подтверждает доступ к вкладке.","browserReady":"ДОСТУПНО СЕЙЧАС","browserCheckTitle":"Проверить публичный сайт","browserCheckCopy":"Получите фактические данные о главной HTTPS-странице и сохраните результат в своём пространстве.","browserCheckLimit":"Проверка только на чтение, а не интерактивный браузер с входом в аккаунты.","browserConnection":"ВАШЕ ПОДКЛЮЧЕНИЕ","browserAccountTitle":"Ваш аккаунт LUCH","browserCoreUnknown":"Проверяем подключение аккаунта…","browserManageConnection":"Управление подключением Core","browserCompare":"Сравнить варианты работы в браузере ↗"});
 function tx(key){return P[lang][key]||key}
 function translate(){
  document.documentElement.lang=lang;
  document.title=lang==='ru'?'LUCH Home — ваше пространство':'LUCH Home — your workspace';
  document.querySelectorAll('[data-i18n]').forEach(n=>{
   let key=n.dataset.i18n;
-  if(lang==='ru' && RU[key]!==undefined)n.textContent=RU[key];
-  else n.textContent=n.dataset.enOriginal ??= n.textContent;
+  const original=n.dataset.enOriginal ??= n.textContent;
+  n.textContent=lang==='ru' && RU[key]!==undefined?RU[key]:original;
  });
  document.querySelectorAll('[data-language]').forEach(b=>{
   b.textContent=lang==='en'?'РУ':'EN';
@@ -164,6 +166,7 @@ function translate(){
  });
  document.querySelectorAll('[data-platform-path]').forEach(a=>a.href='/'+lang+'/'+a.dataset.platformPath+'/');
  document.querySelectorAll('[data-studio-entry]').forEach(a=>a.href='/home/studio?lang='+lang);
+ document.querySelectorAll('[data-personal-cloud-entry]').forEach(a=>a.href='/home/telegram/oauth/agent/personal/?lang='+lang);
  $('agent-input').placeholder=lang==='ru'?'Чат недоступен':'Chat unavailable';
  document.querySelector('[data-privacy]').href=lang==='ru'?'/ru/privacy/':'/en/privacy/';
  document.querySelector('[data-terms]').href=lang==='ru'?'/ru/terms/':'/en/terms/';
@@ -680,6 +683,7 @@ async function refreshCoreJobs(){
  }finally{if(current())coreJobsRefresh.disabled=false;}
 }
 function clearCore(){
+ text('browser-core-status',al('Checking your account connection…','Проверяем подключение аккаунта…'));
  coreEpoch++;clearTimeout(coreTimer);coreBusy=false;coreRetry=null;
  coreAwaitingResult=false;corePollDelay=corePollInterval;
  $('home-core-link').hidden=true;$('home-core-read').hidden=true;$('home-core-revoke').hidden=true;
@@ -694,6 +698,7 @@ function coreArtifactAvailable(view){
 }
 function renderCore(v){
  const active=Boolean(v.session_ready), linked=Boolean(v.linked), configured=Boolean(v.configured);
+ text('browser-core-status',active?al('Core connected in this session. Browser access is separate.','Core подключён в этой сессии. Доступ к браузеру настраивается отдельно.'):linked?al('Reconnect your Core account to continue.','Чтобы продолжить, переподключите аккаунт Core.'):al('Core account is not connected.','Аккаунт Core не подключён.'));
  const catalog=v.catalog?.tools||[], jobs=v.jobs||[], processing=jobs.some(j=>j.state==='pending');
  const canRead=active;
  $('home-core-link').hidden=!configured||active;
@@ -750,6 +755,7 @@ async function refreshCore(){
  }catch(e){
   if(!current())return;
   $('home-core-read').disabled=true;
+  text('browser-core-status',al('Connection could not be verified.','Не удалось проверить подключение.'));
   const interrupted=!e.status||e.status===408||e.status===429||e.status>=500;
   if(interrupted)showCoreArtifact(false);
   else clearCoreArtifact();
@@ -1054,6 +1060,6 @@ $('delete-account').addEventListener('click',deleteAccount);
 $('logout').addEventListener('click',logout);
 translate();
 const hash=location.hash.replace('#','');
-if(['overview','check','permissions','activity','assistants'].includes(hash))page=hash;
+if(['overview','browser','check','permissions','activity','assistants'].includes(hash))page=hash;
 refresh();
 })();

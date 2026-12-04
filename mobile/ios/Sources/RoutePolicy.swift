@@ -11,7 +11,7 @@ enum RoutePolicy {
     // The existing ordinary entry works before and after the managed 307 release.
     static let companion = URL(string: "https://\(apiHost)/browser-bridge-v1/iphone?brand=39")!
 
-    enum HomeSection: String { case overview, assistants, activity }
+    enum HomeSection: String { case overview, assistants, activity, check, permissions }
 
     static func isHomeWorkspace(_ url: URL) -> Bool {
         return trusted(url) && url.host?.lowercased() == homeHost && URLComponents(url: url, resolvingAgainstBaseURL: false)?.path == "/home/"
@@ -45,6 +45,24 @@ enum RoutePolicy {
             return trusted(nested) && nested.host?.lowercased() == homeHost
         }
         return trusted(url) && url.host?.lowercased() != issuerHost
+    }
+
+    // Invoke the existing Home UI, not an independent request. The web app owns the
+    // account epoch, permission, busy state, receipt validation and blob creation.
+    static func artifactAction(_ value: String) -> String? {
+        guard let id = UUID(uuidString: value.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        return """
+        (() => {
+          const form = document.getElementById('home-core-artifact');
+          const input = document.getElementById('home-core-artifact-id');
+          const button = document.getElementById('home-core-artifact-download');
+          if (!form || !input || !button || form.hidden || !form.getClientRects().length || input.disabled) return false;
+          input.value = '\(id.uuidString.lowercased())';
+          input.dispatchEvent(new Event('input', {bubbles:true}));
+          if (button.disabled || !button.getClientRects().length) return false;
+          button.click(); return true;
+        })()
+        """
     }
 
     static func artifact(_ value: String) -> URL? {

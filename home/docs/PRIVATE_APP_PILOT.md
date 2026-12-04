@@ -1,5 +1,5 @@
 # Private install pilot: Studio → independent Home account
-Base: existing Developer Platform PR35 exact 49cf65f49f332d09e61853dd712e97c32ba7d0ed. This change uses the same Home HTTP server, login/CSRF, SQLite, saved draft and existing issuer registration. It is not a second catalog, issuer, Core, deployment or task queue.
+Base: existing Developer Platform PR35; the isolated fresh-owner fixture is carried forward from d22c0a2e6b5d584060c858d929f8a665a8d6130d. This change uses the same Home HTTP server, login/CSRF, SQLite, saved draft and existing issuer registration. It is not a second catalog, issuer, Core, deployment or task queue.
 
 ## Turn on in isolated alpha/beta only
 Default disabled. On the existing authorized isolated Home set `LUCH_STUDIO_PRIVATE_PILOT=1`. Serve through its ordinary HTTPS ingress and protect real Core/Gateway separately. Do not copy fixture credentials or source into production. Changing this flag alone cannot authorize an app or a resource.
@@ -25,3 +25,10 @@ Connect this exact private install/version identity to the existing per-app Gate
 An installed, still-active recipient can download `luch-install-handoff.json` from Home. It contains only the public configs for the exact saved app revision and issuer client linked to that installation. A changed client/draft, removed install or separate account cannot retrieve it. It is not consent, a credential, runtime authorization or an execution receipt.
 
 For the existing SDK check, add `--install-handoff luch-install-handoff.json` to the ordinary command with the matching downloaded Studio manifest and OAuth config. The command compares the actual public parameters before requesting separate OAuth consent, and still relies on the real Gateway/Authority for resource access. A local file comparison never attests that the token or user was authorized. The browser test also checks the actual private Home download.
+
+## One composed isolated rehearsal
+On a test host with the existing pinned R15.6 images and fixture directory, run:
+```sh
+python3 home/tests/platform_dcr_stage.py /path/to/pinned-r15-6-stage /path/to/pinned/luch_core_sdk.py --private-install
+```
+The sequence creates separate Home developer and recipient accounts, uses actual Home registration against the staging issuer's dynamic client registration, installs from the recipient account, then uses that exact exported config for the fresh fixture resource owner’s consent, SDK result and revoke. The fixture test operator drives both of the customer roles; it does not assert production identity linking between the Home session and the issuer subject. It also does not provision a live app or grant. No public ports, production tokens or user files belong in this runner.

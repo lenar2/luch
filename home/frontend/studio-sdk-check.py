@@ -53,7 +53,7 @@ def validate_oauth(m,c,*,fixture=False):
     if any(k in ("code","state","error","error_description","iss") for k,v in parse_qsl(urlsplit(c["redirect_uri"]).query,keep_blank_values=True)):
         raise ValueError("OAUTH_CALLBACK_RESERVED_QUERY")
 
-def validate_install_handoff(handoff, manifest, config):
+def validate_install_handoff(handoff, manifest, config, *, fixture=False):
     keys={"ok","schema","install_id","configuration_revision","sdk_config","oauth_config","core_grant_created"}
     if (type(handoff) is not dict or set(handoff)!=keys or handoff["ok"] is not True
             or handoff["schema"]!="luch.studio.install-handoff.v1" or handoff["core_grant_created"] is not False
@@ -61,7 +61,7 @@ def validate_install_handoff(handoff, manifest, config):
             or type(handoff["configuration_revision"]) is not str or not re.fullmatch(r"[a-f0-9]{64}",handoff["configuration_revision"])
             or handoff["sdk_config"]!=manifest or handoff["oauth_config"]!=config):
         raise ValueError("INSTALL_HANDOFF_MISMATCH")
-    validate_oauth(manifest,config)
+    validate_oauth(manifest,config,fixture=fixture)
     # This local comparison is not an issuer or resource grant attestation.
 
 

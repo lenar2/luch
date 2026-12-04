@@ -1,10 +1,125 @@
 import SwiftUI
 import WebKit
 import UIKit
+import AVFoundation
+import Speech
 
 struct ExportedFile: Identifiable {
     let id = UUID()
     let url: URL
+}
+
+
+@MainActor
+final class VoiceBridge: NSObject, WKScriptMessageHandler {
+    weak var web: WKWebView?
+    private var id: String?
+    private var engine: AVAudioEngine?
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+    private var recognizer: SFSpeechRecognizer?
+    private var latest = ""
+    private var tap = false
+    private var audioActive = false
+    private var stopping = false
+    private var deadline: Task<Void, Never>?
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame,
+              let source = message.frameInfo.request.url, RoutePolicy.isHomeWorkspace(source),
+              let current = web?.url, RoutePolicy.isHomeWorkspace(current),
+              let body = message.body as? [String: String], let action = body["action"],
+              let incoming = body["id"], !incoming.isEmpty, incoming.count <= 20,
+              incoming.allSatisfy({ $0.isASCII && $0.isNumber }) else { return }
+        if action == "start", let language = body["lang"], ["ru-RU", "en-US"].contains(language) {
+            guard id == nil else { return }
+            id = incoming; latest = ""; stopping = false
+            Task { @MainActor [weak self] in await self?.begin(incoming, language) }
+        } else if id == incoming {
+            if action == "stop" { stop(incoming) }
+            else if action == "cancel" { cancel() }
+        }
+    }
+
+    private func emit(_ incoming: String, _ state: String, _ value: String = "") {
+        guard let web, let url = web.url, RoutePolicy.isHomeWorkspace(url) else { return }
+        web.callAsyncJavaScript("window.LUCHVoice?.receive(id,state,value)", arguments: ["id":incoming,"state":state,"value":value], in: nil, in: .page, completionHandler: nil)
+    }
+
+    private func begin(_ incoming: String, _ language: String) async {
+        let authorized = await withCheckedContinuation { (c: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
+            SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) }
+        }
+        guard id == incoming, !stopping else { return }
+        guard authorized == .authorized else { complete(incoming, "error", "Speech recognition permission denied / Нет разрешения на распознавание речи"); return }
+        let audio = AVAudioSession.sharedInstance()
+        let microphone = await withCheckedContinuation { (c: CheckedContinuation<Bool,Never>) in
+            audio.requestRecordPermission { c.resume(returning: $0) }
+        }
+        guard id == incoming, !stopping else { return }
+        guard microphone else { complete(incoming, "error", "Microphone permission denied / Нет разрешения на микрофон"); return }
+        guard let speech = SFSpeechRecognizer(locale: Locale(identifier: language)), speech.isAvailable else {
+            complete(incoming, "error", "Speech service unavailable / Распознавание недоступно"); return
+        }
+        do {
+            try audio.setCategory(.record, mode: .measurement, options: [])
+            try audio.setActive(true); audioActive = true
+            let e = AVAudioEngine()
+            let r = SFSpeechAudioBufferRecognitionRequest()
+            r.shouldReportPartialResults = true
+            if speech.supportsOnDeviceRecognition { r.requiresOnDeviceRecognition = true }
+            engine=e; request=r; recognizer=speech
+            let input=e.inputNode, format=input.outputFormat(forBus:0)
+            guard format.sampleRate > 0, format.channelCount > 0 else {
+                complete(incoming, "error", "No microphone input / Нет входа микрофона"); return
+            }
+            input.installTap(onBus:0,bufferSize:1024,format:format) { buffer,_ in r.append(buffer) }
+            tap=true
+            task=speech.recognitionTask(with:r) { [weak self] result,error in
+                let value=result?.bestTranscription.formattedString
+                let final=result?.isFinal == true
+                let failed=error != nil
+                Task { @MainActor [weak self] in
+                    guard let self, self.id == incoming else { return }
+                    if let value { self.latest=value }
+                    if final || (failed && self.stopping && !self.latest.isEmpty) { self.complete(incoming,"result",self.latest) }
+                    else if failed { self.complete(incoming,"error","Speech recognition failed / Ошибка распознавания") }
+                }
+            }
+            e.prepare(); try e.start(); emit(incoming,"listening")
+        } catch { complete(incoming,"error","Could not start microphone / Не удалось включить микрофон") }
+    }
+
+    private func stop(_ incoming: String) {
+        guard id == incoming, !stopping else { return }
+        stopping=true
+        guard let request else { complete(incoming,"error","Recording canceled / Запись отменена"); return }
+        stopAudio(); request.endAudio()
+        deadline = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled, let self, self.id == incoming else { return }
+            if self.latest.isEmpty { self.complete(incoming,"error","No speech recognized / Речь не распознана") }
+            else { self.complete(incoming,"result",self.latest) }
+        }
+    }
+    private func stopAudio() {
+        engine?.stop()
+        if tap { engine?.inputNode.removeTap(onBus:0); tap=false }
+    }
+    private func complete(_ incoming: String, _ state: String, _ value: String) {
+        guard id == incoming else { return }
+        cancel(); emit(incoming,state,value)
+    }
+    func cancel() {
+        id=nil; deadline?.cancel(); deadline=nil
+        stopAudio(); request?.endAudio(); task?.cancel()
+        task=nil; request=nil; engine=nil; recognizer=nil
+        if audioActive { try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation); audioActive=false }
+        latest=""; stopping=false
+    }
+    func interrupt() {
+        if let incoming=id { complete(incoming,"error","Recording interrupted / Запись прервана") }
+    }
 }
 
 @MainActor
@@ -18,6 +133,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     private var revealMediaAfterLoad = false
     private var sectionRequest = 0
     let web: WKWebView
+    let voice = VoiceBridge()
 
     init(initial: URL? = RoutePolicy.home) {
         let config = WKWebViewConfiguration()
@@ -25,6 +141,8 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         web = WKWebView(frame: .zero, configuration: config)
         super.init()
+        voice.web = web
+        config.userContentController.add(voice, name: "luchVoice")
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
@@ -186,7 +304,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         decisionHandler(.allow)
     }
 
-    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { sectionRequest += 1; loading = true; status = "" }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { voice.cancel(); sectionRequest += 1; loading = true; status = "" }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loading = false
         if revealMediaAfterLoad {
@@ -197,7 +315,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error) }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        revealMediaAfterLoad = false
+        voice.cancel(); revealMediaAfterLoad = false
         loading = false; status = "The web process stopped. Open Home again; tasks are not automatically resubmitted."
     }
     private func failed(_ error: Error) {
@@ -260,6 +378,7 @@ struct ShareSheet: UIViewControllerRepresentable {
 }
 
 struct WorkspaceView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var session = BrowserSession()
     @StateObject private var companion = BrowserSession(initial: nil)
     @State private var showingCompanion = false
@@ -322,6 +441,8 @@ struct WorkspaceView: View {
                     .sheet(item: $companion.exported, onDismiss: companion.finishSharing) { ShareSheet(url: $0.url) }
             }
         }
+        .onChange(of: scenePhase) { phase in if phase != .active { session.voice.interrupt(); companion.voice.interrupt() } }
+        .onChange(of: showingCompanion) { visible in if visible { session.voice.interrupt() } }
         .alert("Download saved file", isPresented: $showFile) {
             TextField("Core job UUID", text: $jobID).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button("Download") { session.downloadArtifact(jobID) }

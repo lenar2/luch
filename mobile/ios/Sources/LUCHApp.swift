@@ -68,10 +68,17 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         }
         // One explicit native menu choice -> one existing Home control; no new API,
         // new consent, background submission, or automatic retry.
-        web.evaluateJavaScript(RoutePolicy.coreActionScript(action)) { [weak self] value, _ in
-            guard let self, self.web.url == current else { return }
-            self.status = (value as? String) == "activated" ? "" :
-                "Connect your own Core account and wait for any active request. No new action was started."
+        web.evaluateJavaScript(RoutePolicy.coreActionScript(action)) { [weak self] value, error in
+            guard let self else { return }
+            guard error == nil, self.web.url == current, let outcome = value as? String else {
+                self.status = "Action outcome not confirmed. Check recent Core jobs or saved Home status; do not repeat the task automatically."
+                return
+            }
+            switch outcome {
+            case "activated": self.status = ""
+            case "unavailable": self.status = "Connect your own Core account and wait for any active request. No new action was started."
+            default: self.status = "Action outcome not confirmed. Check saved Home status."
+            }
         }
     }
 

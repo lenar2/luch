@@ -12,6 +12,8 @@
 
 If your browser is already connected and authorized, start with a read-only request: “Find my latest work conversation on FL.ru and summarize what the client needs. Do not send anything.”
 
+**Pilot milestone — 4 December 2026.** On an authorized owner account, LUCH delivered one explicitly approved reply in the intended FL.ru conversation and verified that it appeared in the conversation. Approval was given in ChatGPT, not by pressing Send in Telegram. The first complete send took 102 seconds including verification; this is a measured owner test, not a customer speed promise.
+
 LUCH uses the authorized connections available to it. New users may need an invitation and account setup. Automatic incoming-message alerts, sending replies, and the separate customer cloud-browser experience are still undergoing end-to-end testing. [Current availability](https://luchone.com/en/status/) · [Connection support](https://luchone.com/support/).
 
 ## How LUCH works

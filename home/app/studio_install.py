@@ -5,7 +5,7 @@ import re
 import secrets
 import time
 
-ROUTES = tuple("/api/studio/private/" + x for x in ("recipient-code", "invite", "preview", "install", "remove"))
+ROUTES = tuple("/api/studio/private/" + x for x in ("recipient-code", "invite", "preview", "install", "handoff", "remove"))
 TTL = 3600
 
 
@@ -57,11 +57,11 @@ def list_installs(c, uid):
     return {"ok":True,"installs":[_item(row) for row in rows]}
 
 
-def post(c, uid, path, data, *, draft_revision, oauth_view, now=None):
+def post(c, uid, path, data, *, draft_revision, oauth_view, oauth_export, sdk_config, now=None):
     now = int(time.time()) if now is None else now
     op = path.rsplit("/", 1)[-1]
     expected = {"recipient-code":set(), "invite":{"id","draft_revision","recipient_code"},
-                "preview":{"invite"}, "install":{"invite","confirmed"}, "remove":{"id"}}
+                "preview":{"invite"}, "install":{"invite","confirmed"}, "handoff":{"id"}, "remove":{"id"}}
     if op not in expected or set(data) != expected[op]:
         return _err(400,"invalid_fields")
     with c:
@@ -95,6 +95,8 @@ def post(c, uid, path, data, *, draft_revision, oauth_view, now=None):
             c.execute("INSERT INTO studio_private_invites VALUES (?,?,?,?,?,?,NULL)",
                       (_digest(raw),appid,audience["user_id"],revision,registration["client_id"],now+TTL))
             return 201,{"ok":True,"invite":raw,"expires":now+TTL,"core_grant_created":False}
+        if op == "handoff":
+            return _handoff(c,uid,data["id"],draft_revision,oauth_export,sdk_config)
         if op == "remove":
             if not _valid(data["id"],32):
                 return _err(400,"invalid_install")
@@ -138,3 +140,26 @@ def post(c, uid, path, data, *, draft_revision, oauth_view, now=None):
         c.execute("UPDATE studio_private_invites SET consumed=? WHERE digest=?", (now,digest))
         row = c.execute("SELECT * FROM studio_private_installs WHERE id=?", (ident,)).fetchone()
         return 201,{"ok":True,"install":_item(row),"replayed":False}
+
+def _handoff(c, uid, ident, draft_revision, oauth_export, sdk_config):
+    """Export public OAuth parameters for this existing install; never a token/grant."""
+    if not _valid(ident,32):
+        return _err(404,"install_unavailable")
+    row = c.execute("""SELECT i.*,a.user_id AS developer_id FROM studio_private_installs i
+      JOIN studio_apps a ON a.id=i.app_id WHERE i.id=? AND i.recipient_id=? AND i.removed IS NULL""",
+      (ident,uid)).fetchone()
+    if row is None:
+        return _err(404,"install_unavailable")
+    app = c.execute("SELECT * FROM studio_apps WHERE id=?", (row["app_id"],)).fetchone()
+    if app is None or draft_revision(app)!=row["draft_revision"]:
+        return _err(409,"installed_configuration_changed")
+    oauth = oauth_export(c,row["developer_id"],row["app_id"])
+    config = sdk_config(c,row["developer_id"],row["app_id"])
+    if not (oauth and config and oauth["client_id"]==row["client_id"]
+            and oauth["app_id"]==config["app_id"]==row["app_id"]
+            and oauth["redirect_uri"]==config["redirect_uri"] and
+            config["requested_scope"]==row["requested_scope"]):
+        return _err(409,"installed_configuration_changed")
+    return 200,{"ok":True,"schema":"luch.studio.install-handoff.v1","install_id":row["id"],
+                "configuration_revision":row["draft_revision"],"sdk_config":config,"oauth_config":oauth,
+                "core_grant_created":False}

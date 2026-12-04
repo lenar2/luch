@@ -53,6 +53,18 @@ def validate_oauth(m,c,*,fixture=False):
     if any(k in ("code","state","error","error_description","iss") for k,v in parse_qsl(urlsplit(c["redirect_uri"]).query,keep_blank_values=True)):
         raise ValueError("OAUTH_CALLBACK_RESERVED_QUERY")
 
+def validate_install_handoff(handoff, manifest, config):
+    keys={"ok","schema","install_id","configuration_revision","sdk_config","oauth_config","core_grant_created"}
+    if (type(handoff) is not dict or set(handoff)!=keys or handoff["ok"] is not True
+            or handoff["schema"]!="luch.studio.install-handoff.v1" or handoff["core_grant_created"] is not False
+            or type(handoff["install_id"]) is not str or not re.fullmatch(r"[a-f0-9]{32}",handoff["install_id"])
+            or type(handoff["configuration_revision"]) is not str or not re.fullmatch(r"[a-f0-9]{64}",handoff["configuration_revision"])
+            or handoff["sdk_config"]!=manifest or handoff["oauth_config"]!=config):
+        raise ValueError("INSTALL_HANDOFF_MISMATCH")
+    validate_oauth(manifest,config)
+    # This local comparison is not an issuer or resource grant attestation.
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*a,**kw): return None
 
@@ -227,12 +239,14 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("manifest",type=Path);p.add_argument("--sdk-file",type=Path)
     p.add_argument("--validate-only",action="store_true",help="validate the manifest and optionally verify the pinned SDK file locally")
+    p.add_argument("--install-handoff",type=Path,help="compare an authenticated Home install export to this app before requesting consent")
     p.add_argument("--oauth-config",type=Path,help="use downloaded OAuth configuration and developer-controlled callback")
     p.add_argument("--read",action="store_true",help="explicitly read the authorized test file")
     p.add_argument("--verify-revoke",action="store_true",help="probe the same bearer after the owner revokes the exact resource grant")
     p.add_argument("--expected-sha256");p.add_argument("--isolated-fixture",action="store_true",help="only the existing isolated gate or loopback fixture")
     a=p.parse_args()
     if a.verify_revoke and (not a.oauth_config or not a.read or a.validate_only or a.isolated_fixture):p.error("--verify-revoke requires --oauth-config and --read")
+    if a.install_handoff and (not a.oauth_config or a.validate_only or a.isolated_fixture):p.error("--install-handoff requires real --oauth-config")
     if a.sdk_file is None and not a.validate_only:p.error("--sdk-file is required for a staging check")
     try:
         m=json.loads(a.manifest.read_text(encoding="utf-8"))
@@ -245,6 +259,7 @@ def main():
             if a.read and (not env.get("LUCH_GRANTED_DEVICE_ID") or not env.get("LUCH_GRANTED_TEST_FILE")):raise ValueError("EXPLICIT_TEST_RESOURCE_REQUIRED")
             if a.expected_sha256 is not None and (not a.read or not re.fullmatch(r"[a-f0-9]{64}",a.expected_sha256)):raise ValueError("INVALID_EXPECTED_SHA256")
             config=json.loads(a.oauth_config.read_text(encoding="utf-8"))
+            if a.install_handoff:validate_install_handoff(json.loads(a.install_handoff.read_text(encoding="utf-8")),m,config)
             try:env=interactive_oauth(m,config,env)
             except (ValueError,getpass.GetPassWarning,EOFError,KeyboardInterrupt):
                 print(json.dumps({"status":"OAUTH_NOT_COMPLETED","core_launch_verified":False}));return 2

@@ -28,3 +28,14 @@ swiftc -frontend -parse Sources/LUCHApp.swift Sources/RoutePolicy.swift
 After successful simulator build, use a test account and verify Home sign in, Core OAuth, navigate activity, receive actual owned job result, export exact file bytes to Files, foreign/missing/revoked job fails, network interruption does not re-submit, companion old/new URL, iPad layout. Physical Safari PWA/push and actual native shared-session/device test stay separate. No credentials in the repository.
 
 2026-12-04 follow-up: Home/Studio d210c6d9e74ce3f748033c7d00a910e12f1fdeb5 deployed; OP-b37c9116448d4aaea4f3fe93d4261568 confirmed new Home app.js 19d43b89…, legacy ordinary iPhone HTTP200, canonical slash HTTP404, protected Public160 HTTP200. Persistent P024 cloud profile launch/handover is not yet available (existing #3539 c7411903711); the Companion view is not a cloud session. Native source remains unbuilt on Apple SDK.
+
+## Native task/results follow-up (2026-12-04)
+
+The native Workspace menu now invokes the exact existing Home `Read my devices` and `Check recent Core jobs` controls once per explicit user selection. It opens the visible Assistants section in the retained Home document, requires the existing control to be present, visible and enabled, and leaves submission identity, consent, request handling, busy state, account ownership, saved result and cancellation to Home. An uncertain WebKit result is explicitly unknown; it is not replayed. A separate Companion WKDownload export sheet is wired to the existing Companion session, rather than only Home's download sheet. Actual native share/download runtime still needs iOS verification.
+
+Run the additional generated-script cases with Swift and Node:
+```sh
+swiftc Sources/RoutePolicy.swift Tests/ActionScripts/main.swift -o /tmp/luch-actions
+/tmp/luch-actions | node Tests/core-actions.cjs
+```
+Exact source revision 7d58b5892f85473a14adb03b0ce6f3f105955e14: 43/43 compiled Foundation tests and complete Swift frontend parse on an existing non-Founder Mac (Apple Swift 5.7.2, CLT only, no simulator SDK); 16/16 generated JavaScript control cases on Zagon, SHA256 ffe7830d59ba14e21760a6510e14392b43293f72867674829e090cb8522231fc, and matched two exact control/handler pairs in Home candidate 152ce541c57150f38738dbe72e2b8fdd3755c0bc. These are isolated source/contract tests, not an iOS binary or production account task. No separate cloud session backend or invented launch URL: persistent P024 profile/launch/handover contract is still unverified in #3539. Common ordinary release is still owned by the existing Core operator; its reconciled SSM 70248379-cc4b-49d1-909d-4f544f5fdeda failed before changes (active lease/job or unhealthy router), #4187 c7416601620. Preserve Public160 and do not replay this activation while the dependency persists.

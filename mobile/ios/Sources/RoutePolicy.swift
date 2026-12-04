@@ -11,7 +11,36 @@ enum RoutePolicy {
     // Ordinary canonical route is live after the 2026-12-04 common release.
     static let companion = URL(string: "https://\(apiHost)/browser-bridge-v1/iphone/?brand=39")!
 
-    enum HomeSection: String { case overview, assistants, activity, check, permissions }
+    enum HomeSection: String { case overview, browser, assistants, activity, check, permissions }
+    enum HomeFocus: String { case accountChat = "account-chat-panel" }
+
+    // Navigation stays in the existing authenticated Home document. The mobile
+    // sidebar can be collapsed, so a fixed native choice may use its nav-link.
+    // Never click Open browser, give control, Send, or any task operation here.
+    static func homeSectionScript(_ section: HomeSection, focus: HomeFocus? = nil) -> String {
+        let focusID = focus?.rawValue ?? ""
+        return """
+        (() => {
+          const visible = x => !!x && !x.closest('[hidden]') && !!x.getClientRects().length;
+          const pane = document.querySelector('[data-page="\(section.rawValue)"]');
+          if (!visible(pane)) {
+            const candidates = Array.from(document.querySelectorAll('button[data-go="\(section.rawValue)"]'));
+            const nav = candidates.find(x => !x.disabled && visible(x))
+                     || candidates.find(x => !x.disabled && x.classList.contains('nav-link'));
+            if (!nav) return 'unavailable';
+            nav.click();
+          }
+          if (!visible(pane)) return 'unavailable';
+          const focusID = '\(focusID)';
+          if (focusID) {
+            const target = document.getElementById(focusID);
+            if (!visible(target) || !pane.contains(target)) return 'section-only';
+            target.scrollIntoView({block:'start'});
+          }
+          return 'ready';
+        })()
+        """
+    }
 
     enum CoreAction: String, CaseIterable {
         case readDevices = "home-core-read"

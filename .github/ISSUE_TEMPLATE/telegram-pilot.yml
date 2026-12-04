@@ -36,6 +36,19 @@
     },
     {
       "type": "dropdown",
+      "id": "browser_path",
+      "attributes": {
+        "label": "Preferred way to try / Как удобнее попробовать",
+        "description": "This records your preference, not availability or enrollment. / Это только пожелание, не подтверждение доступности или подключения.",
+        "options": [
+          "My own computer and browser / Свой компьютер и браузер",
+          "Personal cloud browser pilot / Пилот личного облачного браузера",
+          "Not sure / Пока не знаю"
+        ]
+      }
+    },
+    {
+      "type": "dropdown",
       "id": "connection",
       "attributes": {
         "label": "Current LUCH access / Текущий доступ к LUCH",
@@ -53,6 +66,8 @@
         "label": "Where did you hear about LUCH? / Откуда узнали о LUCH?",
         "options": [
           "GitHub",
+          "LUCH website / Сайт LUCH",
+          "Workspace",
           "Instagram",
           "Telegram",
           "Chrome Web Store",

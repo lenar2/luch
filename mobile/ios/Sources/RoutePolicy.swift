@@ -56,7 +56,8 @@ enum RoutePolicy {
           const visible = x => !!x && !x.disabled && !x.closest('[hidden]') && !!x.getClientRects().length;
           const pane = document.querySelector('[data-page="assistants"]');
           if (!pane || !visible(pane)) {
-            const nav = Array.from(document.querySelectorAll('button[data-go="assistants"]')).find(visible);
+            const candidates = Array.from(document.querySelectorAll('button[data-go="assistants"]'));
+            const nav = candidates.find(visible) || candidates.find(x => !x.disabled && x.classList?.contains('nav-link'));
             if (!nav) return 'unavailable';
             nav.click();
           }
@@ -134,7 +135,8 @@ enum RoutePolicy {
           const visible = x => !!x && !x.closest('[hidden]') && !!x.getClientRects().length;
           const pane = document.querySelector('[data-page="assistants"]');
           if (!visible(pane)) {
-            const nav = Array.from(document.querySelectorAll('button[data-go="assistants"]')).find(x => visible(x) && !x.disabled);
+            const candidates = Array.from(document.querySelectorAll('button[data-go="assistants"]'));
+            const nav = candidates.find(x => visible(x) && !x.disabled) || candidates.find(x => !x.disabled && x.classList?.contains('nav-link'));
             if (!nav) return false;
             nav.click();
           }

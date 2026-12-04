@@ -197,9 +197,11 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         }
         // One explicit native menu choice -> one existing Home control; no new API,
         // new consent, background submission, or automatic retry.
+        sectionRequest += 1
+        let request = sectionRequest
         web.evaluateJavaScript(RoutePolicy.coreActionScript(action)) { [weak self] value, error in
-            guard let self else { return }
-            guard error == nil, self.web.url == current, let outcome = value as? String else {
+            guard let self, self.sectionRequest == request else { return }
+            guard error == nil, let latest = self.web.url, RoutePolicy.isHomeWorkspace(latest), let outcome = value as? String else {
                 self.status = "Action outcome not confirmed. Check recent Core jobs or saved Home status; do not repeat the task automatically."
                 return
             }
@@ -244,9 +246,11 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         }
         // Enter the exact existing form only while the Home document remains current.
         // Never navigate away or replay an uncertain download.
+        sectionRequest += 1
+        let request = sectionRequest
         web.evaluateJavaScript(script) { [weak self] value, error in
-            guard let self else { return }
-            guard error == nil, self.web.url == current, let activated = value as? Bool else {
+            guard let self, self.sectionRequest == request else { return }
+            guard error == nil, let latest = self.web.url, RoutePolicy.isHomeWorkspace(latest), let activated = value as? Bool else {
                 self.status = "Download outcome not confirmed. Check the existing Home result before trying again."
                 return
             }

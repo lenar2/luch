@@ -3,10 +3,10 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');let coun
 const scripts=JSON.parse(fs.readFileSync(0,'utf8'));
 for(const id of ['home-core-read','home-core-jobs-refresh']){
  const script=scripts[id]; assert.ok(script);
- for(const c of [{name:'visible',clicks:1},{name:'navigate',hidden:true,clicks:1,navClicks:1},{name:'guest',hidden:true,noNav:true,clicks:0},{name:'disabled',disabled:true,clicks:0},{name:'hidden control',buttonHidden:true,clicks:0},{name:'unrelated control',foreign:true,clicks:0},{name:'no control',missing:true,clicks:0},{name:'navigation not ready',hidden:true,noReveal:true,clicks:0,navClicks:1}]){
+ for(const c of [{name:'visible',clicks:1},{name:'navigate',hidden:true,clicks:1,navClicks:1},{name:'collapsed mobile nav',hidden:true,collapsed:true,clicks:1,navClicks:1},{name:'disabled collapsed nav',hidden:true,collapsed:true,navDisabled:true,clicks:0},{name:'unrelated collapsed nav',hidden:true,collapsed:true,foreignNav:true,clicks:0},{name:'guest',hidden:true,noNav:true,clicks:0},{name:'disabled',disabled:true,clicks:0},{name:'hidden control',buttonHidden:true,clicks:0},{name:'unrelated control',foreign:true,clicks:0},{name:'no control',missing:true,clicks:0},{name:'navigation not ready',hidden:true,noReveal:true,clicks:0,navClicks:1}]){
   let clicks=0,navClicks=0;
   const pane={hidden:!!c.hidden,closest(){return this.hidden?this:null},getClientRects(){return this.hidden?[]:[1]},contains(){return !c.foreign}};
-  const nav={closest(){return null},getClientRects(){return [1]},click(){navClicks++;if(!c.noReveal)pane.hidden=false}};
+  const nav={disabled:!!c.navDisabled,closest(){return c.collapsed?this:null},getClientRects(){return c.collapsed?[]:[1]},classList:{contains:x=>x==='nav-link'&&!c.foreignNav},click(){navClicks++;if(!c.noReveal)pane.hidden=false}};
   const button={disabled:!!c.disabled,closest(){return c.buttonHidden||pane.hidden?this:null},getClientRects(){return [1]},click(){clicks++}};
   const document={querySelector:s=>s==='[data-page="assistants"]'?pane:null,querySelectorAll:s=>s==='button[data-go="assistants"]'&&!c.noNav?[nav]:[],getElementById:x=>x===id&&!c.missing?button:null};
   assert.equal(vm.runInNewContext(script,{document}),c.clicks?'activated':'unavailable');assert.equal(clicks,c.clicks);assert.equal(navClicks,c.navClicks||0);count++;
@@ -22,10 +22,10 @@ for(const c of [{name:'ready',ok:true},{name:'unpaired',hidden:true},{name:'busy
  const document={getElementById:id=>({quickMediaCard:card,quickFiles:c.missing?null:input,quickSync:button})[id]};
  assert.equal(vm.runInNewContext(scripts.media,{document}),!!c.ok,c.name);assert.equal(scrolls,c.ok?1:0);assert.equal(clicks,0);count++;
 }
-for(const c of [{name:'ready',ok:true},{name:'navigate',hidden:true,ok:true,navs:1},{name:'signed out',hidden:true,noNav:true},{name:'busy',disabled:true},{name:'foreign form',foreign:true},{name:'foreign input',foreignInput:true},{name:'hidden form',formHidden:true},{name:'not revealed',hidden:true,noReveal:true,navs:1}]){
+for(const c of [{name:'ready',ok:true},{name:'navigate',hidden:true,ok:true,navs:1},{name:'collapsed mobile nav',hidden:true,collapsed:true,ok:true,navs:1},{name:'disabled collapsed nav',hidden:true,collapsed:true,navDisabled:true},{name:'unrelated collapsed nav',hidden:true,collapsed:true,foreignNav:true},{name:'signed out',hidden:true,noNav:true},{name:'busy',disabled:true},{name:'foreign form',foreign:true},{name:'foreign input',foreignInput:true},{name:'hidden form',formHidden:true},{name:'not revealed',hidden:true,noReveal:true,navs:1}]){
  let clicks=0,navs=0,inputs=0;
  const pane={hidden:!!c.hidden,closest(){return this.hidden?this:null},getClientRects(){return this.hidden?[]:[1]},contains(){return !c.foreign}};
- const nav={closest(){return null},getClientRects(){return [1]},click(){navs++;if(!c.noReveal)pane.hidden=false}};
+ const nav={disabled:!!c.navDisabled,closest(){return c.collapsed?this:null},getClientRects(){return c.collapsed?[]:[1]},classList:{contains:x=>x==='nav-link'&&!c.foreignNav},click(){navs++;if(!c.noReveal)pane.hidden=false}};
  const form={hidden:!!c.formHidden,closest(){return this.hidden||pane.hidden?this:null},getClientRects(){return [1]},contains(x){return !c.foreignInput||x!==input}};
  const input={value:'old',closest(){return null},getClientRects(){return [1]},dispatchEvent(){inputs++}};
  const button={disabled:!!c.disabled,closest(){return null},getClientRects(){return [1]},click(){clicks++}};

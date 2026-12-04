@@ -24,14 +24,26 @@ ISSUER="https://axeudbiyabdqtdvjjhns.supabase.co/auth/v1"
 RESOURCE="https://api.lenarsalimov.ru/luch/core/mcp"
 OAUTH_FIELDS={"schema","app_id","client_id","client_name","redirect_uri","issuer","authorization_endpoint","token_endpoint","scope","resource","grant_type","token_endpoint_auth_method","code_challenge_method","core_grant_verified"}
 
-def validate_oauth(m,c):
+# The explicit fixture profile is used only by the isolated integration runner.
+# No user-supplied issuer, arbitrary HTTP token endpoint or production fallback.
+FIXTURE_ISSUER="https://p029-r6-fixture.invalid"
+FIXTURE_RESOURCE="https://p029-r6.invalid/mcp"
+FIXTURE_AUTH="http://issuer:8000/oauth/authorize"
+FIXTURE_TOKEN="http://issuer:8000/oauth/token"
+
+def validate_oauth(m,c,*,fixture=False):
     validate(m)
+    issuer=FIXTURE_ISSUER if fixture else ISSUER
+    auth=FIXTURE_AUTH if fixture else ISSUER+"/oauth/authorize"
+    token=FIXTURE_TOKEN if fixture else ISSUER+"/oauth/token"
+    resource=FIXTURE_RESOURCE if fixture else RESOURCE
+    scope="files_read" if fixture else "openid email profile"
     if (not isinstance(c,dict) or set(c)!=OAUTH_FIELDS
         or c["schema"]!="luch.studio.oauth-client.v1" or c["app_id"]!=m["app_id"]
-        or c["redirect_uri"]!=m["redirect_uri"] or c["issuer"]!=ISSUER
-        or c["authorization_endpoint"]!=ISSUER+"/oauth/authorize"
-        or c["token_endpoint"]!=ISSUER+"/oauth/token"
-        or c["resource"]!=RESOURCE or c["scope"]!="openid email profile"
+        or c["redirect_uri"]!=m["redirect_uri"] or c["issuer"]!=issuer
+        or c["authorization_endpoint"]!=auth
+        or c["token_endpoint"]!=token
+        or c["resource"]!=resource or c["scope"]!=scope
         or c["grant_type"]!="authorization_code" or c["token_endpoint_auth_method"]!="none"
         or c["code_challenge_method"]!="S256" or c["core_grant_verified"] is not False
         or not isinstance(c["client_name"],str) or not isinstance(c["client_id"],str)):
@@ -46,8 +58,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 class OAuthAttempt:
     """One local in-memory PKCE attempt; never exports or stores the bearer."""
-    def __init__(self,m,c):
-        validate_oauth(m,c)
+    def __init__(self,m,c,*,fixture=False):
+        validate_oauth(m,c,fixture=fixture)
+        self.fixture=fixture
         self.config=dict(c)
         self.state=secrets.token_urlsafe(32)
         self.verifier=secrets.token_urlsafe(48)
@@ -57,7 +70,9 @@ class OAuthAttempt:
         if self.used:raise ValueError("OAUTH_ATTEMPT_USED")
         c=self.config
         challenge=base64.urlsafe_b64encode(hashlib.sha256(self.verifier.encode()).digest()).decode().rstrip("=")
-        return c["authorization_endpoint"]+"?"+urlencode({"client_id":c["client_id"],"redirect_uri":c["redirect_uri"],"response_type":"code","scope":c["scope"],"state":self.state,"code_challenge":challenge,"code_challenge_method":"S256"})
+        params={"client_id":c["client_id"],"redirect_uri":c["redirect_uri"],"response_type":"code","scope":c["scope"],"state":self.state,"code_challenge":challenge,"code_challenge_method":"S256"}
+        if self.fixture:params["resource"]=c["resource"]
+        return c["authorization_endpoint"]+"?"+urlencode(params)
     def exchange(self,callback,opener=None):
         if self.used or time.monotonic()>self.deadline:raise ValueError("OAUTH_ATTEMPT_EXPIRED_OR_USED")
         self.used=True
@@ -78,7 +93,9 @@ class OAuthAttempt:
         if not hmac.compare_digest(params.get("state","").encode(),self.state.encode()):raise ValueError("OAUTH_STATE_INVALID")
         if "error" in params:raise ValueError("OAUTH_CONSENT_NOT_GRANTED")
         if params.get("iss",c["issuer"])!=c["issuer"] or not params.get("code"):raise ValueError("OAUTH_CALLBACK_INVALID")
-        body=urlencode({"grant_type":"authorization_code","code":params["code"],"client_id":c["client_id"],"redirect_uri":c["redirect_uri"],"code_verifier":verifier}).encode()
+        fields={"grant_type":"authorization_code","code":params["code"],"client_id":c["client_id"],"redirect_uri":c["redirect_uri"],"code_verifier":verifier}
+        if self.fixture:fields["resource"]=c["resource"]
+        body=urlencode(fields).encode()
         req=urllib.request.Request(c["token_endpoint"],body,{"Content-Type":"application/x-www-form-urlencoded","Accept":"application/json"})
         try:
             with (opener or urllib.request.build_opener(NoRedirect())).open(req,timeout=15) as response:

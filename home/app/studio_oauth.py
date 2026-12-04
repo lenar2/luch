@@ -5,6 +5,9 @@ import json,re,time,sqlite3,http.client,urllib.request,urllib.error,uuid
 import core_mcp
 ISSUER="https://axeudbiyabdqtdvjjhns.supabase.co/auth/v1"
 REGISTRATION_ENDPOINT=ISSUER+"/oauth/clients/register"
+AUTHORIZATION_ENDPOINT=ISSUER+"/oauth/authorize"
+TOKEN_ENDPOINT=ISSUER+"/oauth/token"
+OAUTH_RESOURCE=core_mcp.ENDPOINTS["public"]
 OAUTH_SCOPE="openid email profile"
 LIMIT=32768
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -39,9 +42,9 @@ def export(c,uid,appid):
     if not x or x["status"]!="registered" or not x["configuration_current"]:return None
     return {"schema":"luch.studio.oauth-client.v1","app_id":appid,"client_id":x["client_id"],
             "client_name":x["client_name"],"redirect_uri":x["redirect_uri"],
-            "issuer":ISSUER,"authorization_endpoint":ISSUER+"/oauth/authorize",
-            "token_endpoint":ISSUER+"/oauth/token","scope":OAUTH_SCOPE,
-            "resource":core_mcp.ENDPOINTS["public"],"grant_type":"authorization_code",
+            "issuer":ISSUER,"authorization_endpoint":AUTHORIZATION_ENDPOINT,
+            "token_endpoint":TOKEN_ENDPOINT,"scope":OAUTH_SCOPE,
+            "resource":OAUTH_RESOURCE,"grant_type":"authorization_code",
             "token_endpoint_auth_method":"none","code_challenge_method":"S256",
             "core_grant_verified":False}
 def _send(metadata):

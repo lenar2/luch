@@ -1,0 +1,130 @@
+"""Actual Home registration + existing pinned SDK authorization and Core run."""
+import base64,hashlib,http.client,json,os,pathlib,socket,sys,tempfile,threading,time
+import urllib.request as u,urllib.error as e
+from urllib.parse import urlsplit,parse_qs,urlencode
+P=pathlib.Path
+I="http://issuer:8000"; G="http://gate:9260"; AUD="https://p029-r6.invalid/mcp"
+checks={}
+def ck(k,v):
+    checks[k]=bool(v)
+    if not v:raise AssertionError(k)
+def http(base,path,body=None,cookie=None,csrf=None,origin=None):
+    headers={"Content-Type":"application/json","Accept":"application/json,text/event-stream"}
+    if cookie:headers["Cookie"]=cookie
+    if csrf:headers["X-LUCH-CSRF"]=csrf
+    if origin:headers["Origin"]=origin
+    req=u.Request(base+path,data=json.dumps(body).encode() if body is not None else None,headers=headers)
+    try:
+        with u.urlopen(req,timeout=22) as r:status=r.status;raw=r.read();hdr=r.headers
+    except e.HTTPError as ex:status=ex.code;raw=ex.read();hdr=ex.headers
+    text=raw.decode()
+    text=next((x[6:] for x in text.splitlines() if x.startswith("data: ")),text)
+    return status,json.loads(text),hdr
+def session(h):return h.get("Set-Cookie","").split(";")[0]
+def register():
+    # Current Home server, current owner/session/CSRF, actual DCR HTTP issuer.
+    sys.path.insert(0,"/home-source/app")
+    with tempfile.TemporaryDirectory() as d:
+        os.environ["LUCH_HOME_DB"]=d+"/home.sqlite"
+        import server
+        oauth=server.studio.studio_oauth
+        oauth.ISSUER="https://p029-r6-fixture.invalid"
+        oauth.REGISTRATION_ENDPOINT=I+"/oauth/clients/register"
+        oauth.AUTHORIZATION_ENDPOINT=I+"/oauth/authorize"
+        oauth.TOKEN_ENDPOINT=I+"/oauth/token"
+        oauth.OAUTH_RESOURCE=AUD
+        oauth.OAUTH_SCOPE="files_read"
+        for _ in range(40):
+            try:
+                if http(I,"/health")[0]==200:break
+            except OSError:time.sleep(.25)
+        else:raise RuntimeError("issuer not ready")
+        server.initialize()
+        home=server.BoundedServer(("127.0.0.1",0),server.Handler)
+        t=threading.Thread(target=home.serve_forever,daemon=True);t.start()
+        H="http://127.0.0.1:"+str(home.server_port)
+        def req(path,body=None,cookie=None,csrf=None):
+            return http(H,path,body,cookie,csrf,server.PUBLIC_ORIGIN)
+        def signup(name):
+            st,x,h=req("/api/register",{"username":name,"password":"isolated-studio-platform-password","accepted_terms":True})
+            ck("home_registered_"+name,st==200 and bool(session(h)))
+            return session(h),x["csrf"]
+        try:
+            a,ac=signup("platforma");b,bc=signup("platformb")
+            st,x,_=req("/api/studio/register",{"name":"Private resource reader","redirect_uri":"https://studio-app.invalid/return?variant=platform","requested_scope":"files_read","description":"Private developer app","intent_key":"a"*32},a,ac)
+            ck("studio_app_saved",st==201);appid=x["id"]
+            st,view,_=req("/api/studio",cookie=a)
+            app=view["apps"][0];data={"id":appid,"draft_revision":app["draft_revision"]}
+            ck("studio_dcr_cross_owner_denied",req("/api/studio/oauth/register",data,b,bc)[0]==404)
+            st,x,_=req("/api/studio/oauth/register",data,a,ac)
+            ck("issuer_dynamic_client_registered",st==201 and x["registration"]["status"]=="registered")
+            ident=x["registration"]["client_id"]
+            ck("repeat_registration_same_identity",req("/api/studio/oauth/register",data,a,ac)[1]["registration"]["client_id"]==ident)
+            st,m,_=req("/api/studio/sdk-config/"+appid,cookie=a);ck("manifest_downloaded",st==200)
+            st,c,_=req("/api/studio/oauth-config/"+appid,cookie=a);ck("oauth_config_downloaded",st==200 and c["client_id"]==ident and c["app_id"]==appid)
+            ck("other_home_account_cannot_export",req("/api/studio/oauth-config/"+appid,cookie=b)[0]==404 and req("/api/studio/sdk-config/"+appid,cookie=b)[0]==404)
+            ck("registration_no_resource_grant",c["core_grant_verified"] is False and req("/api/studio",cookie=a)[1]["apps"][0]["execution_status"]=="not_connected")
+            P("/results/platform-registration.json").write_text(json.dumps({"manifest":m,"oauth":c,"checks":checks}))
+            print("PLATFORM_DCR_HTTP_REGISTERED",len(checks),flush=True)
+        finally:home.shutdown();home.server_close()
+def launch():
+    from studio_sdk_check import OAuthAttempt,run
+    from luch_core_sdk import LuchCore,LuchMcpError
+    registered=json.loads(P("/results/platform-registration.json").read_text());checks.update(registered["checks"])
+    m,c=registered["manifest"],registered["oauth"];ident=c["client_id"]
+    sdk=P("/tests/luch_core_sdk.py").read_bytes()
+    users={x["username"]:x for x in json.loads(P("/private/oauth-users.json").read_text())}
+    def login(name):
+        st,x,h=http(I,"/login",{"username":name,"password":users[name]["password"]})
+        ck("issuer_login_"+name,st==200 and bool(session(h)))
+        return session(h)
+    def denied(token,device,path):
+        try:LuchCore(G+"/mcp",token).call("files_read",deviceId=device,path=path,operation="read")
+        except LuchMcpError:return True
+        return False
+    def authorize(name,cookie):
+        attempt=OAuthAttempt(m,c,fixture=True)
+        path=urlsplit(attempt.url()).path+"?"+urlsplit(attempt.url()).query
+        for field,value in (("client_id","unknown-client"),("redirect_uri",c["redirect_uri"]+"/wrong")):
+            parts={k:v[0] for k,v in parse_qs(urlsplit(attempt.url()).query).items()};parts[field]=value
+            ck("reject_"+field+"_"+name,http(I,"/oauth/authorize?"+urlencode(parts),cookie=cookie)[0]==400)
+        st,form,_=http(I,path,cookie=cookie)
+        ck("consent_for_dynamic_client_"+name,st==200 and form["client_id"]==ident and form["requested_scope"]=="files_read")
+        st,out,_=http(I,"/consent",{"consentId":form["consentId"],"csrf":form["csrf"],"approve":True},cookie)
+        ck("explicit_owner_consent_"+name,st==200 and out["consent_accepted"] is True)
+        bearer=attempt.exchange(out["redirect"])
+        raw=bearer.split(".")[1];claims=json.loads(base64.urlsafe_b64decode(raw+"="*(-len(raw)%4)))
+        ck("signed_token_dynamic_identity_"+name,claims["client_id"]==ident and claims["aud"]==AUD)
+        try:attempt.exchange(out["redirect"])
+        except ValueError:ck("local_attempt_one_use_"+name,True)
+        else:ck("local_attempt_one_use_"+name,False)
+        return bearer
+    for host in ("core","authority","provider","oldgate"):
+        try:socket.getaddrinfo(host,None)
+        except socket.gaierror:ck("app_cannot_resolve_"+host,True)
+        else:ck("app_cannot_resolve_"+host,False)
+    st,pin,_=http(G,"/health");ck("gateway_pinned",st==200 and pin.get("pinned") is True)
+    a=login("owner-one");b=login("owner-two")
+    ta=authorize("owner-one",a);tb=authorize("owner-two",b)
+    def read(token,device,path,expected):
+        env={"LUCH_MCP_ENDPOINT":G+"/mcp","LUCH_OWNER_GRANTED_OAUTH_TOKEN":token,"LUCH_REGISTERED_REDIRECT_URI":c["redirect_uri"],"LUCH_OAUTH_CLIENT_ID":ident,"LUCH_GRANTED_DEVICE_ID":device,"LUCH_GRANTED_TEST_FILE":path}
+        return run(m,sdk,env,read=True,expected=hashlib.sha256(expected.encode()).hexdigest(),fixture=True)
+    ck("cross_user_a_denied",denied(ta,"dev_p029_gamma","/synthetic/gamma.txt"))
+    ck("cross_user_b_denied",denied(tb,"dev_p029_alpha","/synthetic/alpha.txt"))
+    sa,ra=read(ta,"dev_p029_alpha","/synthetic/alpha.txt","R13_SYNTHETIC_ALPHA_RESOURCE")
+    sb,rb=read(tb,"dev_p029_gamma","/synthetic/gamma.txt","R13_SYNTHETIC_GAMMA_RESOURCE")
+    ck("actual_sdk_owner_a_result",sa==0 and ra["status"]=="EXPECTED_RESULT_MATCH")
+    ck("actual_sdk_owner_b_result",sb==0 and rb["status"]=="EXPECTED_RESULT_MATCH")
+    st,rev,_=http(I,"/revoke-consent",{"client_id":ident},a)
+    ck("owner_a_revoked",st==200 and rev.get("revoked") is True)
+    ck("old_original_bearer_denied",denied(ta,"dev_p029_alpha","/synthetic/alpha.txt"))
+    ck("old_bearer_discovery_empty",LuchCore(G+"/mcp",ta).tools()==[])
+    sb2,rb2=read(tb,"dev_p029_gamma","/synthetic/gamma.txt","R13_SYNTHETIC_GAMMA_RESOURCE")
+    ck("owner_b_still_reads",sb2==0 and rb2["sha256"]==rb["sha256"])
+    report={"passed":len(checks),"total":len(checks),"checks":checks,"app_id":m["app_id"],"client_id":ident,"resource_result_a":ra["sha256"],"resource_result_b":rb["sha256"],"mode":"actual isolated Home DCR issuer PKCE SDK Gateway Core Authority guarded provider; synthetic owners/resources; operator boot admission","independent":False}
+    P("/results/platform-result.json").write_text(json.dumps(report))
+    print("PLATFORM_DCR_CORE_E2E",len(checks),flush=True)
+if __name__=="__main__":
+    if sys.argv[1]=="register":register()
+    elif sys.argv[1]=="launch":launch()
+    else:raise SystemExit(2)

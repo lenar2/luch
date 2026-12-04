@@ -432,8 +432,12 @@ class Handler(BaseHTTPRequestHandler):
                   "js":"application/javascript; charset=utf-8","svg":"image/svg+xml"}
             data=f.read_bytes()
             return self.send_payload(200,mime[name.split(".")[-1]],data)
-        if path == "/studio-sdk-check.py":
-            f=WWW/"studio-sdk-check.py"
+        if path in ("/developers","/developers/"):
+            f=WWW/"developers.html"
+            if not f.is_file() or f.is_symlink():return self.problem(404,"Not found.")
+            return self.send_payload(200,"text/html; charset=utf-8",f.read_bytes())
+        if path in ("/studio-sdk-check.py","/luch_core_sdk.py"):
+            f=WWW/path[1:]
             if not f.is_file() or f.is_symlink():return self.problem(404,"Not found.")
             return self.send_payload(200,"text/plain; charset=utf-8",f.read_bytes())
         if path.startswith("/api/studio/oauth-config/"):

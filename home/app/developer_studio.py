@@ -132,7 +132,8 @@ def config(data):
 def post(c,uid,path,data):
     if path in studio_install.ROUTES:
         if not studio_install.enabled():return 404,{"ok":False,"error":"not_found"}
-        return studio_install.post(c,uid,path,data,draft_revision=draft_revision,oauth_view=studio_oauth.view)
+        return studio_install.post(c,uid,path,data,draft_revision=draft_revision,oauth_view=studio_oauth.view,
+                                   oauth_export=studio_oauth.export,sdk_config=sdk_config)
     if path=="/api/studio/oauth/register":return studio_oauth.register(c,uid,data,draft_revision)
     if path=="/api/studio/sandbox/start":return studio_sandbox.start(c,uid,data)
     if path not in ROUTES:

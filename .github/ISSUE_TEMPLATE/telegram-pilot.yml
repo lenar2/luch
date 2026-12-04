@@ -6,7 +6,7 @@
     {
       "type": "markdown",
       "attributes": {
-        "value": "Request early access to LUCH Agent for work conversations. This is a public support inquiry, not automatic enrollment.\n\nЗапросите участие в пилоте LUCH Agent для рабочих переписок. Это публичное обращение, не автоматическое подключение.\n\n**Do not include passwords, login codes, private messages, customer names or contact details. / Не указывайте пароли, коды, личные переписки, имена клиентов или контактные данные.**"
+        "value": "Request early access to LUCH Agent for work conversations. This is a public support inquiry, not automatic enrollment.\n\nЗапросите участие в пилоте LUCH Agent для рабочих переписок. Это публичное обращение, не автоматическое подключение.\n\n**Do not include passwords, login codes, private messages, customer names or contact details. / Не указывайте пароли, коды, личные переписки, имена клиентов или контактные данные.**\n\n[Choose a first task / Выберите первое задание](https://github.com/lenar2/luch/blob/main/docs/PILOT_WORKFLOWS.md)"
       }
     },
     {
@@ -19,6 +19,22 @@
       },
       "validations": {
         "required": true
+      }
+    },
+    {
+      "type": "dropdown",
+      "id": "frequency",
+      "attributes": {
+        "label": "How often do you do this task? / Как часто вы выполняете эту задачу?",
+        "description": "Optional; helps us choose a useful pilot / Необязательно; поможет подобрать полезный пилот",
+        "options": [
+          "Daily / Каждый день",
+          "Several times a week / Несколько раз в неделю",
+          "Weekly / Раз в неделю",
+          "Occasionally / Иногда",
+          "One-time task / Разовая задача",
+          "Not sure / Пока не знаю"
+        ]
       }
     },
     {

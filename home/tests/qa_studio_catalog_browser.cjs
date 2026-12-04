@@ -83,6 +83,9 @@ let base;
  ck('explicit public intent required',(await request(page,'studio/publish',{...payload(),public_consent:false},ac)).status===400);
  ck('stale revision denied',(await request(page,'studio/publish',{...payload(),draft_revision:'f'.repeat(64)},ac)).status===409);
  ck('private callback not a public website',(await request(page,'studio/publish',{...payload(),website:x.redirect_uri},ac)).status===400);
+ for(const alias of ['https://APP.example.com/callback','https://app.example.com:443/callback','https://app.example.com/other/../callback','https://app.example.com/other/%2E%2e/callback','https://app.example.com/./callback']){
+  ck('callback alias denied '+alias,(await request(page,'studio/publish',{...payload(),website:alias},ac)).status===400&&(await catalog()).apps.length===0);
+ }
  ck('query-bearing URL denied',(await request(page,'studio/publish',{...payload(),website:website+'?token=example'},ac)).status===400);
  ck('publish button waits for consent',await page.locator('#publish').isDisabled());
  await page.locator('#publication-website').fill(website);await page.locator('#publication-consent').check();

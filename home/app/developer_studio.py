@@ -198,10 +198,25 @@ def listing(c,uid,appid):
        WHERE a.user_id=? AND a.id=?""",(uid,appid)).fetchone()
     if not row:return None
     registration=studio_oauth.view(c,uid,appid)
-    if (row["revision"]!=draft_revision(row) or not registration
+    if (endpoint_key(row["website"])==endpoint_key(row["redirect_uri"])
+        or row["revision"]!=draft_revision(row) or not registration
         or registration["status"]!="registered" or not registration["configuration_current"]
         or registration["client_id"]!=row["client_id"]):return None
     return {"website":row["website"],"published":row["published"]}
+
+
+def endpoint_key(url):
+    """Compare browser-equivalent HTTPS endpoints without rewriting OAuth bytes."""
+    u=urlsplit(url)
+    parts=(u.path or "/").split("/")
+    normalized=[]
+    for i,part in enumerate(parts):
+        dot=re.sub(r"%2e",".",part,flags=re.I)
+        if dot in (".",".."):
+            if dot==".." and len(normalized)>1:normalized.pop()
+            if i==len(parts)-1:normalized.append("")
+        else:normalized.append(part)
+    return (u.scheme.lower(),u.hostname,u.port or 443,"/".join(normalized))
 
 
 def publication(c,uid,path,data):
@@ -233,7 +248,7 @@ def publication(c,uid,path,data):
             if (u.scheme!="https" or not u.hostname or u.username is not None or u.password is not None
                 or u.port not in (443,None) or "?" in website or "#" in website
                 or not re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?",u.hostname)
-                or "." not in u.hostname or website==app["redirect_uri"]):raise ValueError()
+                or "." not in u.hostname or endpoint_key(website)==endpoint_key(app["redirect_uri"])):raise ValueError()
         except ValueError:
             return 400,{"ok":False,"error":"invalid_public_website"}
         prior=listing(c,uid,appid)
@@ -257,7 +272,8 @@ def catalog(c,page=1):
         entries=[]
         skip=(page-1)*50
         for row in rows:
-            if (row["revision"]!=draft_revision(row) or row["registered_redirect"]!=row["redirect_uri"]
+            if (endpoint_key(row["website"])==endpoint_key(row["redirect_uri"])
+                or row["revision"]!=draft_revision(row) or row["registered_redirect"]!=row["redirect_uri"]
                 or row["client_name"]!=studio_oauth._name(row)):continue
             if skip:
                 skip-=1

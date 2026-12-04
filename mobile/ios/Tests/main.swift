@@ -58,4 +58,11 @@ for action in RoutePolicy.CoreAction.allCases {
     check(script.contains("!pane.contains(button)") && script.contains("!x.disabled"), "visible enabled owned pane \(action.rawValue)")
     check(!script.contains("fetch("), "no second task submission path \(action.rawValue)")
 }
+check(RoutePolicy.homeSection(.browser, current: RoutePolicy.home).absoluteString == "https://luch.lenarsalimov.ru/home/#browser", "deployed direct browser entry")
+check(RoutePolicy.homeSection(.browser, current: url("https://luch.lenarsalimov.ru/home/?lang=ru&code=synthetic#assistants")).absoluteString == "https://luch.lenarsalimov.ru/home/?lang=ru#browser", "browser keeps supported language only")
+check(RoutePolicy.isHomeWorkspace(RoutePolicy.homeSection(.browser, current: RoutePolicy.home)), "browser same trusted Home document")
+check(RoutePolicy.homeSectionScript(.browser).contains("data-go=\"browser\""), "exact existing browser navigation control")
+check(!RoutePolicy.homeSectionScript(.browser).contains("db-open") && !RoutePolicy.homeSectionScript(.browser).contains("db-control"), "no automatic cloud open or control transfer")
+check(RoutePolicy.homeSectionScript(.assistants, focus: .accountChat).contains("account-chat-panel"), "existing account chat panel")
+check(!RoutePolicy.homeSectionScript(.assistants, focus: .accountChat).contains("account-chat-send"), "no automatic AI send")
 print("\(count)/\(count) passed")

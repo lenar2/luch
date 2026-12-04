@@ -6,7 +6,9 @@
 
 ## Рабочие переписки — через Telegram
 
-[**Открыть LUCH Agent в Telegram**](https://t.me/LuchAgentBot)
+**Уже есть доступ?** [Открыть LUCH Agent в Telegram](https://t.me/LuchAgentBot?start=connect_fl). Начните с чтения своей разрешённой переписки.
+
+**Нужен доступ?** [Выберите первое полезное задание](docs/PILOT_WORKFLOWS.md#русский) и [запросите участие в пилоте](https://github.com/lenar2/luch/issues/new?template=telegram-pilot.yml). Форма публичная, нужен аккаунт GitHub; не включайте личные данные. Это запрос, а не автоматическое подключение.
 
 [Посмотреть демонстрацию — 24 секунды (MP4)](docs/media/luch-telegram-pilot-demo-ru.mp4) · [Подать заявку на пилот](https://github.com/lenar2/luch/issues/new?template=telegram-pilot.yml). В видео — иллюстративная переписка, не запись реального клиента.
 

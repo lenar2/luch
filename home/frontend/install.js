@@ -10,7 +10,7 @@ $("reload").textContent=t("Check account again","Проверить вход с�
 $("code").textContent=t("Generate my recipient code","Получить мой код");
 $("install").textContent=t("Install app (no permissions granted)","Установить приложение без выдачи доступа");
 $("list-title").textContent=t("My private apps","Мои частные приложения");
-let invite=null, reviewedInvite=null, csrf="", busy=false;
+let invite=null, reviewedInvite=null, replacementId=null, csrf="", busy=false;
 function captureLink(){
     if(!location.hash)return;
     invite=new URLSearchParams(location.hash.slice(1)).get("invite");
@@ -35,9 +35,9 @@ async function run(button,fn){
 async function list(){
     const x=await api("studio/private/installs");
     $("apps").replaceChildren();
-    for(const a of x.installs.filter(y=>y.removed===null||y.issuer_permission_url)){
+    for(const a of x.installs.filter(y=>y.removed===null||y.issuer_permission_url||y.last_test_result)){
         const li=document.createElement("li"), remove=document.createElement("button"), prepare=document.createElement("button");
-        li.textContent=a.name+" · "+(a.removed===null?t("not connected","не подключено"):t("removed from list","удалено из списка"))+" ";
+        li.textContent=a.name+" · "+(a.draft_revision||"").slice(0,8)+" · "+(a.removed===null?t("not connected","не подключено"):t("previous installation","предыдущая установка"))+" ";
         remove.textContent=t("Remove from list","Удалить из списка");
         remove.addEventListener("click",()=>run(remove,async()=>{await api("studio/private/remove",{id:a.id});await list();
             tell("Removed from the app list. OAuth permissions are separate.","Удалено из списка приложений. Разрешения OAuth управляются отдельно.");}));
@@ -67,7 +67,7 @@ async function list(){
     }
 }
 async function load(){
-    reviewedInvite=null;$("preview").hidden=true;$("choices").hidden=true;$("code-result").value="";$("code-result").hidden=true;
+    reviewedInvite=null;replacementId=null;$("preview").hidden=true;$("choices").hidden=true;$("code-result").value="";$("code-result").hidden=true;
     const s=await api("state");csrf=s.authenticated?s.csrf:"";
     $("signin").hidden=!!csrf;$("reload").hidden=!!csrf;$("choices").hidden=!csrf;
     if(!csrf){tell("Sign in in the new tab, then return here.","Войдите в новой вкладке, затем вернитесь сюда.");return;}
@@ -75,13 +75,18 @@ async function load(){
     if(!invite){tell("Get a code to share with your developer. No resource access is granted.","Получите код для разработчика. Он не даёт доступ к ресурсам.");return;}
     try{
         const current=invite;
-        const {app}=await api("studio/private/preview",{invite:current});
+        const {app,replace_install_id,configuration_revision}=await api("studio/private/preview",{invite:current});
         if(invite!==current)return;
-        reviewedInvite=current;
-        $("name").textContent=app.name;$("detail").textContent=app.description;
+        reviewedInvite=current;replacementId=replace_install_id;
+        $("install").textContent=replacementId
+            ?t("Switch to this version","Перейти на эту версию")
+            :t("Install app (no permissions granted)","Установить приложение без выдачи доступа");
+        $("name").textContent=app.name+" · "+configuration_revision.slice(0,8);$("detail").textContent=app.description;
         $("scope").textContent=t("Developer: ","Разработчик: ")+app.developer+" · "+t("Requested later: ","Позже запросит: ")+app.requested_scope;
         $("preview").hidden=false;
-        tell("Review this private app before installing it.","Проверьте частное приложение перед установкой.");
+        if(replacementId)tell("Switching versions keeps prior test results and does not change OAuth permissions.",
+            "При смене версии прошлые результаты сохранятся, а разрешения OAuth не изменятся.");
+        else tell("Review this private app before installing it.","Проверьте частное приложение перед установкой.");
     }catch(e){tell("This invitation is unavailable for this account or no longer current.","Приглашение недоступно для этого аккаунта или устарело.");}
 }
 $("reload").addEventListener("click",()=>run($("reload"),load));
@@ -93,10 +98,12 @@ $("code").addEventListener("click",()=>run($("code"),async()=>{
 $("install").addEventListener("click",()=>run($("install"),async()=>{
     const current=reviewedInvite;
     if(!current||current!==invite||$("preview").hidden)return;
-    await api("studio/private/install",{invite:current,confirmed:true});
+    const switching=!!replacementId;
+    await api("studio/private/install",{invite:current,confirmed:true,...(switching?{replace_install_id:replacementId}:{})});
     if(invite===current)invite=null;
-    reviewedInvite=null;$("preview").hidden=true;await list();
-    tell("App installed. The app still has no access to your resources.","Приложение установлено. Доступ к вашим ресурсам не выдан.");
+    reviewedInvite=null;replacementId=null;$("preview").hidden=true;await list();
+    if(switching)tell("Version switched. No OAuth permissions changed.","Версия изменена. Разрешения OAuth не изменились.");
+    else tell("App installed. No OAuth permissions were granted.","Приложение установлено. Разрешения OAuth не выданы.");
 }));
 const reloadState=()=>load().catch(()=>tell("Could not load the app state.","Не удалось загрузить состояние приложений."));
 window.addEventListener("hashchange",()=>{captureLink();reloadState();});

@@ -199,6 +199,75 @@ class InstallHttpTests(unittest.TestCase):
                       ("32345678-1000-4000-8000-0123456789ab",self.app))
         self.assertEqual(self.req(P+"handoff",{"id":installed["id"]},self.buyer)[0],409)
 
+    def test_explicit_update_and_rollback_keep_revision_bound_history(self):
+        v1_token=self.issue()
+        v1_rev=self.revision
+        v1=self.install(v1_token)[1]["install"]["id"]
+
+        def edit(description):
+            update={k:v for k,v in self.data.items() if k!="intent_key"}|{"id":self.app,"description":description}
+            self.assertEqual(self.req("/api/studio/configure",update,self.dev)[0],200)
+            self.revision=self.req("/api/studio",who=self.dev)[1]["apps"][0]["draft_revision"]
+            st,r,_=self.share(self.code())
+            self.assertEqual(st,201)
+            return r["invite"]
+
+        def seed_receipt(install_id, revision, run):
+            # Prior durable result reader exercised here; trusted SDK writer covered in the isolated integration.
+            summary=json.dumps({"bytes":42,"sha256":"a"*64})
+            with sqlite3.connect(self.db) as c:
+                c.execute("INSERT INTO studio_private_results VALUES(?,?,?,?,?)",(run,install_id,revision,int(time.time()),summary))
+
+        def replace(token, prior, who=None):
+            return self.req(P+"install",{"invite":token,"confirmed":True,"replace_install_id":prior},who or self.buyer)
+
+        seed_receipt(v1,v1_rev,"b"*32)
+        token=edit("Private test · v2")
+        v2_rev=self.revision
+        self.assertNotEqual(v1_rev,v2_rev)
+        self.assertEqual(self.req(P+"preview",{"invite":token},self.buyer)[1]["replace_install_id"],v1)
+        self.assertEqual(self.install(token)[1]["error"],"replacement_confirmation_required")
+        self.assertEqual(replace(token,"1"*32)[0],409)
+        self.assertEqual(replace(token,v1,self.other)[0],404)
+        st,x,_=replace(token,v1)
+        self.assertEqual(st,201)
+        v2=x["install"]["id"]
+        self.assertEqual(x["replaced_install_id"],v1)
+        self.assertEqual(replace(token,v1)[1]["install"]["id"],v2)
+        self.assertEqual(self.install(v1_token)[0],404)
+        seed_receipt(v2,v2_rev,"c"*32)
+
+        rollback=edit(self.data["description"])
+        self.assertEqual(self.revision,v1_rev)
+        competing=self.share(self.code())[1]["invite"]
+        st,x,_=replace(rollback,v2)
+        self.assertEqual(st,201)
+        new=x["install"]["id"]
+        self.assertNotIn(new,(v1,v2))
+        self.assertEqual(replace(competing,v2)[1]["error"],"install_changed")
+        self.assertEqual(self.req(P+"handoff",{"id":v1},self.buyer)[0],404)
+        self.assertEqual(self.req(P+"handoff",{"id":v2},self.buyer)[0],404)
+        self.assertEqual(self.req(P+"handoff",{"id":new},self.buyer)[1]["configuration_revision"],v1_rev)
+        installs={r["id"]:r for r in self.req(P+"installs",who=self.buyer)[1]["installs"]}
+        self.assertEqual([r["id"] for r in installs.values() if r["removed"] is None],[new])
+        self.assertEqual(installs[v1]["last_test_result"]["run_id"],"b"*32)
+        self.assertEqual(installs[v2]["last_test_result"]["run_id"],"c"*32)
+        self.assertIsNone(installs[new]["last_test_result"])
+        self.assertEqual(self.req(P+"installs",who=self.other)[1]["installs"],[])
+        with sqlite3.connect(self.db) as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM grants").fetchone()[0],0)
+
+    def test_replacement_does_not_inherit_changed_client(self):
+        v1=self.install(self.issue())[1]["install"]["id"]
+        update={k:v for k,v in self.data.items() if k!="intent_key"}|{"id":self.app,"description":"v2"}
+        self.assertEqual(self.req("/api/studio/configure",update,self.dev)[0],200)
+        self.revision=self.req("/api/studio",who=self.dev)[1]["apps"][0]["draft_revision"]
+        with sqlite3.connect(self.db) as c:
+            c.execute("UPDATE studio_oauth_clients SET client_id=? WHERE app_id=?",
+                      ("32345678-1000-4000-8000-0123456789ab",self.app))
+        self.assertEqual(self.share(self.code())[1]["error"],"replacement_permission_changed")
+        self.assertEqual(self.req(P+"installs",who=self.buyer)[1]["installs"][0]["id"],v1)
+
     def test_ui_routes_and_sensitive_fragment_absent_from_requests(self):
         st,_,headers=self.req("/install")
         self.assertEqual(st,200);self.assertEqual(headers["Referrer-Policy"],"no-referrer")

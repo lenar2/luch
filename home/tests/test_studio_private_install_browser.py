@@ -87,7 +87,7 @@ def main():
                 assert "invite" not in buyer.url
                 expect(buyer.locator("#scope")).to_contain_text("browserdev")
                 buyer.get_by_role("button",name="Установить приложение без выдачи доступа").click()
-                expect(buyer.locator("#apps")).to_contain_text("Release notes reader · не подключено")
+                expect(buyer.locator("#apps")).to_contain_text("не подключено")
                 with buyer.expect_download() as downloaded:
                     buyer.get_by_role("button",name="Скачать настройки согласия").click()
                 setup=json.loads(Path(downloaded.value.path()).read_text())
@@ -104,15 +104,36 @@ def main():
                 expect(buyer.locator("#apps")).to_contain_text("Результат на стенде: прочитан разрешённый файл, 42 байт.")
                 other.reload()
                 expect(other.locator("#apps")).not_to_contain_text("Результат на стенде")
+                def offer_version(description):
+                    config=dev.request.post(origin+"/home/api/studio/configure",headers={"Origin":origin,"X-LUCH-CSRF":csrf},
+                        data={"id":app,"name":"Release notes reader","redirect_uri":"https://demo.invalid/callback",
+                              "description":description,"requested_scope":"files_read"})
+                    assert config.ok,config.text()
+                    buyer.get_by_role("button",name="Получить мой код").click()
+                    expect(buyer.locator("#code-result")).to_be_visible()
+                    owner.reload()
+                    owner.get_by_role("button",name="Release notes reader").click()
+                    owner.locator("#pilot-code").fill(buyer.locator("#code-result").input_value())
+                    owner.get_by_role("button",name="Создать частную ссылку").click()
+                    expect(owner.locator("#pilot-url")).to_be_visible()
+                    buyer.goto(owner.locator("#pilot-url").input_value())
+                    expect(buyer.locator("#detail")).to_have_text(description)
+                    buyer.get_by_role("button",name="Перейти на эту версию").click()
+                    expect(buyer.locator("#message")).to_contain_text("Версия изменена")
+                    expect(buyer.get_by_role("button",name="Скачать настройки согласия")).to_have_count(1)
+                    expect(buyer.locator("#apps")).to_contain_text("предыдущая установка")
+                    expect(buyer.locator("#apps")).to_contain_text("42 байт")
+                offer_version("Private v2")
+                offer_version("Private test")
                 buyer.get_by_role("button",name="Удалить из списка").click()
-                expect(buyer.locator("#apps")).not_to_contain_text("Release notes reader")
+                expect(buyer.get_by_role("button",name="Скачать настройки согласия")).to_have_count(0)
                 buyer.goto(link)
                 expect(buyer.locator("#message")).to_contain_text("недоступно")
                 assert not errors,errors
                 browser.close()
         finally:
             proc.terminate();proc.wait(timeout=10)
-    print("BROWSER_PASS owner Studio -> private link -> other-account denial -> buyer Home -> receipt reload and tenant isolation -> remove -> old link denied")
+    print("BROWSER_PASS owner Studio -> private link -> other-account denial -> buyer Home -> receipt reload and tenant isolation -> v2 and rollback -> remove -> old link denied")
 
 
 if __name__=="__main__":

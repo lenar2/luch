@@ -31,6 +31,9 @@ def initialize(c):
       invite_digest TEXT NOT NULL UNIQUE)""")
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS studio_private_active ON studio_private_installs(app_id,recipient_id) WHERE removed IS NULL")
     c.execute("CREATE INDEX IF NOT EXISTS studio_private_recipient ON studio_private_installs(recipient_id,installed)")
+    c.execute("""CREATE TABLE IF NOT EXISTS studio_private_replacements (
+      invite_digest TEXT PRIMARY KEY REFERENCES studio_private_invites(digest) ON DELETE CASCADE,
+      prior_id TEXT NOT NULL REFERENCES studio_private_installs(id) ON DELETE CASCADE)""")
     studio_private_result.initialize(c)
 
 
@@ -51,15 +54,20 @@ def _err(code, error):
 
 
 def _item(row):
-    return {k:row[k] for k in ("id","app_id","name","requested_scope","installed","removed")} | {
+    return {k:row[k] for k in ("id","app_id","name","requested_scope","installed","removed","draft_revision")} | {
                 "execution_status":"not_connected","core_grant_created":False}
 
 
 def list_installs(c, uid):
-    rows = c.execute("SELECT * FROM studio_private_installs WHERE recipient_id=? ORDER BY installed DESC,id LIMIT 50", (uid,))
+    rows = c.execute("""SELECT i.*, EXISTS(SELECT 1 FROM studio_private_replacements r
+          JOIN studio_private_installs next ON next.invite_digest=r.invite_digest
+          WHERE r.prior_id=i.id AND next.recipient_id=i.recipient_id) AS superseded
+          FROM studio_private_installs i WHERE recipient_id=?
+          ORDER BY (removed IS NULL) DESC, installed DESC,id LIMIT 50""", (uid,))
     items = []
     for row in rows:
-        item = {**_item(row),"last_test_result":studio_private_result.latest(c,uid,row["id"])}
+        item = {**_item(row),"last_test_result":studio_private_result.latest(c,uid,row["id"])
+                if row["removed"] is None or row["superseded"] else None}
         # Do not expose a link until the shared issuer consent asset is actually deployed.
         # The prior client snapshot remains the revoke target even after removal or a draft edit.
         if (os.environ.get("LUCH_STUDIO_ISSUER_PERMISSIONS") == "1"
@@ -71,12 +79,20 @@ def list_installs(c, uid):
     return {"ok":True,"installs":items}
 
 
+def _active(c, appid, uid):
+    return c.execute("""SELECT * FROM studio_private_installs
+        WHERE app_id=? AND recipient_id=? AND removed IS NULL""", (appid,uid)).fetchone()
+
+
 def post(c, uid, path, data, *, draft_revision, oauth_view, oauth_export, sdk_config, now=None):
     now = int(time.time()) if now is None else now
     op = path.rsplit("/", 1)[-1]
     expected = {"recipient-code":set(), "invite":{"id","draft_revision","recipient_code"},
                 "preview":{"invite"}, "install":{"invite","confirmed"}, "handoff":{"id"}, "remove":{"id"}}
-    if op not in expected or set(data) != expected[op]:
+    if op not in expected or (set(data) != expected[op]
+            and not (op=="install" and set(data)==expected[op]|{"replace_install_id"})):
+        return _err(400,"invalid_fields")
+    if "replace_install_id" in data and not _valid(data["replace_install_id"],32):
         return _err(400,"invalid_fields")
     with c:
         c.execute("BEGIN IMMEDIATE")
@@ -104,10 +120,18 @@ def post(c, uid, path, data, *, draft_revision, oauth_view, oauth_export, sdk_co
                         expires>? AND consumed IS NULL AND user_id<>?""", (digest,now,uid)).fetchone()
             if audience is None:
                 return _err(404,"recipient_code_unavailable")
+            prior = _active(c,appid,audience["user_id"])
+            if prior is not None:
+                if prior["draft_revision"]==revision:
+                    return _err(409,"already_installed")
+                if prior["client_id"]!=registration["client_id"] or prior["requested_scope"]!=app["requested_scope"]:
+                    return _err(409,"replacement_permission_changed")
             c.execute("UPDATE studio_recipient_codes SET consumed=? WHERE digest=?", (now,digest))
             raw = _token()
             c.execute("INSERT INTO studio_private_invites VALUES (?,?,?,?,?,?,NULL)",
                       (_digest(raw),appid,audience["user_id"],revision,registration["client_id"],now+TTL))
+            if prior is not None:
+                c.execute("INSERT INTO studio_private_replacements VALUES (?,?)",(_digest(raw),prior["id"]))
             return 201,{"ok":True,"invite":raw,"expires":now+TTL,"core_grant_created":False}
         if op == "handoff":
             return _handoff(c,uid,data["id"],draft_revision,oauth_export,sdk_config)
@@ -126,6 +150,10 @@ def post(c, uid, path, data, *, draft_revision, oauth_view, oauth_export, sdk_co
         invite = c.execute("SELECT * FROM studio_private_invites WHERE digest=? AND recipient_id=?", (digest,uid)).fetchone()
         if invite is None:
             return _err(404,"invite_unavailable")
+        predecessor = c.execute("SELECT prior_id FROM studio_private_replacements WHERE invite_digest=?", (digest,)).fetchone()
+        expected_prior = predecessor["prior_id"] if predecessor else None
+        if op=="install" and data.get("replace_install_id")!=expected_prior:
+            return _err(409,"replacement_confirmation_required")
         if invite["consumed"] is not None:
             prior = c.execute("SELECT * FROM studio_private_installs WHERE invite_digest=? AND recipient_id=?", (digest,uid)).fetchone()
             if op=="install" and prior is not None and prior["removed"] is None:
@@ -139,21 +167,26 @@ def post(c, uid, path, data, *, draft_revision, oauth_view, oauth_export, sdk_co
                 and registration["status"]=="registered" and registration["configuration_current"]
                 and registration["client_id"]==invite["client_id"]):
             return _err(409,"invite_configuration_changed")
+        prior = _active(c,app["id"],uid)
+        if (prior["id"] if prior else None)!=expected_prior:
+            return _err(409,"install_changed")
+        if prior is not None and (prior["client_id"]!=invite["client_id"] or prior["requested_scope"]!=app["requested_scope"]):
+            return _err(409,"replacement_permission_changed")
         if op=="preview":
             owner = c.execute("SELECT username FROM users WHERE id=?", (app["user_id"],)).fetchone()
             return 200, {"ok":True,"app":{"name":app["name"],"description":app["description"],
                         "requested_scope":app["requested_scope"],"developer":owner["username"]},
-                        "expires":invite["expires"],"core_grant_created":False}
-        if c.execute("SELECT 1 FROM studio_private_installs WHERE app_id=? AND recipient_id=? AND removed IS NULL",
-                     (app["id"],uid)).fetchone():
-            return _err(409,"already_installed")
+                        "expires":invite["expires"],"core_grant_created":False,
+                        "configuration_revision":invite["draft_revision"],"replace_install_id":expected_prior}
+        if prior is not None:
+            c.execute("UPDATE studio_private_installs SET removed=? WHERE id=?", (now,prior["id"]))
         ident = secrets.token_hex(16)
         c.execute("INSERT INTO studio_private_installs VALUES (?,?,?,?,?,?,?,?,NULL,?)",
                   (ident,app["id"],uid,invite["draft_revision"],invite["client_id"],
                    app["name"],app["requested_scope"],now,digest))
         c.execute("UPDATE studio_private_invites SET consumed=? WHERE digest=?", (now,digest))
         row = c.execute("SELECT * FROM studio_private_installs WHERE id=?", (ident,)).fetchone()
-        return 201,{"ok":True,"install":_item(row),"replayed":False}
+        return 201,{"ok":True,"install":_item(row),"replayed":False,"replaced_install_id":expected_prior}
 
 def _handoff(c, uid, ident, draft_revision, oauth_export, sdk_config):
     """Export public OAuth parameters for this existing install; never a token/grant."""

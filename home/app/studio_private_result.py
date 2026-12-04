@@ -54,7 +54,7 @@ def latest(c, uid, ident):
     row = c.execute("""SELECT r.run_id,r.configuration_revision,r.recorded_at,r.result
         FROM studio_private_results r
         JOIN studio_private_installs i ON r.install_id=i.id
-        WHERE i.id=? AND i.recipient_id=? AND i.removed IS NULL
+        WHERE i.id=? AND i.recipient_id=?
         ORDER BY r.recorded_at DESC,r.run_id DESC LIMIT 1""", (ident, uid)).fetchone()
     if row is None:
         return None

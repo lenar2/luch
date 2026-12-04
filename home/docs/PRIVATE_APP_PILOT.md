@@ -65,3 +65,9 @@ reports that Core access ended on the basis of OAuth API success alone.
 The Chrome suite uses a disposable provider HTTP fixture. Before enabling for a
 pilot customer, verify production same-bearer denial at the actual scoped Core,
 another grant unaffected, and an in-flight authorized operation reconciled after revoke.
+
+### Private version switch and rollback
+
+For a compatible revision of the same app, the developer saves the new draft and sends a fresh private invitation. The signed-in recipient compares the revision and explicitly switches; the invitation is bound to the exact previous installation. The replacement and previous deactivation are atomic. A competing invitation cannot overwrite the new choice. Only the same registered client ID and scope can be switched in place; this does not create, transfer or revoke OAuth rights. Download consent setup is available only for the current installation.
+
+To roll back, restore the exact previous draft and issue a new invitation. Accepting it creates a fresh installation of the earlier revision, not a revival of a consumed link. Previous test results remain attached to their own installations; the restored version does not inherit a prior run. This is a private distribution/configuration switch, not production executable artifact rollout or a live OAuth test.

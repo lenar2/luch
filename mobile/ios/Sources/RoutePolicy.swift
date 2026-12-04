@@ -13,6 +13,29 @@ enum RoutePolicy {
 
     enum HomeSection: String { case overview, assistants, activity, check, permissions }
 
+    enum CoreAction: String, CaseIterable {
+        case readDevices = "home-core-read"
+        case recentJobs = "home-core-jobs-refresh"
+    }
+    static func coreActionScript(_ action: CoreAction) -> String {
+        return """
+        (() => {
+          const visible = x => !!x && !x.disabled && !x.closest('[hidden]') && !!x.getClientRects().length;
+          const pane = document.querySelector('[data-page="assistants"]');
+          if (!pane || !visible(pane)) {
+            const nav = Array.from(document.querySelectorAll('button[data-go="assistants"]')).find(visible);
+            if (!nav) return 'unavailable';
+            nav.click();
+          }
+          if (!visible(pane)) return 'unavailable';
+          const button = document.getElementById('\(action.rawValue)');
+          if (!visible(button) || !pane.contains(button)) return 'unavailable';
+          button.click();
+          return 'activated';
+        })()
+        """
+    }
+
     static func isHomeWorkspace(_ url: URL) -> Bool {
         return trusted(url) && url.host?.lowercased() == homeHost && URLComponents(url: url, resolvingAgainstBaseURL: false)?.path == "/home/"
     }

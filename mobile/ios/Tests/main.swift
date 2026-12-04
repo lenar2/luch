@@ -1,0 +1,36 @@
+import Foundation
+
+var count = 0
+func check(_ value: @autoclosure () -> Bool, _ label: String) {
+    guard value() else { fatalError("FAIL \(label)") }
+    count += 1
+    print("PASS \(label)")
+}
+func url(_ value: String) -> URL { URL(string: value)! }
+let id = "00112233-4455-6677-8899-aabbccddeeff"
+check(RoutePolicy.trusted(RoutePolicy.home), "existing Home")
+check(RoutePolicy.trusted(RoutePolicy.assistants), "Home task pane")
+check(RoutePolicy.trusted(RoutePolicy.activity), "Home activity pane")
+check(RoutePolicy.trusted(RoutePolicy.companion), "ordinary legacy companion")
+check(RoutePolicy.trusted(url("https://api.lenarsalimov.ru/browser-bridge-v1/iphone/?brand=39&x=a%2Bb#anchor")), "canonical redirect")
+check(RoutePolicy.trusted(url("https://axeudbiyabdqtdvjjhns.supabase.co/auth/v1/oauth/authorize?state=synthetic")), "existing issuer")
+check(RoutePolicy.trusted(url("https://luch.lenarsalimov.ru/home/api/core/callback?code=synthetic")), "existing callback")
+check(!RoutePolicy.trusted(url("http://luch.lenarsalimov.ru/home/")), "no plaintext")
+check(!RoutePolicy.trusted(url("https://luch.lenarsalimov.ru.example.org/home/")), "no lookalike")
+check(!RoutePolicy.trusted(url("https://luch.lenarsalimov.ru@evil.example/")), "no userinfo confusion")
+check(!RoutePolicy.trusted(url("https://user@luch.lenarsalimov.ru/home/")), "no embedded userinfo")
+check(!RoutePolicy.trusted(url("https://luch.lenarsalimov.ru:444/home/")), "no alternate port")
+check(RoutePolicy.externalHTTPS(url("https://example.org/")), "external link")
+check(!RoutePolicy.externalHTTPS(url("javascript:alert(1)")), "no script link")
+check(RoutePolicy.artifact(id)?.absoluteString == "https://luch.lenarsalimov.ru/home/api/core/artifacts/" + id, "exact account-owned file route")
+check(RoutePolicy.artifact("../other") == nil, "reject non-job identifier")
+check(RoutePolicy.artifact("  " + id.uppercased() + "\n") == RoutePolicy.artifact(id), "normalize UUID only")
+check(RoutePolicy.isArtifact(RoutePolicy.artifact(id)!), "recognize artifact response")
+check(!RoutePolicy.isArtifact(url("https://evil.example/home/api/core/artifacts/" + id)), "no foreign receipt")
+check(RoutePolicy.downloadAllowed(url("blob:https://luch.lenarsalimov.ru/" + id)), "existing Home blob link")
+check(!RoutePolicy.downloadAllowed(url("blob:https://evil.example/" + id)), "no foreign blob")
+check(!RoutePolicy.downloadAllowed(url("https://axeudbiyabdqtdvjjhns.supabase.co/auth/v1/oauth/authorize")), "issuer not file source")
+check(RoutePolicy.filename("report.pdf") == "report.pdf", "normal filename")
+check(RoutePolicy.filename("../a\\b:c\n") == ".._a_b_c_", "filename confined")
+check(RoutePolicy.filename("..") == "LUCH-file", "invalid name fallback")
+print("\(count)/\(count) passed")

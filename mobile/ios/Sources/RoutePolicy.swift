@@ -1,0 +1,51 @@
+import Foundation
+
+// Keep the ordinary account routes separate from the protected public MCP release.
+enum RoutePolicy {
+    static let homeHost = "luch.lenarsalimov.ru"
+    static let apiHost = "api.lenarsalimov.ru"
+    static let issuerHost = "axeudbiyabdqtdvjjhns.supabase.co"
+    static let home = URL(string: "https://\(homeHost)/home/")!
+    static let assistants = URL(string: "https://\(homeHost)/home/#assistants")!
+    static let activity = URL(string: "https://\(homeHost)/home/#activity")!
+    // The existing ordinary entry works before and after the managed 307 release.
+    static let companion = URL(string: "https://\(apiHost)/browser-bridge-v1/iphone?brand=39")!
+
+    static func trusted(_ url: URL) -> Bool {
+        guard let c = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              c.scheme?.lowercased() == "https", c.user == nil, c.password == nil,
+              c.port == nil || c.port == 443, let host = c.host?.lowercased() else { return false }
+        return [homeHost, apiHost, issuerHost].contains(host)
+    }
+
+    static func externalHTTPS(_ url: URL) -> Bool {
+        guard let c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+        return c.scheme?.lowercased() == "https" && c.host != nil && c.user == nil && c.password == nil
+    }
+
+    static func downloadAllowed(_ url: URL) -> Bool {
+        if url.scheme == "blob", let nested = URL(string: String(url.absoluteString.dropFirst(5))) {
+            return trusted(nested) && nested.host?.lowercased() == homeHost
+        }
+        return trusted(url) && url.host?.lowercased() != issuerHost
+    }
+
+    static func artifact(_ value: String) -> URL? {
+        guard let id = UUID(uuidString: value.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        return home.appendingPathComponent("api/core/artifacts/\(id.uuidString.lowercased())")
+    }
+
+    static func isArtifact(_ url: URL) -> Bool {
+        guard trusted(url), url.host?.lowercased() == homeHost else { return false }
+        let prefix = "/home/api/core/artifacts/"
+        guard url.path.hasPrefix(prefix) else { return false }
+        return UUID(uuidString: String(url.path.dropFirst(prefix.count))) != nil
+    }
+
+    static func filename(_ suggested: String) -> String {
+        let forbidden = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "/\\:"))
+        let cleaned = suggested.unicodeScalars.map { forbidden.contains($0) ? "_" : String($0) }.joined()
+        let name = String(cleaned.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+        return name.isEmpty || name == "." || name == ".." ? "LUCH-file" : name
+    }
+}

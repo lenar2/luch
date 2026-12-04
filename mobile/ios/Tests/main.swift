@@ -65,4 +65,12 @@ check(RoutePolicy.homeSectionScript(.browser).contains("data-go=\"browser\""), "
 check(!RoutePolicy.homeSectionScript(.browser).contains("db-open") && !RoutePolicy.homeSectionScript(.browser).contains("db-control"), "no automatic cloud open or control transfer")
 check(RoutePolicy.homeSectionScript(.assistants, focus: .accountChat).contains("account-chat-panel"), "existing account chat panel")
 check(!RoutePolicy.homeSectionScript(.assistants, focus: .accountChat).contains("account-chat-send"), "no automatic AI send")
+for background in [false, true] {
+    for began in [false, true] {
+        for active in [false, true] {
+            let expected = background || (began && active)
+            check(RoutePolicy.voiceShouldInterrupt(sceneIsBackground: background, audioInterruptionBegan: began, audioActive: active) == expected, "voice lifecycle background=\(background) began=\(began) active=\(active)")
+        }
+    }
+}
 print("\(count)/\(count) passed")

@@ -119,6 +119,11 @@ final class VoiceBridge: NSObject, WKScriptMessageHandler {
     func interrupt() {
         if let incoming=id { complete(incoming,"error","Recording interrupted / Запись прервана") }
     }
+    func audioInterruption(_ notification: Notification) {
+        let type = (notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.uintValue
+        guard RoutePolicy.voiceShouldInterrupt(audioInterruptionBegan: type == AVAudioSession.InterruptionType.began.rawValue, audioActive: audioActive) else { return }
+        interrupt()
+    }
 }
 
 @MainActor
@@ -132,16 +137,18 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     private var revealMediaAfterLoad = false
     private var sectionRequest = 0
     let web: WKWebView
-    let voice = VoiceBridge()
+    let voice: VoiceBridge
 
     init(initial: URL? = RoutePolicy.home) {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
+        let bridge = VoiceBridge()
+        voice = bridge
+        config.userContentController.add(bridge, name: "luchVoice")
         web = WKWebView(frame: .zero, configuration: config)
         super.init()
-        voice.web = web
-        config.userContentController.add(voice, name: "luchVoice")
+        bridge.web = web
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
@@ -440,7 +447,17 @@ struct WorkspaceView: View {
                     .sheet(item: $companion.exported, onDismiss: companion.finishSharing) { ShareSheet(url: $0.url) }
             }
         }
-        .onChange(of: scenePhase) { phase in if phase != .active { session.voice.interrupt(); companion.voice.interrupt() } }
+        // System permission sheets may make the scene inactive during the first
+        // dictation request. Only backgrounding or an actual audio interruption
+        // ends it; otherwise granting permission can cancel the pending start.
+        .onChange(of: scenePhase) { phase in
+            if RoutePolicy.voiceShouldInterrupt(sceneIsBackground: phase == .background) {
+                session.voice.interrupt(); companion.voice.interrupt()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { notification in
+            session.voice.audioInterruption(notification); companion.voice.audioInterruption(notification)
+        }
         .onChange(of: showingCompanion) { visible in if visible { session.voice.interrupt() } }
         .alert("Download saved file", isPresented: $showFile) {
             TextField("Core job UUID", text: $jobID).textInputAutocapitalization(.never).autocorrectionDisabled()

@@ -11,6 +11,10 @@ enum RoutePolicy {
     // Ordinary canonical route is live after the 2026-12-04 common release.
     static let companion = URL(string: "https://\(apiHost)/browser-bridge-v1/iphone/?brand=39")!
 
+    static func voiceShouldInterrupt(sceneIsBackground: Bool = false, audioInterruptionBegan: Bool = false, audioActive: Bool = false) -> Bool {
+        sceneIsBackground || (audioInterruptionBegan && audioActive)
+    }
+
     enum HomeSection: String { case overview, browser, assistants, activity, check, permissions }
     enum HomeFocus: String { case accountChat = "account-chat-panel" }
 

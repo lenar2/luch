@@ -16,6 +16,7 @@
   function finish(a, value, error) {
     if (active !== a) return;
     active = null;
+    clearTimeout(a.deadline);
     a.button.setAttribute('aria-pressed','false');
     a.button.textContent = '🎙';
     if (error) { a.status.textContent = error; return; }
@@ -33,6 +34,7 @@
     input.dispatchEvent(new Event('input',{bubbles:true}));
     a.status.textContent = tr('Speech added to draft.','Речь добавлена в черновик.');
   }
+  const transcript = a => (a.final + a.interim).trim();
   function stop(a, cancel=false) {
     if (active !== a || (a.stopping && !cancel)) return;
     a.stopping = true;
@@ -42,7 +44,13 @@
       return;
     }
     a.status.textContent = tr('Recognizing…','Распознавание…');
-    try { if(native) native.postMessage({action:'stop',id:a.id}); else a.recognition.stop(); }
+    a.deadline = setTimeout(() => {
+      if (active !== a) return;
+      const value = transcript(a);
+      finish(a,value,value ? '' : tr('Speech recognition timed out.','Распознавание не завершилось.'));
+      try { if(native) native.postMessage({action:'cancel',id:a.id}); else a.recognition?.abort(); } catch {}
+    },10000);
+    try { if(native) native.postMessage({action:'stop',id:a.id}); else if(a.started) a.recognition.stop(); }
     catch { finish(a,'',tr('Could not finish recording.','Не удалось завершить запись.')); }
   }
   function start(input,button,status) {
@@ -60,7 +68,12 @@
       if (native) { native.postMessage({action:'start',id:a.id,lang}); return; }
       const r = a.recognition = new Recognition();
       r.lang=lang; r.continuous=true; r.interimResults=true;
-      r.onstart=()=>{ if(active===a && !a.stopping) status.textContent=tr('Listening…','Идёт запись…'); };
+      r.onstart=()=>{
+        if(active!==a) { try { r.abort(); } catch {} return; }
+        a.started=true;
+        if(a.stopping) { try { r.stop(); } catch { finish(a,'',tr('Could not finish recording.','Не удалось завершить запись.')); } }
+        else status.textContent=tr('Listening…','Идёт запись…');
+      };
       r.onresult=e=>{
         if(active!==a) return;
         let final='', interim='';
@@ -71,7 +84,7 @@
         a.final=final; a.interim=interim;
       };
       r.onerror=e=>finish(a,'',tr('Speech recognition failed: ','Ошибка распознавания: ')+(e.error||'unknown'));
-      r.onend=()=>finish(a,a.final || a.interim);
+      r.onend=()=>finish(a,transcript(a));
       r.start();
     } catch { finish(a,'',tr('Could not start microphone. Check microphone permissions.','Не удалось включить микрофон. Проверьте разрешение.')); }
   }

@@ -4,7 +4,7 @@ import studio_sandbox
 import studio_oauth
 from urllib.parse import urlsplit,parse_qsl
 SCOPE="files_read"
-ROUTES=("/api/studio/register","/api/studio/configure","/api/studio/sandbox/start","/api/studio/oauth/register")
+ROUTES=("/api/studio/register","/api/studio/configure","/api/studio/sandbox/start","/api/studio/oauth/register","/api/studio/publish","/api/studio/unpublish")
 def initialize(c):
     c.execute("""CREATE TABLE IF NOT EXISTS studio_apps (
       id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -19,6 +19,11 @@ def initialize(c):
       app_id TEXT PRIMARY KEY REFERENCES studio_apps(id) ON DELETE CASCADE,
       configuration_digest TEXT NOT NULL, report_digest TEXT NOT NULL,
       check_count INTEGER NOT NULL, recorded_at INTEGER NOT NULL)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS studio_listings (
+      app_id TEXT PRIMARY KEY REFERENCES studio_apps(id) ON DELETE CASCADE,
+      revision TEXT NOT NULL, client_id TEXT NOT NULL,
+      website TEXT NOT NULL, published INTEGER NOT NULL)""")
+    c.execute("CREATE INDEX IF NOT EXISTS studio_listings_order ON studio_listings(published DESC,app_id)")
     studio_sandbox.initialize(c)
     studio_oauth.initialize(c)
 def configuration_digest(manifest):
@@ -86,6 +91,7 @@ def view(c,uid):
         } for row in rows]
         for app in apps:
             registration=studio_oauth.view(c,uid,app["id"])
+            app["listing"]=listing(c,uid,app["id"])
             app["oauth_registration"]=registration
             app["oauth_status"]=("not_registered" if registration is None else
                 registration["status"] if registration["configuration_current"] else "stale")
@@ -127,6 +133,7 @@ def config(data):
         raise ValueError("unsupported_requested_scope")
     return name.strip(),uri,SCOPE,desc.strip()
 def post(c,uid,path,data):
+    if path in ("/api/studio/publish","/api/studio/unpublish"):return publication(c,uid,path,data)
     if path=="/api/studio/oauth/register":return studio_oauth.register(c,uid,data,draft_revision)
     if path=="/api/studio/sandbox/start":return studio_sandbox.start(c,uid,data)
     if path not in ROUTES:
@@ -177,6 +184,100 @@ def post(c,uid,path,data):
                     return 409, {"ok": False, "error": "draft_changed"}
             changed = c.execute("""UPDATE studio_apps SET name=?,redirect_uri=?,requested_scope=?,description=?,updated=?
                 WHERE id=? AND user_id=?""", (*values, now, appid, uid)).rowcount
+            if changed:
+                current=c.execute("SELECT * FROM studio_apps WHERE id=? AND user_id=?",(appid,uid)).fetchone()
+                c.execute("DELETE FROM studio_listings WHERE app_id=? AND revision<>?",(appid,draft_revision(current)))
         if changed!=1:return 404,{"ok":False,"error":"not_found"}
         status=200
     return status,{"ok":True,"id":appid}
+
+
+def listing(c,uid,appid):
+    row=c.execute("""SELECT l.*,a.name,a.redirect_uri,a.requested_scope,a.description
+       FROM studio_listings l JOIN studio_apps a ON a.id=l.app_id
+       WHERE a.user_id=? AND a.id=?""",(uid,appid)).fetchone()
+    if not row:return None
+    registration=studio_oauth.view(c,uid,appid)
+    if (row["revision"]!=draft_revision(row) or not registration
+        or registration["status"]!="registered" or not registration["configuration_current"]
+        or registration["client_id"]!=row["client_id"]):return None
+    return {"website":row["website"],"published":row["published"]}
+
+
+def publication(c,uid,path,data):
+    publish=path.endswith("/publish")
+    fields={"id","draft_revision","website","public_consent"} if publish else {"id"}
+    if set(data)!=fields or not isinstance(data["id"],str) or not re.fullmatch(r"[a-f0-9]{32}",data["id"]):
+        return 400,{"ok":False,"error":"invalid_fields"}
+    appid=data["id"]
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        app=c.execute("SELECT * FROM studio_apps WHERE id=? AND user_id=?",(appid,uid)).fetchone()
+        if not app:return 404,{"ok":False,"error":"not_found"}
+        if not publish:
+            c.execute("DELETE FROM studio_listings WHERE app_id=?",(appid,))
+            return 200,{"ok":True,"listing":None}
+        if data["public_consent"] is not True:
+            return 400,{"ok":False,"error":"public_consent_required"}
+        if data["draft_revision"]!=draft_revision(app):
+            return 409,{"ok":False,"error":"draft_changed"}
+        reg=studio_oauth.view(c,uid,appid)
+        if not reg or reg["status"]!="registered" or not reg["configuration_current"]:
+            return 409,{"ok":False,"error":"current_oauth_registration_required"}
+        website=data["website"]
+        # Public landing link, never an OAuth callback or a URL carrying credentials.
+        try:
+            if not isinstance(website,str) or not 1<=len(website)<=512 or any(ord(x)<33 or ord(x)>126 for x in website) or chr(92) in website:
+                raise ValueError()
+            u=urlsplit(website)
+            if (u.scheme!="https" or not u.hostname or u.username is not None or u.password is not None
+                or u.port not in (443,None) or "?" in website or "#" in website
+                or not re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?",u.hostname)
+                or "." not in u.hostname or website==app["redirect_uri"]):raise ValueError()
+        except ValueError:
+            return 400,{"ok":False,"error":"invalid_public_website"}
+        prior=listing(c,uid,appid)
+        if not prior or prior["website"]!=website:
+            c.execute("""INSERT INTO studio_listings VALUES(?,?,?,?,?)
+              ON CONFLICT(app_id) DO UPDATE SET revision=excluded.revision,client_id=excluded.client_id,
+              website=excluded.website,published=excluded.published""",
+              (appid,draft_revision(app),reg["client_id"],website,int(time.time())))
+        return 200,{"ok":True,"listing":listing(c,uid,appid)}
+
+
+def catalog(c,page=1):
+    # Explicitly published, current metadata only. No identity, callback, client ID or grant.
+    c.execute("SAVEPOINT studio_catalog")
+    try:
+        rows=c.execute("""SELECT l.*,a.id,a.name,a.redirect_uri,a.requested_scope,a.description,
+          o.client_name,o.redirect_uri AS registered_redirect
+          FROM studio_listings l JOIN studio_apps a ON a.id=l.app_id
+          JOIN studio_oauth_clients o ON o.app_id=a.id AND o.client_id=l.client_id
+          WHERE o.status='registered' ORDER BY l.published DESC,l.app_id""")
+        entries=[]
+        skip=(page-1)*50
+        for row in rows:
+            if (row["revision"]!=draft_revision(row) or row["registered_redirect"]!=row["redirect_uri"]
+                or row["client_name"]!=studio_oauth._name(row)):continue
+            if skip:
+                skip-=1
+                continue
+            entries.append({"name":row["name"],"description":row["description"],
+                            "website":row["website"],"published":row["published"]})
+            if len(entries)==51:break
+        return {"ok":True,"apps":entries[:50],"page":page,"has_more":len(entries)>50}
+    finally:c.execute("RELEASE SAVEPOINT studio_catalog")
+
+
+def catalog_html(data,lang):
+    from html import escape
+    ru=lang=="ru"
+    title="Каталог приложений" if ru else "App catalog"
+    notice=("Карточки опубликованы разработчиками. LUCH не подтверждает работу интеграции или безопасность стороннего сайта. Доступ к ресурсам выдаётся отдельно." if ru else "Developer-published listings. LUCH has not verified the integration or external website. Resource access requires separate authorization.")
+    action="Открыть сайт приложения" if ru else "Open app website"
+    entries="".join('<section><h2>'+escape(a["name"])+'</h2><p>'+escape(a["description"])+'</p><p><a rel="noopener noreferrer" href="'+escape(a["website"],quote=True)+'">'+action+'</a></p><p class="note">'+escape(urlsplit(a["website"]).hostname or "")+'</p></section>' for a in data["apps"])
+    if not entries:entries="<p>"+("Пока нет опубликованных приложений." if ru else "No published apps yet.")+"</p>"
+    links=""
+    for enabled,page,label in ((data["page"]>1,data["page"]-1,"Назад" if ru else "Previous"),(data["has_more"],data["page"]+1,"Далее" if ru else "Next")):
+        if enabled:links+=f'<a href="/home/catalog?lang={lang}&amp;page={page}">{label}</a> '
+    return f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{title} · LUCH</title><link rel="stylesheet" href="/home/studio.css"></head><body><header><a class="brand" href="/home/">LUCH<span>.</span></a><a href="/home/studio?lang={lang}">Developer Studio</a><a href="/home/catalog?lang={"en" if ru else "ru"}">{"EN" if ru else "РУ"}</a></header><main><h1>{title}</h1><p class="note">{notice}</p>{entries}<nav>{links}</nav></main></body></html>'

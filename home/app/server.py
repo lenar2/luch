@@ -432,6 +432,14 @@ class Handler(BaseHTTPRequestHandler):
                   "js":"application/javascript; charset=utf-8","svg":"image/svg+xml"}
             data=f.read_bytes()
             return self.send_payload(200,mime[name.split(".")[-1]],data)
+        if path in ("/catalog","/catalog/","/api/catalog"):
+            query=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            raw=query.get("page",["1"])[0]
+            if not re.fullmatch(r"[1-9][0-9]{0,5}",raw):return self.problem(400,"Invalid catalog page.")
+            with connect_db() as c:data=studio.catalog(c,int(raw))
+            if path=="/api/catalog":return self.json(200,data)
+            lang="ru" if query.get("lang",["en"])[0]=="ru" else "en"
+            return self.send_payload(200,"text/html; charset=utf-8",studio.catalog_html(data,lang).encode())
         if path in ("/developers","/developers/"):
             f=WWW/"developers.html"
             if not f.is_file() or f.is_symlink():return self.problem(404,"Not found.")

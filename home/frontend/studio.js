@@ -6,9 +6,46 @@ ru.refreshResult="Обновить результат проверки";
 Object.assign(ru,{pending:"Регистрация OAuth-клиента и запуск Core пока не подключены. Доступ и публичная карточка не созданы.",quickstart:"SDK: быстрый старт",quickNote:"Скачайте конфигурацию и Python-скрипт, чтобы проверить манифест локально.",configDownload:"Скачать сохранённую конфигурацию",checkerDownload:"Скачать Python-скрипт",sdkSource:"Скачать закреплённый Python SDK",devDocs:"Документация разработчика",quickPin:"Добавьте --sdk-file luch_core_sdk.py к локальной команде, чтобы сверить байты SDK с закреплённой версией.",quickHelp:"После регистрации клиента скачайте обе конфигурации и выполните команду ниже на компьютере разработчика. Откройте ссылку авторизации в браузере и верните callback URL в скрипт без публикации. Отдельно разрешите нужный ресурс в LUCH: регистрация и вход OAuth не дают доступа к файлам."});
 Object.assign(ru,{sandboxTitle:"Запуск изолированного теста",sandboxNote:"Тест подключает сохранённое приложение к существующему изолированному OAuth/Core. Используются синтетические владельцы и ресурсы, а не ваш личный аккаунт или файлы. Реальный OAuth-клиент не регистрируется.",sandboxConsent:"Разрешаю проверить сохранённую конфигурацию на синтетических ресурсах.",sandboxStart:"Запустить тест сохранённого приложения"});
 Object.assign(ru,{oauthTitle:"OAuth-клиент",oauthNote:"Зарегистрируйте сохранённое приложение в действующем OAuth-сервисе LUCH. Используйте callback, которым управляет ваше приложение. Регистрация не выдаёт доступ к ресурсам и не публикует приложение.",oauthRegister:"Зарегистрировать OAuth-клиент",oauthDownload:"Скачать OAuth-конфигурацию",quickNote:"Скачайте манифест изолированной среды и Python-скрипт для локальной проверки.",configDownload:"Скачать манифест Sandbox"});
+Object.assign(ru,{catalog:"Каталог приложений",publication:"Публичная карточка",publicationNote:"После OAuth-регистрации опубликуйте сохранённое название, описание и публичный сайт. Это не выдаёт доступ и не подтверждает работу интеграции. Изменение черновика снимает карточку с публикации до повторного размещения.",website:"Публичный HTTPS-сайт (не callback, без запроса и фрагмента)",publicationConsent:"Сделать сохранённое название, описание и сайт публичными.",publish:"Опубликовать карточку",unpublish:"Снять с публикации"});
 const en=Object.fromEntries([...document.querySelectorAll("[data-t]")].map(e=>[e.dataset.t,e.textContent]));
 let lang=new URLSearchParams(location.search).get("lang")==="ru"?"ru":"en",csrf="",selected=null,busy=false,pending=null,storageKey="",readbackId=null,previewReceipt=null,sandboxAvailable=false,previewJob=null,previewDigest=null;
-let editorRevision = null,oauthRevision=null,previewOAuth=null;
+let editorRevision = null,oauthRevision=null,previewOAuth=null,previewListing=null;
+function renderPublication(){
+    $("catalog-link").href="/home/catalog?lang="+lang;
+    $("publication-state").textContent=previewListing?(lang==="ru"?"Карточка опубликована.":"Listing published."):(lang==="ru"?"Карточка не опубликована.":"Not published.");
+}
+function showPublication(app){
+    previewListing=app?.listing||null;
+    $("publication-website").value=previewListing?.website||"";
+    $("publication-consent").checked=false;
+    renderPublication();
+}
+function publicationLock(){
+    const hold=busy||!!pending||!!readbackId||!selected;
+    $("publication-website").disabled=hold;
+    $("publication-consent").disabled=hold;
+    $("publish").disabled=hold||!oauthRevision||!previewOAuth||previewOAuth.status!=="registered"||!previewOAuth.configuration_current||!$("publication-consent").checked;
+    $("unpublish").disabled=hold||!previewListing;
+}
+async function setPublication(publish){
+    if($(publish?"publish":"unpublish").disabled)return;
+    const id=selected;
+    const payload=publish?{id,draft_revision:oauthRevision,website:$("publication-website").value,public_consent:true}:{id};
+    busy=true;lock();
+    try{
+        let error=null;
+        try{await api("studio/"+(publish?"publish":"unpublish"),payload);}catch(e){error=e;}
+        const x=await api("studio"),app=x.apps.find(a=>a.id===id);
+        if(!app){select(null);return;}
+        showSavedSandbox(app,x.isolated_sandbox_available);
+        if(error||!!app.listing!==publish||(publish&&app.listing?.website!==payload.website))status("Publication not confirmed for this request. Review the saved state.","Публикация этого запроса не подтверждена. Проверьте сохранённое состояние.");
+        else status(publish?"Listing published.":"Listing removed.",publish?"Карточка опубликована.":"Карточка снята с публикации.");
+    }catch(e){status("Publication outcome unknown. Refresh the saved app.","Результат публикации неизвестен. Обновите карточку.");}
+    finally{busy=false;lock();}
+}
+$("publication-consent").addEventListener("change",lock);
+$("publish").addEventListener("click",()=>setPublication(true));
+$("unpublish").addEventListener("click",()=>setPublication(false));
 function renderOAuth(){
     const r=previewOAuth;
     const pair=!r?["Not registered.","Не зарегистрирован."]:
@@ -50,7 +87,7 @@ function renderLaunch(){
     const pair=j?(j.configuration_current?statuses[j.status]:statuses.stale):null;
     $("sandbox-job").textContent=pair?pair[lang==="ru"?1:0]:"";
 }
-function localize(){document.documentElement.lang=lang;$("language").textContent=lang==="ru"?"EN":"РУ";for(const e of document.querySelectorAll("[data-t]"))e.textContent=(lang==="ru"?ru:en)[e.dataset.t];renderSandbox();renderLaunch();renderOAuth();}
+function localize(){document.documentElement.lang=lang;$("language").textContent=lang==="ru"?"EN":"РУ";for(const e of document.querySelectorAll("[data-t]"))e.textContent=(lang==="ru"?ru:en)[e.dataset.t];renderSandbox();renderLaunch();renderOAuth();renderPublication();}
 let reloadingSession=false;
 function status(a,b){if(!reloadingSession)$("status").textContent=lang==="ru"?b:a;}
 async function api(path,body){
@@ -73,6 +110,7 @@ function select(a) {
     previewReceipt = a?.sandbox_receipt || null;
     selected = a?.id || null;
     showOAuth(a);
+    showPublication(a);
     previewJob = a?.sandbox_job || null;
     previewDigest = a?.configuration_digest || null;
     $("sandbox-consent").checked = false;
@@ -99,7 +137,7 @@ function lock(){const hold=!!pending||!!readbackId;for(const id of ["name","redi
     $("oauth-register").disabled=busy||hold||!selected||!oauthRevision||!!(previewOAuth&&previewOAuth.status!=="rejected");
     const active=previewJob&&["queued","running"].includes(previewJob.status);
     $("sandbox-consent").disabled=busy||hold||!sandboxAvailable||!selected||!previewDigest||!!active;
-    $("sandbox-start").disabled=$("sandbox-consent").disabled||!$("sandbox-consent").checked;}
+    $("sandbox-start").disabled=$("sandbox-consent").disabled||!$("sandbox-consent").checked;publicationLock();}
 function showPending(){if(pending){$("name").value=pending.name;$("redirect").value=pending.redirect_uri;$("description").value=pending.description;}}
 function remember(value){sessionStorage.setItem(storageKey,JSON.stringify(value));pending=value;}
 function forget(){sessionStorage.removeItem(storageKey);pending=null;}
@@ -131,6 +169,7 @@ function showSavedSandbox(app, available) {
     previewDigest = digest;
     sandboxAvailable = available === true;
     showOAuth(app);
+    showPublication(app);
     $("preview-name").textContent = app.name;
     $("preview-description").textContent = app.description;
     $("preview-scope").textContent = app.requested_scope;

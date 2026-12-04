@@ -6,7 +6,9 @@
 
 ## Work conversations, through Telegram
 
-[**Open LUCH Agent in Telegram**](https://t.me/LuchAgentBot)
+**Already have access?** [Open LUCH Agent in Telegram](https://t.me/LuchAgentBot?start=connect_fl). Start by reading your authorized conversation.
+
+**Need access?** [Choose your first useful task](docs/PILOT_WORKFLOWS.md#english) and [request pilot access](https://github.com/lenar2/luch/issues/new?template=telegram-pilot.yml). The form is public and requires GitHub sign-in; omit private data. A request does not automatically enroll you.
 
 [Watch the 24-second demonstration (MP4)](docs/media/luch-telegram-pilot-demo-en.mp4) · [Request pilot access](https://github.com/lenar2/luch/issues/new?template=telegram-pilot.yml). The video uses an illustrative conversation, not an actual customer's messages.
 

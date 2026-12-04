@@ -1,0 +1,22 @@
+# Private install pilot: Studio → independent Home account
+Base: existing Developer Platform PR35 exact 49cf65f49f332d09e61853dd712e97c32ba7d0ed. This change uses the same Home HTTP server, login/CSRF, SQLite, saved draft and existing issuer registration. It is not a second catalog, issuer, Core, deployment or task queue.
+
+## Turn on in isolated alpha/beta only
+Default disabled. On the existing authorized isolated Home set `LUCH_STUDIO_PRIVATE_PILOT=1`. Serve through its ordinary HTTPS ingress and protect real Core/Gateway separately. Do not copy fixture credentials or source into production. Changing this flag alone cannot authorize an app or a resource.
+
+1. Customer signs in to the independent existing Home account and opens `/home/install?lang=ru`; **Получить мой код**. They voluntarily give the one-use code to the developer. It identifies exactly the authenticated recipient; it neither creates an account nor authorizes a file.
+2. Developer signs in separately; Studio → app with a current OAuth client → **Создать частную ссылку**. Send it only to the consenting test customer. Its token is in the fragment (cleared in the install UI), and only a hash is stored server-side. Both values expire in one hour.
+3. Customer verifies the author, description and requested scope, then explicitly installs. Reload: app remains in the customer’s private list, visibly **not connected**. A different signed-in account must see neither the preview nor the app. A lost install response is safe to reconcile by the private list and cannot create another row for the same invite.
+4. Remove it from the list; the old invite cannot reinstall. This is a Home metadata removal, **not OAuth grant revocation**. Private installation deliberately neither runs the app nor grants files, even if the developer is connected to Core.
+
+## Reproduce from Home checkout
+```sh
+python3 home/tests/test_studio_private_install.py
+python3 home/tests/test_studio_r1.py
+node home/tests/test_studio_r11_ui.cjs
+CHROMIUM_PATH=/path/to/chromium python3 home/tests/test_studio_private_install_browser.py
+```
+New HTTP/browser fixtures use real Home + disposable SQLite, seed an issuer registration solely as a precondition. Do not combine that proof with [the pinned existing isolated DCR → OAuth/PKCE → SDK/Core proof](https://github.com/lenar2/ai-factory-evidence/issues/4104#issuecomment-7414025706) and call it a live full path.
+
+## Still open
+Connect this exact private install/version identity to the existing per-app Gateway/Authority grant, through the real issuer/consent. Ordinary Home account access must not stand in for app consent. Then run the Release Notes SDK reference app, prove a useful result and durable receipt in Home, check same-account file scope and in-flight/past result after revoke, publish v2 and roll back without rerunning or overwriting saved work. Keep customer alpha consent and independent acceptance separate; no Claude tests have been run in this slice.

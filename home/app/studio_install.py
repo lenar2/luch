@@ -1,0 +1,140 @@
+"""Private pilot distribution within Home. Installation is not Core consent."""
+import hashlib
+import os
+import re
+import secrets
+import time
+
+ROUTES = tuple("/api/studio/private/" + x for x in ("recipient-code", "invite", "preview", "install", "remove"))
+TTL = 3600
+
+
+def enabled():
+    return os.environ.get("LUCH_STUDIO_PRIVATE_PILOT") == "1"
+
+
+def initialize(c):
+    c.execute("""CREATE TABLE IF NOT EXISTS studio_recipient_codes (
+      digest TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires INTEGER NOT NULL, consumed INTEGER)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS studio_private_invites (
+      digest TEXT PRIMARY KEY, app_id TEXT NOT NULL REFERENCES studio_apps(id) ON DELETE CASCADE,
+      recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      draft_revision TEXT NOT NULL, client_id TEXT NOT NULL, expires INTEGER NOT NULL, consumed INTEGER)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS studio_private_installs (
+      id TEXT PRIMARY KEY, app_id TEXT NOT NULL REFERENCES studio_apps(id) ON DELETE CASCADE,
+      recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      draft_revision TEXT NOT NULL, client_id TEXT NOT NULL, name TEXT NOT NULL,
+      requested_scope TEXT NOT NULL, installed INTEGER NOT NULL, removed INTEGER,
+      invite_digest TEXT NOT NULL UNIQUE)""")
+    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS studio_private_active ON studio_private_installs(app_id,recipient_id) WHERE removed IS NULL")
+    c.execute("CREATE INDEX IF NOT EXISTS studio_private_recipient ON studio_private_installs(recipient_id,installed)")
+
+
+def _token():
+    return secrets.token_urlsafe(32)
+
+
+def _valid(value, length):
+    return type(value) is str and bool(re.fullmatch(r"[a-zA-Z0-9_-]{"+str(length)+"}", value))
+
+
+def _digest(value):
+    return hashlib.sha256(value.encode("ascii")).hexdigest()
+
+
+def _err(code, error):
+    return code, {"ok":False, "error":error}
+
+
+def _item(row):
+    return {k:row[k] for k in ("id","app_id","name","requested_scope","installed","removed")} | {
+                "execution_status":"not_connected","core_grant_created":False}
+
+
+def list_installs(c, uid):
+    rows = c.execute("SELECT * FROM studio_private_installs WHERE recipient_id=? ORDER BY installed DESC,id LIMIT 50", (uid,))
+    return {"ok":True,"installs":[_item(row) for row in rows]}
+
+
+def post(c, uid, path, data, *, draft_revision, oauth_view, now=None):
+    now = int(time.time()) if now is None else now
+    op = path.rsplit("/", 1)[-1]
+    expected = {"recipient-code":set(), "invite":{"id","draft_revision","recipient_code"},
+                "preview":{"invite"}, "install":{"invite","confirmed"}, "remove":{"id"}}
+    if op not in expected or set(data) != expected[op]:
+        return _err(400,"invalid_fields")
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        if op == "recipient-code":
+            # One current share code per signed-in recipient.
+            c.execute("DELETE FROM studio_recipient_codes WHERE user_id=? OR expires<=?", (uid,now))
+            c.execute("DELETE FROM studio_private_invites WHERE expires<=? AND consumed IS NULL", (now,))
+            raw = _token()
+            c.execute("INSERT INTO studio_recipient_codes VALUES (?,?,?,NULL)", (_digest(raw),uid,now+TTL))
+            return 201, {"ok":True,"recipient_code":raw,"expires":now+TTL}
+        if op == "invite":
+            appid, revision, code = data["id"], data["draft_revision"], data["recipient_code"]
+            if not _valid(appid,32) or not _valid(revision,64) or not _valid(code,43):
+                return _err(400,"invalid_invite_request")
+            app = c.execute("SELECT * FROM studio_apps WHERE id=? AND user_id=?", (appid,uid)).fetchone()
+            if app is None:
+                return _err(404,"not_found")
+            if draft_revision(app) != revision:
+                return _err(409,"draft_changed")
+            registration = oauth_view(c,uid,appid)
+            if not registration or registration["status"]!="registered" or not registration["configuration_current"] or not registration["client_id"]:
+                return _err(409,"oauth_registration_required")
+            digest = _digest(code)
+            audience = c.execute("""SELECT user_id FROM studio_recipient_codes WHERE digest=? AND
+                        expires>? AND consumed IS NULL AND user_id<>?""", (digest,now,uid)).fetchone()
+            if audience is None:
+                return _err(404,"recipient_code_unavailable")
+            c.execute("UPDATE studio_recipient_codes SET consumed=? WHERE digest=?", (now,digest))
+            raw = _token()
+            c.execute("INSERT INTO studio_private_invites VALUES (?,?,?,?,?,?,NULL)",
+                      (_digest(raw),appid,audience["user_id"],revision,registration["client_id"],now+TTL))
+            return 201,{"ok":True,"invite":raw,"expires":now+TTL,"core_grant_created":False}
+        if op == "remove":
+            if not _valid(data["id"],32):
+                return _err(400,"invalid_install")
+            row = c.execute("SELECT * FROM studio_private_installs WHERE id=? AND recipient_id=?", (data["id"],uid)).fetchone()
+            if row is None:
+                return _err(404,"not_found")
+            c.execute("UPDATE studio_private_installs SET removed=COALESCE(removed,?) WHERE id=?", (now,row["id"]))
+            return 200,{"ok":True,"removed":True,"core_grant_revoked":False}
+        raw = data["invite"]
+        if not _valid(raw,43) or (op=="install" and data["confirmed"] is not True):
+            return _err(400,"explicit_install_required" if op=="install" else "invalid_invite")
+        digest = _digest(raw)
+        invite = c.execute("SELECT * FROM studio_private_invites WHERE digest=? AND recipient_id=?", (digest,uid)).fetchone()
+        if invite is None:
+            return _err(404,"invite_unavailable")
+        if invite["consumed"] is not None:
+            prior = c.execute("SELECT * FROM studio_private_installs WHERE invite_digest=? AND recipient_id=?", (digest,uid)).fetchone()
+            if op=="install" and prior is not None and prior["removed"] is None:
+                return 200,{"ok":True,"install":_item(prior),"replayed":True}
+            return _err(404,"invite_unavailable")
+        if invite["expires"]<=now:
+            return _err(404,"invite_unavailable")
+        app = c.execute("SELECT * FROM studio_apps WHERE id=?", (invite["app_id"],)).fetchone()
+        registration = oauth_view(c,app["user_id"],app["id"]) if app else None
+        if not (app and draft_revision(app)==invite["draft_revision"] and registration
+                and registration["status"]=="registered" and registration["configuration_current"]
+                and registration["client_id"]==invite["client_id"]):
+            return _err(409,"invite_configuration_changed")
+        if op=="preview":
+            owner = c.execute("SELECT username FROM users WHERE id=?", (app["user_id"],)).fetchone()
+            return 200, {"ok":True,"app":{"name":app["name"],"description":app["description"],
+                        "requested_scope":app["requested_scope"],"developer":owner["username"]},
+                        "expires":invite["expires"],"core_grant_created":False}
+        if c.execute("SELECT 1 FROM studio_private_installs WHERE app_id=? AND recipient_id=? AND removed IS NULL",
+                     (app["id"],uid)).fetchone():
+            return _err(409,"already_installed")
+        ident = secrets.token_hex(16)
+        c.execute("INSERT INTO studio_private_installs VALUES (?,?,?,?,?,?,?,?,NULL,?)",
+                  (ident,app["id"],uid,invite["draft_revision"],invite["client_id"],
+                   app["name"],app["requested_scope"],now,digest))
+        c.execute("UPDATE studio_private_invites SET consumed=? WHERE digest=?", (now,digest))
+        row = c.execute("SELECT * FROM studio_private_installs WHERE id=?", (ident,)).fetchone()
+        return 201,{"ok":True,"install":_item(row),"replayed":False}

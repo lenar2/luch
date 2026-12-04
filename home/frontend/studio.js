@@ -6,9 +6,14 @@ ru.refreshResult="Обновить результат проверки";
 Object.assign(ru,{pending:"Регистрация OAuth-клиента и запуск Core пока не подключены. Доступ и публичная карточка не созданы.",quickstart:"SDK: быстрый старт",quickNote:"Скачайте конфигурацию и Python-скрипт, чтобы проверить манифест локально.",configDownload:"Скачать сохранённую конфигурацию",checkerDownload:"Скачать Python-скрипт",sdkSource:"Исходник закреплённого SDK (нужен доступ к репозиторию)",quickPin:"Добавьте --sdk-file luch_core_sdk.py к локальной команде, чтобы сверить байты SDK с закреплённой версией.",quickHelp:"После регистрации клиента скачайте обе конфигурации и выполните команду ниже на компьютере разработчика. Откройте ссылку авторизации в браузере и верните callback URL в скрипт без публикации. Отдельно разрешите нужный ресурс в LUCH: регистрация и вход OAuth не дают доступа к файлам."});
 Object.assign(ru,{sandboxTitle:"Запуск изолированного теста",sandboxNote:"Тест подключает сохранённое приложение к существующему изолированному OAuth/Core. Используются синтетические владельцы и ресурсы, а не ваш личный аккаунт или файлы. Реальный OAuth-клиент не регистрируется.",sandboxConsent:"Разрешаю проверить сохранённую конфигурацию на синтетических ресурсах.",sandboxStart:"Запустить тест сохранённого приложения"});
 Object.assign(ru,{oauthTitle:"OAuth-клиент",oauthNote:"Зарегистрируйте сохранённое приложение в действующем OAuth-сервисе LUCH. Используйте callback, которым управляет ваше приложение. Регистрация не выдаёт доступ к ресурсам и не публикует приложение.",oauthRegister:"Зарегистрировать OAuth-клиент",oauthDownload:"Скачать OAuth-конфигурацию",quickNote:"Скачайте манифест изолированной среды и Python-скрипт для локальной проверки.",configDownload:"Скачать манифест Sandbox"});
+Object.assign(ru,{pilotTitle:"Пригласить участника пилота",pilotHelp:"Попросите клиента получить код в своём аккаунте. Ссылка не даёт доступ к его файлам.",pilotRecipient:"Страница для клиента",pilotCode:"Код получателя",pilotCreate:"Создать частную ссылку"});
 const en=Object.fromEntries([...document.querySelectorAll("[data-t]")].map(e=>[e.dataset.t,e.textContent]));
 let lang=new URLSearchParams(location.search).get("lang")==="ru"?"ru":"en",csrf="",selected=null,busy=false,pending=null,storageKey="",readbackId=null,previewReceipt=null,sandboxAvailable=false,previewJob=null,previewDigest=null;
-let editorRevision = null,oauthRevision=null,previewOAuth=null;
+let editorRevision = null,oauthRevision=null,previewOAuth=null,privatePilot=false;
+function showPilot(){
+    const el=$("private-pilot");el.hidden=!(privatePilot&&selected&&previewOAuth?.configuration_current&&previewOAuth?.status==="registered");
+    $("pilot-recipient").href="/home/install?lang="+lang;
+}
 function renderOAuth(){
     const r=previewOAuth;
     const pair=!r?["Not registered.","Не зарегистрирован."]:
@@ -27,7 +32,7 @@ function renderOAuth(){
 function showOAuth(app){
     oauthRevision=app?.draft_revision||null;
     previewOAuth=app?.oauth_registration||null;
-    renderOAuth();
+    renderOAuth();showPilot();
 }
 function renderSandbox(){
     const el=$("sandbox-evidence"),r=previewReceipt;
@@ -50,7 +55,7 @@ function renderLaunch(){
     const pair=j?(j.configuration_current?statuses[j.status]:statuses.stale):null;
     $("sandbox-job").textContent=pair?pair[lang==="ru"?1:0]:"";
 }
-function localize(){document.documentElement.lang=lang;$("language").textContent=lang==="ru"?"EN":"РУ";for(const e of document.querySelectorAll("[data-t]"))e.textContent=(lang==="ru"?ru:en)[e.dataset.t];renderSandbox();renderLaunch();renderOAuth();}
+function localize(){document.documentElement.lang=lang;$("language").textContent=lang==="ru"?"EN":"РУ";for(const e of document.querySelectorAll("[data-t]"))e.textContent=(lang==="ru"?ru:en)[e.dataset.t];renderSandbox();renderLaunch();renderOAuth();showPilot();}
 let reloadingSession=false;
 function status(a,b){if(!reloadingSession)$("status").textContent=lang==="ru"?b:a;}
 async function api(path,body){
@@ -69,6 +74,7 @@ async function api(path,body){
 }
 function select(a) {
     // Keep the revision paired with the fields loaded into this editor.
+    $("pilot-code").value="";$("pilot-url").value="";$("pilot-url").hidden=true;$("pilot-status").textContent="";
     editorRevision = a?.draft_revision || null;
     previewReceipt = a?.sandbox_receipt || null;
     selected = a?.id || null;
@@ -90,7 +96,7 @@ function select(a) {
         $("sdk-config").href = "/home/api/studio/sdk-config/" + encodeURIComponent(a.id);
     }
 }
-async function refresh(id){const x=await api("studio");sandboxAvailable=x.isolated_sandbox_available===true;$("apps").replaceChildren();$("empty").hidden=x.apps.length!==0;for(const a of x.apps){const b=document.createElement("button");b.type="button";b.textContent=a.name;b.addEventListener("click",async()=>{if(pending||busy||readbackId)return;busy=true;lock();try{await refresh(a.id);}catch(e){status("Could not reopen the saved draft. Try again.","Не удалось открыть сохранённый черновик. Попробуйте снова.");}finally{busy=false;lock();}});$("apps").append(b);}const found=x.apps.find(a=>a.id===id);if(id&&!found)throw new Error("saved_draft_readback_missing");select(found);}
+async function refresh(id){const x=await api("studio");privatePilot=x.private_pilot_available===true;sandboxAvailable=x.isolated_sandbox_available===true;$("apps").replaceChildren();$("empty").hidden=x.apps.length!==0;for(const a of x.apps){const b=document.createElement("button");b.type="button";b.textContent=a.name;b.addEventListener("click",async()=>{if(pending||busy||readbackId)return;busy=true;lock();try{await refresh(a.id);}catch(e){status("Could not reopen the saved draft. Try again.","Не удалось открыть сохранённый черновик. Попробуйте снова.");}finally{busy=false;lock();}});$("apps").append(b);}const found=x.apps.find(a=>a.id===id);if(id&&!found)throw new Error("saved_draft_readback_missing");select(found);}
 $("language").addEventListener("click",()=>{lang=lang==="ru"?"en":"ru";localize();});
 $("new").addEventListener("click",()=>{if(pending||busy||readbackId)return;select(null);lock();$("name").focus();});
 function key(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");}
@@ -99,6 +105,7 @@ function lock(){const hold=!!pending||!!readbackId;for(const id of ["name","redi
     $("oauth-register").disabled=busy||hold||!selected||!oauthRevision||!!(previewOAuth&&previewOAuth.status!=="rejected");
     const active=previewJob&&["queued","running"].includes(previewJob.status);
     $("sandbox-consent").disabled=busy||hold||!sandboxAvailable||!selected||!previewDigest||!!active;
+    $("pilot-create").disabled=busy||hold||!selected||!oauthRevision;
     $("sandbox-start").disabled=$("sandbox-consent").disabled||!$("sandbox-consent").checked;}
 function showPending(){if(pending){$("name").value=pending.name;$("redirect").value=pending.redirect_uri;$("description").value=pending.description;}}
 function remember(value){sessionStorage.setItem(storageKey,JSON.stringify(value));pending=value;}
@@ -167,6 +174,23 @@ $("oauth-register").addEventListener("click",async()=>{
             status("Registration not confirmed. Review the saved app before trying again.","Регистрация не подтверждена. Проверьте карточку перед повтором.");
         }else status("OAuth registration status refreshed.","Состояние OAuth-регистрации обновлено.");
     }catch(e){status("Registration not confirmed. Refresh the saved app before retrying.","Регистрация не подтверждена. Обновите карточку перед повтором.");}
+    finally{busy=false;lock();}
+});
+$("pilot-create").addEventListener("click",async()=>{
+    if($("private-pilot").hidden||$("pilot-create").disabled)return;
+    const code=$("pilot-code").value.trim();
+    if(!/^[A-Za-z0-9_-]{43}$/.test(code)){
+        $("pilot-status").textContent=lang==="ru"?"Проверьте код получателя.":"Check the recipient code.";return;
+    }
+    busy=true;lock();
+    $("pilot-url").value="";$("pilot-url").hidden=true;
+    try{
+        const r=await api("studio/private/invite",{id:selected,draft_revision:oauthRevision,recipient_code:code});
+        const link=new URL("/home/install?lang="+lang,location.origin);link.hash="invite="+encodeURIComponent(r.invite);
+        $("pilot-url").value=link.href;$("pilot-url").hidden=false;$("pilot-url").select();
+        $("pilot-code").value="";
+        $("pilot-status").textContent=lang==="ru"?"Скопируйте ссылку получателю. Она действует час.":"Copy the link to the recipient. It lasts one hour.";
+    }catch(e){$("pilot-status").textContent=lang==="ru"?"Ссылка не подтверждена. Проверьте конфигурацию; если код использован, попросите новый.":"Link not confirmed. Check the configuration; if the code was used, ask for a new one.";}
     finally{busy=false;lock();}
 });
 $("sandbox-consent").addEventListener("change",lock);

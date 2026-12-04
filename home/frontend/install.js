@@ -1,0 +1,81 @@
+"use strict";
+const $=name=>document.getElementById(name), qs=new URLSearchParams(location.search);
+const ru=qs.get("lang")==="ru";
+const t=(en,rr)=>ru?rr:en;
+document.documentElement.lang=ru?"ru":"en";
+$("title").textContent=t("Private app pilot","Частное приложение");
+$("signin").textContent=t("Open Home to sign in","Войти в Home");
+$("signin").href="/home/?lang="+(ru?"ru":"en");
+$("reload").textContent=t("Check account again","Проверить вход снова");
+$("code").textContent=t("Generate my recipient code","Получить мой код");
+$("install").textContent=t("Install app (no permissions granted)","Установить приложение без выдачи доступа");
+$("list-title").textContent=t("My private apps","Мои частные приложения");
+let invite=null, reviewedInvite=null, csrf="", busy=false;
+function captureLink(){
+    if(!location.hash)return;
+    invite=new URLSearchParams(location.hash.slice(1)).get("invite");
+    history.replaceState(null,"",location.pathname+location.search);
+}
+captureLink();
+const tell=(en,rr)=>{$("message").textContent=t(en,rr);};
+async function api(path,body){
+    const headers=body===undefined?{}:{"Content-Type":"application/json","X-LUCH-CSRF":csrf};
+    const r=await fetch("/home/api/"+path,{credentials:"same-origin",cache:"no-store",
+        method:body===undefined?"GET":"POST",headers,body:body===undefined?undefined:JSON.stringify(body)});
+    const x=await r.json();
+    if(!r.ok||!x.ok)throw Error(x.error||"request_failed");
+    return x;
+}
+async function run(button,fn){
+    if(busy)return;
+    busy=true;button.disabled=true;
+    try{await fn();}catch(e){tell("The request was not confirmed. Check the app list or try reopening the invitation.","Запрос не подтверждён. Проверьте список приложений или откройте приглашение снова.");}
+    finally{busy=false;button.disabled=false;}
+}
+async function list(){
+    const x=await api("studio/private/installs");
+    $("apps").replaceChildren();
+    for(const a of x.installs.filter(y=>y.removed===null)){
+        const li=document.createElement("li"), remove=document.createElement("button");
+        li.textContent=a.name+" · "+t("not connected","не подключено")+" ";
+        remove.textContent=t("Remove from list","Удалить из списка");
+        remove.addEventListener("click",()=>run(remove,async()=>{await api("studio/private/remove",{id:a.id});await list();
+            tell("Removed from the app list. OAuth permissions are separate.","Удалено из списка приложений. Разрешения OAuth управляются отдельно.");}));
+        li.append(remove);$("apps").append(li);
+    }
+}
+async function load(){
+    reviewedInvite=null;$("preview").hidden=true;$("choices").hidden=true;$("code-result").value="";$("code-result").hidden=true;
+    const s=await api("state");csrf=s.authenticated?s.csrf:"";
+    $("signin").hidden=!!csrf;$("reload").hidden=!!csrf;$("choices").hidden=!csrf;
+    if(!csrf){tell("Sign in in the new tab, then return here.","Войдите в новой вкладке, затем вернитесь сюда.");return;}
+    await list();
+    if(!invite){tell("Get a code to share with your developer. No resource access is granted.","Получите код для разработчика. Он не даёт доступ к ресурсам.");return;}
+    try{
+        const current=invite;
+        const {app}=await api("studio/private/preview",{invite:current});
+        if(invite!==current)return;
+        reviewedInvite=current;
+        $("name").textContent=app.name;$("detail").textContent=app.description;
+        $("scope").textContent=t("Developer: ","Разработчик: ")+app.developer+" · "+t("Requested later: ","Позже запросит: ")+app.requested_scope;
+        $("preview").hidden=false;
+        tell("Review this private app before installing it.","Проверьте частное приложение перед установкой.");
+    }catch(e){tell("This invitation is unavailable for this account or no longer current.","Приглашение недоступно для этого аккаунта или устарело.");}
+}
+$("reload").addEventListener("click",()=>run($("reload"),load));
+$("code").addEventListener("click",()=>run($("code"),async()=>{
+    const r=await api("studio/private/recipient-code",{});
+    $("code-result").value=r.recipient_code;$("code-result").hidden=false;$("code-result").select();
+    tell("Share this one-use code with the developer you trust. It lasts one hour.","Передайте разовый код вашему разработчику. Код действует час.");
+}));
+$("install").addEventListener("click",()=>run($("install"),async()=>{
+    const current=reviewedInvite;
+    if(!current||current!==invite||$("preview").hidden)return;
+    await api("studio/private/install",{invite:current,confirmed:true});
+    if(invite===current)invite=null;
+    reviewedInvite=null;$("preview").hidden=true;await list();
+    tell("App installed. The app still has no access to your resources.","Приложение установлено. Доступ к вашим ресурсам не выдан.");
+}));
+const reloadState=()=>load().catch(()=>tell("Could not load the app state.","Не удалось загрузить состояние приложений."));
+window.addEventListener("hashchange",()=>{captureLink();reloadState();});
+reloadState();

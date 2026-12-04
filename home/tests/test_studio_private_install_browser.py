@@ -1,0 +1,105 @@
+"""Actual Chromium, standalone existing Home with temporary DB and DCR fixture only."""
+import os
+from pathlib import Path
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.parse import urlsplit
+from playwright.sync_api import sync_playwright, expect
+
+HOME = Path(__file__).resolve().parents[1]
+APP = HOME/"app"
+CHROMIUM = os.environ.get("CHROMIUM_PATH","/usr/bin/chromium")
+SERVER = """
+import os,server
+from urllib.parse import urlsplit
+server.PUBLIC_ORIGIN=os.environ['PILOT_LOOPBACK']
+class Host(server.Handler):
+    def parse_request(self):
+        if not super().parse_request():return False
+        if self.path.startswith('/home/'):self.path=self.path[5:]
+        return True
+server.initialize()
+server.BoundedServer(('127.0.0.1',int(os.environ['TEST_PORT'])),Host).serve_forever()
+"""
+
+
+def main():
+    with tempfile.TemporaryDirectory() as d, socket.socket() as sock:
+        sock.bind(("127.0.0.1",0));port=sock.getsockname()[1];sock.close()
+        db=Path(d)/"home.sqlite"
+        origin=f"http://localhost:{port}"
+        env={**os.environ,"LUCH_HOME_DB":str(db),"LUCH_STUDIO_PRIVATE_PILOT":"1",
+             "PILOT_LOOPBACK":origin, "TEST_PORT":str(port)}
+        proc=subprocess.Popen([sys.executable,"-c",SERVER],cwd=APP,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        try:
+            with sync_playwright() as pw:
+                browser=pw.chromium.launch(executable_path=CHROMIUM,args=["--no-sandbox"])
+                for _ in range(60):
+                    try:
+                        with socket.create_connection(("127.0.0.1",port),.1):break
+                    except OSError:time.sleep(.03)
+                else:raise RuntimeError("no test server")
+                def account(name):
+                    ctx=browser.new_context()
+                    r=ctx.request.post(origin+"/home/api/register",headers={"Origin":origin},
+                        data={"username":name,"password":"disposable-browser-pilot-password","accepted_terms":True})
+                    assert r.status==200,r.text()
+                    return ctx,r.json()["csrf"]
+                dev,csrf=account("browserdev")
+                customer,_=account("browserbuyer")
+                stranger,_=account("browserstranger")
+                r=dev.request.post(origin+"/home/api/studio/register",headers={"Origin":origin,"X-LUCH-CSRF":csrf},
+                    data={"name":"Release notes reader","redirect_uri":"https://demo.invalid/callback",
+                          "description":"Private test","requested_scope":"files_read","intent_key":"b"*32})
+                assert r.status==201,r.text()
+                app=r.json()["id"]
+                # DCR registration is a precondition provided by the existing isolated DCR suite.
+                with sqlite3.connect(db) as c:
+                    c.execute("INSERT INTO studio_oauth_clients VALUES(?,?,?,'registered',?,?)",
+                              (app,"Release notes reader (LUCH Studio "+app[:12]+")","https://demo.invalid/callback",
+                               "12345678-1000-4000-8000-0123456789ab",int(time.time())))
+                owner=dev.new_page();buyer=customer.new_page();other=stranger.new_page()
+                for page in (owner,buyer,other):
+                    page.on("pageerror",lambda e: errors.append(str(e)))
+                errors=[]
+                buyer.goto(origin+"/home/install?lang=ru")
+                buyer.get_by_role("button",name="Получить мой код").click()
+                expect(buyer.locator("#code-result")).to_be_visible()
+                code=buyer.locator("#code-result").input_value()
+                owner.goto(origin+"/home/studio?lang=ru")
+                owner.get_by_role("button",name="Release notes reader").click()
+                owner.locator("#pilot-code").fill(code)
+                owner.get_by_role("button",name="Создать частную ссылку").click()
+                expect(owner.locator("#pilot-url")).to_be_visible()
+                link=owner.locator("#pilot-url").input_value()
+                assert urlsplit(link).fragment.startswith("invite=")
+                assert "invite" not in urlsplit(link).query
+                other.goto(link)
+                expect(other.locator("#message")).to_contain_text("недоступно для этого аккаунта")
+                expect(other.locator("#preview")).to_be_hidden()
+                buyer.goto(link)
+                expect(buyer.locator("#preview")).to_be_visible()
+                assert "invite" not in buyer.url
+                expect(buyer.locator("#scope")).to_contain_text("browserdev")
+                buyer.get_by_role("button",name="Установить приложение без выдачи доступа").click()
+                expect(buyer.locator("#apps")).to_contain_text("Release notes reader · не подключено")
+                expect(buyer.locator("#message")).to_contain_text("Доступ к вашим ресурсам не выдан")
+                buyer.reload()
+                expect(buyer.locator("#apps")).to_contain_text("Release notes reader")
+                buyer.get_by_role("button",name="Удалить из списка").click()
+                expect(buyer.locator("#apps")).not_to_contain_text("Release notes reader")
+                buyer.goto(link)
+                expect(buyer.locator("#message")).to_contain_text("недоступно")
+                assert not errors,errors
+                browser.close()
+        finally:
+            proc.terminate();proc.wait(timeout=10)
+    print("BROWSER_PASS owner Studio -> private link -> other-account denial -> buyer Home -> reload -> remove -> old link denied")
+
+
+if __name__=="__main__":
+    main()

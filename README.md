@@ -8,6 +8,8 @@
 
 [**Open LUCH Agent in Telegram**](https://t.me/LuchAgentBot)
 
+[Watch the 24-second demonstration (MP4)](docs/media/luch-telegram-pilot-demo-en.mp4) · [Request pilot access](https://github.com/lenar2/luch/issues/new?template=telegram-pilot.yml). The video uses an illustrative conversation, not an actual customer's messages.
+
 If your browser is already connected and authorized, start with a read-only request: “Find my latest work conversation on FL.ru and summarize what the client needs. Do not send anything.”
 
 LUCH uses the authorized connections available to it. New users may need an invitation and account setup. Automatic incoming-message alerts, sending replies, and the separate customer cloud-browser experience are still undergoing end-to-end testing. [Current availability](https://luchone.com/en/status/) · [Connection support](https://luchone.com/support/).

@@ -57,9 +57,14 @@ enum RoutePolicy {
           const input = document.getElementById('home-core-artifact-id');
           const button = document.getElementById('home-core-artifact-download');
           if (!form || !input || !button || form.hidden || !form.getClientRects().length || input.disabled) return false;
+          const previous = input.value;
           input.value = '\(id.uuidString.lowercased())';
           input.dispatchEvent(new Event('input', {bubbles:true}));
-          if (button.disabled || !button.getClientRects().length) return false;
+          if (button.disabled || !button.getClientRects().length) {
+            input.value = previous;
+            input.dispatchEvent(new Event('input', {bubbles:true}));
+            return false;
+          }
           button.click(); return true;
         })()
         """

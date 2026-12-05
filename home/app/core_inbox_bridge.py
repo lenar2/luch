@@ -18,6 +18,7 @@ from . import unified_inbox as inbox
 from . import avito_inbox as av
 from . import instagram_professional as ig
 from . import instagram_direct_reply as direct
+from . import core_native_read as native_read
 
 AUTHORITY_PATH=Path("/home/lenar/.local/lib/luch-provider-authority/provider_authority.py")
 PROVIDER_OPERATION={
@@ -36,16 +37,52 @@ def _validate(req):
     if not isinstance(req,dict) or set(req)!={"principal","operation","args","operation_id"}:
         raise ValueError("provider_invalid_request")
     p=req["principal"]
-    if not isinstance(p,dict) or set(p)!={"subject","client","session"} or not all(_ident(p[k]) for k in p):
+    if not isinstance(p,dict) or set(p)!={"subject","client","session","resource"} or not all(_ident(p[k]) for k in p) or p["resource"] not in ("https://api.lenarsalimov.ru/luch/mcp","https://api.lenarsalimov.ru/luch/core/mcp"):
         raise ValueError("provider_invalid_principal")
     op=req["operation"]
-    if not isinstance(op,str) or op not in inbox.OPERATIONS or not isinstance(req["args"],dict):
+    if not isinstance(op,str) or op not in (*inbox.OPERATIONS, *native_read.OPERATIONS, "__catalog") or not isinstance(req["args"],dict):
         raise ValueError("provider_invalid_operation")
+    if op=="__catalog" and req["args"]:
+        raise ValueError("provider_invalid_request")
     key=req["operation_id"]
     if op==inbox.REPLY:
         if not _ident(key) or len(key)>200:raise ValueError("provider_operation_id_required")
     elif key is not None:raise ValueError("provider_invalid_operation_id")
     return p,op,req["args"],key
+
+def granted_inbox_names(p, authority):
+    """Discover current account/client grants only; never perform provider IO."""
+    if authority is None:
+        return []
+    def eligible(workflow, native, provider):
+        try:
+            if not authority.authorize(p, workflow):
+                return False
+            def resolve(subject,client,operation):
+                if (subject,client,operation)!=(p["subject"],p["client"],native):
+                    return None
+                return authority.resolve(p,native)
+            if provider=="avito":
+                av._current_binding(p["subject"],p["client"],native,resolve)
+            else:
+                b,_=inbox._binding(p["subject"],p["client"],provider,native,resolve)
+                ig._id(b.ig_user_id)
+                if not isinstance(b.token,str) or not b.token or any(c.isspace() for c in b.token):
+                    return False
+                version=authority.instagram_version(p)
+                if not isinstance(version,str) or not re.fullmatch(r"v[0-9]{1,3}\.0",version):
+                    return False
+            return bool(authority.authorize(p,workflow))
+        except Exception:
+            return False
+    result=[]
+    for op,ig_op,av_op in ((inbox.LIST,"instagram_conversations",av.LIST_CHATS),
+                           (inbox.HISTORY,"instagram_messages",av.READ_CHAT)):
+        if eligible(op,ig_op,"instagram") or eligible(op,av_op,"avito"):
+            result.append(op)
+    if callable(getattr(authority,"dispatch_once",None)) and eligible(inbox.REPLY,direct.OP,"instagram"):
+        result.append(inbox.REPLY)
+    return result
 
 def dispatch(req,authority,*,ig_get=ig._get,avito_get=av._get,ig_post=direct._post,clock=None):
     """authority is the server-side connection/grant owner, NOT a tool argument.
@@ -57,10 +94,14 @@ def dispatch(req,authority,*,ig_get=ig._get,avito_get=av._get,ig_post=direct._po
     """
     try:
         p,op,args,key=_validate(req)
+        if op=="__catalog":
+            return {"ok":True,"result":{"granted_tools":granted_inbox_names(p,authority)+native_read.granted_names(p,authority)}}
         if authority is None:
             return _error("provider_authority_unconfigured")
         if not authority.authorize(p,op):
             return _error("provider_not_authorized")
+        if op in native_read.OPERATIONS:
+            return {"ok":True,"result":native_read.execute(p,op,args,authority)}
         def resolve(s,c,native):
             if (s,c)!=(p["subject"],p["client"]) or native not in PROVIDER_OPERATION:
                 return None
@@ -88,6 +129,9 @@ def dispatch(req,authority,*,ig_get=ig._get,avito_get=av._get,ig_post=direct._po
         if clock is not None:opts["clock"]=clock
         result=inbox.execute(p["subject"],p["client"],op,args,**opts)
         return {"ok":True,"result":result}
+    except native_read.ERRORS as e:
+        code=str(e)
+        return _error(code if re.fullmatch(r"(?:gmail|calendar|drive|sheets|docs|outlook|kommo|provider)_[a-z0-9_]{1,80}",code) else "provider_operation_failed")
     except (ValueError,inbox.InboxError,ig.ProviderError,av.ProviderError) as e:
         code=str(e)
         return _error(code if SAFE_CODE.fullmatch(code) else "provider_operation_failed")

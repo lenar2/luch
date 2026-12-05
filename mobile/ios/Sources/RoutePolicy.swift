@@ -47,9 +47,15 @@ enum RoutePolicy {
     // Never click Open browser, give control, Send, or any task operation here.
     static func homeSectionScript(_ section: HomeSection, focus: HomeFocus? = nil) -> String {
         let focusID = focus?.rawValue ?? ""
+        // The guest Home landing stays visible for Home itself. Other explicit
+        // workspace choices reveal the existing login, not a second auth flow.
+        let guestSignIn = section == .overview ? "" : """
+        if (!visible(document.getElementById('workspace')) && (visible(document.getElementById('guest')) || visible(document.getElementById('login-pane')))) { return \(accountOverviewScript); }
+        """
         return """
         (() => {
           const visible = x => !!x && !x.closest('[hidden]') && !!x.getClientRects().length;
+          \(guestSignIn)
           const pane = document.querySelector('[data-page="\(section.rawValue)"]');
           if (!visible(pane)) {
             const candidates = Array.from(document.querySelectorAll('button[data-go="\(section.rawValue)"]'));

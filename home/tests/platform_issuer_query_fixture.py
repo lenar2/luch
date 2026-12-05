@@ -24,10 +24,10 @@ def case(name,expected,*,session=s,user=u,client=c,at="2026-12-05 00:07Z",auth="
     if expected:
         print("\\echo PASS "+name)
     else:
-        print("\\echo FAIL "+name+"\n\\quit 1")
+        print("\\echo FAIL "+name+"\nSELECT 1/0;")
     print("\\else")
     if expected:
-        print("\\echo FAIL "+name+"\n\\quit 1")
+        print("\\echo FAIL "+name+"\nSELECT 1/0;")
     else:
         print("\\echo PASS "+name)
     print("\\endif")

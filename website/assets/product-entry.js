@@ -1,36 +1,262 @@
+(() => {
+  "use strict";
+  const params = new URLSearchParams(location.search);
+  const page = document.querySelector(".luch-page");
+  const validLocale = value => ["en", "ru"].includes(value) ? value : null;
+  let preferred;
+  try { preferred = validLocale(localStorage.getItem("luch.website.language")); } catch {}
+  const lang = validLocale(params.get("lang")) || (page && preferred) || validLocale(document.documentElement.lang) || "en";
+  const tr = (en, ru) => lang === "ru" ? ru : en;
+  const get = id => document.getElementById(id);
+  const urlFor = name => new URL("/" + name + "/?lang=" + lang, location.origin);
 
-(()=>{"use strict";
-const p=new URLSearchParams(location.search);
-const ru=(p.get("lang")||document.documentElement.lang)==="ru";
-const tr=(a,b)=>ru?b:a;
-const api={search:"/api/luch/search/v1",decision:"/api/luch/decision/v1"};
-const path=(s)=>"/"+s+"/?lang="+(ru?"ru":"en");
-const get=id=>document.getElementById(id);
-function webUrl(value){let s=value.trim();if(!/^https?:\/\//i.test(s)){if(!/^(?:[\w-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#].*)?$/i.test(s))return null;s="https://"+s;}try{const u=new URL(s);return /^https?:$/.test(u.protocol)&&!u.username&&!u.password&&u.hostname.includes(".")?u.href:null;}catch{return null;}}
-function browserUrl(url){const q=new URLSearchParams({lang:ru?"ru":"en"});if(url)q.set("url",url);return "/home/?"+q+"#browser";}
-function sourceUrl(s){try{const u=new URL(s);return /^https?:$/.test(u.protocol)&&!u.username&&!u.password?u.href:null;}catch{return null;}}
-function node(tag,text){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;}
-function anchor(text,url){const a=node("a",text);a.href=url;return a;}
-function formUrl(q){const a=new URL(path("search"),location.origin);a.searchParams.set("q",q);return a.pathname+a.search;}
-for(const f of document.querySelectorAll("[data-luch-query]")){f.addEventListener("submit",e=>{e.preventDefault();const q=f.elements.q.value.trim();if(!q)return;const u=webUrl(q);location.assign(u?browserUrl(u):formUrl(q));});}
-for(const a of document.querySelectorAll("[data-luch-browser]"))a.href=browserUrl();
-async function request(url,body,signal){const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},credentials:"same-origin",body:JSON.stringify(body),signal,cache:"no-store"});if(r.status===401||r.status===403)throw new Error("AUTH");if(r.status===404||r.status===405||r.status===501)throw new Error("NOT_CONNECTED");if(!r.ok||!r.headers.get("content-type")?.includes("application/json"))throw new Error("UNAVAILABLE");return await r.json();}
-const input=get("luch-query-text"),status=get("luch-status"),results=get("luch-results"),fallback=get("luch-fallback"),decisionLink=get("luch-compare");
-if(input&&results){
- const q=p.get("q")||"";input.value=q;
- if(q){fallback.href="https://www.google.com/search?q="+encodeURIComponent(q);fallback.classList.remove("luch-hidden");decisionLink.classList.remove("luch-hidden");
- const selected=new Map();const updateDecision=()=>{const a=new URL(path("decision"),location.origin);a.searchParams.set("q",q);for(const s of selected.keys())a.searchParams.append("source",s);decisionLink.href=a.pathname+a.search;};updateDecision();
- status.textContent=tr("Searching for sources…","Ищем источники…");
- request(api.search,{query_text:q,locale:ru?"ru":"en",required_evidence_use_class:"DISCOVERY_ONLY"},AbortSignal.timeout(12000)).then(data=>{
- if(data.schema!=="luch.search.v1"||!Array.isArray(data.results))throw new Error("UNAVAILABLE");
- status.textContent=data.results.length?tr("Sources · "+(data.ordering==="BASELINE_RETRIEVAL_ORDER"?"baseline retrieval order":"evidence groups"),"Источники · "+(data.ordering==="BASELINE_RETRIEVAL_ORDER"?"обычная поисковая выдача":"группы по доказательствам")):tr("No sources found.","Источники не найдены.");
- for(const item of data.results){const url=sourceUrl(item.url);if(!url)continue;const card=node("article");card.className="luch-result";const h=node("h2");h.append(anchor(String(item.title||url),browserUrl(url)));card.append(node("small",url),h,node("p",String(item.snippet||"")));if(item.uncertainty)card.append(node("p",String(item.uncertainty)));const label=node("label"),check=node("input");check.type="checkbox";check.addEventListener("change",()=>{if(check.checked)selected.set(url,true);else selected.delete(url);updateDecision();});label.append(check,document.createTextNode(tr("Use in Decision","Добавить в Decision")));card.append(label);results.append(card);}
- }).catch(e=>{status.textContent=e.message==="AUTH"?tr("Sign in to use the connected search service.","Войдите, чтобы использовать подключённый поисковый сервис."):tr("LUCH Search is not connected on this release. You can use Google separately below.","LUCH Search ещё не подключён в этой версии. Ниже можно отдельно открыть Google.");});
- }else status.textContent=tr("Find sources and take them into Decision.","Найдите источники и передайте их в Decision.");
-}
-if(ru&&document.querySelector(".luch-page")){document.documentElement.lang="ru";const dictionary={"Search":"Найти","Browser":"Браузер","Decision":"Решения","Sign in":"Войти","Question":"Вопрос","Options (optional)":"Варианты (необязательно)","Constraints (optional)":"Ограничения (необязательно)","Sources (optional)":"Источники (необязательно)","Submit to Decision OS":"Отправить в Decision OS","What would you like to decide?":"Какое решение нужно принять?","Open in Google (external) ↗":"Открыть в Google (внешний поиск) ↗","What are you trying to decide?":"Какой вопрос вы решаете?","One option per line":"Один вариант на строку","Budget, deadline, priorities…":"Бюджет, сроки, приоритеты…","One source URL per line":"Одна ссылка на строку","Search the web or enter a URL":"Найти в интернете или ввести адрес"};for(const e of document.querySelectorAll(".luch-page label,.luch-page button,.luch-page input,.luch-page textarea,.luch-top nav a,#luch-decision-intro,#luch-fallback")){for(const t of e.childNodes)if(t.nodeType===3&&dictionary[t.textContent.trim()])t.textContent=dictionary[t.textContent.trim()];for(const k of ["placeholder","aria-label"])if(dictionary[e.getAttribute(k)])e.setAttribute(k,dictionary[e.getAttribute(k)]);if(e.name==="lang")e.value="ru";if(e.matches(".luch-top nav a")&&!e.hasAttribute("data-luch-browser")&&e.getAttribute("href")?.startsWith("/")){const u=new URL(e.href);u.searchParams.set("lang","ru");e.href=u.pathname+u.search+u.hash;}}}
-const df=get("luch-decision-form");
-if(df){df.elements.question.value=p.get("q")||"";df.elements.sources.value=p.getAll("source").filter(sourceUrl).join("\n");
-df.addEventListener("submit",async e=>{e.preventDefault();const q=df.elements.question.value.trim();if(!q)return;const btn=df.querySelector("button"),out=get("luch-decision-output");btn.disabled=true;out.textContent="";status.textContent=tr("Submitting your question…","Передаём ваш вопрос…");try{const packet={question:q,options:df.elements.options.value.split("\n").map(x=>x.trim()).filter(Boolean),constraints:df.elements.constraints.value.trim(),sources:df.elements.sources.value.split("\n").map(x=>x.trim()).filter(sourceUrl),locale:ru?"ru":"en"};const data=await request(api.decision,packet,AbortSignal.timeout(30000));if(data.schema!=="luch.decision.v1"||typeof data.status!=="string")throw new Error("UNAVAILABLE");status.textContent=String(data.status);if(data.status==="COMPLETED"&&typeof data.result==="string")out.textContent=data.result;else if(data.run_id)out.textContent=tr("Run: ","Задача: ")+String(data.run_id);else throw new Error("UNAVAILABLE");}catch(err){status.textContent=err.message==="AUTH"?tr("Sign in to submit to Decision OS. Your question is still here.","Войдите для отправки в Decision OS. Ваш вопрос сохранён в форме."):err.message==="NOT_CONNECTED"?tr("Decision OS is not connected on this release. Your question remains in the form.","Decision OS ещё не подключена в этой версии. Вопрос остаётся в форме."):tr("No submission receipt was received. Your question remains here; do not resubmit an uncertain request automatically.","Квитанция о приёме не получена. Вопрос остаётся в форме; автоматически повторять отправку не следует.");}finally{btn.disabled=false;}});
-}
+  function sourceUrl(value) {
+    try {
+      const url = new URL(value);
+      if (["http:", "https:"].includes(url.protocol) && !url.username && !url.password) return url.href;
+    } catch {}
+    return null;
+  }
+
+  function address(value) {
+    if (/^https?:\/\//i.test(value)) return sourceUrl(value);
+    if (/^(?:[\p{L}\p{N}-]+\.)+[\p{L}\p{N}-]+(?::\d+)?(?:[/?#][^\s]*)?$/u.test(value)) return sourceUrl("https://" + value);
+    return null;
+  }
+
+  function browserUrl(value) {
+    const url = urlFor("home");
+    if (value) url.searchParams.set("url", value);
+    url.hash = "browser";
+    return url;
+  }
+
+  for (const form of document.querySelectorAll("[data-luch-query]")) {
+    form.elements.lang.value = lang;
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      const query = form.elements.q.value.trim();
+      if (!query) return;
+      const url = address(query);
+      if (url) return location.assign(browserUrl(url));
+      const target = urlFor("search");
+      target.searchParams.set("q", query);
+      location.assign(target);
+    });
+  }
+  for (const link of document.querySelectorAll("[data-luch-browser]")) link.href = browserUrl();
+  if (!page) return;
+
+  document.documentElement.lang = lang;
+  document.querySelector(".luch-mark").href = "/" + lang + "/";
+  for (const link of document.querySelectorAll(".luch-top nav a")) {
+    const url = new URL(link.href);
+    url.searchParams.set("lang", lang);
+    link.href = url;
+  }
+  if (lang === "ru") {
+    for (const element of document.querySelectorAll("[data-ru]")) element.textContent = element.dataset.ru;
+    for (const input of document.querySelectorAll("[data-ru-placeholder]")) {
+      input.placeholder = input.dataset.ruPlaceholder;
+      input.setAttribute("aria-label", input.placeholder);
+    }
+  }
+
+  const status = get("luch-status");
+  let caseId = params.get("case");
+  const entryId = params.get("entry");
+  const decision = get("luch-decision-form");
+  const kind = decision ? "decision" : "search";
+  const selected = new Set();
+  let question = "";
+  let receipt = null;
+
+  async function json(url, options = {}) {
+    const response = await fetch(url, {
+      credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(30000),
+      ...options, headers: {Accept: "application/json", ...options.headers}
+    });
+    if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) {
+      throw Object.assign(new Error("Request failed"), {status: response.status});
+    }
+    return response.json();
+  }
+
+  const post = (url, data) => json(url, {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(data)
+  });
+
+  function node(tag, text) {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    return element;
+  }
+
+  function updateCompare() {
+    const url = urlFor("decision");
+    url.searchParams.set("q", question);
+    for (const source of selected) url.searchParams.append("source", source);
+    if (caseId) url.searchParams.set("case", caseId);
+    get("luch-compare").href = url;
+  }
+
+  function renderSource(item, checked = false) {
+    const url = sourceUrl(item.url);
+    if (!url) return;
+    const article = node("article", "");
+    article.className = "luch-result";
+    const title = node("h2", "");
+    const link = node("a", item.title || url);
+    link.href = browserUrl(url);
+    title.append(link);
+    article.append(node("small", url), title);
+    if (item.snippet) article.append(node("p", item.snippet));
+    if (item.uncertainty) article.append(node("p", item.uncertainty));
+    const label = node("label", "");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = checked;
+    if (checked) selected.add(url);
+    box.addEventListener("change", () => {
+      if (box.checked) selected.add(url);
+      else selected.delete(url);
+      updateCompare();
+    });
+    label.append(box, tr("Keep this source", "Выбрать источник"));
+    article.append(label);
+    get("luch-results").append(article);
+  }
+
+  function decisionInput() {
+    const fields = decision.elements;
+    return {
+      question: fields.question.value.trim(),
+      options: fields.options.value.trim(),
+      constraints: fields.constraints.value.trim(),
+      sources: fields.sources.value.split("\n").map(line => sourceUrl(line.trim())).filter(Boolean)
+    };
+  }
+
+  function snapshot() {
+    if (!decision) return {kind, question, sources: [...selected]};
+    const input = decisionInput();
+    const matching = receipt?.signature === JSON.stringify(input) ? receipt : null;
+    return {
+      kind, ...input, run_id: matching?.run_id || "", result: matching?.result || "",
+      choice: page.querySelector('[name="choice"]').value.trim(),
+      revisit: page.querySelector('[name="revisit"]').value.trim()
+    };
+  }
+
+  function displayReceipt(input, runId, result) {
+    receipt = {signature: JSON.stringify(input), run_id: runId, result};
+    get("luch-decision-output").textContent = result || "";
+  }
+
+  if (decision) {
+    decision.addEventListener("input", () => {
+      if (receipt && receipt.signature !== JSON.stringify(decisionInput())) {
+        receipt = null;
+        get("luch-decision-output").textContent = "";
+        status.textContent = "";
+      }
+    });
+    decision.addEventListener("submit", async event => {
+      event.preventDefault();
+      const input = decisionInput();
+      if (!input.question) return;
+      const button = decision.querySelector('button[type="submit"]');
+      button.disabled = true;
+      status.textContent = tr("Working through your question…", "Разбираем ваш вопрос…");
+      try {
+        const data = await post("/api/luch/decision/v1", {
+          ...input, options: input.options.split("\n").map(s => s.trim()).filter(Boolean), locale: lang
+        });
+        if (data.schema !== "luch.decision.v1" || (!data.run_id && typeof data.result !== "string")) throw new Error();
+        if (JSON.stringify(input) !== JSON.stringify(decisionInput())) {
+          status.textContent = tr("The question changed while this request was running.", "Во время разбора вопрос изменился.");
+          return;
+        }
+        const result = data.status === "COMPLETED" && typeof data.result === "string" ? data.result : "";
+        displayReceipt(input, data.run_id || "", result);
+        status.textContent = result ? tr("Decision is ready.", "Разбор готов.") :
+          tr("Request received. Reference: ", "Вопрос принят. Номер: ") + data.run_id;
+      } catch (error) {
+        status.textContent = [401, 403].includes(error.status)
+          ? tr("Sign in to Home to request a decision.", "Войдите в Home, чтобы отправить вопрос на разбор.")
+          : tr("No result received. You can still save your question and your own choice.", "Результат разбора не получен. Вы можете сохранить вопрос и свой выбор.");
+      } finally { button.disabled = false; }
+    });
+  }
+
+  async function showSearch(saved) {
+    question = saved?.question || params.get("q") || "";
+    get("luch-query-text").value = question;
+    if (!question) return;
+    get("luch-compare").hidden = false;
+    if (saved) {
+      for (const url of saved.sources || []) renderSource({url}, true);
+      updateCompare();
+      status.textContent = tr("Saved search", "Сохранённый поиск");
+      return;
+    }
+    updateCompare();
+    status.textContent = tr("Finding sources…", "Ищем источники…");
+    try {
+      const scope = params.get("scope") === "encyclopedia" ? "encyclopedia" : "public_web";
+      const data = await post("/api/luch/search/v1", {query_text: question, locale: lang, scope, required_evidence_use_class: "DISCOVERY_ONLY"});
+      if (data.schema !== "luch.search.v1" || !Array.isArray(data.results)) throw new Error();
+      for (const item of data.results) renderSource(item);
+      status.textContent = get("luch-results").children.length ? tr("Sources", "Источники") : tr("No sources found.", "Источники не найдены.");
+      if (data.scope === "encyclopedia") status.textContent += tr(" · Wikipedia", " · Википедия");
+      else if (typeof data.provider === "string" && data.provider) status.textContent += " · " + data.provider;
+    } catch {
+      status.textContent = tr("LUCH Search is currently unavailable.", "LUCH Search сейчас недоступен.");
+      if (params.get("scope") !== "encyclopedia") {
+        const wiki = urlFor("search");
+        wiki.searchParams.set("scope", "encyclopedia");
+        wiki.searchParams.set("q", question);
+        get("luch-encyclopedia").href = wiki;
+        get("luch-encyclopedia").hidden = false;
+      }
+      const fallback = get("luch-fallback");
+      fallback.href = "https://www.google.com/search?q=" + encodeURIComponent(question);
+      fallback.hidden = false;
+    }
+  }
+
+  async function start() {
+    let saved;
+    if (entryId) {
+      if (!caseId) throw new Error();
+      const data = await json("/home/api/cases/" + encodeURIComponent(caseId));
+      saved = data.case?.entries?.find(item => item.id === entryId && item.kind === kind);
+      if (!saved) throw new Error();
+    }
+    if (decision) {
+      decision.elements.question.value = saved?.question || params.get("q") || "";
+      decision.elements.sources.value = (saved?.sources || params.getAll("source")).map(sourceUrl).filter(Boolean).join("\n");
+      if (saved) {
+        decision.elements.options.value = saved.options || "";
+        decision.elements.constraints.value = saved.constraints || "";
+        displayReceipt(decisionInput(), saved.run_id || "", saved.result || "");
+        for (const key of ["choice", "revisit"]) page.querySelector('[name="' + key + '"]').value = saved[key] || "";
+        page.querySelector("details").open = Boolean(saved.choice || saved.revisit);
+        status.textContent = tr("Saved decision", "Сохранённое решение");
+      }
+    }
+    const searchLoad = decision ? Promise.resolve() : showSearch(saved);
+    if (decision || question) {
+      const {enableCaseSave} = await import("./case-save.js");
+      enableCaseSave({tr, lang, caseId, json, snapshot, onSaved(id) {
+        caseId = id;
+        if (!decision) updateCompare();
+      }});
+    }
+    await searchLoad;
+  }
+
+  start().catch(() => {
+    status.textContent = tr("This saved entry could not be opened. Check your Home account.", "Не удалось открыть запись. Проверьте, в какой аккаунт Home вы вошли.");
+  });
 })();

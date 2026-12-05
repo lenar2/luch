@@ -1,1 +1,42 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#f9f7f1"><title>LUCH Decision</title><link rel="icon" href="/assets/luch-ray.svg"><link rel="stylesheet" href="/assets/experience.css"><link rel="stylesheet" href="/assets/product-entry.css"><script defer src="/assets/product-entry.js"></script></head><body><header class="luch-top"><a class="luch-mark" href="/"><img src="/assets/luch-ray.svg" alt="">LUCH</a><nav><a href="/search/">Search</a><a href="/home/#browser" data-luch-browser>Browser</a><a href="/decision/">Decision</a><a href="/home/telegram/oauth/agent/app/">Sign in</a></nav></header><main class="luch-page"><h1>LUCH Decision</h1><p id="luch-decision-intro">What would you like to decide?</p><form class="luch-form" id="luch-decision-form"><label>Question<textarea name="question" required placeholder="What are you trying to decide?"></textarea></label><label>Options (optional)<textarea name="options" placeholder="One option per line"></textarea></label><label>Constraints (optional)<textarea name="constraints" placeholder="Budget, deadline, priorities…"></textarea></label><label>Sources (optional)<textarea name="sources" placeholder="One source URL per line"></textarea></label><button class="luch-action" type="submit">Submit to Decision OS</button></form><p class="luch-status" id="luch-status" role="status"></p><div id="luch-decision-output" class="luch-output" aria-live="polite"></div></main></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#f9f7f1">
+  <title>LUCH Decision</title>
+  <link rel="icon" href="/assets/luch-ray.svg">
+  <link rel="stylesheet" href="/assets/experience.css">
+  <link rel="stylesheet" href="/assets/product-entry.css">
+  <script defer src="/assets/product-entry.js"></script>
+</head>
+<body>
+<header class="luch-top">
+  <a class="luch-mark" href="/"><img src="/assets/luch-ray.svg" alt="">LUCH</a>
+  <nav aria-label="LUCH">
+    <a href="/search/">LUCH Search</a>
+    <a href="/home/#browser" data-luch-browser>LUCH Browser</a>
+    <a href="/decision/">LUCH Decision</a>
+    <a href="/home/" data-ru="Мой Луч">My LUCH</a>
+  </nav>
+</header>
+<main class="luch-page">
+  <h1>LUCH Decision</h1>
+  <form class="luch-form" id="luch-decision-form">
+    <label><span data-ru="Какой вопрос вы хотите решить?">What would you like to decide?</span><textarea name="question" required></textarea></label>
+    <label><span data-ru="Варианты, по одному на строку">Options, one per line</span><textarea name="options"></textarea></label>
+    <label><span data-ru="Что важно учесть?">What matters to you?</span><textarea name="constraints"></textarea></label>
+    <label><span data-ru="Ссылки на источники, по одной на строку">Source links, one per line</span><textarea name="sources"></textarea></label>
+    <button class="luch-action" type="submit" data-ru="Разобрать решение">Work through this decision</button>
+  </form>
+  <p class="luch-status" id="luch-status" role="status"></p>
+  <div id="luch-decision-output" class="luch-output" aria-live="polite"></div>
+  <details class="luch-notes"><summary data-ru="Зафиксировать свой выбор">Record my choice</summary><div class="luch-form">
+    <label><span data-ru="Что я выбираю и почему">My choice and why</span><textarea name="choice"></textarea></label>
+    <label><span data-ru="При каком изменении пересмотреть решение?">When should I reconsider?</span><textarea name="revisit"></textarea></label>
+  </div></details>
+  <section id="luch-save-case" hidden></section>
+</main>
+</body>
+</html>

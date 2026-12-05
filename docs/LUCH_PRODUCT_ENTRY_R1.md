@@ -19,3 +19,9 @@ Public /search and /decision returned HTTP 404. Home redirects to legacy origin.
 4. Mobile 390px/desktop, EN/RU and locale continuity, canonical paths without legacy redirects; preserve existing site cases and navigation. Verify real release SHA and endpoints, not just HTTP200/fixture.
 5. Native service unavailable state is truthful and does not erase the user's question. Explicit external Google link is separate fallback, not LUCH Search output.
 Current source is a UI candidate and service contract, not native Search/Decision activation. References: https://github.com/lenar2/ai-factory-evidence/issues/852 ; https://github.com/lenar2/ai-factory-evidence/issues/3539 ; https://github.com/lenar2/ai-factory-evidence/issues/4180 ; https://github.com/lenar2/ai-factory-evidence/issues/4104 ; https://github.com/lenar2/luch/pull/35 .
+
+## Personal cases
+
+Search and Decision can save to a named case in the existing Home account. Home lists past work and opens the saved entry by case and entry IDs. The question, selected sources, the person's choice and the condition for revisiting it survive across sessions. A saved decision may contain a draft, a user-entered choice, or an actual provider result. Reopening never submits the question again.
+
+The public UI uses the existing Home session at `/home/api/state`, CSRF header and owner-scoped case routes under `/home/api/cases`. A guest can keep the draft in the current tab during sign-in. The public search provider distinguishes general web retrieval from an explicitly requested Wikipedia search. Sending a question to the existing P002 execution engine still requires a tenant-bound adapter. Future domain-specific products may have their own entry points while sharing the same case history.

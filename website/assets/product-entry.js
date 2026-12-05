@@ -273,9 +273,10 @@
         decision.elements.constraints.value = saved.constraints || "";
         displayReceipt(decisionInput(), saved.run_id || "", saved.result || "");
         for (const key of ["choice", "revisit"]) page.querySelector('[name="' + key + '"]').value = saved[key] || "";
-        page.querySelector("details").open = Boolean(saved.choice || saved.revisit);
+        page.querySelector(".luch-notes").open = Boolean(saved.choice || saved.revisit);
         status.textContent = tr("Saved decision", "Сохранённое решение");
       }
+      get("luch-evidence").open = Boolean(decision.elements.sources.value || decision.elements.constraints.value);
     }
     const searchLoad = decision ? Promise.resolve() : showSearch(saved);
     if (decision || question) {

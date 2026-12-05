@@ -32,3 +32,7 @@
 #luch-comparison h2 { font-size: 1.3rem; }
 #luch-comparison ul { list-style: none; display: flex; flex-wrap: wrap; gap: .6rem; padding: 0; }
 #luch-comparison li { max-width: 100%; }
+
+#luch-evidence summary { cursor: pointer; padding: .5rem 0; }
+#luch-evidence .luch-form { margin-top: .5rem; }
+.luch-top nav a { display: inline-flex; align-items: center; min-height: 36px; }

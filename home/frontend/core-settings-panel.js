@@ -13,6 +13,58 @@ window.createCoreSettingsPanel = function(root, request) {
   const linkBar=el("div","core-settings-bar"), linkInfo=el("p","field-note"), linkAction=el("button","button secondary"), unlink=el("button","button secondary");
   linkAction.type=unlink.type="button";linkBar.append(linkInfo,linkAction,unlink);
   root.append(heading,intro,linkBar,bar,feedback,count,list);bar.append(search,reload);
+  const inbox=el("section"), inboxTitle=el("h2"), inboxHelp=el("p","field-note"),
+        inboxBar=el("div","permission-buttons"), inboxFeedback=el("p","form-feedback");
+  const providers={instagram:{name:"Instagram",origin:"https://www.instagram.com",path:"/oauth/authorize"},
+                   avito:{name:"Avito",origin:"https://avito.ru",path:"/oauth"}};
+  let inboxBusy=false, inboxMessage="", inboxProvider="";
+  inboxFeedback.setAttribute("role","status");
+  inbox.append(inboxTitle,inboxHelp,inboxBar,inboxFeedback);
+  root.insertBefore(inbox,heading);
+  const labels={
+    ru:{title:"Входящие",help:"Выберите аккаунт для подключения к LUCH.",connect:"Подключить",
+        connected:"Аккаунт подключён.",cancelled:"Подключение отменено.",failed:"Подключение не завершено. Попробуйте ещё раз.",
+        link:"В разделе «Ваш аккаунт LUCH» нажмите «Подключить CORE».",unconfigured:"Подключение пока не настроено в LUCH.",waiting:"Открываем страницу разрешений…"},
+    en:{title:"Inbox",help:"Choose an account to connect to LUCH.",connect:"Connect",
+        connected:"Account connected.",cancelled:"Connection cancelled.",failed:"Connection could not be completed. Try again.",
+        link:"Under “Your LUCH account”, select “Connect Core”.",unconfigured:"This connection has not been set up in LUCH yet.",waiting:"Opening the permissions page…"}
+  };
+  function paintInbox(){
+    const words=labels[lang];
+    inboxTitle.textContent=words.title;inboxHelp.textContent=words.help;
+    for(const [id,p] of Object.entries(providers)){
+      p.button.textContent=words.connect+" "+(id==="avito"&&lang==="ru"?"Авито":p.name);
+      p.button.disabled=!signed||inboxBusy;
+    }
+    inboxFeedback.textContent=(inboxProvider?(inboxProvider==="avito"&&lang==="ru"?"Авито":providers[inboxProvider].name)+" · ":"")+(words[inboxMessage]||"");
+  }
+  for(const [id,p] of Object.entries(providers)){
+    p.button=el("button","button secondary");p.button.type="button";inboxBar.append(p.button);
+    p.button.addEventListener("click",async()=>{
+      if(!signed||inboxBusy)return;
+      const key=sessionKey;inboxBusy=true;inboxMessage="waiting";inboxProvider=id;paintInbox();
+      try{
+        const d=await request("inbox/"+id+"/start",{lang});
+        if(!signed||key!==sessionKey)return;
+        const url=new URL(d.authorize_url);
+        if(url.origin!==p.origin||url.pathname!==p.path||url.username||url.password)throw Error();
+        location.assign(url.href);
+      }catch(e){if(signed&&key===sessionKey)inboxMessage=e?.message==="home_core_unlinked"?"link":e?.message==="provider_enrollment_unconfigured"?"unconfigured":"failed"}
+      finally{if(signed&&key===sessionKey){inboxBusy=false;paintInbox()}}
+    });
+  }
+  async function inboxReturn(){
+    const page=new URL(location.href), id=page.searchParams.get("inbox");
+    if(!signed||!id)return;
+    page.searchParams.delete("inbox");history.replaceState(null,"",page.pathname+page.search+page.hash);
+    if(!Object.hasOwn(providers,id)){inboxMessage="failed";paintInbox();return}
+    const key=sessionKey;inboxProvider=id;
+    try{
+      const d=await request("inbox/"+id+"/result");
+      if(key===sessionKey)inboxMessage=["connected","cancelled","unconfigured"].includes(d.status)?d.status:"failed";
+    }catch{if(key===sessionKey)inboxMessage="failed"}
+    if(key===sessionKey)paintInbox();
+  }
   const valid=d=> d&&d.ok===true&&Number.isSafeInteger(d.revision)&&d.revision>=0&&Number.isSafeInteger(d.total)&&d.total>0&&Array.isArray(d.tools)&&d.tools.length===d.total&&new Set(d.tools.map(x=>x.name)).size===d.total&&d.tools.every(x=>typeof x.name==="string"&&/^[a-z][a-z0-9_]*$/.test(x.name)&&typeof x.title==="string"&&typeof x.enabled==="boolean");
   function paint() {
     heading.textContent=t("title");intro.textContent=t("intro");search.placeholder=t("search");search.setAttribute("aria-label",t("search"));list.setAttribute("aria-label",t("title"));reload.textContent=t(snapshot?"refresh":"load");
@@ -85,7 +137,8 @@ window.createCoreSettingsPanel = function(root, request) {
   return {
     sync(auth,language,key) {
       lang=language==="ru"?"ru":"en";
-      if(signed!==Boolean(auth)||sessionKey!==key){epoch++;signed=Boolean(auth);sessionKey=key;busy=false;snapshot=null;link=null;notice="";filter="";search.value=""}
+      if(signed!==Boolean(auth)||sessionKey!==key){epoch++;signed=Boolean(auth);sessionKey=key;busy=false;snapshot=null;link=null;notice="";filter="";search.value="";inboxBusy=false;inboxMessage="";inboxProvider=""}
+      paintInbox();inboxReturn();
       paint();
     },
     async continueConnection(action,account){

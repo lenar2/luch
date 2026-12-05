@@ -1,0 +1,136 @@
+--- a/home/app/server.py
++++ b/home/app/server.py
+@@ -13,6 +13,7 @@
+ 
+ import importlib.util
+ import developer_studio as studio
++import inbox_connect
+ import home_google_login as google_login
+ import extension_consent
+ import guest_browser_proxy as guest_browser
+@@ -459,6 +460,32 @@
+             f=WWW/name
+             if not f.is_file() or f.is_symlink():return self.problem(404,"Not found.")
+             return self.send_payload(200,mime,f.read_bytes())
++        if path in inbox_connect.CALLBACK or path in inbox_connect.RESULT:
++            if self.command != "GET":
++                return self.problem(405, "GET required.")
++            with connect_db() as c:
++                session = self.session(c)
++            if path in inbox_connect.RESULT:
++                if not session:
++                    return self.problem(401, "Sign in to continue.")
++                try:
++                    return self.json(200, inbox_connect.result(account_core, connect_db, session, inbox_connect.RESULT[path]))
++                except inbox_connect.ConnectError as e:
++                    return self.problem(e.status, e.reason)
++            location = "/home/?inbox=invalid#permissions"
++            if session:
++                try:
++                    location = inbox_connect.callback(account_core, connect_db, session, inbox_connect.CALLBACK[path],
++                                                      urllib.parse.urlsplit(self.path).query)
++                except inbox_connect.ConnectError:
++                    pass
++            self.send_response(303)
++            self.send_header("Location", location)
++            self.send_header("Cache-Control", "no-store")
++            self.send_header("Referrer-Policy", "no-referrer")
++            self.send_header("Content-Length", "0")
++            self.end_headers()
++            return
+         if path == "/healthz":
+             try:
+                 with connect_db() as c:c.execute("SELECT 1").fetchone()
+@@ -675,7 +702,7 @@
+             try:value,cookie=google_login.start(account_core,session,data["lang"])
+             except ValueError:return self.problem(503,"Google sign-in is unavailable.")
+             return self.json(200,value,cookie)
+-        if path not in ("/api/register","/api/login","/api/logout","/api/delete-account","/api/consent","/api/revoke","/api/check","/api/recovery/reset","/api/recovery/rotate","/api/agent/grant","/api/agent/revoke","/api/agent/send","/api/agent/core-status","/api/core/link","/api/core/devices","/api/core/revoke","/api/core/native-jobs/cancel","/api/core/tasks/history","/api/core/tasks/submit","/api/core/tasks/agent/history","/api/core/tasks/agent/submit","/api/core/chats/options","/api/core/chats/send","/api/core/chats/result","/api/core-settings","/api/core-settings-connect","/api/core-settings-confirm","/api/core-settings-disconnect",*studio.ROUTES,*extension_consent.ROUTES):
++        if path not in inbox_connect.START and path not in ("/api/register","/api/login","/api/logout","/api/delete-account","/api/consent","/api/revoke","/api/check","/api/recovery/reset","/api/recovery/rotate","/api/agent/grant","/api/agent/revoke","/api/agent/send","/api/agent/core-status","/api/core/link","/api/core/devices","/api/core/revoke","/api/core/native-jobs/cancel","/api/core/tasks/history","/api/core/tasks/submit","/api/core/tasks/agent/history","/api/core/tasks/agent/submit","/api/core/chats/options","/api/core/chats/send","/api/core/chats/result","/api/core-settings","/api/core-settings-connect","/api/core-settings-confirm","/api/core-settings-disconnect",*studio.ROUTES,*extension_consent.ROUTES):
+             return self.problem(404,"Not found.")
+         if not self.check_origin():
+             return self.problem(403,"Request origin not authorized.")
+@@ -696,6 +723,12 @@
+                 return self.problem(401,"Sign in to continue.")
+             if not hmac.compare_digest(self.headers.get("X-LUCH-CSRF",""),s["csrf"]):
+                 return self.problem(403,"Session validation failed. Refresh and try again.")
++            if path in inbox_connect.START:
++                try:
++                    result = inbox_connect.start(account_core, connect_db, s, inbox_connect.START[path], data, PUBLIC_ORIGIN)
++                except inbox_connect.ConnectError as e:
++                    return self.problem(e.status, e.reason)
++                return self.json(200, result)
+             if path in studio.ROUTES:
+                 status,payload=studio.post(c,s["uid"],path,data)
+                 return self.json(status,payload)
+--- a/home/frontend/core-settings-panel.js
++++ b/home/frontend/core-settings-panel.js
+@@ -13,6 +13,58 @@
+   const linkBar=el("div","core-settings-bar"), linkInfo=el("p","field-note"), linkAction=el("button","button secondary"), unlink=el("button","button secondary");
+   linkAction.type=unlink.type="button";linkBar.append(linkInfo,linkAction,unlink);
+   root.append(heading,intro,linkBar,bar,feedback,count,list);bar.append(search,reload);
++  const inbox=el("section"), inboxTitle=el("h2"), inboxHelp=el("p","field-note"),
++        inboxBar=el("div","permission-buttons"), inboxFeedback=el("p","form-feedback");
++  const providers={instagram:{name:"Instagram",origin:"https://www.instagram.com",path:"/oauth/authorize"},
++                   avito:{name:"Avito",origin:"https://avito.ru",path:"/oauth"}};
++  let inboxBusy=false, inboxMessage="", inboxProvider="";
++  inboxFeedback.setAttribute("role","status");
++  inbox.append(inboxTitle,inboxHelp,inboxBar,inboxFeedback);
++  root.insertBefore(inbox,heading);
++  const labels={
++    ru:{title:"Входящие",help:"Выберите аккаунт для подключения к LUCH.",connect:"Подключить",
++        connected:"Аккаунт подключён.",cancelled:"Подключение отменено.",failed:"Подключение не завершено. Попробуйте ещё раз.",
++        link:"В разделе «Ваш аккаунт LUCH» нажмите «Подключить CORE».",unconfigured:"Подключение пока не настроено в LUCH.",waiting:"Открываем страницу разрешений…"},
++    en:{title:"Inbox",help:"Choose an account to connect to LUCH.",connect:"Connect",
++        connected:"Account connected.",cancelled:"Connection cancelled.",failed:"Connection could not be completed. Try again.",
++        link:"Under “Your LUCH account”, select “Connect Core”.",unconfigured:"This connection has not been set up in LUCH yet.",waiting:"Opening the permissions page…"}
++  };
++  function paintInbox(){
++    const words=labels[lang];
++    inboxTitle.textContent=words.title;inboxHelp.textContent=words.help;
++    for(const [id,p] of Object.entries(providers)){
++      p.button.textContent=words.connect+" "+(id==="avito"&&lang==="ru"?"Авито":p.name);
++      p.button.disabled=!signed||inboxBusy;
++    }
++    inboxFeedback.textContent=(inboxProvider?(inboxProvider==="avito"&&lang==="ru"?"Авито":providers[inboxProvider].name)+" · ":"")+(words[inboxMessage]||"");
++  }
++  for(const [id,p] of Object.entries(providers)){
++    p.button=el("button","button secondary");p.button.type="button";inboxBar.append(p.button);
++    p.button.addEventListener("click",async()=>{
++      if(!signed||inboxBusy)return;
++      const key=sessionKey;inboxBusy=true;inboxMessage="waiting";inboxProvider=id;paintInbox();
++      try{
++        const d=await request("inbox/"+id+"/start",{lang});
++        if(!signed||key!==sessionKey)return;
++        const url=new URL(d.authorize_url);
++        if(url.origin!==p.origin||url.pathname!==p.path||url.username||url.password)throw Error();
++        location.assign(url.href);
++      }catch(e){if(signed&&key===sessionKey)inboxMessage=e?.message==="home_core_unlinked"?"link":e?.message==="provider_enrollment_unconfigured"?"unconfigured":"failed"}
++      finally{if(signed&&key===sessionKey){inboxBusy=false;paintInbox()}}
++    });
++  }
++  async function inboxReturn(){
++    const page=new URL(location.href), id=page.searchParams.get("inbox");
++    if(!signed||!id)return;
++    page.searchParams.delete("inbox");history.replaceState(null,"",page.pathname+page.search+page.hash);
++    if(!Object.hasOwn(providers,id)){inboxMessage="failed";paintInbox();return}
++    const key=sessionKey;inboxProvider=id;
++    try{
++      const d=await request("inbox/"+id+"/result");
++      if(key===sessionKey)inboxMessage=["connected","cancelled","unconfigured"].includes(d.status)?d.status:"failed";
++    }catch{if(key===sessionKey)inboxMessage="failed"}
++    if(key===sessionKey)paintInbox();
++  }
+   const valid=d=> d&&d.ok===true&&Number.isSafeInteger(d.revision)&&d.revision>=0&&Number.isSafeInteger(d.total)&&d.total>0&&Array.isArray(d.tools)&&d.tools.length===d.total&&new Set(d.tools.map(x=>x.name)).size===d.total&&d.tools.every(x=>typeof x.name==="string"&&/^[a-z][a-z0-9_]*$/.test(x.name)&&typeof x.title==="string"&&typeof x.enabled==="boolean");
+   function paint() {
+     heading.textContent=t("title");intro.textContent=t("intro");search.placeholder=t("search");search.setAttribute("aria-label",t("search"));list.setAttribute("aria-label",t("title"));reload.textContent=t(snapshot?"refresh":"load");
+@@ -85,7 +137,8 @@
+   return {
+     sync(auth,language,key) {
+       lang=language==="ru"?"ru":"en";
+-      if(signed!==Boolean(auth)||sessionKey!==key){epoch++;signed=Boolean(auth);sessionKey=key;busy=false;snapshot=null;link=null;notice="";filter="";search.value=""}
++      if(signed!==Boolean(auth)||sessionKey!==key){epoch++;signed=Boolean(auth);sessionKey=key;busy=false;snapshot=null;link=null;notice="";filter="";search.value="";inboxBusy=false;inboxMessage="";inboxProvider=""}
++      paintInbox();inboxReturn();
+       paint();
+     },
+     async continueConnection(action,account){

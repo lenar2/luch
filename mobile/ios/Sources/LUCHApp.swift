@@ -140,7 +140,7 @@ final class HomeLanguageBridge: NSObject, WKScriptMessageHandler {
 
 @MainActor
 final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
-    @Published var status = ""
+    @Published var status: (en: String, ru: String)? = nil
     @Published private(set) var homeLanguage: RoutePolicy.HomeLanguage = .en
     func updateHomeLanguage(_ language: RoutePolicy.HomeLanguage) { homeLanguage = language }
     @Published var loading = false
@@ -176,7 +176,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     func open(_ url: URL) {
         guard RoutePolicy.trusted(url) else { return }
         sectionRequest += 1
-        status = ""
+        status = nil
         web.load(URLRequest(url: url))
     }
 
@@ -185,12 +185,12 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         let target = RoutePolicy.homeSection(section, current: current)
         guard let current, RoutePolicy.isHomeWorkspace(current) else { open(target); return }
         guard !loading else {
-            status = "Home is opening. Choose the section again when ready."
+            status = (en: "Home is opening. Choose the section again when ready.", ru: "Главная открывается. Выберите раздел, когда загрузка завершится.")
             return
         }
         sectionRequest += 1
         let request = sectionRequest
-        status = ""
+        status = nil
         // Home changes its fragment synchronously. Comparing the complete old URL
         // incorrectly discards the callback after a successful section change.
         web.evaluateJavaScript(RoutePolicy.homeSectionScript(section, focus: focus)) { [weak self] value, error in
@@ -199,18 +199,18 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
             if error == nil, let outcome = value as? String {
                 if outcome == "ready" { return }
                 if outcome == "section-only" {
-                    self.status = "The section is open. The requested panel is not available yet."
+                    self.status = (en: "The section is open. The requested panel is not available yet.", ru: "Раздел открыт. Нужная панель пока недоступна.")
                     return
                 }
             }
-            self.status = "Open the desired section in Home after signing in."
+            self.status = (en: "Open the desired section in Home after signing in.", ru: "Войдите в аккаунт и откройте нужный раздел на главной.")
         }
     }
 
     func performCoreAction(_ action: RoutePolicy.CoreAction) {
         guard !loading, let current = web.url, RoutePolicy.isHomeWorkspace(current) else {
             if !loading { openSection(.assistants) }
-            status = "Open Home and sign in first. Choose the action again when ready."
+            status = (en: "Open Home and sign in first. Choose the action again when ready.", ru: "Откройте главную и войдите в аккаунт. Затем выберите действие.")
             return
         }
         // One explicit native menu choice -> one existing Home control; no new API,
@@ -220,13 +220,13 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         web.evaluateJavaScript(RoutePolicy.coreActionScript(action)) { [weak self] value, error in
             guard let self, self.sectionRequest == request else { return }
             guard error == nil, let latest = self.web.url, RoutePolicy.isHomeWorkspace(latest), let outcome = value as? String else {
-                self.status = "Action outcome not confirmed. Check recent Core jobs or saved Home status; do not repeat the task automatically."
+                self.status = (en: "Action outcome not confirmed. Check recent Core jobs or saved Home status; do not repeat the task automatically.", ru: "Результат действия не подтверждён. Проверьте недавние задачи Core или сохранённый статус. Не повторяйте задачу автоматически.")
                 return
             }
             switch outcome {
-            case "activated": self.status = ""
-            case "unavailable": self.status = "Connect your own Core account and wait for any active request. No new action was started."
-            default: self.status = "Action outcome not confirmed. Check saved Home status."
+            case "activated": self.status = nil
+            case "unavailable": self.status = (en: "Connect your own Core account and wait for any active request. No new action was started.", ru: "Подключите свой аккаунт Core и дождитесь завершения активного запроса. Новое действие не запускалось.")
+            default: self.status = (en: "Action outcome not confirmed. Check saved Home status.", ru: "Результат действия не подтверждён. Проверьте сохранённый статус.")
             }
         }
     }
@@ -250,17 +250,17 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         web.evaluateJavaScript(RoutePolicy.companionMediaScript) { [weak self] value, error in
             guard let self, self.web.url == current else { return }
             if error == nil, (value as? Bool) == true {
-                self.status = "Choose photos or videos, then use the existing Sync button. Only metadata and previews are synced."
+                self.status = (en: "Choose photos or videos, then use the existing Sync button. Only metadata and previews are synced.", ru: "Выберите фото или видео, затем нажмите кнопку синхронизации. Передаются только метаданные и миниатюры.")
             } else {
-                self.status = "Connect this app using the existing one-time pairing code or account. Then open Photos & video again."
+                self.status = (en: "Connect this app using the existing one-time pairing code or account. Then open Photos & video again.", ru: "Подключите приложение с помощью имеющегося одноразового кода или аккаунта. Затем снова откройте «Фото и видео».")
             }
         }
     }
 
     func downloadArtifact(_ raw: String) {
-        guard let script = RoutePolicy.artifactAction(raw) else { status = "Enter a valid Core job UUID."; return }
+        guard let script = RoutePolicy.artifactAction(raw) else { status = (en: "Enter a valid Core job UUID.", ru: "Введите действительный UUID задачи Core."); return }
         guard !loading, let current = web.url, RoutePolicy.isHomeWorkspace(current) else {
-            status = "Open Home and connect your own Core account first."; return
+            status = (en: "Open Home and connect your own Core account first.", ru: "Откройте главную и подключите свой аккаунт Core."); return
         }
         // Enter the exact existing form only while the Home document remains current.
         // Never navigate away or replay an uncertain download.
@@ -269,10 +269,10 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         web.evaluateJavaScript(script) { [weak self] value, error in
             guard let self, self.sectionRequest == request else { return }
             guard error == nil, let latest = self.web.url, RoutePolicy.isHomeWorkspace(latest), let activated = value as? Bool else {
-                self.status = "Download outcome not confirmed. Check the existing Home result before trying again."
+                self.status = (en: "Download outcome not confirmed. Check the existing Home result before trying again.", ru: "Скачивание не подтверждено. Перед повторной попыткой проверьте существующий результат на главной.")
                 return
             }
-            self.status = activated ? "" : "Open Assistants, connect Core and wait for any active task before downloading."
+            self.status = activated ? nil : (en: "Open Assistants, connect Core and wait for any active task before downloading.", ru: "Откройте раздел «Ассистенты», подключите Core и дождитесь завершения активной задачи перед скачиванием.")
         }
     }
 
@@ -291,7 +291,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         if action.navigationType == .linkActivated && RoutePolicy.externalHTTPS(url) {
             UIApplication.shared.open(url)
         } else {
-            status = "This navigation cannot be completed inside LUCH. Return to Home."
+            status = (en: "This navigation cannot be completed inside LUCH. Return to Home.", ru: "Не удалось открыть эту страницу внутри LUCH. Вернитесь на главную.")
         }
     }
 
@@ -308,19 +308,19 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         guard let url = response.response.url else { decisionHandler(.cancel); return }
         guard response.isForMainFrame else { decisionHandler(.allow); return }
         if !RoutePolicy.downloadAllowed(url) && !RoutePolicy.trusted(url) {
-            status = "Unexpected page address. Return to Home."; loading = false
+            status = (en: "Unexpected page address. Return to Home.", ru: "Неожиданный адрес страницы. Вернитесь на главную."); loading = false
             decisionHandler(.cancel); return
         }
         if let http = response.response as? HTTPURLResponse {
             if RoutePolicy.isArtifact(url) {
                 let disposition = http.value(forHTTPHeaderField: "Content-Disposition")?.lowercased() ?? ""
                 guard http.statusCode == 200, disposition.hasPrefix("attachment") else {
-                    status = "Saved file unavailable (HTTP \(http.statusCode)). Check the Core connection and job ID."
+                    status = (en: "Saved file unavailable (HTTP \(http.statusCode)). Check the Core connection and job ID.", ru: "Сохранённый файл недоступен (HTTP \(http.statusCode)). Проверьте подключение Core и UUID задачи.")
                     loading = false; decisionHandler(.cancel); return
                 }
                 decisionHandler(.download); return
             }
-            if http.statusCode >= 400 { status = "Server returned HTTP \(http.statusCode). No new result confirmed." }
+            if http.statusCode >= 400 { status = (en: "Server returned HTTP \(http.statusCode). No new result confirmed.", ru: "Сервер вернул HTTP \(http.statusCode). Новый результат не подтверждён.") }
             if (200..<300).contains(http.statusCode), RoutePolicy.downloadAllowed(url),
                http.value(forHTTPHeaderField: "Content-Disposition")?.lowercased().hasPrefix("attachment") == true {
                 decisionHandler(.download); return
@@ -332,7 +332,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         decisionHandler(.allow)
     }
 
-    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { voice.cancel(); sectionRequest += 1; loading = true; status = "" }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { voice.cancel(); sectionRequest += 1; loading = true; status = nil }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loading = false
         if revealMediaAfterLoad {
@@ -344,13 +344,13 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         voice.cancel(); revealMediaAfterLoad = false
-        loading = false; status = "The web process stopped. Open Home again; tasks are not automatically resubmitted."
+        loading = false; status = (en: "The web process stopped. Open Home again; tasks are not automatically resubmitted.", ru: "Веб-процесс остановился. Снова откройте главную. Задачи не отправляются повторно автоматически.")
     }
     private func failed(_ error: Error) {
         revealMediaAfterLoad = false
         loading = false
         if (error as NSError).code == NSURLErrorCancelled { return }
-        status = "Page not confirmed. Check the connection and reopen Home. No task was automatically retried."
+        status = (en: "Page not confirmed. Check the connection and reopen Home. No task was automatically retried.", ru: "Загрузка страницы не подтверждена. Проверьте соединение и снова откройте главную. Задачи не запускались повторно автоматически.")
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
@@ -363,7 +363,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
                   suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
         guard let url = response.url, RoutePolicy.downloadAllowed(url) else { completionHandler(nil); return }
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            status = "File response failed (HTTP \(http.statusCode))."; completionHandler(nil); return
+            status = (en: "File response failed (HTTP \(http.statusCode)).", ru: "Ошибка получения файла (HTTP \(http.statusCode))."); completionHandler(nil); return
         }
         do {
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("luch-export-\(UUID().uuidString)", isDirectory: true)
@@ -371,18 +371,18 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
             let target = dir.appendingPathComponent(RoutePolicy.filename(suggestedFilename))
             destinations[ObjectIdentifier(download)] = target
             completionHandler(target)
-        } catch { status = "Could not prepare the file export."; completionHandler(nil) }
+        } catch { status = (en: "Could not prepare the file export.", ru: "Не удалось подготовить файл к экспорту."); completionHandler(nil) }
     }
     func downloadDidFinish(_ download: WKDownload) {
         guard let url = destinations.removeValue(forKey: ObjectIdentifier(download)),
-              FileManager.default.fileExists(atPath: url.path) else { status = "File receipt not confirmed."; return }
+              FileManager.default.fileExists(atPath: url.path) else { status = (en: "File receipt not confirmed.", ru: "Получение файла не подтверждено."); return }
         let item = ExportedFile(url: url)
         if sharing == nil { sharing = url; exported = item } else { waiting.append(item) }
-        status = "File received. Choose where to save or share it."
+        status = (en: "File received. Choose where to save or share it.", ru: "Файл получен. Выберите, где его сохранить или как поделиться им.")
     }
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         if let url = destinations.removeValue(forKey: ObjectIdentifier(download)) { cleanup(url) }
-        status = "File download failed. Recheck the existing job; no task was resubmitted."
+        status = (en: "File download failed. Recheck the existing job; no task was resubmitted.", ru: "Не удалось скачать файл. Проверьте существующую задачу. Повторная отправка не выполнялась.")
     }
     private func cleanup(_ url: URL) { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
     func finishSharing() {
@@ -454,8 +454,8 @@ struct WorkspaceView: View {
                     .accessibilityLabel(tr("Back", "Назад"))
             }.padding(.horizontal).padding(.vertical, 10)
             if active.loading { ProgressView().progressViewStyle(.linear) }
-            if !active.status.isEmpty {
-                Text(active.status).font(.footnote).padding(10).frame(maxWidth: .infinity, alignment: .leading)
+            if let status = active.status {
+                Text(tr(status.en, status.ru)).font(.footnote).padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("luch-status")
             }
             ZStack {

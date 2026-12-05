@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import importlib.util
 import developer_studio as studio
+import inbox_connect
 _agent_spec=importlib.util.spec_from_file_location('owner_agent',pathlib.Path(__file__).with_name('owner_agent.py'))
 agent=importlib.util.module_from_spec(_agent_spec)
 _agent_spec.loader.exec_module(agent)
@@ -431,6 +432,43 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urllib.parse.urlsplit(self.path).path
+        if path == "/api/integrations":
+            if self.command != "GET":
+                return self.problem(405, "GET required.")
+            with connect_db() as c:
+                session = self.session(c)
+            if not session:
+                return self.problem(401, "Sign in to continue.")
+            try:
+                return self.json(200, inbox_connect.catalog(account_core, connect_db, session))
+            except inbox_connect.ConnectError as e:
+                return self.problem(e.status, e.reason)
+        if path in inbox_connect.CALLBACK or path in inbox_connect.RESULT:
+            if self.command != "GET":
+                return self.problem(405, "GET required.")
+            with connect_db() as c:
+                session = self.session(c)
+            if path in inbox_connect.RESULT:
+                if not session:
+                    return self.problem(401, "Sign in to continue.")
+                try:
+                    return self.json(200, inbox_connect.result(account_core, connect_db, session, inbox_connect.RESULT[path]))
+                except inbox_connect.ConnectError as e:
+                    return self.problem(e.status, e.reason)
+            location = "/home/?inbox=invalid#permissions"
+            if session:
+                try:
+                    location = inbox_connect.callback(account_core, connect_db, session, inbox_connect.CALLBACK[path],
+                                                      urllib.parse.urlsplit(self.path).query)
+                except inbox_connect.ConnectError:
+                    pass
+            self.send_response(303)
+            self.send_header("Location", location)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if path == "/healthz":
             try:
                 with connect_db() as c:c.execute("SELECT 1").fetchone()
@@ -594,7 +632,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path=urllib.parse.urlsplit(self.path).path
-        if path not in ("/api/register","/api/login","/api/logout","/api/delete-account","/api/consent","/api/revoke","/api/check","/api/recovery/reset","/api/recovery/rotate","/api/agent/grant","/api/agent/revoke","/api/agent/send","/api/agent/core-status","/api/core/link","/api/core/devices","/api/core/revoke","/api/core/native-jobs/cancel","/api/core/chats/options","/api/core/chats/send","/api/core/chats/result","/api/core-settings","/api/core-settings-connect","/api/core-settings-confirm","/api/core-settings-disconnect",*studio.ROUTES):
+        if path != "/api/integrations/disconnect" and path not in inbox_connect.START and path not in ("/api/register","/api/login","/api/logout","/api/delete-account","/api/consent","/api/revoke","/api/check","/api/recovery/reset","/api/recovery/rotate","/api/agent/grant","/api/agent/revoke","/api/agent/send","/api/agent/core-status","/api/core/link","/api/core/devices","/api/core/revoke","/api/core/native-jobs/cancel","/api/core/chats/options","/api/core/chats/send","/api/core/chats/result","/api/core-settings","/api/core-settings-connect","/api/core-settings-confirm","/api/core-settings-disconnect",*studio.ROUTES):
             return self.problem(404,"Not found.")
         if not self.check_origin():
             return self.problem(403,"Request origin not authorized.")
@@ -615,6 +653,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.problem(401,"Sign in to continue.")
             if not hmac.compare_digest(self.headers.get("X-LUCH-CSRF",""),s["csrf"]):
                 return self.problem(403,"Session validation failed. Refresh and try again.")
+            if path == "/api/integrations/disconnect":
+                try:
+                    result = inbox_connect.disconnect(account_core,connect_db,s,data)
+                except inbox_connect.ConnectError as e:
+                    return self.problem(e.status,e.reason)
+                return self.json(200,result)
+            if path in inbox_connect.START:
+                try:
+                    result = inbox_connect.start(account_core, connect_db, s, inbox_connect.START[path], data, PUBLIC_ORIGIN)
+                except inbox_connect.ConnectError as e:
+                    return self.problem(e.status, e.reason)
+                return self.json(200, result)
             if path in studio.ROUTES:
                 status,payload=studio.post(c,s["uid"],path,data)
                 return self.json(status,payload)

@@ -84,6 +84,29 @@ def granted_inbox_names(p, authority):
         result.append(inbox.REPLY)
     return result
 
+def granted_provider_names(p, authority):
+    """Reuse the existing R5 batch authority for discovery.
+    R5's current response contains only Inbox grants; native names become
+    candidates only when the same Authority actually reports them.
+    Native typed binding checks still run on every reported native operation.
+    Never retry a failed batch with per-operation remote calls.
+    """
+    if authority is None:
+        return []
+    batch=getattr(authority,"granted_tools",None)
+    if not callable(batch):
+        # Existing isolated / pre-batch authority contract.
+        return granted_inbox_names(p,authority)+native_read.granted_names(p,authority)
+    try:
+        rows=batch(p)
+        if not isinstance(rows,list) or any(not isinstance(x,str) for x in rows):
+            return []
+        allowed=set(rows)
+        return sorted(allowed & set(inbox.OPERATIONS))+native_read.granted_names(p,authority,candidates=allowed)
+    except Exception:
+        return []
+
+
 def dispatch(req,authority,*,ig_get=ig._get,avito_get=av._get,ig_post=direct._post,clock=None):
     """authority is the server-side connection/grant owner, NOT a tool argument.
     authorize(principal, workflow_op) checks the current same-account/client
@@ -95,7 +118,7 @@ def dispatch(req,authority,*,ig_get=ig._get,avito_get=av._get,ig_post=direct._po
     try:
         p,op,args,key=_validate(req)
         if op=="__catalog":
-            return {"ok":True,"result":{"granted_tools":granted_inbox_names(p,authority)+native_read.granted_names(p,authority)}}
+            return {"ok":True,"result":{"granted_tools":granted_provider_names(p,authority)}}
         if authority is None:
             return _error("provider_authority_unconfigured")
         if not authority.authorize(p,op):

@@ -39,11 +39,11 @@ def _binding(p, op, authority):
         return binding
     return mod._binding(*args)
 
-def granted_names(p, authority):
+def granted_names(p, authority, *, candidates=None):
     if authority is None:
         return []
     result = []
-    for op in sorted(OPERATIONS):
+    for op in sorted(OPERATIONS if candidates is None else OPERATIONS & set(candidates)):
         try:
             if authority.authorize(p, op):
                 _binding(p, op, authority)

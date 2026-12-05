@@ -7,16 +7,43 @@ const canvas=$('db-frame'),ctx=canvas.getContext('2d',{alpha:false});
 const base='/home/telegram/oauth/agent/personal/home-browser';
 const auth='/home/telegram/oauth/agent/personal/api/auth/start';
 const words={
- en:{title:'Your personal browser',intro:'Continue the same browser session on any connected device.',open:'Open browser',close:'Disconnect',connect:'Connect browser account',core:'Connect LUCH Core',idle:'Ready to connect',connecting:'Opening your browser…',ready:'Connected',disconnected:'Disconnected. Open to resume.',other:'Continued on another device.',unknown:'Connection interrupted; last action may have completed. Reconnect to see the page.',personal_sign_in_required:'Connect your existing LUCH browser account once.',home_core_unlinked:'Connect your LUCH Core account first.',home_sign_in_required:'Sign in to LUCH Home.',account_mismatch:'The two connected accounts do not match.',browser_unavailable:'The browser is temporarily unavailable.',home_binding_unavailable:'Cannot verify the account connection.',direct_stream_unavailable:'Direct streaming is not available for this browser profile.',oldProfile:'This existing profile uses the previous engine. Its data has been preserved.',revoked:'Browser access was revoked.',agent:'Give control to AI',human:'Take control',manual:'AI control is not enabled for this browser provider yet.',owned:'You control the browser',aiOwned:'AI controls the browser',url:'Enter website address',go:'Go',newTab:'New tab',back:'Back',forward:'Forward',reload:'Reload',input:'Type here on mobile',tab:'Tab',busy:'Working…',target_changed:'Page changed. Review the current frame.',control_changed:'Control has changed.',browser_operation_failed:'The browser action could not be completed.',last_tab:'Keep at least one tab open.',invalid_point:'Point outside the current page.'},
- ru:{title:'Ваш личный браузер',intro:'Продолжайте ту же браузерную сессию с любого подключённого устройства.',open:'Открыть браузер',close:'Отключиться',connect:'Подключить аккаунт браузера',core:'Подключить LUCH Core',idle:'Готов к подключению',connecting:'Открываем ваш браузер…',ready:'Подключено',disconnected:'Связь закрыта. Откройте браузер для продолжения.',other:'Работа продолжена на другом устройстве.',unknown:'Связь прервалась, последнее действие могло выполниться. Подключитесь, чтобы увидеть страницу.',personal_sign_in_required:'Один раз подключите существующий аккаунт браузера LUCH.',home_core_unlinked:'Сначала подключите аккаунт LUCH Core.',home_sign_in_required:'Войдите в LUCH Home.',account_mismatch:'Подключённые аккаунты не совпадают.',browser_unavailable:'Браузер временно недоступен.',home_binding_unavailable:'Не удалось подтвердить связь аккаунтов.',direct_stream_unavailable:'Прямая трансляция пока недоступна для этого профиля.',oldProfile:'Профиль работает на предыдущем движке. Его данные сохранены.',revoked:'Доступ к браузеру отозван.',agent:'Передать управление ИИ',human:'Взять управление',manual:'Управление ИИ для этого браузерного провайдера ещё не подключено.',owned:'Управляете вы',aiOwned:'Управляет ИИ',url:'Адрес сайта',go:'Перейти',newTab:'Новая вкладка',back:'Назад',forward:'Вперёд',reload:'Обновить',input:'Введите текст на телефоне',tab:'Вкладка',busy:'Выполняется…',target_changed:'Страница изменилась. Посмотрите на текущий кадр.',control_changed:'Управление изменилось.',browser_operation_failed:'Не удалось выполнить действие браузера.',last_tab:'Оставьте хотя бы одну вкладку.',invalid_point:'Точка за пределами текущей страницы.'}
+ en:{title:'Your personal browser',intro:'Continue the same browser session on any connected device.',open:'Open browser',close:'Disconnect',connect:'Connect browser account',core:'Connect LUCH Core',idle:'Ready to connect',connecting:'Opening your browser…',ready:'Connected',disconnected:'Disconnected. Open to resume.',other:'Continued on another device.',unknown:'Connection interrupted; last action may have completed. Reconnect to see the page.',personal_sign_in_required:'Connect your existing LUCH browser account once.',home_core_unlinked:'Connect your LUCH Core account first.',home_sign_in_required:'Sign in to LUCH Home.',account_mismatch:'The two connected accounts do not match.',browser_unavailable:'The browser is temporarily unavailable.',home_binding_unavailable:'Cannot verify the account connection.',direct_stream_unavailable:'Direct streaming is not available for this browser profile.',oldProfile:'This existing profile uses the previous engine. Its data has been preserved.',revoked:'Browser access was revoked.',agent:'Give control to AI',human:'Take control',manual:'AI control is not enabled for this browser provider yet.',owned:'You control the browser',aiOwned:'AI controls the browser',url:'Search or enter an address',invalid_address:'Enter an HTTP or HTTPS address.',go:'Go',newTab:'New tab',back:'Back',forward:'Forward',reload:'Reload',input:'Type here on mobile',tab:'Tab',busy:'Working…',target_changed:'Page changed. Review the current frame.',control_changed:'Control has changed.',browser_operation_failed:'The browser action could not be completed.',last_tab:'Keep at least one tab open.',invalid_point:'Point outside the current page.'},
+ ru:{title:'Ваш личный браузер',intro:'Продолжайте ту же браузерную сессию с любого подключённого устройства.',open:'Открыть браузер',close:'Отключиться',connect:'Подключить аккаунт браузера',core:'Подключить LUCH Core',idle:'Готов к подключению',connecting:'Открываем ваш браузер…',ready:'Подключено',disconnected:'Связь закрыта. Откройте браузер для продолжения.',other:'Работа продолжена на другом устройстве.',unknown:'Связь прервалась, последнее действие могло выполниться. Подключитесь, чтобы увидеть страницу.',personal_sign_in_required:'Один раз подключите существующий аккаунт браузера LUCH.',home_core_unlinked:'Сначала подключите аккаунт LUCH Core.',home_sign_in_required:'Войдите в LUCH Home.',account_mismatch:'Подключённые аккаунты не совпадают.',browser_unavailable:'Браузер временно недоступен.',home_binding_unavailable:'Не удалось подтвердить связь аккаунтов.',direct_stream_unavailable:'Прямая трансляция пока недоступна для этого профиля.',oldProfile:'Профиль работает на предыдущем движке. Его данные сохранены.',revoked:'Доступ к браузеру отозван.',agent:'Передать управление ИИ',human:'Взять управление',manual:'Управление ИИ для этого браузерного провайдера ещё не подключено.',owned:'Управляете вы',aiOwned:'Управляет ИИ',url:'Введите запрос или адрес',invalid_address:'Введите адрес HTTP или HTTPS.',go:'Перейти',newTab:'Новая вкладка',back:'Назад',forward:'Вперёд',reload:'Обновить',input:'Введите текст на телефоне',tab:'Вкладка',busy:'Выполняется…',target_changed:'Страница изменилась. Посмотрите на текущий кадр.',control_changed:'Управление изменилось.',browser_operation_failed:'Не удалось выполнить действие браузера.',last_tab:'Оставьте хотя бы одну вкладку.',invalid_point:'Точка за пределами текущей страницы.'}
 };
 let lang='en',signed=false,identity=null,socket=null,generation=0,st=null,displayed=null,manual=true,statusKey='idle',inFlight=null,pending=[],nextId=0,framePending=null,decoding=false,timer=null,gesture=null,composing=false,controlBusy=false,lastSize=null;
+function address(value){
+ const text=value.trim();
+ if(!text||/\s/.test(text))return null;
+ const hasScheme=/^https?:\/\//i.test(text);
+ if(!hasScheme&&!/^(?:[^/:?#@]+\.)+[^/:?#@]+(?::\d+)?(?:[/?#].*)?$/u.test(text))return null;
+ try{
+  const url=new URL(hasScheme?text:'https://'+text);
+  if((url.protocol==='http:'||url.protocol==='https:')&&!url.username&&!url.password)return url.href;
+ }catch{}
+ return null;
+}
+const entry=new URL(location.href);
+let launchURL=entry.hash==='#browser'?address(entry.searchParams.get('url')||''):null;
+let openOnEntry=entry.hash==='#browser';
+function clearLaunch(){
+ launchURL=null;
+ const current=new URL(location.href);
+ if(current.searchParams.has('url')){
+  current.searchParams.delete('url');
+  history.replaceState(history.state,'',current.pathname+current.search+current.hash);
+ }
+}
+function visitLaunchURL(){
+ if(!launchURL||location.hash!=='#browser'||!displayed||!st||st.mode!=='HUMAN')return;
+ if(displayed.epoch!==st.epoch||displayed.tab!==st.tab||displayed.document!==st.document)return;
+ if(st.url===launchURL||queue('navigate',{url:launchURL}))clearLaunch();
+}
 const tx=k=>words[lang]?.[k]||words.en[k]||words[lang].browser_operation_failed;
 function status(k){statusKey=k;$('db-status').textContent=tx(k)}
 function localize(){
  panel.querySelectorAll('[data-db-label]').forEach(el=>el.textContent=tx(el.dataset.dbLabel));
  panel.querySelectorAll('[data-db-title]').forEach(el=>{el.title=tx(el.dataset.dbTitle);el.setAttribute('aria-label',el.title)});
- $('db-address').placeholder=tx('url');$('db-input').placeholder=tx('input');status(statusKey);renderState();
+ $('db-address').placeholder=tx('url');$('db-address').setAttribute('aria-label',tx('url'));$('db-input').placeholder=tx('input');status(statusKey);renderState();
 }
 async function request(path,data){
  const r=await fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
@@ -53,7 +80,7 @@ function applyState(m){
  if(st&&(m.epoch!==st.epoch||m.tab!==st.tab||m.document!==st.document)){
   pending=pending.filter(c=>c.epoch===m.epoch&&c.tab===m.tab&&c.document===m.document)
  }
- st={...st,...m};renderState()
+ st={...st,...m};renderState();visitLaunchURL()
 }
 function pump(){
  if(inFlight||!pending.length||!socket||socket.readyState!==1||!st)return;
@@ -69,7 +96,7 @@ function queue(op,args={}){
  const prev=pending.at(-1);
  if(op==='input'&&prev?.op==='input'&&prev.tab===target.tab&&prev.document===target.document&&prev.text.length+args.text.length<=4096){prev.text+=args.text;return}
  if(op==='scroll'&&prev?.op==='scroll'&&prev.tab===target.tab&&prev.document===target.document&&Math.abs(prev.dy+args.dy)<=2000){prev.dy+=args.dy;return}
- pending.push({op,...args,...target});pump();
+ pending.push({op,...args,...target});pump();return true;
 }
 async function decode(){
  if(decoding)return;
@@ -87,6 +114,7 @@ async function decode(){
     canvas.width=image.width;canvas.height=image.height;ctx.drawImage(image,0,0);
     const first=!displayed;displayed=f.meta;$('db-live').hidden=false;
     if(first){status('ready');renderState();requestAnimationFrame(resize)}
+    visitLaunchURL();
     canvas.dispatchEvent(new CustomEvent('luch-frame',{detail:{seq:displayed.seq}}));
    }
    if(image.close)image.close()
@@ -143,7 +171,22 @@ $('db-control').onclick=async()=>{
  if(!st||controlBusy)return;controlBusy=true;pending=[];renderState();
  try{const v=await request(base+'/control',{epoch:st.epoch,mode:st.mode==='AGENT'?'HUMAN':'AGENT'});if(st){st={...st,...v};pending=[];renderState();status('ready')}}catch(e){status(e.message)}finally{controlBusy=false;renderState()}
 };
-$('db-address-form').onsubmit=e=>{e.preventDefault();let url=$('db-address').value.trim();if(!url)return;if(!/^https?:\/\//i.test(url))url='https://'+url;queue('navigate',{url});canvas.focus()};
+$('db-address-form').onsubmit=e=>{
+ e.preventDefault();
+ const text=$('db-address').value.trim();
+ if(!text)return;
+ clearLaunch();
+ const url=address(text);
+ if(url){queue('navigate',{url});canvas.focus();return}
+ if(/^[a-z][a-z0-9+.-]*:\/\//i.test(text)||/^(?:javascript|data|file|mailto|about):/i.test(text)){
+  status('invalid_address');return;
+ }
+ const site=location.hostname==='luch.lenarsalimov.ru'?'https://luchone.com':location.origin;
+ const search=new URL('/search/',site);
+ search.searchParams.set('q',text);
+ search.searchParams.set('lang',lang);
+ location.assign(search.href);
+};
 $('db-new-tab').onclick=()=>queue('tab.new');
 for(const op of ['back','forward','reload'])$('db-'+op).onclick=()=>queue(op);
 function point(e){
@@ -172,7 +215,9 @@ window.addEventListener('resize',()=>{clearTimeout(resize._t);resize._t=setTimeo
 window.LUCHDirectBrowser={sync(authenticated,locale,page,who){
  if(identity!==who||!authenticated&&signed)stop('idle');
  signed=authenticated;identity=who;lang=locale==='ru'?'ru':'en';localize();
- if(signed&&page==='browser'&&sessionStorage.getItem('luch-home-direct-open')==='1'){sessionStorage.removeItem('luch-home-direct-open');void start()}
+ if(signed&&page==='browser'&&(openOnEntry||sessionStorage.getItem('luch-home-direct-open')==='1')){
+  openOnEntry=false;sessionStorage.removeItem('luch-home-direct-open');void start()
+ }
 }};
 localize();
 })();

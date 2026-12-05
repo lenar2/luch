@@ -151,6 +151,7 @@ let lang=new URLSearchParams(location.search).get('lang')==='ru'?'ru':'en';
 let state={authenticated:false}, page='overview', busy=false, lastResult=null, pendingGuestSite='', selectingOtherSite=false, failedAttempt=null;
 Object.assign(RU,{"browserNav":"Браузер","browserGuestTitle":"Работайте в браузере вместе с LUCH","browserGuestCopy":"Подключите свой браузер или познакомьтесь с персональным облачным пилотом.","browserExplore":"Варианты подключения ↗","browserEyebrow":"ВАШ БРАУЗЕР","browserOverviewTitle":"Браузер, который работает вместе с вами.","browserOverviewCopy":"Подключите свой браузер, познакомьтесь с облачным пилотом или проверьте публичный сайт.","browserOpen":"Открыть браузер","browserHeading":"Работайте в интернете.","browserIntro":"Выберите удобный способ работы.","cloudPilot":"ПИЛОТ · TELEGRAM","cloudTitle":"Персональный облачный браузер","cloudCopy":"Познакомьтесь с пилотом для FL.ru через LUCH Agent в Telegram. Он предназначен для работы без компьютера.","cloudOpen":"Познакомиться с облачным пилотом","cloudLimit":"У пилота Telegram отдельное подключение."});
 Object.assign(RU,{"localMode":"НА ВАШЕМ УСТРОЙСТВЕ","localTitle":"Ваш браузер","localCopy":"Подключите поддерживаемый настольный браузер через LUCH Browser Companion и работайте с привычными сайтами.","localOpen":"Подключить мой браузер","localLimit":"Подключение аккаунта Core само по себе не подтверждает доступ к вкладке.","browserReady":"ДОСТУПНО СЕЙЧАС","browserCheckTitle":"Проверить публичный сайт","browserCheckCopy":"Получите фактические данные о главной HTTPS-странице и сохраните результат в своём пространстве.","browserCheckLimit":"Проверка только на чтение, а не интерактивный браузер с входом в аккаунты.","browserConnection":"ВАШЕ ПОДКЛЮЧЕНИЕ","browserAccountTitle":"Ваш аккаунт LUCH","browserCoreUnknown":"Проверяем подключение аккаунта…","browserManageConnection":"Управление подключением Core","browserCompare":"Сравнить варианты работы в браузере ↗"});
+Object.assign(RU,{caseContinue:'Продолжить начатое'});
 function tx(key){return P[lang][key]||key}
 function translate(){
  document.documentElement.lang=lang;
@@ -197,6 +198,9 @@ async function request(path,payload=null,needsCsrf=true){
  }
  return json;
 }
+const casePanel=window.createHomeCases?.($('home-case-panel'),$('home-case-content'),request);
+const caseProduct=new URLSearchParams(location.search).get('continue');
+const returningToProduct=['search','decision'].includes(caseProduct);
 const corePanel=window.createCoreSettingsPanel($('core-settings-panel'),request);
 function text(id,value){$(id).textContent=escapeText(value)}
 function showToast(message){
@@ -985,6 +989,14 @@ coreArtifactForm.addEventListener('submit',e=>{
 
 function render(){
  const signed=Boolean(state.authenticated);
+ casePanel?.sync(signed?coreIdentity():null,lang);
+ const returnLink=$('case-product-return');
+ if(returnLink)returnLink.hidden=!(signed&&returningToProduct);
+ if(returnLink&&!returnLink.hidden){
+  const product=caseProduct==='search'?'LUCH Search':'LUCH Decision';
+  returnLink.href='/'+caseProduct+'/?lang='+lang;
+  returnLink.textContent=lang==='ru'?'Вернуться в '+product:'Return to '+product;
+ }
  $('guest').hidden=signed;$('workspace').hidden=!signed;
  $('side-nav').hidden=!signed;$('user-chip').hidden=!signed;$('logout').hidden=!signed;
  document.body.classList.toggle('signed-in',signed);
@@ -998,6 +1010,7 @@ function render(){
   ['user-chip','hello-name','current-origin','permission-title','permission-badge','stat-permission','mission-status','previous-origin','stat-checks'].forEach(id=>text(id,''));
   $('rotate-password').value='';
   failedAttempt=null;displayResult(null);lastResult=null;renderAttemptNotice();
+  if(returningToProduct||new URLSearchParams(location.search).has('case'))revealAuth(true);
   return;
  }
  text('user-chip',state.username);text('hello-name',state.username);

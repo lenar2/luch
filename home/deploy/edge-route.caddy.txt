@@ -1,4 +1,11 @@
 # Existing luch.lenarsalimov.ru site block only; before the catch-all handle.
+handle /api/luch/search/v1 {
+    reverse_proxy luch-home-r7-public:8080 {
+        header_up X-LUCH-Client-IP {remote_host}
+        header_up -Authorization
+        header_up -Cookie
+    }
+}
 handle /home {
     redir /home/ 308
 }

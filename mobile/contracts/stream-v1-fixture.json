@@ -1,0 +1,16 @@
+{
+  "schema": "luch.mobile.client-stream-fixture.v1",
+  "note": "Normalized client events for a future advertised Core stream; current Home only returns snapshots.",
+  "initial": {"epoch": 7, "run": "request-a"},
+  "steps": [
+    {"event": {"epoch": 7, "run": "request-a", "seq": 1, "delta": "Hello "}, "decision": "APPLIED", "text": "Hello ", "cursor": 1},
+    {"event": {"epoch": 7, "run": "request-a", "seq": 1, "delta": "Hello "}, "decision": "DUPLICATE", "text": "Hello ", "cursor": 1},
+    {"event": {"epoch": 8, "run": "request-a", "seq": 2, "delta": "foreign"}, "decision": "FOREIGN", "text": "Hello ", "cursor": 1},
+    {"event": {"epoch": 7, "run": "request-b", "seq": 2, "delta": "foreign"}, "decision": "FOREIGN", "text": "Hello ", "cursor": 1},
+    {"event": {"epoch": 7, "run": "request-a", "seq": 3, "delta": "world"}, "decision": "RECONCILE", "text": "Hello ", "cursor": 1},
+    {"event": {"epoch": 7, "run": "request-a", "seq": 2, "delta": "wrong replay"}, "decision": "RECONCILE", "text": "Hello ", "cursor": 1},
+    {"snapshot": {"epoch": 7, "run": "request-a", "cursor": 3, "text": "Hello world"}, "text": "Hello world", "cursor": 3},
+    {"event": {"epoch": 7, "run": "request-a", "seq": 4, "delta": "!", "phase": "DONE", "receipt": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, "decision": "APPLIED", "text": "Hello world!", "cursor": 4},
+    {"event": {"epoch": 7, "run": "request-a", "seq": 5, "delta": "bad"}, "decision": "TERMINAL", "text": "Hello world!", "cursor": 4}
+  ]
+}

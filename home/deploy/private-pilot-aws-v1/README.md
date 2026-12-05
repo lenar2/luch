@@ -1,0 +1,33 @@
+# Private pilot composition on the current AWS Home
+
+An isolated source release candidate, not an installer. Use only a verified
+source export and a disposable output directory. No production DB/credentials,
+environment files, or administrator access are needed.
+
+    python3 compose.py AWS_SOURCE PR38_HOME NEW_TEST_OUTPUT
+    python3 verify.py AWS_SOURCE NEW_TEST_OUTPUT
+    python3 edge_preview.py ISOLATED_CADDY_SOURCE EDGE_CANDIDATE
+
+The manifest pins 41 active Home source paths read from AWS, matched before and
+after retrieval. The unchanged narrow private backend patch and seven explicit
+private-pilot files yield 45 paths. Any changed preimage, pre-existing pilot
+path, extra output file, or symlink aborts. Verified rejection on changed
+server.py before output is published. Only the pinned source is copied.
+
+The edge candidate adds three exact install-page/asset paths to the existing
+canonical Home matcher. Existing /home/api/* and same-origin trust behavior are
+unchanged. Real AWS Caddy successfully adapted the candidate in memory;
+configuration was not written. Do not copy the full edge file to GitHub. Verify
+the active digest and keep the feature off under the existing operator until
+the recipient, shared issuer consent, and trusted result path are ready.
+
+Local HTTP checks preserved canonical and legacy Google PKCE, a synthetic
+existing Home account across restarts, signed-in catalog, and recovery access
+behavior. Private routes are off by default and the install list requires
+authentication when enabled. The isolated Chromium three-account journey passed
+private invite, buyer-only binding, pinned SDK test file read and durable receipt,
+v2/rollback/removal, old invite rejection and outsider denial. 25 tests passed
+in the existing HTTP, DCR, recipient CLI and lifecycle suites. No real user,
+provider consent or production task was run. Existing Core audience remains
+unchanged; canonical production issuer acceptance and old-session revocation
+after renewed permission still need verification.

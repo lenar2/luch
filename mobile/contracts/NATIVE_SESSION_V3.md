@@ -1,5 +1,7 @@
 # Luch Mobile — M3 native session continuity
 
+M4 refresh: [current AWS canonical Home and task contract](NATIVE_TASKS_V4.md). The existing owner now exposes canonical Home/task paths directly; Android web-only entry is `luchone.com`, and an admitted transport must explicitly bind to its one verified Home origin. The M3 source/acceptance statements below are historical. The native session exchange and stable identity proof are still owner dependencies; no cookie transfer or claimed live login.
+
 Status: **implemented Android session client and synthetic native return; no admitted production native callback yet.** Continues M2 `8336651ff133fcb2199d6107c464dc72d2d69e22` on the same isolated Android branch. One existing Home/Core account, history and permission authority; no new issuer, backend, registration, deployment or provider login. The existing iOS PR37 owner retains iOS source, physical-device/login acceptance and release. This is the precise shared boundary for their integration, not an instruction to replace their WebKit implementation.
 
 ## Reality at the source boundary (06 Dec 2026 Altai)

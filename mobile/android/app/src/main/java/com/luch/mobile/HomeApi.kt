@@ -22,7 +22,10 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-private const val HOME_ORIGIN = "https://luch.lenarsalimov.ru"
+/** Existing owner-admitted origins only. A native session must be bound to exactly one. */
+internal enum class HomeOrigin(val url: String) {
+    CANONICAL("https://luchone.com"), LEGACY("https://luch.lenarsalimov.ru")
+}
 internal const val HOME_BODY_MAX = 2048 // actual PR35 Home server.py MAX_BODY
 internal const val ARTIFACT_MAX = 2 * 1024 * 1024 // actual native_file_result.py
 private const val JSON_MAX = 4 * 1024 * 1024
@@ -44,7 +47,7 @@ internal class ProtocolFailure : IOException("Home returned an unrecognized resp
  * The existing account owner must provide that client via a supported native auth flow.
  * No login token, cookie extraction, production request or second origin is implemented in M1.
  */
-internal class HomeHttpTransport private constructor(base: HttpUrl, sessionClient: OkHttpClient) : HomeTransport {
+internal class HomeHttpTransport private constructor(base: HttpUrl, sessionClient: OkHttpClient, private val origin: HomeOrigin) : HomeTransport {
     private val root = base
     private val client = sessionClient.newBuilder()
         .retryOnConnectionFailure(false)
@@ -54,13 +57,13 @@ internal class HomeHttpTransport private constructor(base: HttpUrl, sessionClien
         .callTimeout(85, TimeUnit.SECONDS).build()
 
     companion object {
-        fun authorized(client: OkHttpClient) = HomeHttpTransport("$HOME_ORIGIN/".toHttpUrl(), client)
+        fun authorized(client: OkHttpClient, origin: HomeOrigin) = HomeHttpTransport("${origin.url}/".toHttpUrl(), client, origin)
         // Only JVM acceptance uses a literal loopback origin. Not a setting exposed by the app.
-        internal fun loopbackFixture(url: HttpUrl, client: OkHttpClient): HomeHttpTransport {
+        internal fun loopbackFixture(url: HttpUrl, client: OkHttpClient, origin: HomeOrigin = HomeOrigin.LEGACY): HomeHttpTransport {
             require(url.scheme == "http" && url.host == "127.0.0.1" &&
                 url.encodedPath == "/" && url.query == null && url.fragment == null &&
                 url.username.isEmpty() && url.password.isEmpty())
-            return HomeHttpTransport(url, client)
+            return HomeHttpTransport(url, client, origin)
         }
     }
 
@@ -80,7 +83,7 @@ internal class HomeHttpTransport private constructor(base: HttpUrl, sessionClien
                     override fun isOneShot() = true
                     override fun writeTo(sink: BufferedSink) { sink.write(json) }
                 }
-                request.header("Origin", HOME_ORIGIN).header("X-LUCH-CSRF", csrf).post(body)
+                request.header("Origin", origin.url).header("X-LUCH-CSRF", csrf).post(body)
             }
             val call = client.newCall(request.build())
             continuation.invokeOnCancellation { call.cancel() }
@@ -126,11 +129,20 @@ internal interface MobileGateway {
     suspend fun send(message: OutboundMessage): ChatRun
     suspend fun result(previous: ChatRun): ChatRun
     suspend fun jobs(): JobsPage
+    suspend fun cancelWaitingJob(jobId: String): CancelReceipt = CancelReceipt(jobId, CancelKind.UNAVAILABLE)
     suspend fun artifact(jobId: String): Artifact
 }
 
 private fun JsonObject.string(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
 private fun JsonObject.flag(key: String) = (get(key) as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true
+private fun JsonObject.optionalFlag(key: String): Boolean? {
+    val value = get(key) ?: return null
+    return (value as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: throw ProtocolFailure()
+}
+private fun JsonObject.jobNumber(key: String): Long? {
+    if (!containsKey(key)) return null
+    return number(key)?.takeIf { it in 0..9007199254740991L } ?: throw ProtocolFailure()
+}
 private fun JsonObject.number(key: String) = (get(key) as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
 private fun JsonObject.obj(key: String) = get(key) as? JsonObject ?: throw ProtocolFailure()
 private fun JsonObject.rows(key: String) = (get(key) as? JsonArray ?: throw ProtocolFailure()).map {
@@ -150,16 +162,26 @@ internal fun OutboundMessage.wireBody(): ByteArray {
 internal class HomeApi(private val transport: HomeTransport) : MobileGateway {
     private var identity: Pair<String, String>? = null // username + CSRF; memory only
     private var available = Capabilities()
+    private var cancellable = emptyMap<String, String>() // canonical local UUID -> exact current wire spelling
+    private var invalidated = false
 
-    private suspend fun call(path: String, body: JsonObject? = null, requiresSession: Boolean = true): JsonObject {
-        val csrf = if (requiresSession) identity?.second ?: throw AccessLost() else null
-        val response = transport.exchange("home/api/$path", body?.encoded(), csrf, JSON_MAX)
-        if (response.status == 401 || response.status == 403) throw AccessLost()
-        if (response.status !in 200..299) throw HttpFailure(response.status)
+    private fun invalidate() { identity = null; available = Capabilities(); cancellable = emptyMap(); invalidated = true }
+    private fun lost(): Nothing { invalidate(); throw AccessLost() }
+
+    private fun decode(response: WireResponse): JsonObject {
         val ctype = response.header("Content-Type")?.substringBefore(';')?.trim()
         if (ctype != "application/json" || response.bytes.size > JSON_MAX) throw ProtocolFailure()
-        val result = try { Json.parseToJsonElement(response.bytes.toString(StandardCharsets.UTF_8)) as? JsonObject }
+        return try { Json.parseToJsonElement(response.bytes.toString(StandardCharsets.UTF_8)) as? JsonObject }
         catch (_: Exception) { null } ?: throw ProtocolFailure()
+    }
+
+    private suspend fun call(path: String, body: JsonObject? = null, requiresSession: Boolean = true): JsonObject {
+        if (invalidated) throw AccessLost()
+        val csrf = if (requiresSession) identity?.second ?: throw AccessLost() else null
+        val response = transport.exchange("home/api/$path", body?.encoded(), csrf, JSON_MAX)
+        if (response.status == 401 || response.status == 403) lost()
+        if (response.status !in 200..299) throw HttpFailure(response.status)
+        val result = decode(response)
         if (result["ok"] == JsonPrimitive(false)) throw ProtocolFailure()
         return result
     }
@@ -168,15 +190,16 @@ internal class HomeApi(private val transport: HomeTransport) : MobileGateway {
      *  Never substitutes a global Core revoke or a browser cookie; local identity is lost even if the receipt is not. */
     suspend fun logout() {
         try { if (!call("logout", buildJsonObject {}).flag("ok")) throw ProtocolFailure() }
-        finally { identity = null; available = Capabilities() }
+        finally { invalidate() }
     }
 
     override suspend fun account(): AccountView {
+        cancellable = emptyMap()
         val state = call("state", requiresSession = false)
-        if (!state.flag("authenticated")) throw AccessLost()
+        if (!state.flag("authenticated")) lost()
         val snapshot = state.required("username") to state.required("csrf")
         if (snapshot.first.isBlank() || snapshot.second.isBlank()) throw ProtocolFailure()
-        if (identity != null && identity != snapshot) throw AccessLost()
+        if (identity != null && identity != snapshot) lost()
         identity = snapshot
         val core = call("core")
         val mismatch = (core["connection"] as? JsonObject)?.get("same_account") == JsonPrimitive(false)
@@ -256,23 +279,85 @@ internal class HomeApi(private val transport: HomeTransport) : MobileGateway {
 
     override suspend fun jobs(): JobsPage {
         require(available.jobList)
+        cancellable = emptyMap()
         val x = call("core/native-jobs")
         val partial = x["partial"] as? JsonPrimitive ?: throw ProtocolFailure()
+        val wireIds = mutableMapOf<String, String>()
         val rows = x.rows("jobs").map {
-            val id = it.required("id")
+            val wireId = it.required("id")
+            val id = wireId.lowercase()
             val state = it.required("state")
             if (!NATIVE_JOB_ID.matches(id) || state !in setOf("PENDING", "CLAIMED", "DONE") ||
                 it.required("listingSource") != "companion") throw ProtocolFailure()
-            CoreJob(id, it.required("tool"), it.required("deviceId"), state, it.string("error"), it.flag("outcomeUnknown"))
+            if (wireIds.put(id, wireId) != null) throw ProtocolFailure()
+            val tool = it.required("tool"); val device = it.required("deviceId")
+            if (!Regex("[A-Za-z0-9_.-]{1,128}").matches(tool) || !Regex("[A-Za-z0-9_.:-]{1,512}").matches(device)) throw ProtocolFailure()
+            CoreJob(id, tool, device, state, jobError(it), it.optionalFlag("outcomeUnknown") == true, it.optionalFlag("retryAllowed"),
+                it.jobNumber("createdAt"), it.jobNumber("claimedAt"), it.jobNumber("leaseUntil"), it.jobNumber("attempts"), it.jobNumber("completedAt"))
         }
         if (partial.isString || partial.booleanOrNull == null || rows.map { it.id }.distinct().size != rows.size) throw ProtocolFailure()
-        return JobsPage(rows, partial.boolean)
+        val sources = (x["sources"] as? JsonObject)?.mapValues { (name, value) ->
+            if (name !in setOf("companion", "transport_router", "direct_agent_relay")) throw ProtocolFailure()
+            val obj = value as? JsonObject ?: throw ProtocolFailure()
+            JobSource(obj.optionalFlag("available") ?: throw ProtocolFailure(), obj.optionalFlag("partial") ?: false)
+        }.orEmpty()
+        // A missing/unavailable companion catalogue never enables a mutation; a partial list still owns its visible rows.
+        val canCancel = x.optionalFlag("canCancel") == true && sources["companion"]?.available == true
+        if (canCancel) cancellable = rows.filter(CoreJob::mayCancelWaiting).associate { it.id to wireIds.getValue(it.id) }
+        return JobsPage(rows, partial.boolean || sources.values.any { !it.available || it.partial }, canCancel, sources)
+    }
+
+    private fun jobError(row: JsonObject): String? {
+        if (!row.containsKey("error")) return null
+        val error = row.string("error") ?: throw ProtocolFailure()
+        return if (error in setOf("", "CANCELLED_BY_USER", "DEVICE_REVOKED", "TIMEOUT_BEFORE_CLAIM",
+                "RESOURCE_GRANT_REVOKED_BEFORE_CLAIM", "JOB_FAILED")) error else "JOB_FAILED"
+    }
+
+    override suspend fun cancelWaitingJob(jobId: String): CancelReceipt {
+        require(NATIVE_JOB_ID.matches(jobId))
+        val id = jobId.lowercase()
+        // Exact current list admission, consumed before the single POST. No retry/follow-up/redirect.
+        val wireId = cancellable[id]
+        if (!available.jobList || wireId == null) return CancelReceipt(id, CancelKind.UNAVAILABLE)
+        cancellable = cancellable - id
+        val csrf = identity?.second ?: throw AccessLost()
+        val response = transport.exchange("home/api/core/native-jobs/cancel", jsonObject("jobId" to wireId).encoded(), csrf, JSON_MAX)
+        if (response.status == 401 || response.status == 403) lost()
+        if (response.status !in setOf(200, 409, 404, 503)) return CancelReceipt(id, CancelKind.UNCONFIRMED)
+        val body = try { decode(response) } catch (_: ProtocolFailure) { return CancelReceipt(id, CancelKind.UNCONFIRMED) }
+        val unknown = CancelReceipt(id, CancelKind.UNCONFIRMED)
+        return try {
+            when (response.status) {
+                404 -> if (body["ok"] == JsonPrimitive(false) && body.string("error") == "JOB_NOT_FOUND") CancelReceipt(id, CancelKind.NOT_FOUND) else unknown
+                503 -> if (body["ok"] == JsonPrimitive(false) && body.string("error") == "CANCEL_UNAVAILABLE") CancelReceipt(id, CancelKind.UNAVAILABLE) else unknown
+                200, 409 -> {
+                    val job = body.obj("job")
+                    if (job.string("id") != wireId) return unknown
+                    val state = job.required("state")
+                    val error = jobError(job)
+                    val outcome = job.optionalFlag("outcomeUnknown")
+                    val retry = job.optionalFlag("retryAllowed")
+                    if (response.status == 409) {
+                        if (body["ok"] != JsonPrimitive(false) || body.string("error") != "JOB_ALREADY_CLAIMED" || state != "CLAIMED") unknown
+                        else CancelReceipt(id, CancelKind.CLAIMED, error, outcome, retry)
+                    } else {
+                        val cancelled = body.optionalFlag("cancelled") == true
+                        val alreadyDone = body.optionalFlag("alreadyDone") == true
+                        if (body["ok"] != JsonPrimitive(true) || state != "DONE" || cancelled == alreadyDone ||
+                            (cancelled && (!error.isNullOrEmpty() && error != "CANCELLED_BY_USER" || outcome == true))) unknown
+                        else CancelReceipt(id, if (cancelled) CancelKind.CANCELLED else CancelKind.ALREADY_DONE, error, outcome, retry)
+                    }
+                }
+                else -> unknown
+            }
+        } catch (_: ProtocolFailure) { unknown }
     }
 
     override suspend fun artifact(jobId: String): Artifact {
         require(available.artifactRead && NATIVE_JOB_ID.matches(jobId) && identity != null)
         val response = transport.exchange("home/api/core/artifacts/$jobId", null, identity?.second, ARTIFACT_MAX)
-        if (response.status == 401 || response.status == 403) throw AccessLost()
+        if (response.status == 401 || response.status == 403) lost()
         if (response.status != 200) throw HttpFailure(response.status)
         if (response.header("Content-Type") != "application/octet-stream" || response.bytes.size > ARTIFACT_MAX) throw ProtocolFailure()
         val disposition = response.header("Content-Disposition") ?: throw ProtocolFailure()

@@ -16,7 +16,7 @@ class PlatformSessionAcceptance {
             val intent = existingHomeBrowserIntent(selection)
             assertEquals(Intent.ACTION_VIEW, intent.action)
             assertTrue(intent.hasCategory(Intent.CATEGORY_BROWSABLE)); assertNull(intent.component); assertNull(intent.`package`)
-            assertEquals("https", intent.data!!.scheme); assertEquals("luch.lenarsalimov.ru", intent.data!!.host)
+            assertEquals("https", intent.data!!.scheme); assertEquals("luchone.com", intent.data!!.host)
             assertEquals("/home/", intent.data!!.path)
             assertEquals(locale.wire, intent.data!!.getQueryParameter("lang")); assertEquals(section.homeSection, intent.data!!.fragment)
             assertNull(intent.extras); assertNull(intent.clipData)

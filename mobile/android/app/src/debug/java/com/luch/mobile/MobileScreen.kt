@@ -19,6 +19,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val LocalExplicitLocale = compositionLocalOf<HomeLocale?> { null }
@@ -387,26 +391,53 @@ private fun MediaDraftPanel(media: MediaDraftState, onRemove: (String) -> Unit, 
 @Composable
 private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () -> Unit, onShare: () -> Unit, deviceNotice: DeviceNotice) {
     val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val canRead = state.account?.coreReady == true && state.account.capabilities.jobList
+    LaunchedEffect(lifecycle, workspace, state.epoch, canRead) {
+        if (!canRead) return@LaunchedEffect
+        val epoch = state.epoch
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // Read only while this task surface is visible and the verified binding remains current.
+            workspace.refreshTasks()
+            while (workspace.state.value.epoch == epoch && workspace.state.value.account?.capabilities?.jobList == true) {
+                delay(workspace.state.value.nativeTasks.pollDelayMillis)
+                if (workspace.state.value.epoch == epoch) workspace.refreshTasks()
+            }
+        }
+    }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(vertical = 12.dp)) {
         item {
             Text(t("Saved tasks & files", "Задачи и файлы"), style = MaterialTheme.typography.headlineSmall)
-            if (state.jobsPartial) Text(t("Some sources are unavailable.", "Часть источников недоступна."))
-            if (state.account?.capabilities?.jobList != true) Text(t("Core job history is not available.", "История задач Core недоступна."))
+            if (state.nativeTasks.partial) Text(t("Some sources are unavailable or the list is partial.", "Часть источников недоступна или список неполный."))
+            if (!canRead) Text(t("Core job history is not available.", "История задач Core недоступна."))
+            else {
+                if (state.nativeTasks.readState == TaskReadState.UNAVAILABLE) Text(t("Current saved status is unavailable. Checking again will not repeat a task.",
+                    "Текущий статус недоступен. Повторная проверка не запускает задачу заново."))
+                if (!state.nativeTasks.journalReady) Text(t("Local recovery journal is unavailable. Refresh status before cancelling.",
+                    "Локальный журнал восстановления недоступен. Обновите статус перед отменой."))
+                if (state.nativeTasks.readState == TaskReadState.CURRENT && state.nativeTasks.entries.isEmpty()) Text(t("No recent native jobs.", "Недавних задач Core нет."))
+                OutlinedButton(onClick = { scope.launch { workspace.refreshTasks() } }, enabled = !state.busy,
+                    modifier = Modifier.testTag("native-task-refresh")) { Text(t("Check saved status", "Проверить статус")) }
+            }
         }
-        items(state.jobs, key = { it.id }) { job ->
+        items(state.nativeTasks.entries, key = { it.id }) { entry ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (job.tool == "files_read") t("File result", "Результат: файл") else job.tool, style = MaterialTheme.typography.titleMedium)
-                    val label = when {
-                        job.outcomeUnknown -> t("Outcome unknown", "Результат неизвестен")
-                        job.error != null && job.error.isNotEmpty() -> t("Unavailable", "Недоступно")
-                        job.state == "DONE" -> t("Completed", "Выполнено")
-                        else -> t("In progress", "Выполняется")
+                    Text(if (entry.row?.tool == "files_read") t("File result", "Результат: файл") else
+                        entry.row?.tool ?: t("Saved task identity", "Сохранённый ID задачи"), style = MaterialTheme.typography.titleMedium)
+                    Text(entry.id, style = MaterialTheme.typography.labelSmall)
+                    Text(taskStatusLabel(entry), style = MaterialTheme.typography.bodyLarge)
+                    taskCancelNote(entry)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    if (state.nativeTasks.mayCancel(entry)) {
+                        OutlinedButton(onClick = { scope.launch { workspace.cancelTask(entry.id) } }, enabled = !state.busy,
+                            modifier = Modifier.testTag("cancel-task-${entry.id}")) {
+                            Text(if (entry.memo?.cancel == null) t("Cancel waiting job", "Отменить задание в очереди")
+                                else t("Cancel waiting job again", "Повторно отменить задание в очереди"))
+                        }
                     }
-                    Text(label)
-                    if (job.mayReadFile && state.account?.capabilities?.artifactRead == true) {
-                        Button(onClick = { scope.launch { workspace.readArtifact(job.id) } }, enabled = !state.busy) {
+                    if (entry.mayReadFile && state.account?.capabilities?.artifactRead == true) {
+                        Button(onClick = { scope.launch { workspace.readArtifact(entry.id) } }, enabled = !state.busy) {
                             Text(t("Read saved file", "Получить файл"))
                         }
                     }
@@ -435,6 +466,45 @@ private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () ->
                 }
             }
         }
+    }
+}
+
+@Composable private fun taskPhaseLabel(phase: NativeTaskPhase): String = when (phase) {
+    NativeTaskPhase.WAITING -> t("Waiting", "В очереди")
+    NativeTaskPhase.DISPATCHED -> t("Dispatched to executor", "Передано исполнителю")
+    NativeTaskPhase.COMPLETED -> t("Completed (saved status)", "Выполнено (сохранённый статус)")
+    NativeTaskPhase.CANCELLED -> t("Cancelled", "Отменено")
+    NativeTaskPhase.UNAVAILABLE -> t("Unavailable", "Недоступно")
+    NativeTaskPhase.UNKNOWN -> t("Outcome not confirmed", "Итог не подтверждён")
+    NativeTaskPhase.FINISHED -> t("Already finished; check saved status", "Уже завершено; проверьте статус")
+}
+
+@Composable private fun taskStatusLabel(entry: TaskEntry): String {
+    if (entry.cancelling) return t("Cancelling…", "Отменяем…")
+    return when (entry.freshness) {
+        TaskFreshness.CURRENT, TaskFreshness.RECEIPT -> taskPhaseLabel(entry.phase)
+        TaskFreshness.CONFLICT -> t("Conflicting saved status; check again", "Сведения о статусе расходятся; проверьте снова")
+        TaskFreshness.NOT_VISIBLE -> t("Not in the current recent list", "Задача не видна в текущем списке") +
+            if (entry.memo?.terminal == true) " · ${taskPhaseLabel(entry.memo.phase)}" else " · ${taskPhaseLabel(NativeTaskPhase.UNKNOWN)}"
+        TaskFreshness.UNAVAILABLE -> t("Current status unavailable", "Текущий статус недоступен") +
+            if (entry.memo?.terminal == true) " · ${taskPhaseLabel(entry.memo.phase)}" else " · ${taskPhaseLabel(NativeTaskPhase.UNKNOWN)}"
+    }
+}
+
+@Composable private fun taskCancelNote(entry: TaskEntry): String? {
+    val mark = entry.memo?.cancel ?: return null
+    if (entry.cancelling) return t("Only this existing task ID will be cancelled.", "Отмена относится только к этому существующему ID задачи.")
+    if (mark.readback == TaskReadback.TERMINAL && entry.phase == NativeTaskPhase.CANCELLED)
+        return t("Cancellation confirmed by saved status.", "Отмена подтверждена сохранённым статусом.")
+    if (mark.readback == TaskReadback.WAITING && entry.freshness == TaskFreshness.CURRENT)
+        return t("The task is still waiting. A new explicit cancellation is possible.", "Задача всё ещё в очереди. Можно явно повторить отмену.")
+    return when (mark.receipt?.kind) {
+        CancelKind.CANCELLED -> t("Cancellation receipt received.", "Получено подтверждение отмены.")
+        CancelKind.ALREADY_DONE -> t("The task had already finished; no task was repeated.", "Задача уже завершилась; повторного запуска не было.")
+        CancelKind.CLAIMED -> t("Already dispatched. Cancellation was not performed.", "Уже передано исполнителю. Отмена не выполнена.")
+        CancelKind.NOT_FOUND -> t("The task could not be found in the current account; check status.", "В текущем аккаунте задача не найдена; проверьте статус.")
+        CancelKind.UNAVAILABLE -> t("Cancellation unavailable. Check saved status.", "Отмена недоступна. Проверьте сохранённый статус.")
+        CancelKind.UNCONFIRMED, null -> t("Cancellation not confirmed. No automatic repeat.", "Отмена не подтверждена. Автоматического повтора не было.")
     }
 }
 

@@ -25,7 +25,8 @@ import java.io.File
 import java.time.Duration
 
 internal class NativeSessionTestApplication : Application(), SessionFixtureEnvironment {
-    override val authority by lazy { FixtureAuthority(MemoryFixtureGrants()) }
+    val taskFixture by lazy { getSharedPreferences("m4-test-shared-task-fixture", MODE_PRIVATE) }
+    override val authority by lazy { FixtureAuthority(MemoryFixtureGrants(), FixtureHome(FixtureNativeTasks(taskFixture))) }
     // Actual encrypted file and atomic persistence, with a JVM JCA key (not a claim of hardware Keystore execution).
     override val vault by lazy { EncryptedSessionVault(File(noBackupFilesDir, "test-native-auth/session.bin"), JcaSessionKeys(), packageName) }
 }

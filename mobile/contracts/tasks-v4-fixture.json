@@ -1,0 +1,36 @@
+{
+  "status": "shared synthetic vectors of the actual Home native task contract; no real task or new endpoint",
+  "listPath": "home/api/core/native-jobs",
+  "cancelPath": "home/api/core/native-jobs/cancel",
+  "view": "summary-v1",
+  "waitingId": "a148b9b6-bb07-4d58-ae8a-5e378c7cc2e6",
+  "page": {
+    "ok": true, "partial": true, "canCancel": true,
+    "sources": {"companion":{"available":true,"partial":false},"transport_router":{"available":false,"partial":true},"direct_agent_relay":{"available":true,"partial":false}},
+    "jobs": [
+      {"id":"a148b9b6-bb07-4d58-ae8a-5e378c7cc2e6","tool":"device_list","deviceId":"fixture-device","state":"PENDING","listingSource":"companion","createdAt":1234,"attempts":0,"retryAllowed":false},
+      {"id":"a248b9b6-bb07-4d58-ae8a-5e378c7cc2e6","tool":"device_list","deviceId":"fixture-device","state":"CLAIMED","listingSource":"companion"},
+      {"id":"a348b9b6-bb07-4d58-ae8a-5e378c7cc2e6","tool":"files_read","deviceId":"fixture-device","state":"DONE","listingSource":"companion","outcomeUnknown":true},
+      {"id":"a448b9b6-bb07-4d58-ae8a-5e378c7cc2e6","tool":"device_list","deviceId":"fixture-device","state":"DONE","listingSource":"companion","error":"CANCELLED_BY_USER"}
+    ]
+  },
+  "expectedPhases": ["WAITING","DISPATCHED","UNKNOWN","CANCELLED"],
+  "cancelCases": [
+    {"status":200,"body":{"ok":true,"cancelled":true,"job":{"id":"a148b9b6-bb07-4d58-ae8a-5e378c7cc2e6","state":"DONE","error":"CANCELLED_BY_USER"}},"kind":"CANCELLED","phase":"CANCELLED"},
+    {"status":200,"body":{"ok":true,"alreadyDone":true,"job":{"id":"a148b9b6-bb07-4d58-ae8a-5e378c7cc2e6","state":"DONE"}},"kind":"ALREADY_DONE","phase":"FINISHED"},
+    {"status":409,"body":{"ok":false,"error":"JOB_ALREADY_CLAIMED","job":{"id":"a148b9b6-bb07-4d58-ae8a-5e378c7cc2e6","state":"CLAIMED","outcomeUnknown":true,"retryAllowed":false}},"kind":"CLAIMED","phase":"UNKNOWN"},
+    {"status":404,"body":{"ok":false,"error":"JOB_NOT_FOUND"},"kind":"NOT_FOUND","phase":"UNKNOWN"},
+    {"status":503,"body":{"ok":false,"error":"CANCEL_UNAVAILABLE"},"kind":"UNAVAILABLE","phase":"UNKNOWN"},
+    {"status":503,"body":{"ok":false,"error":"CANCEL_UNCONFIRMED"},"kind":"UNCONFIRMED","phase":"UNKNOWN"},
+    {"status":200,"body":{"ok":true,"cancelled":true,"alreadyDone":true,"job":{"id":"a148b9b6-bb07-4d58-ae8a-5e378c7cc2e6","state":"DONE"}},"kind":"UNCONFIRMED","phase":"UNKNOWN"},
+    {"status":200,"body":{"ok":true,"cancelled":true,"job":{"id":"b148b9b6-bb07-4d58-ae8a-5e378c7cc2e6","state":"DONE"}},"kind":"UNCONFIRMED","phase":"UNKNOWN"}
+  ],
+  "recoveryCases": [
+    {"event":"persisted local intent, receipt lost or process stopped","result":"read existing list; no automatic cancellation or model replay"},
+    {"event":"same ID freshly waiting after uncertain cancel","result":"allow a new explicit pending-only cancellation, never automatic"},
+    {"event":"same ID DONE with CANCELLED_BY_USER on readback","result":"cancellation confirmed by status, separate from an absent direct receipt"},
+    {"event":"same ID absent from partial or bounded recent list","result":"not visible, outcome uncertain, no retry of task or cancellation"},
+    {"event":"terminal observation then stale pending snapshot","result":"conflicting status, preserve terminal evidence; no mutation or file read until reconciled"},
+    {"event":"session loss, new account or binding generation","result":"hide prior rows and fence delayed receipt; only same verified scope may recover its opaque journal"}
+  ]
+}

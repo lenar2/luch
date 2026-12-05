@@ -1,0 +1,50 @@
+# SUPERVISOR-LUCH-MOBILE-20261206-M4 — native owned task acceptance
+
+**M4_NATIVE_TASK_SOURCE_AND_EXACT_HOME_FIXTURE_VERIFIED / LIVE_CANCEL_NOT_CLAIMED.** Final local verification 2026-12-05 20:23:08 UTC (2026-12-06 03:23:08 Altai).
+
+## Exact source and current reality
+
+- Same isolated `p029/mobile-android-m1-20261206`, exact M3 parent `b6214743bcb064dd1b7cd17e58533cc81c02a1d2` ([M3 receipt](M3_ACCEPTANCE.md)), parent root tree `288abde1928a9cd9d72796bfd6a7fcd1bfcc84d6`. Tested root tree before this receipt `7d4efb15b3853d5257a0006462c45ef6cc33912c` (24 changed/added files, Android and shared mobile contracts only). M1–M3 preserved.
+- Actual read-only inspection on authenticated existing direct LUCH Server `luch-server` / `ip-172-31-94-53`: installed Home `/opt/luch-home-aws-r1-20261206`, server SHA-256 `25c55a93b5b7321380fbbcf2d8ad1ed44fa66824b2c8028adf0a80495a8e58cb`, account_core `4bd6a4c29ff6b2d49f290044bc412e7a2b5781215a34691d93affe4f725a07f6`, app.js `fba26320d6087338a63550d01ed071ef51810b277603605d72d3d1700319323d`, native_file_result `b4aa297ab019b57c6a9a047803d88049de958dfd2e9b54e78587929e5dffbb1d`. Native-job GET and exact existing `POST /api/core/native-jobs/cancel` are present, existing session, same-origin and CSRF guards. Six AST-extracted task functions match byte-for-byte by SHA-256 in exact current PR35 `2cd4677fddf3fd82ea483b2fc57dd0d07f5d8e24` (see [source/contract table](../../contracts/NATIVE_TASKS_V4.md)); original owner A4 source says Core atomic waiting-only cancel and 107 earlier checks. Existing route wired and tested, **not an assertion of live native session or job cancellation**.
+- Canonical origin owner direction [c7444171041](https://github.com/lenar2/ai-factory-evidence/issues/4104#issuecomment-7444171041), live readback current Caddy SHA `62685ce4d1690356f69c823a5d6d620727f4c04afbe4539ddda4fb09b2e0ae12` consistent with owner [c7444553610](https://github.com/lenar2/ai-factory-evidence/issues/4104#issuecomment-7444553610). Direct read-only HTTPS canonical `/home/` 200, `/home/api/state` 200, `/home/api/core/native-jobs` 401 with no redirect. Current installed `public_origin` and `check_origin` support canonical. Android web-only entry now canonical, existing authorized client must explicitly choose its one verified Home origin. No cross-origin credential forwarding, App Link registration or actual login. M3 native session handoff and M2 shared inbound media endpoint remain separate owner dependencies.
+- PR35 observed head unchanged at `2cd4677fddf3fd82ea483b2fc57dd0d07f5d8e24`; current installed R6.3 × native Authority owner compatibility [c7443840956](https://github.com/lenar2/luch/pull/35#issuecomment-7443840956) consumed, no overlapping server edits. PR37 head unchanged `5930e1d1f439b33b25c8f672d00f41d91411700a`. Reviewed its existing recent-jobs and artifact navigation. Latest existing iOS owner [c7444498155](https://github.com/lenar2/luch/pull/37#issuecomment-7444498155) verifies local Xcode 26.6 unsigned physical-target ARM64 build; iOS physical install/launch/real account still open, remains with that owner. No iOS/Home/Core/Telegram/main files, production state, workflow, signing, release or account changed. No competing writer/new worker.
+- [Shared exact task contract](../../contracts/NATIVE_TASKS_V4.md) and [executable shared vectors](../../contracts/tasks-v4-fixture.json). Native UUID identity, one foreground snapshot, durable opaque same-scope intent/normalized receipt, explicit pending-only cancellation, actual alreadyDone/claimed/missing/unknown results and terminal conflict fences. No invented per-ID status/stream endpoint, no model/task replay, no second backend or arbitrary executor interruption. Native test launcher is offline; only fixed synthetic job states persist in its debug fixture.
+
+## Actual local builds and tests
+
+Existing local JDK 17 / Gradle 8.9 / AGP 8.7.3 / Kotlin 2.0.21 / SDK35 / Compose BOM 2025.02.00. Fresh loopback fixture running in the same execution shell, readiness verified. Commands in [README](../README.md):
+
+```sh
+LUCH_TEST_HOME_URL=http://127.0.0.1:<fixture-port>/ gradle --offline --no-daemon --console=plain -Pkotlin.compiler.execution.strategy=in-process :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest
+# separate exact PR35 owner checkout; actual original Home HTTP/SQLite and loopback OAuth/MCP fixture
+PYTHONPATH=home/app python3 -B home/tests/test_account_core.py
+# M3 original exact Google-module fixture (historical immutable source)
+python3 -B tools/exact_google_contract_fixture.py --home-checkout /path/to/exact-PR35 --source-package /path/to/release.json.gz.b64
+```
+
+**BUILD SUCCESSFUL in 1m 18s, exit 0. JUnit XML 114/114, zero failures/errors/skips (82 M1–M3 +32 new M4).** Separate original exact Home account/Core suite 109/109 and exact M3 Google module 6/6, both local synthetic providers and actual SQLite; not production acceptance or external QA. No paid resources/CI. A first full M4 run before adding the shared vectors and exact UUID wire spelling also passed; final count is from exact final source only. The original Home test needed the existing app on PYTHONPATH, no change to its source.
+
+| Suite | Count | Executed outcome |
+|---|---:|---|
+| NativeTaskRecoveryTest | 18/18 | Real private file/atomic CAS on opaque IDs, same-binding process-style journal reopen, lost receipt and intent before interruption, bounded/partial/missing status, fresh-read-only recovery and explicit retry, duplicate tap/two clients, stale poll and terminal races in both directions, claimed/alreadyDone receipt distinction, revoked session, wrong binding/display name, delayed account-switch reply, offline backoff/recovery, corrupt/unwritable journal, absent capability, foreign/malformed receipt and unknown DONE never become file success. Zero task/model submissions in cancellation/recovery. |
+| NativeTaskWireTest | 10/10 | Real loopback MockWebServer HTTP of exact existing GET/POST, explicit canonical Origin/CSRF, one `jobId` only with exact UUID wire spelling, availability and observed waiting job gate, no foreign/claimed/DONE cancellation, 200/409/404/503 parsing, conflicting flags or wrong UUID unknown, duplicate-case identity rejected, invalidated session, no retry on HTTP503/Retry-After or redirect. |
+| ExactHomeTaskIntegrationTest | 1/1 | Actual exact unmodified PR35 Home HTTP/SQLite and matching installed task handlers; separate synthetic C/D Core accounts. Each of four C UUIDs gets exactly one `job_cancel`: normal confirmed, lost provider receipt after atomic synthetic cancel → HTTP503 → new journal/client reads same cancelled UUID, claim race 409, completed race alreadyDone then read. One intentional direct D foreign attempt 404, no D-owned state affected. C logout invalidates C view while D remains connected. No chat or model replay. |
+| NativeTaskComposeTest | 1/1 | Actual API35 Compose `SessionActivity` with synthetic verified M3 session, RU Tasks screen, same ID and waiting-only native action, explicit cancellation receipt, no second cancellation button. Simulated external authority changes dispatched task to DONE; actual foreground poll updates same opaque journal without a manual refresh. Destroy/recreate Activity/ViewModel restores same cancelled UUID, intent, RU Tasks and session proof, no extra auth exchange or foreign row. Physical device/process kill not claimed. |
+| FixtureTaskPersistenceTest | 1/1 | Actual Android SharedPreferences synthetic fixed job state survives new fixture instance, B cannot see/cancel A, only synthetic ID/state persists. |
+| TaskContractFixtureTest | 1/1 | Shared JSON actual current task shapes executed through HomeApi and TaskRecovery; phase/read/cancel receipt vectors including malformed/foreign and status-only completion. |
+| M1–M3 regression | 82/82 | Exact Home HTTP/SQLite original A/B chat/history/result/file and logout: one `chat_bridge_send`, two same-ID `chat_bridge_result`, B foreign 404; M1/M2 native UI, actual selected bytes, URI permission/cancel/recovery, account/session PKCE/vault/locale/section and all previous suites pass. M4 canonical web-only intent asserts `luchone.com` with exact locale/section; no live auth. |
+| Original Home/Core owner suite | 109/109 (Python) | Exact current PR35, actual HTTP/SQLite with loopback OAuth/MCP, original cancellation admission/CSRF/view checks, owned pending atomic synthetic cancellation, explicit repeat alreadyDone, lost/conflicting result no replay, foreign/missing same 404, delayed cancellation/list/artifact after relink fenced; original source unchanged. |
+| M3 exact Google module | 6/6 (Python) | Original immutable browser Google auth module/identity guard and synthetic issuer, real SQLite identity/history/generation; no live Google completion. |
+
+## Binary verification (local only)
+
+| Local output | Bytes | SHA-256 |
+|---|---:|---|
+| app-debug.apk, M4-fixture / version code 4 | 10,163,005 | `8c373c277d8568b88c484907c7c6d2d22a799f21b3f3dfa2bcb33db9833a64c7` |
+| app-debug-androidTest.apk | 1,041,915 | `59233fcdf91e6c9503f4575bbb8dafac0fe7c345225a5b07a4445ab4af354447` |
+
+`apksigner verify --verbose`: app/test APK verify, v2 true, one local debug signer; `aapt dump badging`: `com.luch.mobile.fixture`, min 26 / target 35, `com.luch.mobile.SessionActivity` launcher. Manifest still only AndroidX application-local signature receiver permission, no INTERNET, CAMERA, microphone or broad storage/media permission. APKs/credentials/toolchain not committed. Instrumentation compiled; no physical/emulator M4 execution, production task, provider/model or native live login claimed.
+
+## Next bounded stage
+
+Existing Home/Auth owner to admit native same-account session; current PR35 route and PR37 sole owner preserved. Independent M5: native task/result handoff from already-owned IDs, supported OS notifications and local deep-link/navigation recovery where admitted (no new push backend, external action or task replay). M2 upload remains blocked on existing shared endpoint, not a local fake. No waiting for release/adoption to finish independent M4.

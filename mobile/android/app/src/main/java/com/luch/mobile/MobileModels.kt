@@ -42,12 +42,25 @@ data class OutboundMessage(val id: String, val conversation: Conversation, val m
 data class CoreJob(
     val id: String, val tool: String, val deviceId: String, val state: String,
     val error: String?, val outcomeUnknown: Boolean,
+    val retryAllowed: Boolean? = null,
+    val createdAt: Long? = null, val claimedAt: Long? = null, val leaseUntil: Long? = null,
+    val attempts: Long? = null, val completedAt: Long? = null,
 ) {
     // The row is an alias, not a byte receipt. Only the authenticated artifact GET verifies bytes.
     val mayReadFile get() = tool == "files_read" && state == "DONE" &&
         error.isNullOrEmpty() && !outcomeUnknown
+    val mayCancelWaiting get() = state == "PENDING" && error.isNullOrEmpty() && !outcomeUnknown
 }
-data class JobsPage(val jobs: List<CoreJob>, val partial: Boolean)
+data class JobSource(val available: Boolean, val partial: Boolean)
+data class JobsPage(val jobs: List<CoreJob>, val partial: Boolean, val canCancel: Boolean = false,
+                    val sources: Map<String, JobSource> = emptyMap())
+
+/** Existing Home's bounded job_cancel response, never an action-replay or an artifact receipt. */
+internal enum class CancelKind { CANCELLED, ALREADY_DONE, CLAIMED, NOT_FOUND, UNAVAILABLE, UNCONFIRMED }
+internal data class CancelReceipt(val jobId: String, val kind: CancelKind, val error: String? = null,
+                                  val outcomeUnknown: Boolean? = null, val retryAllowed: Boolean? = null) {
+    init { require(NATIVE_JOB_ID.matches(jobId)) }
+}
 
 data class Capabilities(
     val chat: Boolean = false,

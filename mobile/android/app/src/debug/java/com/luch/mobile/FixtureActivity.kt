@@ -44,7 +44,7 @@ private data class PickerTicket(val epoch: Long, val origin: MediaOrigin)
 private data class CaptureTicket(val epoch: Long, val capture: NativeCapture)
 
 internal open class FixtureWorkspaceModel(application: Application, private val legacy: Boolean) : AndroidViewModel(application) {
-    val workspace = Workspace(AndroidJournal(application))
+    val workspace = Workspace(AndroidJournal(application), taskJournal = FileTaskJournal(File(application.noBackupFilesDir, "native-tasks-v4")))
     private val fixture = FixtureHome()
     private val stageStore = MediaStageStore(File(application.noBackupFilesDir, "mobile-media-m2"))
     val media = MediaDraftController(stageStore, viewModelScope, workspace::setMediaPending)

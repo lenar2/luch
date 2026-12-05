@@ -1,17 +1,55 @@
 package com.luch.mobile
 
+import android.content.SharedPreferences
 import kotlinx.serialization.json.*
 import java.util.UUID
 
-/** Offline fixture of existing Home responses, compiled only into the M1 debug application. */
-internal class FixtureHome {
+/** Fixed synthetic jobs in the same debug Home fixture, not a local production task engine. */
+internal class FixtureNativeTasks(private val preferences: SharedPreferences? = null) {
+    enum class Phase { PENDING, CLAIMED, DONE, CANCELLED }
+    private val memory = mutableMapOf<String, Phase>()
+    fun ids(account: String): List<String> {
+        require(account in setOf("fixture-a", "fixture-b"))
+        val suffix = account.last()
+        return listOf("${suffix}148b9b6-bb07-4d58-ae8a-5e378c7cc2e6", "${suffix}248b9b6-bb07-4d58-ae8a-5e378c7cc2e6")
+    }
+    private fun phase(id: String, index: Int): Phase = preferences?.getString(id, null)?.let { Phase.valueOf(it) }
+        ?: memory[id] ?: if (index == 0) Phase.PENDING else Phase.CLAIMED
+    @Synchronized fun rows(account: String): List<CoreJob> = ids(account).mapIndexed { index, id ->
+        val phase = phase(id, index)
+        CoreJob(id, if (index == 0) "device_list" else "chat_bridge_status", "device-$account",
+            if (phase == Phase.CANCELLED) "DONE" else phase.name, if (phase == Phase.CANCELLED) "CANCELLED_BY_USER" else null, false)
+    }
+    @Synchronized fun cancel(account: String, id: String): Pair<Int, JsonObject> {
+        val row = rows(account).firstOrNull { it.id == id }
+            ?: return 404 to buildJsonObject { put("ok", false); put("error", "JOB_NOT_FOUND") }
+        if (row.state == "CLAIMED") return 409 to buildJsonObject {
+            put("ok", false); put("error", "JOB_ALREADY_CLAIMED"); put("job", buildJsonObject {
+                put("id", id); put("state", "CLAIMED"); put("outcomeUnknown", false); put("retryAllowed", false)
+            })
+        }
+        val cancelled = row.state == "PENDING"
+        if (cancelled) {
+            if (preferences != null && !preferences.edit().putString(id, Phase.CANCELLED.name).commit())
+                return 503 to buildJsonObject { put("ok", false); put("error", "CANCEL_UNAVAILABLE") }
+            memory[id] = Phase.CANCELLED
+        }
+        return 200 to buildJsonObject {
+            put("ok", true); put(if (cancelled) "cancelled" else "alreadyDone", true)
+            put("job", buildJsonObject { put("id", id); put("state", "DONE"); if (cancelled || row.error == "CANCELLED_BY_USER") put("error", "CANCELLED_BY_USER") })
+        }
+    }
+}
+
+/** Offline fixture of the existing Home responses, compiled only into the debug application. */
+internal class FixtureHome(private val nativeTasks: FixtureNativeTasks? = null) {
     private data class Row(
         val id: String, val device: String, val provider: String, val thread: String, val message: String,
         val carrier: String, var phase: String = "pending", var reads: Int = 0,
     )
     private val rows = mutableMapOf<String, MutableList<Row>>()
     private val toolNames = listOf("device_list", "chat_bridge_status", "chat_bridge_threads",
-        "chat_bridge_send", "chat_bridge_result", "job_list", "job_status")
+        "chat_bridge_send", "chat_bridge_result", "job_list", "job_status") + if (nativeTasks != null) listOf("job_cancel") else emptyList()
     private val files = mapOf("fixture-a" to "a348b9b6-bb07-4d58-ae8a-5e378c7cc2e6",
         "fixture-b" to "b348b9b6-bb07-4d58-ae8a-5e378c7cc2e6")
 
@@ -86,11 +124,24 @@ internal class FixtureHome {
                     }
                     "home/api/core/native-jobs" -> response(obj {
                         put("ok", true); put("partial", false)
+                        put("canCancel", nativeTasks != null)
+                        put("sources", obj { for (source in listOf("companion", "transport_router", "direct_agent_relay"))
+                            put(source, obj { put("available", true); put("partial", false) }) })
                         put("jobs", buildJsonArray { add(obj {
                             put("id", files.getValue(account)); put("tool", "files_read"); put("deviceId", device)
                             put("state", "DONE"); put("listingSource", "companion")
-                        }) })
+                        }); nativeTasks?.rows(account)?.forEach { task -> add(obj {
+                            put("id", task.id); put("tool", task.tool); put("deviceId", task.deviceId)
+                            put("state", task.state); put("listingSource", "companion"); put("outcomeUnknown", task.outcomeUnknown)
+                            task.error?.let { put("error", it) }
+                        }) } })
                     })
+                    "home/api/core/native-jobs/cancel" -> {
+                        val task = get("jobId")
+                        if (nativeTasks == null) response(obj { put("ok", false); put("error", "CANCEL_UNAVAILABLE") }, 503)
+                        else if (body?.keys != setOf("jobId") || task == null || !NATIVE_JOB_ID.matches(task)) error(400)
+                        else nativeTasks.cancel(account, task).let { (status, payload) -> response(payload, status) }
+                    }
                     "home/api/core/artifacts/${files.getValue(account)}" -> WireResponse(200,
                         mapOf("Content-Type" to "application/octet-stream",
                             "Content-Disposition" to "attachment; filename=\"fixture-result.txt\""),

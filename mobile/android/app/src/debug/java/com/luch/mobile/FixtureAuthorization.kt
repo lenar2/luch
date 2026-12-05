@@ -54,7 +54,7 @@ internal class PersistentFixtureGrants(context: Context) : FixtureGrants {
 }
 
 /** Synthetic approval, exchange and inspection in the very same offline Home fixture. No HTTP, Google or production credentials. */
-internal class FixtureAuthority(private val grants: FixtureGrants, private val home: FixtureHome = FixtureHome(),
+internal class FixtureAuthority(private val grants: FixtureGrants, private val home: FixtureHome = FixtureHome(FixtureNativeTasks()),
                                 private val now: () -> Long = { System.currentTimeMillis() / 1000 }) : NativeAuthority {
     private data class Approval(val state: String, val challenge: String, val account: String, val expiresAt: Long)
     private val codes = mutableMapOf<String, Approval>()
@@ -99,6 +99,7 @@ internal class FixtureAuthority(private val grants: FixtureGrants, private val h
             override suspend fun send(message: OutboundMessage): ChatRun { guard(); return upstream.send(message) }
             override suspend fun result(previous: ChatRun): ChatRun { guard(); return upstream.result(previous) }
             override suspend fun jobs(): JobsPage { guard(); return upstream.jobs() }
+            override suspend fun cancelWaitingJob(jobId: String): CancelReceipt { guard(); return upstream.cancelWaitingJob(jobId) }
             override suspend fun artifact(jobId: String): Artifact { guard(); return upstream.artifact(jobId) }
         }
     }
@@ -117,7 +118,8 @@ internal fun sessionFixture(app: Application): SessionFixtureEnvironment {
     // The test Application can install an isolated vault/key for JVM tests. Shipping fixture uses AndroidKeyStore.
     (app as? SessionFixtureEnvironment)?.let { return it }
     return defaultFixture ?: object : SessionFixtureEnvironment {
-        override val authority = FixtureAuthority(PersistentFixtureGrants(app))
+        override val authority = FixtureAuthority(PersistentFixtureGrants(app),
+            FixtureHome(FixtureNativeTasks(app.getSharedPreferences("m4-synthetic-job-states", Context.MODE_PRIVATE))))
         override val vault = EncryptedSessionVault.forApp(app)
     }.also { defaultFixture = it }
 }

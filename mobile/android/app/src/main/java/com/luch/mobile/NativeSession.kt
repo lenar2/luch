@@ -16,9 +16,9 @@ internal enum class MobileDestination(val homeSection: String) { CHAT("assistant
 internal data class HomeSelection(val section: MobileDestination = MobileDestination.CHAT, val locale: HomeLocale = HomeLocale.EN)
 
 internal const val LUCH_ISSUER = "https://axeudbiyabdqtdvjjhns.supabase.co/auth/v1"
-// Current admitted browser-only Google callback is on the legacy Home origin, now on AWS.
+// Current AWS owner exposes canonical Home directly. This merely opens the website; no native auth is inferred.
 internal fun existingHomeLogin(selection: HomeSelection): URI = URI(
-    "https://luch.lenarsalimov.ru/home/?lang=${selection.locale.wire}#${selection.section.homeSection}")
+    "${HomeOrigin.CANONICAL.url}/home/?lang=${selection.locale.wire}#${selection.section.homeSection}")
 
 /** Never print an opaque session handle, code, or PKCE verifier. */
 internal class AuthSecret(val value: String) {

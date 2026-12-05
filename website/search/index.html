@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#f9f7f1">
+  <title>LUCH Search</title>
+  <link rel="icon" href="/assets/luch-ray.svg">
+  <link rel="stylesheet" href="/assets/experience.css">
+  <link rel="stylesheet" href="/assets/product-entry.css">
+  <script defer src="/assets/product-entry.js"></script>
+</head>
+<body>
+<header class="luch-top">
+  <a class="luch-mark" href="/"><img src="/assets/luch-ray.svg" alt="">LUCH</a>
+  <nav aria-label="LUCH">
+    <a href="/search/">LUCH Search</a>
+    <a href="/home/#browser" data-luch-browser>LUCH Browser</a>
+    <a href="/decision/">LUCH Decision</a>
+    <a href="/home/" data-ru="Мой Луч">My LUCH</a>
+  </nav>
+</header>
+<main class="luch-page">
+  <h1>LUCH Search</h1>
+  <form class="luch-query" data-luch-query action="/search/" method="get">
+    <input type="hidden" name="lang" value="en">
+    <input id="luch-query-text" name="q" type="search" required aria-label="Enter a search or website address"
+      placeholder="Enter a search or website address" data-ru-placeholder="Введите запрос или адрес">
+    <button type="submit" data-ru="Найти">Search</button>
+  </form>
+  <p id="luch-status" class="luch-status" role="status"></p>
+  <div id="luch-results"></div>
+  <div class="luch-button-row">
+    <a id="luch-compare" class="luch-action" hidden href="/decision/" data-ru="Разобрать в Decision">Compare in Decision</a>
+    <a id="luch-encyclopedia" class="luch-small" hidden href="/search/" data-ru="Искать в Википедии">Search Wikipedia</a>
+    <a id="luch-fallback" class="luch-small" hidden rel="noopener noreferrer" target="_blank" href="https://www.google.com/" data-ru="Искать в Google ↗">Search in Google ↗</a>
+  </div>
+  <section id="luch-save-case" hidden></section>
+</main>
+</body>
+</html>

@@ -1,0 +1,45 @@
+
+/* LUCH product entry — shared across home, search and decision. */
+.luch-entry{background:radial-gradient(ellipse at 50% 35%,#fff 0%,#f9f7f1 65%);color:#172924;min-height:64vh;display:grid;place-items:center;padding:clamp(54px,9vw,120px) 20px;box-sizing:border-box}
+.luch-entry-inner{width:min(100%,720px);margin:auto;text-align:center}
+.luch-entry h1{font-size:clamp(52px,10vw,90px);font-weight:550;letter-spacing:-.075em;line-height:1;margin:0 0 34px}
+.luch-entry h1 span{font-size:.5em;letter-spacing:-.035em;color:#526960}
+.luch-query{display:flex;align-items:center;gap:12px;padding:8px 8px 8px 18px;background:white;border:1px solid #d6ddd4;border-radius:20px;box-shadow:0 9px 35px #20352c0b;max-width:680px;margin:auto}
+.luch-query input{flex:1;min-width:0;border:0;background:transparent;color:inherit;font:inherit;font-size:16px;outline:none;padding:12px 0}
+.luch-query:focus-within{border-color:#50786a;box-shadow:0 0 0 3px #50786a28}
+.luch-query button,.luch-action{border:0;border-radius:13px;background:#193b31;color:white;font:inherit;font-weight:600;cursor:pointer;padding:12px 19px;text-decoration:none;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;min-height:44px;box-sizing:border-box}
+.luch-query button:hover,.luch-action:hover{background:#315c4d}
+.luch-entry-links{display:flex;gap:12px 28px;justify-content:center;flex-wrap:wrap;margin:25px 0 0}
+.luch-entry-links a{color:#264c40;font-size:15px;text-decoration:none;font-weight:550;padding:8px 0}
+.luch-entry-links a:hover{text-decoration:underline}
+.luch-product-menu{position:relative}.luch-product-menu summary{cursor:pointer;list-style:none;padding:10px 0}.luch-product-menu summary::-webkit-details-marker{display:none}
+.luch-product-menu[open] .luch-product-links{display:grid;gap:3px;position:absolute;z-index:50;top:100%;right:0;min-width:190px;background:white;color:#19352b;padding:12px;border:1px solid #dae1d8;box-shadow:0 12px 36px #263e2d18;border-radius:16px}.luch-product-links a{padding:9px!important;display:block}
+.luch-page{max-width:800px;margin:0 auto;padding:clamp(35px,8vw,90px) 22px 80px;box-sizing:border-box;color:#172924}.luch-page h1{font-size:clamp(36px,6vw,58px);letter-spacing:-.045em;line-height:1.04;margin:0 0 25px}.luch-page p{line-height:1.55}.luch-page .luch-query{margin:0;max-width:none}.luch-status{color:#54645e;margin:20px 0;font-size:15px;line-height:1.6}.luch-result{border-top:1px solid #dce1d8;padding:22px 0}.luch-result h2{font-size:21px;margin:7px 0}.luch-result a{color:#1b5445}.luch-result label{display:flex;gap:8px;align-items:center;font-size:14px}.luch-form{display:grid;gap:14px}.luch-form label{font-weight:600}.luch-form textarea{display:block;width:100%;box-sizing:border-box;resize:vertical;border:1px solid #cdd8cf;border-radius:14px;background:white;color:#172924;padding:15px;font:inherit;margin-top:8px;min-height:86px}.luch-form textarea:focus{outline:2px solid #50786a}.luch-form .luch-action{justify-self:start}.luch-output{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}.luch-preview-note{font-size:13px;color:#607269;margin-top:18px}.luch-top{display:flex;align-items:center;justify-content:space-between;gap:14px;max-width:1060px;margin:auto;padding:18px 22px;box-sizing:border-box}.luch-top a{color:inherit;text-decoration:none;font-weight:550}.luch-top nav{display:flex;gap:17px;align-items:center;flex-wrap:wrap}.luch-top .luch-mark{display:flex;gap:8px;align-items:center;font-size:21px;letter-spacing:-.04em}.luch-top img{width:26px;height:26px}.luch-top nav a{font-size:14px}.luch-hidden{display:none!important}.luch-small{font-size:14px;color:#5a6e63}.luch-button-row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+@media(max-width:600px){.luch-entry{min-height:62vh;padding:48px 18px}.luch-entry h1{margin-bottom:26px}.luch-query{gap:7px;padding-left:13px;border-radius:17px}.luch-query button{padding:11px 13px}.luch-entry-links{gap:5px 16px}.luch-top{align-items:flex-start;gap:12px}.luch-top nav{gap:9px 13px;justify-content:flex-end}.luch-top nav a{font-size:13px}.luch-product-menu[open] .luch-product-links{position:static;box-shadow:none}.luch-page{padding:38px 18px 60px}}
+
+.luch-page [hidden] { display: none !important; }
+.luch-notes, #luch-save-case:not([hidden]) { margin-top: 1.5rem; }
+.luch-notes summary, #luch-save-case summary { cursor: pointer; padding: .65rem 0; font-weight: 600; }
+.luch-notes .luch-form, .luch-case-form { margin-top: .75rem; }
+.luch-case-form { display: grid; gap: .75rem; max-width: 34rem; }
+.luch-case-form label { display: grid; gap: .35rem; }
+.luch-case-form select, .luch-case-form input { width: 100%; min-height: 44px; padding: .6rem; border-radius: .6rem; border: 1px solid #abb8af; background: white; color: inherit; font: inherit; }
+.luch-case-form button { justify-self: start; }
+.luch-result small { overflow-wrap: anywhere; }
+
+.luch-secondary { background: transparent; border: 1px solid #82958b; border-radius: .75rem; color: inherit; cursor: pointer; font: inherit; padding: .65rem 1rem; min-height: 44px; overflow-wrap: anywhere; }
+#luch-comparison { margin: 1.5rem 0; }
+#luch-comparison h2 { font-size: 1.3rem; }
+#luch-comparison ul { list-style: none; display: flex; flex-wrap: wrap; gap: .6rem; padding: 0; }
+#luch-comparison li { max-width: 100%; }
+
+#luch-evidence summary { cursor: pointer; padding: .5rem 0; }
+#luch-evidence .luch-form { margin-top: .5rem; }
+.luch-top nav a { display: inline-flex; align-items: center; min-height: 36px; }
+
+@media (max-width: 600px) {
+  .luch-entry { grid-template-columns: minmax(0, 1fr); }
+  .luch-entry-inner { min-width: 0; width: 100%; max-width: 100%; }
+  .luch-entry .luch-query { min-width: 0; }
+  .luch-entry .luch-query input { width: 100%; min-width: 0; }
+}

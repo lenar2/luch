@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#f9f7f1">
+  <title>LUCH Decision</title>
+  <link rel="icon" href="/assets/luch-ray.svg">
+  <link rel="stylesheet" href="/assets/experience.css">
+  <link rel="stylesheet" href="/assets/product-entry.css">
+  <script defer src="/assets/product-entry.js"></script>
+</head>
+<body>
+<header class="luch-top">
+  <a class="luch-mark" href="/"><img src="/assets/luch-ray.svg" alt="">LUCH</a>
+  <nav aria-label="LUCH">
+    <a href="/search/">LUCH Search</a>
+    <a href="/home/#browser" data-luch-browser>LUCH Browser</a>
+    <a href="/decision/">LUCH Decision</a>
+    <a href="/home/" data-ru="Мой Луч">My LUCH</a>
+  </nav>
+</header>
+<main class="luch-page">
+  <h1>LUCH Decision</h1>
+  <form class="luch-form" id="luch-decision-form">
+    <label><span data-ru="Какой вопрос вы хотите решить?">What would you like to decide?</span><textarea name="question" required></textarea></label>
+    <label><span data-ru="Варианты, по одному на строку">Options, one per line</span><textarea name="options"></textarea></label>
+    <details id="luch-evidence"><summary data-ru="Ограничения и источники">Constraints and sources</summary><div class="luch-form">
+    <label><span data-ru="Что важно учесть?">What matters to you?</span><textarea name="constraints"></textarea></label>
+    <label><span data-ru="Ссылки на источники, по одной на строку">Source links, one per line</span><textarea name="sources"></textarea></label>
+    </div></details>
+    <div class="luch-button-row">
+      <button class="luch-action" type="button" id="luch-review" data-ru="Выбрать из вариантов">Choose an option</button>
+      <button class="luch-secondary" type="submit" data-ru="Запросить разбор ИИ">Request an AI review</button>
+    </div>
+  </form>
+  <section id="luch-comparison" aria-live="polite" hidden></section>
+  <p class="luch-status" id="luch-status" role="status"></p>
+  <div id="luch-decision-output" class="luch-output" aria-live="polite"></div>
+  <details class="luch-notes"><summary data-ru="Зафиксировать свой выбор">Record my choice</summary><div class="luch-form">
+    <label><span data-ru="Что я выбираю и почему">My choice and why</span><textarea name="choice"></textarea></label>
+    <label><span data-ru="При каком изменении пересмотреть решение?">When should I reconsider?</span><textarea name="revisit"></textarea></label>
+  </div></details>
+  <section id="luch-save-case" hidden></section>
+</main>
+</body>
+</html>

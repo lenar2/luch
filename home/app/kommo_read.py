@@ -15,18 +15,21 @@ from .core_mcp import NoRedirect
 
 
 READ_LEAD = "kommo_read_lead"
+READ_LEAD_STATUS = "kommo_read_lead_status"
 READ_CONTACT = "kommo_read_linked_contact"
 LIST_LEAD_TASKS = "kommo_list_lead_tasks"
 LIST_LEADS = "kommo_list_leads"
 LIST_CONTACTS = "kommo_list_contacts"
-OPERATIONS = frozenset((READ_LEAD, READ_CONTACT, LIST_LEAD_TASKS, LIST_LEADS, LIST_CONTACTS))
+OPERATIONS = frozenset((READ_LEAD, READ_LEAD_STATUS, READ_CONTACT, LIST_LEAD_TASKS, LIST_LEADS, LIST_CONTACTS))
 PROVIDER = "kommo"
 ACCOUNT_PATH = "/api/v4/account"
 LEADS_PATH = "/api/v4/leads"
+PIPELINES_PATH = "/api/v4/leads/pipelines"
 CONTACTS_PATH = "/api/v4/contacts"
 TASKS_PATH = "/api/v4/tasks"
 MAX_BODY = 1024 * 1024
 MAX_CONTACT_REFS = 50
+MAX_PIPELINE_STATUSES = 100
 MAX_TEXT = 512
 MAX_PAGE = MAX_TASK_PAGE = 1000
 MAX_LIMIT = MAX_TASK_LIMIT = 50
@@ -66,6 +69,11 @@ DESCRIPTORS = {
                 "inputSchema": {"type": "object", "additionalProperties": False,
                                 "properties": {"lead_id": _ID_SCHEMA}, "required": ["lead_id"]},
                 "annotations": {"readOnlyHint": True}},
+    READ_LEAD_STATUS: {"title": "Read the current CRM lead status",
+                       "description": "Read the pipeline and status names for one selected amoCRM or Kommo lead.",
+                       "inputSchema": {"type": "object", "additionalProperties": False,
+                                       "properties": {"lead": _REF_SCHEMA}, "required": ["lead"]},
+                       "annotations": {"readOnlyHint": True}},
     READ_CONTACT: {"title": "Read a linked CRM contact",
                    "description": "Read contact metadata for a contact linked to the selected CRM lead.",
                    "inputSchema": {"type": "object", "additionalProperties": False,
@@ -286,6 +294,43 @@ def _lead_tasks(request, lead_ref, account_id, page, limit):
     return {"provider": PROVIDER, "lead_ref": lead_ref, "tasks": tasks, **pagination}
 
 
+def _read_lead_status(request, lead, lead_ref, account_id):
+    pipeline_id = _id(lead.get("pipeline_id"))
+    status_id = _id(lead.get("status_id"))
+    if pipeline_id is None or status_id is None:
+        raise ProviderError("kommo_lead_status_unavailable")
+
+    pipeline = request(f"{PIPELINES_PATH}/{pipeline_id}", {})
+    _verify_record(pipeline, pipeline_id, account_id)
+    embedded = pipeline.get("_embedded")
+    rows = embedded.get("statuses") if isinstance(embedded, dict) else None
+    if not isinstance(rows, list) or len(rows) > MAX_PIPELINE_STATUSES:
+        raise ProviderError("kommo_invalid_pipeline_statuses")
+
+    selected, seen = None, set()
+    for row in rows:
+        row_id = _id(row.get("id")) if isinstance(row, dict) else None
+        if row_id is None or row_id in seen:
+            raise ProviderError("kommo_invalid_pipeline_statuses")
+        _verify_record(row, row_id, account_id)
+        if _id(row.get("pipeline_id")) != pipeline_id:
+            raise ProviderError("kommo_status_pipeline_mismatch")
+        seen.add(row_id)
+        if row_id == status_id:
+            selected = row
+    if selected is None:
+        raise ProviderError("kommo_lead_status_unavailable")
+
+    pipeline_name = pipeline.get("name")
+    status_name = selected.get("name")
+    if (not isinstance(pipeline_name, str) or not pipeline_name.strip()
+            or not isinstance(status_name, str) or not status_name.strip()):
+        raise ProviderError("kommo_invalid_status_label")
+    return {"provider": PROVIDER, "lead_ref": lead_ref,
+            "pipeline": {"id": pipeline_id, "name": pipeline_name[:MAX_TEXT]},
+            "status": {"id": status_id, "name": status_name[:MAX_TEXT]}}
+
+
 def execute(subject, client, operation, args, *, resolve, get=_get, now=time):
     """Use the dispatcher's current grant and OAuth connection on the verified CRM tenant."""
     if not inbox._text(subject) or not inbox._text(client):
@@ -293,6 +338,7 @@ def execute(subject, client, operation, args, *, resolve, get=_get, now=time):
     if not isinstance(operation, str) or operation not in OPERATIONS or not isinstance(args, dict):
         raise ProviderError("kommo_unsupported_operation")
     reading_lead = operation == READ_LEAD
+    reading_status = operation == READ_LEAD_STATUS
     listing_records = operation in (LIST_LEADS, LIST_CONTACTS)
     listing_tasks = operation == LIST_LEAD_TASKS
     if listing_records:
@@ -312,6 +358,8 @@ def execute(subject, client, operation, args, *, resolve, get=_get, now=time):
             raise ProviderError("kommo_invalid_arguments")
         page, limit = _pagination(args)
     elif reading_lead and args.keys() != {"lead_id"}:
+        raise ProviderError("kommo_invalid_arguments")
+    elif reading_status and args.keys() != {"lead"}:
         raise ProviderError("kommo_invalid_arguments")
     elif operation == READ_CONTACT and args.keys() not in ({"lead", "contact_id"}, {"lead", "contact"}):
         raise ProviderError("kommo_invalid_arguments")
@@ -371,11 +419,13 @@ def execute(subject, client, operation, args, *, resolve, get=_get, now=time):
         path = CONTACTS_PATH if operation == LIST_CONTACTS else LEADS_PATH
         return _record_list(request, path, account_id, connection, page, limit, query)
 
-    lead = request(f"{LEADS_PATH}/{lead_id}", {} if listing_tasks else {"with": "contacts"})
+    lead = request(f"{LEADS_PATH}/{lead_id}", {} if listing_tasks or reading_status else {"with": "contacts"})
     _verify_record(lead, lead_id, account_id)
     lead_ref = _record_ref(lead_id, connection)
     if listing_tasks:
         return _lead_tasks(request, lead_ref, account_id, page, limit)
+    if reading_status:
+        return _read_lead_status(request, lead, lead_ref, account_id)
 
     linked_contacts = _relations(lead, "contacts")
     if reading_lead:

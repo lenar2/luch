@@ -25,6 +25,7 @@ SCOPES = {
     "instagram_conversations": frozenset([BASIC, MESSAGES]),
     "instagram_messages": frozenset([BASIC, MESSAGES]),
     "instagram_comments": frozenset([BASIC, COMMENTS]),
+    "instagram_media_insights": frozenset([BASIC, INSIGHTS]),
 }
 MAX_BODY = 2 * 1024 * 1024
 
@@ -103,9 +104,17 @@ def execute(subject, client, operation, args, *, resolve, version, get=_get):
         raise ProviderError("instagram_unsupported_operation")
     if not isinstance(version, str) or not re.fullmatch(r"v[0-9]{1,3}\.0", version):
         raise ProviderError("instagram_version_unconfigured")
-    nested = operation in ("instagram_messages", "instagram_comments")
+    insights = operation == "instagram_media_insights"
+    nested = operation in ("instagram_messages", "instagram_comments") or insights
     allowed = {"limit", "after", "parent_after", "id"} if nested else (
         set() if operation == "instagram_profile" else {"limit", "after"})
+    if insights:
+        allowed = {"limit", "parent_after", "id", "metrics"}
+        metrics = args.get("metrics", ["reach"])
+        if (not isinstance(metrics, list) or not 1 <= len(metrics) <= 2 or
+                not all(isinstance(m, str) and m in ("reach", "views") for m in metrics)
+                or len(set(metrics)) != len(metrics)):
+            raise ProviderError("instagram_invalid_metrics")
     if set(args) - allowed:
         raise ProviderError("instagram_invalid_arguments")
     limit = args.get("limit", 20)
@@ -160,6 +169,17 @@ def execute(subject, client, operation, args, *, resolve, version, get=_get):
     parent = page(path, fields, args.get("parent_after"), extra, page_limit=limit)
     if not any(row.get("id") == target for row in parent["data"]):
         raise ProviderError("instagram_target_not_in_owned_page")
+    if insights:
+        result = request(target + "/insights", {"metric": ",".join(metrics)})
+        data = _page(result)["data"]
+        # Missing or unavailable measurements are not zero. Preserve the actual
+        # provider measurement shape, including periods and value metadata.
+        names = [row.get("name") for row in data]
+        if (not all(isinstance(name, str) and name in metrics for name in names)
+                or len(set(names)) != len(names)):
+            raise ProviderError("instagram_invalid_insights")
+        return {"id": target, "data": data,
+                "missing_metrics": [m for m in metrics if m not in names]}
     if messaging:
         return page(target + "/messages", "id,created_time,from,to,message",
                     args.get("after"))
@@ -256,6 +276,54 @@ def _selftest():
         def test_writes_not_exposed(self):
             with self.assertRaisesRegex(ProviderError, "unsupported_operation"):
                 self.run_op("instagram_send")
+        def prepare_insights(self):
+            self.binding = replace(self.binding, scopes=self.binding.scopes | {INSIGHTS})
+            original = self.get
+            def get(version, path, query, token):
+                if path == "media1/insights":
+                    self.calls.append((path, query))
+                    return {"data": [{"name": "reach", "period": "lifetime",
+                                     "values": [{"value": 0}]}]}
+                return original(version, path, query, token)
+            self.get = get
+        def test_insights_requires_scope(self):
+            with self.assertRaisesRegex(ProviderError, "not_authorized"):
+                self.run_op("instagram_media_insights", {"id": "media1"})
+            self.assertEqual(self.calls, [])
+        def test_insights_owned_media_and_missing(self):
+            self.prepare_insights()
+            r = self.run_op("instagram_media_insights", {
+                "id": "media1", "metrics": ["reach", "views"], "parent_after": "p"})
+            self.assertEqual(self.calls[-2][1]["after"], "p")
+            self.assertEqual(self.calls[-1], ("media1/insights", {"metric": "reach,views"}))
+            self.assertEqual(r["data"][0]["values"][0]["value"], 0)
+            self.assertEqual(r["missing_metrics"], ["views"])
+        def test_insights_foreign(self):
+            self.prepare_insights()
+            with self.assertRaisesRegex(ProviderError, "target_not_in_owned_page"):
+                self.run_op("instagram_media_insights", {"id": "foreign"})
+            self.assertEqual(len(self.calls), 2)
+        def test_insights_invalid_metrics(self):
+            self.prepare_insights()
+            for metrics in ([], ["plays"], ["reach", "reach"], "views", [{}]):
+                with self.assertRaisesRegex(ProviderError, "invalid_metrics"):
+                    self.run_op("instagram_media_insights", {"id": "media1", "metrics": metrics})
+            self.assertEqual(self.calls, [])
+        def test_insights_unrequested_result(self):
+            self.prepare_insights()
+            with self.assertRaisesRegex(ProviderError, "invalid_insights"):
+                self.run_op("instagram_media_insights", {"id": "media1", "metrics": ["views"]})
+        def test_insights_revoke_during_read(self):
+            self.prepare_insights()
+            original = self.get
+            def get(version, path, query, token):
+                result = original(version, path, query, token)
+                if path == "media1/insights":
+                    self.binding = None
+                return result
+            self.get = get
+            with self.assertRaisesRegex(ProviderError, "not_authorized"):
+                self.run_op("instagram_media_insights", {"id": "media1"})
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(Test)
     return unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful()
 

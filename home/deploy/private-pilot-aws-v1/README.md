@@ -31,3 +31,18 @@ in the existing HTTP, DCR, recipient CLI and lifecycle suites. No real user,
 provider consent or production task was run. Existing Core audience remains
 unchanged; canonical production issuer acceptance and old-session revocation
 after renewed permission still need verification.
+
+## Successor after canonical Google consent / Guest Browser release
+
+This manifest supersedes the earlier snapshot that predated the live guest
+and Google consent changes. Four pinned Home files changed. The new edge
+preview is pinned to the current guest-enabled Caddy source. Adapted Caddy
+JSON for the base and candidate was exactly equal after removing only the
+three added install paths from the candidate's existing path matcher.
+
+On the isolated Home witness, stub only the first issuer HTTP transport
+because current Home pre-fetches the canonical authorize hop server-side.
+Validate the real request callback and PKCE in that fixture, preserve the
+installed canonical consent rewrite and check that a foreign issuer Location
+fails closed without an OAuth cookie. This is not real Google account
+acceptance, issuer consent or an enabled production pilot.

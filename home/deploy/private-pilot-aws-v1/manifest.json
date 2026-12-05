@@ -11,14 +11,14 @@
     "app/native_file_result.py": "b4aa297ab019b57c6a9a047803d88049de958dfd2e9b54e78587929e5dffbb1d",
     "app/owner_agent.py": "80742cf32931869de9ba35d74b8e2b524c70e91f39cb1857cf24426873287378",
     "app/recovery_tasks.py": "aae58da85934dc9d702919c7bd0cfe106fcb3bc0990f1b8692e2b62028b37e59",
-    "app/server.py": "25c55a93b5b7321380fbbcf2d8ad1ed44fa66824b2c8028adf0a80495a8e58cb",
+    "app/server.py": "4f76e91b4b2eac7e7ebdcca88ab07d6d3c3c28b0f5dc92ff07fdce60848a7e6a",
     "app/studio_oauth.py": "40a740e904ee4dbe3be6e10fd32f32c4a10cb7def6f8dc60f2f9868a1b041231",
     "app/studio_sandbox.py": "de887d4ce570e300ab3043774ab58896235392a920771b6e1c50e8aecfa681ae",
     "frontend/app.css": "5dfde72e946fb6509a0ead6c8b8e7a330287f5b9acbfd6f6dc04bd8428c980e6",
-    "frontend/app.js": "fba26320d6087338a63550d01ed071ef51810b277603605d72d3d1700319323d",
+    "frontend/app.js": "39b6ab9f578700d01f3b6b03b78b47820347aa4a0c39e13089a6502b4a45e17e",
     "frontend/brand-wordmark.svg": "79c2e907ee5ccd4ca77740319d1027e2acf4fb002f17cb62d6aac8e831285676",
     "frontend/core-settings-panel.css": "fe0a0a9de4935d4168e3d3e964b27c20bf14f59e188249f15dd7acbdfadfda1e",
-    "frontend/core-settings-panel.js": "339cb18cc45d23deb76e0c809abdf81d2cf15a9cf772d7b241a5da0fcfdd67d3",
+    "frontend/core-settings-panel.js": "f754c3d3637e2a99744ef0f9da62735c7fe52a0b0acdc870f3e7e7e0624004ab",
     "frontend/developers.html": "31d822bf96d2f7b7c903a22a44c9c9ae1406d6d9816c971ad9df9111c663d8fc",
     "frontend/direct-browser.css": "eb4e71763614c44d7cb5cc9c96fd6129e9493d8012509506a9241c46ed3efdc0",
     "frontend/direct-browser.js": "55bbda44f043a96e6f3789c2cafb7efd0410f946dccce07a5bc5d52860b141fd",
@@ -28,7 +28,7 @@
     "frontend/guest-browser.js": "85fea12f666821156bb7899319f485508cc7a6372e05f41cb869a36c82f450ab",
     "frontend/home-login.css": "c73e611728b55ae09e3228d20111ffc6e314fa02cfac951c665ab66664b2a244",
     "frontend/home-login.html": "a5a5af8f53d3bcae3e493cc832ea220510adb329a9d2e1516f6cb4d33c9d5bfa",
-    "frontend/home-login.js": "f6be15b90cbb7480dbf3a8cbecff7da5d3b3c8f7c881afe3304c916eeb6f24ef",
+    "frontend/home-login.js": "a282c9c4ed09f7e9153c43ca7a6e0313e96f063586874eae59d53bbadd24742e",
     "frontend/index.html": "09392b3c408dd7c66656b856b9db63db205ca08134b00c3cb46caafac9f06bc2",
     "frontend/login-return.js": "cc550c49d11296dadd8ad663ca9e9cff8eb9520a62ee65a82e8eea1ef171a67e",
     "frontend/luch-voice.css": "4f193f3dc8544ee0d8cf9af749a1e0f4ce7b19d262731da414725ff0451b783b",
@@ -45,7 +45,7 @@
   "patch_sha256": "4b85422990d71b2102117e128e4afcf1c26b5783ccf21b73f6431016aa9f62ce",
   "patched": {
     "app/developer_studio.py": "53e5ae13f9f48830f04c36ca0500f04e5545094c5fa4c49bc71fb986492dde2f",
-    "app/server.py": "1cb849aaefb69b16f32d18f164a9a20f1ec1a46b7eb3ef97f14f1b0a4bb6e78e"
+    "app/server.py": "14cb635ade1f3bf1aa950d68c25d19f54446885218368ca75f8187647017489c"
   },
   "pilot_overlay": {
     "app/studio_install.py": "d90a4a0ec9c4c6ec06f93631e1c709293137a45642a739572b922ce1550f0948",

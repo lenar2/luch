@@ -1,6 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- M5 adds only the OS notification permission, requested from the account UI. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- M7: discover only Android's installed TTS engine. Dictation uses the explicit
+         system recognition Activity; no LUCH RECORD_AUDIO or background audio service. -->
+    <queries>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+    </queries>
     <application android:allowBackup="false"
         android:label="Luch · Fixture"
         android:supportsRtl="true"

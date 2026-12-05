@@ -39,6 +39,11 @@ internal data class SessionControls(
     val noticeAccess: NoticeAccess = NoticeAccess(), val staleNotice: Boolean = false,
     val onDismissNotice: () -> Unit = {}, val onEnableNotices: () -> Unit = {}, val onNoticeSettings: () -> Unit = {},
 )
+internal data class VoiceControls(
+    val dictation: DictationPhase, val playback: PlaybackState,
+    val onCancelDictation: () -> Unit, val onRead: (String, AnswerSurface) -> Unit,
+    val onStopSpeech: () -> Unit, val onLegacyPage: (MobileDestination) -> Unit,
+)
 
 @Composable
 private fun t(en: String, ru: String): String =
@@ -73,6 +78,7 @@ internal fun MobileScreen(
     onRemoveMedia: (String) -> Unit, onCancelMedia: () -> Unit, onRetryMedia: () -> Unit, onDismissMediaFailure: () -> Unit,
     onDictate: () -> Unit, onSave: () -> Unit, onShare: () -> Unit, onOpen: () -> Unit,
     artifactPreview: ArtifactPreviewState, artifactExportBusy: Boolean, onPreviewPage: (Int) -> Unit,
+    voice: VoiceControls,
     session: SessionControls? = null,
 ) {
     val selectedMedia = if (media.epoch == state.epoch && state.account != null) media else MediaDraftState()
@@ -106,7 +112,8 @@ internal fun MobileScreen(
                 TabRow(selectedTabIndex = page.ordinal) {
                     MobileDestination.entries.forEach { p ->
                         Tab(selected = p == page, onClick = {
-                            if (session == null) legacyPage = p else session.onChoose(session.state.selection.copy(section = p))
+                            if (session == null) { voice.onLegacyPage(p); legacyPage = p }
+                            else session.onChoose(session.state.selection.copy(section = p))
                         }, text = { Text(when (p) {
                             MobileDestination.CHAT -> t("Chat", "Чат")
                             MobileDestination.TASKS -> t("Tasks", "Задачи")
@@ -150,11 +157,11 @@ internal fun MobileScreen(
                     if (session != null && !signedIn) SessionSignInPage(session)
                     else if (session != null && state.openedResult?.target?.destination == page) {
                         SavedResultPage(state, workspace::closeSavedResult, session.onRetry, onSave, onShare, onOpen,
-                            artifactPreview, artifactExportBusy, onPreviewPage, deviceNotice)
+                            artifactPreview, artifactExportBusy, onPreviewPage, deviceNotice, voice)
                     }
                     else when (page) {
                         MobileDestination.CHAT -> ChatPage(state, workspace, selectedMedia, onPhotos, onFiles, onCamera,
-                            onRemoveMedia, onCancelMedia, onRetryMedia, onDismissMediaFailure, onDictate)
+                            onRemoveMedia, onCancelMedia, onRetryMedia, onDismissMediaFailure, onDictate, voice)
                         MobileDestination.TASKS -> TasksPage(state, workspace, onSave, onShare, onOpen,
                             artifactPreview, artifactExportBusy, onPreviewPage, deviceNotice, session != null)
                         MobileDestination.ACCOUNT -> AccountPage(state, onAccount, deviceNotice, session)
@@ -170,7 +177,7 @@ internal fun MobileScreen(
 @Composable private fun SavedResultPage(state: WorkspaceState, onClose: () -> Unit, onRetry: () -> Unit,
                                         onSave: () -> Unit, onShare: () -> Unit, onOpen: () -> Unit,
                                         preview: ArtifactPreviewState, exportBusy: Boolean, onPage: (Int) -> Unit,
-                                        deviceNotice: DeviceNotice) {
+                                        deviceNotice: DeviceNotice, voice: VoiceControls) {
     val result = state.openedResult ?: return
     BackHandler(onBack = onClose)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp).testTag("saved-result-detail"),
@@ -188,6 +195,7 @@ internal fun MobileScreen(
             ResultViewPhase.CHAT -> result.chat?.let { row ->
                 Text(row.conversation.provider + " · " + row.conversation.thread, style = MaterialTheme.typography.labelLarge)
                 Text(row.reply.orEmpty(), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("saved-chat-reply"))
+                ReadAloudControl(row, AnswerSurface.DETAIL, state, voice)
                 Text(t("Read from saved Home history. No new message was sent.",
                     "Прочитано из истории Home. Новое сообщение не отправлялось."), style = MaterialTheme.typography.bodySmall)
             }
@@ -331,7 +339,7 @@ internal fun MobileScreen(
 private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDraftState,
                      onPhotos: () -> Unit, onFiles: () -> Unit, onCamera: (MediaOrigin) -> Unit,
                      onRemoveMedia: (String) -> Unit, onCancelMedia: () -> Unit, onRetryMedia: () -> Unit,
-                     onDismissMediaFailure: () -> Unit, onDictate: () -> Unit) {
+                     onDismissMediaFailure: () -> Unit, onDictate: () -> Unit, voice: VoiceControls) {
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
     Column(Modifier.fillMaxSize()) {
@@ -392,6 +400,7 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
                         Text(row.reply.orEmpty(), style = MaterialTheme.typography.bodyLarge)
                         Text(t("Saved fixture receipt", "Сохранённая тестовая квитанция"),
                             style = MaterialTheme.typography.labelSmall)
+                        ReadAloudControl(row, AnswerSurface.HISTORY, state, voice)
                     } else {
                         Text(when (row.phase) {
                             ChatPhase.ADMITTING, ChatPhase.PENDING -> t("Awaiting response…", "Ожидается ответ…")
@@ -426,6 +435,7 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
         OutlinedTextField(value = state.draft, onValueChange = workspace::editDraft, minLines = 1, maxLines = 4,
             modifier = Modifier.fillMaxWidth().testTag("composer"), enabled = state.account != null,
             placeholder = { Text(t("Message Luch", "Сообщение для Luch")) })
+        DictationMessage(voice.dictation, state.voiceDraftStatus)
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             var attach by remember { mutableStateOf(false) }
             Box {
@@ -438,11 +448,69 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
                     DropdownMenuItem(text = { Text(t("Record video", "Снять видео")) }, onClick = { attach = false; onCamera(MediaOrigin.CAMERA_VIDEO) })
                 }
             }
-            TextButton(onClick = onDictate, enabled = state.account != null) { Text(t("Dictate", "Диктовать")) }
+            val listening = voice.dictation == DictationPhase.LISTENING
+            TextButton(onClick = if (listening) voice.onCancelDictation else onDictate,
+                enabled = state.account?.capabilities?.chat == true, modifier = Modifier.testTag("voice-dictate")) {
+                Text(if (listening) t("Cancel", "Отменить") else t("Dictate", "Диктовать"))
+            }
             Spacer(Modifier.weight(1f))
             Button(onClick = { scope.launch { workspace.send() } }, enabled = state.canSend && !media.blocksSend,
                 modifier = Modifier.testTag("send")) { Text(t("Send", "Отправить")) }
         }
+    }
+}
+
+@Composable private fun DictationMessage(phase: DictationPhase, stored: VoiceDraftStatus) {
+    val status = when (phase) {
+        DictationPhase.IDLE -> ""
+        DictationPhase.LISTENING -> t("System dictation uses the installed speech service and its settings.",
+            "Диктовка использует установленную системную службу речи и её настройки.")
+        DictationPhase.EDITABLE -> t("Recognized text added. Edit before sending.", "Текст добавлен. Проверьте и отредактируйте перед отправкой.")
+        DictationPhase.CANCELLED -> t("Dictation cancelled. Draft unchanged.", "Диктовка отменена. Черновик не изменён.")
+        DictationPhase.DENIED -> t("System speech permission denied. You can type instead.",
+            "Системное разрешение на диктовку не предоставлено. Можно ввести текст.")
+        DictationPhase.UNAVAILABLE -> t("System dictation unavailable. You can type instead.",
+            "Системная диктовка недоступна. Можно ввести текст.")
+        DictationPhase.NO_MATCH -> t("No speech result returned. Draft unchanged.", "Служба не вернула текст. Черновик не изменён.")
+        DictationPhase.FAILED -> t("System dictation did not complete. Try again or type.", "Системная диктовка не завершилась. Повторите или введите текст.")
+        DictationPhase.TOO_LONG -> t("Recognized text exceeds the local draft size; nothing was added.",
+            "Распознанный текст превышает размер локального черновика; ничего не добавлено.")
+        DictationPhase.INTERRUPTED -> t("Dictation interrupted. Start again if needed.", "Диктовка прервана. Начните заново при необходимости.")
+    }
+    val recovery = when (stored) {
+        VoiceDraftStatus.NONE -> ""
+        VoiceDraftStatus.RESTORED -> t("Unsent draft restored. Select a conversation and review it.",
+            "Неотправленный черновик восстановлен. Выберите чат и проверьте текст.")
+        VoiceDraftStatus.INTERRUPTED -> t("Previous dictation was interrupted; no microphone was restarted.",
+            "Предыдущая диктовка прервана; микрофон не запускался снова.")
+        VoiceDraftStatus.NOT_SAVED -> t("Private draft recovery could not be confirmed. Your current editor is still available.",
+            "Восстановление защищённого черновика не подтверждено. Текущий текст можно редактировать.")
+    }
+    if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("voice-dictation-status"))
+    if (recovery.isNotBlank()) Text(recovery, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("voice-draft-recovery"))
+}
+
+@Composable private fun ReadAloudControl(row: ChatRun, surface: AnswerSurface, state: WorkspaceState, voice: VoiceControls) {
+    if (!row.isProven || state.account?.capabilities?.resultRead != true || row.taskObservation()?.terminal != true) return
+    val current = voice.playback.takeIf { it.ticket?.target?.id == row.id && it.ticket.surface == surface }
+    val active = current?.active == true
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        TextButton(onClick = if (active) voice.onStopSpeech else ({ voice.onRead(row.id, surface) }),
+            enabled = active || !state.busy, modifier = Modifier.testTag("voice-read-${surface.name.lowercase()}-${row.id}")) {
+            Text(if (active) t("Stop reading", "Остановить") else t("Read aloud", "Озвучить"))
+        }
+        val label = when (current?.phase) {
+            PlaybackPhase.PREPARING -> t("Preparing saved answer…", "Готовим сохранённый ответ…")
+            PlaybackPhase.SPEAKING -> t("Reading…", "Читаем…")
+            PlaybackPhase.FINISHED -> t("Finished", "Прочитано")
+            PlaybackPhase.STOPPED -> t("Stopped", "Остановлено")
+            PlaybackPhase.UNAVAILABLE -> t("Local system voice unavailable.", "Локальный системный голос недоступен.")
+            PlaybackPhase.READ_UNAVAILABLE -> t("Saved answer could not be verified.", "Сохранённый ответ не подтверждён.")
+            PlaybackPhase.FAILED -> t("System speech stopped or failed.", "Системная речь прервана или недоступна.")
+            else -> ""
+        }
+        if (label.isNotBlank()) Text(label, style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f).testTag("voice-read-status"))
     }
 }
 

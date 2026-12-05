@@ -33,6 +33,7 @@ internal data class WorkspaceState(
     val openedResult: SavedResultView? = null,
     val artifactSelection: ArtifactMemo? = null,
     val artifactJournalReady: Boolean = true,
+    val voiceDraftStatus: VoiceDraftStatus = VoiceDraftStatus.NONE,
 ) {
     val canSend get() = !busy && account?.capabilities?.chat == true &&
         selectedConversation != null && draft.isNotBlank() && attachments.isEmpty() && !mediaPending && unresolved.isEmpty()
@@ -63,19 +64,33 @@ internal class MemoryJournal : PendingJournal {
  */
 internal class Workspace(private val journal: PendingJournal, private val newId: () -> String = ::requestId,
                          taskJournal: NativeTaskJournal = MemoryTaskJournal(),
-                         private val artifactJournal: ArtifactJournal = MemoryArtifactJournal()) {
+                         private val artifactJournal: ArtifactJournal = MemoryArtifactJournal(),
+                         voiceDraftStore: VoiceDraftStore = MemoryVoiceDraftStore()) {
     private val mutable = MutableStateFlow(WorkspaceState())
     val state: StateFlow<WorkspaceState> = mutable.asStateFlow()
     private var gateway: MobileGateway? = null
     private var epoch = 0L
     private var artifactBinding: NoticeBinding? = null
     private val taskRecovery = TaskRecovery(taskJournal)
+    private val voiceDraft = VoiceDraft(voiceDraftStore)
+    private var composerRevision = 0L
+    // Synchronous UI fence: even two rapid route/editor changes cannot revive an old callback.
+    var onVoiceContextChanged: (() -> Unit)? = null
     /** Synchronous fresh-read observation only. The session host owns admission and notification policy. */
     var onTaskObservation: ((Long, String, List<TaskObservation>) -> Unit)? = null
 
     fun currentEpoch() = epoch
     private fun isCurrent(g: MobileGateway, e: Long) = gateway === g && epoch == e
-    private fun update(change: (WorkspaceState) -> WorkspaceState) { mutable.value = change(mutable.value) }
+    private fun replace(next: WorkspaceState) {
+        val before = mutable.value
+        val composerChanged = before.epoch != next.epoch || before.account != next.account ||
+            before.selectedConversation != next.selectedConversation || before.draft != next.draft ||
+            before.openedResult != next.openedResult
+        if (composerChanged) composerRevision++
+        mutable.value = next
+        if (composerChanged || before.history != next.history) onVoiceContextChanged?.invoke()
+    }
+    private fun update(change: (WorkspaceState) -> WorkspaceState) { replace(change(mutable.value)) }
     private fun observed(scope: String, values: List<TaskObservation>) {
         if (state.value.account?.journalScope == scope && state.value.account?.coreReady == true && values.isNotEmpty())
             runCatching { onTaskObservation?.invoke(epoch, scope, values) }
@@ -84,14 +99,16 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
         gateway = null
         epoch++
         artifactBinding = null
-        mutable.value = WorkspaceState(epoch = epoch, notice = Notice.SIGN_IN_REQUIRED)
+        voiceDraft.detach()
+        replace(WorkspaceState(epoch = epoch, notice = Notice.SIGN_IN_REQUIRED))
     }
 
     fun disconnect() {
         gateway = null
         epoch++
         artifactBinding = null
-        mutable.value = WorkspaceState(epoch = epoch)
+        voiceDraft.detach()
+        replace(WorkspaceState(epoch = epoch))
     }
 
     suspend fun connect(g: MobileGateway, binding: NoticeBinding? = null) {
@@ -99,7 +116,8 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
         val e = epoch
         gateway = g
         artifactBinding = binding
-        mutable.value = WorkspaceState(epoch = e, busy = true, notice = Notice.LOADING)
+        voiceDraft.detach()
+        replace(WorkspaceState(epoch = e, busy = true, notice = Notice.LOADING))
         try {
             load(g, e)
         } catch (x: CancellationException) {
@@ -145,8 +163,9 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
         if (!account.coreReady) {
             // Same Home name does not authorize another Core binding. Clear sensitive local state.
             epoch++
-            mutable.value = WorkspaceState(epoch = epoch, account = account, notice =
-                if (account.differentCoreAccount) Notice.DIFFERENT_ACCOUNT else Notice.NOT_LINKED)
+            voiceDraft.detach()
+            replace(WorkspaceState(epoch = epoch, account = account, notice =
+                if (account.differentCoreAccount) Notice.DIFFERENT_ACCOUNT else Notice.NOT_LINKED))
             return
         }
         var historyAvailable = true
@@ -157,6 +176,8 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
         val same = previous.account?.journalScope == account.journalScope
         val restored = if (same) previous.artifactSelection to previous.artifactJournalReady
             else restoreArtifactSelection(account.journalScope)
+        val restoredDraft = if (same) previous.draft to previous.voiceDraftStatus
+            else voiceDraft.restore(artifactBinding?.takeIf { it.scope == account.journalScope && account.capabilities.chat })
         update {
             (if (same) it else WorkspaceState(epoch = e, busy = true)).copy(
                 account = account, history = if (historyAvailable) rows else if (same) it.history else emptyList(),
@@ -165,6 +186,7 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
                 artifact = null, // a refreshed view never keeps a stale downloaded file
                 openedResult = null,
                 artifactSelection = restored.first, artifactJournalReady = restored.second,
+                draft = restoredDraft.first, voiceDraftStatus = restoredDraft.second,
                 devices = if (account.capabilities.chat) it.devices else emptyList(),
                 selectedDevice = if (account.capabilities.chat) it.selectedDevice else null,
                 conversations = if (account.capabilities.chat) it.conversations else emptyList(),
@@ -257,7 +279,39 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
         }
     }
 
-    fun editDraft(text: String) { if (state.value.account != null) update { it.copy(draft = text) } }
+    fun editDraft(text: String) {
+        if (state.value.account != null) {
+            val saved = voiceDraft.changed(text)
+            update { it.copy(draft = text, voiceDraftStatus = saved) }
+        }
+    }
+
+    fun dictationAnchor(locale: HomeLocale): DictationAnchor? {
+        val s = state.value
+        val owner = s.account?.takeIf { it.coreReady && it.capabilities.chat } ?: return null
+        if (s.openedResult != null) return null
+        return DictationAnchor(s.epoch, owner.journalScope, artifactBinding, composerRevision, s.selectedConversation, locale)
+    }
+    fun beginDictation(anchor: DictationAnchor): Boolean {
+        if (dictationAnchor(anchor.locale) != anchor) return false
+        val saved = voiceDraft.begin(state.value.draft, anchor.locale)
+        update { it.copy(voiceDraftStatus = saved) }
+        return true
+    }
+    /** Only one final, accepted by the UI controller. Existing draft text is never replaced by
+     * the provider, and this method cannot submit or create a Home task. */
+    fun finishDictation(anchor: DictationAnchor, text: String?) {
+        if (dictationAnchor(anchor.locale) != anchor) return
+        val draft = if (text.isNullOrBlank()) state.value.draft
+            else listOf(state.value.draft, text).filter(String::isNotBlank).joinToString("\n")
+        val saved = voiceDraft.finish(draft)
+        update { it.copy(draft = draft, voiceDraftStatus = saved) }
+    }
+    fun interruptDictation() {
+        val saved = voiceDraft.finish(state.value.draft)
+        update { it.copy(voiceDraftStatus = saved) }
+    }
+    fun purgeVoiceDraft(scope: String) = voiceDraft.purge(scope)
 
     /** Local M2 staging/uncertainty must never silently become a text-only M1 send. */
     fun setMediaPending(e: Long, pending: Boolean) {
@@ -272,7 +326,7 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
 
     fun appendSharedText(e: Long, text: String) {
         if (e == epoch && state.value.account != null && text.isNotBlank()) {
-            update { it.copy(draft = listOf(it.draft, text).filter(String::isNotBlank).joinToString("\n")) }
+            editDraft(listOf(state.value.draft, text).filter(String::isNotBlank).joinToString("\n"))
         }
     }
 
@@ -308,7 +362,13 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
                 update { it.copy(notice = Notice.JOURNAL_UNAVAILABLE) }
                 return@operate
             }
-            update { it.copy(draft = "", unresolved = it.unresolved + outgoing.id, artifact = null) }
+            // M7: an already-spent recognized draft must never reappear after a lost response.
+            if (!voiceDraft.consume()) {
+                journal.remove(account.journalScope, outgoing.id)
+                update { it.copy(notice = Notice.JOURNAL_UNAVAILABLE, voiceDraftStatus = VoiceDraftStatus.NOT_SAVED) }
+                return@operate
+            }
+            update { it.copy(draft = "", unresolved = it.unresolved + outgoing.id, artifact = null, voiceDraftStatus = VoiceDraftStatus.NONE) }
             val row = g.send(outgoing)
             if (!isCurrent(g, e)) return@operate
             journal.remove(account.journalScope, outgoing.id)
@@ -323,8 +383,11 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
     fun startNewDraft() {
         val s = state.value
         if (s.busy || s.account == null) return
+        if (!voiceDraft.consume()) {
+            update { it.copy(notice = Notice.JOURNAL_UNAVAILABLE, voiceDraftStatus = VoiceDraftStatus.NOT_SAVED) }; return
+        }
         s.unresolved.forEach { journal.remove(s.account.journalScope, it) }
-        update { it.copy(unresolved = emptySet(), draft = "", notice = Notice.NONE) }
+        update { it.copy(unresolved = emptySet(), draft = "", notice = Notice.NONE, voiceDraftStatus = VoiceDraftStatus.NONE) }
     }
 
     suspend fun readResult(id: String) = operate(Notice.RESULT_UNCONFIRMED) { g, e ->
@@ -482,6 +545,45 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
     }
 
     fun closeSavedResult() = update { if (it.openedResult == null) it else it.copy(openedResult = null, artifact = null) }
+
+    private fun answerRow(id: String, surface: AnswerSurface): ChatRun? {
+        val s = state.value
+        return when (surface) {
+            AnswerSurface.HISTORY -> if (s.openedResult == null)
+                s.visibleHistory.singleOrNull { it.id == id } else null
+            AnswerSurface.DETAIL -> s.openedResult?.takeIf { it.phase == ResultViewPhase.CHAT && it.target.id == id }
+                ?.chat?.takeIf { s.openedResult.target.matches(it) }
+        }?.takeIf { it.isProven }
+    }
+    fun answerTicket(id: String, surface: AnswerSurface, locale: HomeLocale): VoiceAnswerTicket? {
+        val s = state.value
+        val owner = s.account?.takeIf { it.coreReady && it.capabilities.resultRead } ?: return null
+        val row = answerRow(id, surface) ?: return null
+        val target = row.taskObservation()?.takeIf { it.terminal } ?: return null
+        return VoiceAnswerTicket(s.epoch, owner.journalScope, artifactBinding, s.selectedConversation,
+            surface, target, sha256(row.reply!!.encodeToByteArray()), locale)
+    }
+    fun matchesAnswer(ticket: VoiceAnswerTicket) =
+        answerTicket(ticket.target.id, ticket.surface, ticket.locale) == ticket
+    /** Same exact saved answer, including its body, re-read via admitted chat_result. A missing,
+     * changed or unauthorized receipt never reaches TTS. No call to send or task replay. */
+    suspend fun readAnswerForSpeech(ticket: VoiceAnswerTicket): String? {
+        if (state.value.busy || !matchesAnswer(ticket)) return null
+        var verified: String? = null
+        operate(Notice.READ_UNAVAILABLE) { g, e ->
+            val selected = answerRow(ticket.target.id, ticket.surface) ?: return@operate
+            val row = g.savedChat(ticket.target)
+            if (!isCurrent(g, e) || !matchesAnswer(ticket)) return@operate
+            if (!ticket.target.matches(row) || row.conversation != selected.conversation || row.reply != selected.reply ||
+                sha256(row.reply!!.encodeToByteArray()) != ticket.replyHash) throw ProtocolFailure()
+            val latest = g.account()
+            if (!isCurrent(g, e) || !matchesAnswer(ticket)) return@operate
+            if (!latest.coreReady || latest.differentCoreAccount || latest.journalScope != ticket.scope) throw AccessLost()
+            if (!latest.capabilities.resultRead) throw ProtocolFailure()
+            verified = row.reply
+        }
+        return verified?.takeIf { matchesAnswer(ticket) }
+    }
 
     fun currentArtifact(e: Long): Artifact? = state.value.takeIf { e == epoch && it.account?.coreReady == true }?.artifact
     fun artifactTicket(): ArtifactTicket? {

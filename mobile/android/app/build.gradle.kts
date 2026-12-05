@@ -14,8 +14,8 @@ android {
         applicationId = "com.luch.mobile.fixture"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "M6-fixture"
+        versionCode = 7
+        versionName = "M7-fixture"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {

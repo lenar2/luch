@@ -58,7 +58,7 @@ class FixtureCore:
     link_error = None
 
     def __init__(self, url, token):
-        assert token in tuple("fixture-core-" + owner for owner in "abcdef78")
+        assert token in tuple("fixture-core-" + owner for owner in "abcdef7890")
         self.owner = token[-1]
         self.url = url
 
@@ -179,7 +179,7 @@ def run(repo):
         home.initialize()
         now = int(time.time())
         with home.connect_db() as db:
-            for owner in "abcdef78":
+            for owner in "abcdef7890":
                 uid, username = f"fixture-user-{owner}", f"fixture-{owner}"
                 sid = digest((owner * 48).encode())
                 db.execute("INSERT INTO users(id,username,salt,password_hash,created) VALUES(?,?,?,?,?)",
@@ -200,6 +200,15 @@ def run(repo):
                 db.execute("""INSERT INTO home_core_chat(user_id,id,subject,device,provider,thread,message,state,created,job_id,reply,receipt)
                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""", ("fixture-user-e", rid, "fixture-subject-e", "device-e", "chatgpt",
                     "thread-e", "Previously saved synthetic message", "done", now + idx, carrier, reply, digest(reply.encode())))
+            # M7: an older saved answer and twenty more terminal answers, all seeded under an
+            # independent synthetic owner, so no execution is needed to exercise exact read-aloud.
+            for idx in range(21):
+                rid = "9" * 32 if idx == 0 else f"C{idx:031x}".lower()
+                carrier = "9648b9b6-bb07-4d58-ae8a-5e378c7cc2e6" if idx == 0 else str(uuid.uuid4())
+                reply = "Сохранённый точный ответ M7 🌿\nExact saved answer." if idx == 0 else f"M7 recent saved reply {idx}"
+                db.execute("""INSERT INTO home_core_chat(user_id,id,subject,device,provider,thread,message,state,created,job_id,reply,receipt)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""", ("fixture-user-9", rid, "fixture-subject-9", "device-9", "chatgpt",
+                    "thread-9", "Previously saved synthetic message", "done", now + idx, carrier, reply, digest(reply.encode())))
 
         class EdgePrefix(home.Handler):
             def do_GET(self):

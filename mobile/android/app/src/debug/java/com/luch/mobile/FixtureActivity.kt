@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -44,9 +43,18 @@ internal data class ImportTicket(val epoch: Long, val offer: ShareOffer)
 private data class PickerTicket(val epoch: Long, val origin: MediaOrigin)
 private data class CaptureTicket(val epoch: Long, val capture: NativeCapture)
 
+/** Injectable only in synthetic acceptance Applications. The installed APK uses AndroidKeyStore
+ * and Android's actual speech APIs, never a fixture transcript/read-aloud success. */
+internal interface VoiceFixtureEnvironment {
+    val voiceDraftStore: VoiceDraftStore
+    fun speechOutput(): SpeechOutput
+}
+
 internal open class FixtureWorkspaceModel(application: Application, private val legacy: Boolean) : AndroidViewModel(application) {
+    private val voiceEnvironment = application as? VoiceFixtureEnvironment
     val workspace = Workspace(AndroidJournal(application), taskJournal = FileTaskJournal(File(application.noBackupFilesDir, "native-tasks-v4")),
-        artifactJournal = FileArtifactJournal(File(application.noBackupFilesDir, "saved-artifact-v6/selection.json")))
+        artifactJournal = FileArtifactJournal(File(application.noBackupFilesDir, "saved-artifact-v6/selection.json")),
+        voiceDraftStore = voiceEnvironment?.voiceDraftStore ?: EncryptedVoiceDraft.forApp(application))
     private val fixture = FixtureHome()
     private val stageStore = MediaStageStore(File(application.noBackupFilesDir, "mobile-media-m2"))
     val media = MediaDraftController(stageStore, viewModelScope, workspace::setMediaPending)
@@ -61,7 +69,14 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
     // This prevents a delayed picker/camera result from being mistaken for a new selection.
     private var picker: PickerTicket? = null
     private var capture: CaptureTicket? = null
-    var voiceEpoch: Long? = null
+    private val dictation = DictationGate()
+    val dictationPhase = dictation.phase
+    private var returningDictation: String? = null
+    private var voiceJob: Job? = null
+    private var speechForeground = false
+    private var legacySelection = HomeSelection(locale = if (application.resources.configuration.locales[0].language == "ru") HomeLocale.RU else HomeLocale.EN)
+    private val playback = AnswerPlayback(::answerCurrent) { voiceEnvironment?.speechOutput() ?: AndroidSpeechOutput(application) }
+    val playbackState = playback.state
     private var export: ArtifactTicket? = null
     private var savePending = false
 
@@ -69,6 +84,7 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
         cleanInterruptedCaptures(application)
         clearLocalExports(application)
         clearPrivatePreviews(application)
+        workspace.onVoiceContextChanged = ::reconcileVoice
         if (legacy) switchAccount("fixture-a")
         viewModelScope.launch {
             var lastEpoch = workspace.currentEpoch()
@@ -108,8 +124,8 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
 
     private fun resetWorkspace() {
         capture?.capture?.let { old -> viewModelScope.launch(Dispatchers.IO) { old.clean(getApplication()) } }
+        stopVoice(hide = true)
         workspace.disconnect()
-        voiceEpoch = null
         export = null
         import.value = null
         deviceNotice.value = DeviceNotice.NONE
@@ -119,7 +135,9 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
     }
 
     fun hideSession(purge: MediaScope?) {
+        stopVoice(hide = true)
         purge?.let { workspace.purgeArtifactSelection(it.key) }
+        purge?.let { workspace.purgeVoiceDraft(it.key) }
         val active = media.state.value.scope
         media.detach(purge = purge != null && purge == active)
         // Even a cold-start revocation must remove the previous verified binding's bytes.
@@ -208,10 +226,95 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
         deviceNotice.value = DeviceNotice.CAPTURE_UNAVAILABLE
     }
 
-    fun dictated(text: String?) {
-        val e = voiceEpoch ?: return
-        voiceEpoch = null
-        text?.let { workspace.appendSharedText(e, it) }
+    protected open fun voiceSelection() = legacySelection
+    protected open fun voiceSessionCurrent(binding: NoticeBinding?) = legacy && binding == null
+    protected open suspend fun verifyDictationSession(anchor: DictationAnchor) = voiceSessionCurrent(anchor.binding)
+    private fun currentDictationAnchor(): DictationAnchor? =
+        voiceSelection().takeIf { it.section == MobileDestination.CHAT }?.let { workspace.dictationAnchor(it.locale) }
+    private fun answerCurrent(ticket: VoiceAnswerTicket): Boolean =
+        speechForeground && voiceSelection() == HomeSelection(MobileDestination.CHAT, ticket.locale) &&
+            voiceSessionCurrent(ticket.binding) && workspace.matchesAnswer(ticket)
+
+    fun moveLegacyPage(page: MobileDestination) {
+        if (legacy && legacySelection.section != page) {
+            stopVoice(hide = true)
+            legacySelection = legacySelection.copy(section = page)
+        }
+    }
+    fun voiceResumed() { speechForeground = true }
+    fun voicePaused() {
+        speechForeground = false
+        // The parent also pauses when the user explicitly opens the external recognition dialog.
+        // Stop playback, but keep the one outstanding dictation ticket for its tagged result.
+        stopSpeech()
+    }
+    fun prepareDictation(context: Context): Intent? {
+        val anchor = currentDictationAnchor() ?: return null
+        if (!speechForeground || !voiceSessionCurrent(anchor.binding)) return null
+        val ticket = dictation.begin(anchor) ?: return null
+        if (!DictationAdmission.admit(ticket.id) || !workspace.beginDictation(anchor)) {
+            DictationAdmission.release(ticket.id)
+            dictation.cancel(DictationPhase.UNAVAILABLE)
+            return null
+        }
+        stopSpeech(hide = true)
+        return dictationLaunch(context, ticket)
+    }
+    fun receiveDictation(result: DictationResult?) {
+        val ticket = dictation.pending ?: return
+        if (result?.id != ticket.id || returningDictation == ticket.id) return
+        if (result.phase in setOf(DictationPhase.IDLE, DictationPhase.LISTENING)) return
+        returningDictation = ticket.id
+        viewModelScope.launch {
+            try {
+                if (!verifyDictationSession(ticket.anchor) || dictation.pending != ticket) {
+                    if (dictation.pending == ticket) cancelDictation(DictationPhase.INTERRUPTED)
+                    return@launch
+                }
+                val current = currentDictationAnchor()?.takeIf { voiceSessionCurrent(it.binding) }
+                val text = dictation.accept(result, current, workspace.state.value.draft)
+                DictationAdmission.release(ticket.id)
+                if (current == ticket.anchor) workspace.finishDictation(ticket.anchor, text)
+                else workspace.interruptDictation()
+            } finally { if (returningDictation == ticket.id) returningDictation = null }
+        }
+    }
+    fun cancelDictation(phase: DictationPhase = DictationPhase.CANCELLED) {
+        val ticket = dictation.cancel(phase) ?: return
+        DictationAdmission.release(ticket.id)
+        workspace.interruptDictation()
+    }
+    fun reconcileVoice() {
+        dictation.pending?.let { if (currentDictationAnchor() != it.anchor) cancelDictation(DictationPhase.INTERRUPTED) }
+        if (dictation.phase.value == DictationPhase.EDITABLE && workspace.state.value.draft.isBlank()) dictation.reset()
+        val prior = playback.state.value
+        playback.reconcile()
+        if (prior.active && !playback.state.value.active) { voiceJob?.cancel(); voiceJob = null }
+    }
+    fun readAloud(id: String, surface: AnswerSurface) {
+        val ticket = workspace.answerTicket(id, surface, voiceSelection().locale) ?: return
+        if (workspace.state.value.busy || !answerCurrent(ticket)) return
+        cancelDictation()
+        stopSpeech(hide = true)
+        val run = playback.request(ticket) ?: return
+        voiceJob = viewModelScope.launch {
+            val text = workspace.readAnswerForSpeech(ticket)
+            if (text == null) playback.readFailed(run)
+            else if (playback.active(run)) {
+                playback.verified(run, text)
+                delay(10_000) // only the OS engine initialization, never another task/poll
+                playback.timeout(run)
+            }
+        }
+    }
+    fun stopSpeech(hide: Boolean = false) {
+        voiceJob?.cancel(); voiceJob = null
+        playback.stop(hide)
+    }
+    fun stopVoice(hide: Boolean = false) {
+        cancelDictation(DictationPhase.INTERRUPTED)
+        if (hide) dictation.reset()
+        stopSpeech(hide)
     }
 
     protected open fun artifactSessionCurrent(ticket: ArtifactTicket) = workspace.matchesArtifact(ticket)
@@ -318,6 +421,8 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
     }
 
     override fun onCleared() {
+        stopVoice(hide = true)
+        workspace.onVoiceContextChanged = null
         media.detach()
         previewJob?.cancel()
         clearPrivatePreviews(getApplication())
@@ -352,12 +457,13 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
         viewModelScope.launch {
             session.state.collect { s ->
                 when (s.stage) {
-                    SessionStage.SIGNED_IN -> syncNotices()
-                    SessionStage.STARTING, SessionStage.CHECKING -> Unit
+                    SessionStage.SIGNED_IN -> { reconcileVoice(); syncNotices() }
+                    SessionStage.STARTING, SessionStage.CHECKING -> stopSpeech(hide = true)
                     // A temporarily unverified session cannot open or create notices. Retain its opaque
                     // targets for a verified restart; contrast a definitive logout/revoke below.
-                    SessionStage.UNAVAILABLE -> { deferred = null }
+                    SessionStage.UNAVAILABLE -> { stopVoice(hide = true); deferred = null }
                     else -> {
+                        stopVoice(hide = true)
                         deferred = null
                         invalidateNotices()
                     }
@@ -379,6 +485,24 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
         if (s.stage != SessionStage.SIGNED_IN || proof.expiresAt <= System.currentTimeMillis() / 1000 ||
             workspace.state.value.account?.journalScope != proof.scopeKey || workspace.state.value.account?.coreReady != true) return null
         return NoticeBinding.verified(proof)
+    }
+    override fun voiceSelection() = session.state.value.selection
+    override fun voiceSessionCurrent(binding: NoticeBinding?) = binding != null && verifiedBinding() == binding
+    override suspend fun verifyDictationSession(anchor: DictationAnchor): Boolean {
+        // ActivityResult may be delivered during the normal foreground verification. Wait for
+        // that exact session, then do a fresh authority check before making the final text visible.
+        session.state.first { it.stage !in setOf(SessionStage.STARTING, SessionStage.CHECKING) }
+        if (!voiceSessionCurrent(anchor.binding)) return false
+        session.check()
+        session.state.first { it.stage !in setOf(SessionStage.STARTING, SessionStage.CHECKING) }
+        return voiceSessionCurrent(anchor.binding)
+    }
+    fun chooseVoiceAware(choice: HomeSelection) {
+        if (choice != session.state.value.selection) {
+            stopVoice(hide = true)
+            if (choice.section != session.state.value.selection.section) workspace.closeSavedResult()
+        }
+        session.choose(choice)
     }
 
     override fun artifactSessionCurrent(ticket: ArtifactTicket) =
@@ -454,7 +578,8 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
                 syncNotices()
                 val target = notices.resolve(previous, token) ?: run { staleNotice.value = true; return@launch }
                 // Explicit language choice survives the notification's section handoff.
-                session.choose(session.state.value.selection.copy(section = target.destination))
+                stopVoice(hide = true)
+                chooseVoiceAware(session.state.value.selection.copy(section = target.destination))
                 if (verifiedBinding() != previous || session.state.value.selection.section != target.destination ||
                     notices.resolve(previous, token) != target) {
                     staleNotice.value = true; return@launch
@@ -484,6 +609,7 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
         }
     } }
     fun signOut() { viewModelScope.launch {
+        stopVoice(hide = true)
         staleNotice.value = false
         invalidateNotices()
         session.signOut()
@@ -510,7 +636,8 @@ class FixtureActivity : ComponentActivity() {
         super.onNewIntent(intent)
         consumeShare(intent)
     }
-    override fun onResume() { super.onResume(); model.cleanupExports() }
+    override fun onResume() { super.onResume(); model.voiceResumed(); model.cleanupExports() }
+    override fun onPause() { model.voicePaused(); super.onPause() }
     private fun consumeShare(intent: Intent) {
         model.offer(intent)
         // Rotation/recreation cannot silently replay a share.
@@ -527,7 +654,8 @@ class SessionActivity : ComponentActivity() {
         if (savedInstanceState == null || intent.action == TASK_NOTICE_ACTION) consumeShare(intent, true)
         setContent { FixtureSurface(model, model) }
     }
-    override fun onResume() { super.onResume(); model.cleanupExports(); model.foreground() }
+    override fun onResume() { super.onResume(); model.voiceResumed(); model.cleanupExports(); model.foreground() }
+    override fun onPause() { model.voicePaused(); super.onPause() }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); consumeShare(intent, false) }
     private fun consumeShare(intent: Intent, cold: Boolean) {
         when (intent.action) {
@@ -547,6 +675,8 @@ private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewMode
     val deviceNotice by model.deviceNotice.collectAsStateWithLifecycle()
     val artifactPreview by model.artifactPreview.collectAsStateWithLifecycle()
     val artifactExportBusy by model.artifactExportBusy.collectAsStateWithLifecycle()
+    val dictationPhase by model.dictationPhase.collectAsStateWithLifecycle()
+    val playbackState by model.playbackState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val sessionState = native?.session?.state?.collectAsStateWithLifecycle()?.value
@@ -561,10 +691,7 @@ private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewMode
     }
     var webUnavailable by remember { mutableStateOf(false) }
     val sessionControls = if (native != null && sessionState != null) SessionControls(
-        sessionState, onChoose = { choice ->
-            if (choice.section != sessionState.selection.section) workspace.closeSavedResult()
-            native.session.choose(choice)
-        },
+        sessionState, onChoose = native::chooseVoiceAware,
         onStart = { native.session.start()?.let { start ->
             if (runCatching { approval.launch(fixtureBrowserIntent(context, start)) }.isFailure) native.session.cancel()
         } }, onCancel = native.session::cancel, onRetry = native::refreshSession,
@@ -590,8 +717,7 @@ private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewMode
         model.captured(it.resultCode == android.app.Activity.RESULT_OK)
     }
     val dictation = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        model.dictated(if (result.resultCode == android.app.Activity.RESULT_OK)
-            result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() else null)
+        model.receiveDictation(if (result.resultCode == android.app.Activity.RESULT_OK) parseDictationReturn(result.data) else null)
     }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         model.saved(if (it.resultCode == android.app.Activity.RESULT_OK) it.data?.data else null)
@@ -642,17 +768,13 @@ private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewMode
         onRetryMedia = model.media::retryRecovery, onDismissMediaFailure = model.media::dismissImportFailure,
         onDictate = {
             model.deviceNotice.value = DeviceNotice.NONE
-            model.voiceEpoch = workspace.currentEpoch()
-            if (runCatching {
-                    dictation.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                    })
-                }.isFailure) {
-                model.voiceEpoch = null
-                model.deviceNotice.value = DeviceNotice.DICTATION_UNAVAILABLE
+            model.prepareDictation(context)?.let { request ->
+                if (runCatching { dictation.launch(request) }.isFailure)
+                    model.cancelDictation(DictationPhase.UNAVAILABLE)
             }
         },
+        voice = VoiceControls(dictationPhase, playbackState, { model.cancelDictation() }, model::readAloud,
+            { model.stopSpeech() }, model::moveLegacyPage),
         artifactPreview = artifactPreview, artifactExportBusy = artifactExportBusy, onPreviewPage = model::previewPage,
         onSave = { model.prepareSave()?.let { intent -> if (runCatching { save.launch(intent) }.isFailure) model.saved(null) } },
         onShare = { model.handoff(context, ArtifactHandoff.SHARE) }, onOpen = { model.handoff(context, ArtifactHandoff.OPEN) },

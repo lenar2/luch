@@ -4,6 +4,8 @@
         <activity android:name=".FixtureActivity" android:exported="false"
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".FixtureApprovalActivity" android:exported="false" />
+        <activity android:name=".SystemDictationActivity" android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity android:name=".SessionActivity" android:exported="true"
             android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">
             <intent-filter>

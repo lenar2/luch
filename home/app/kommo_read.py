@@ -1,4 +1,4 @@
-"""List and read amoCRM/Kommo leads, their linked contacts, and their tasks."""
+"""List amoCRM/Kommo leads and contacts and read selected lead relationships."""
 
 from dataclasses import dataclass, field
 from http.client import HTTPException
@@ -18,10 +18,12 @@ READ_LEAD = "kommo_read_lead"
 READ_CONTACT = "kommo_read_linked_contact"
 LIST_LEAD_TASKS = "kommo_list_lead_tasks"
 LIST_LEADS = "kommo_list_leads"
-OPERATIONS = frozenset((READ_LEAD, READ_CONTACT, LIST_LEAD_TASKS, LIST_LEADS))
+LIST_CONTACTS = "kommo_list_contacts"
+OPERATIONS = frozenset((READ_LEAD, READ_CONTACT, LIST_LEAD_TASKS, LIST_LEADS, LIST_CONTACTS))
 PROVIDER = "kommo"
 ACCOUNT_PATH = "/api/v4/account"
 LEADS_PATH = "/api/v4/leads"
+CONTACTS_PATH = "/api/v4/contacts"
 TASKS_PATH = "/api/v4/tasks"
 MAX_BODY = 1024 * 1024
 MAX_CONTACT_REFS = 50
@@ -29,27 +31,36 @@ MAX_TEXT = 512
 MAX_PAGE = MAX_TASK_PAGE = 1000
 MAX_LIMIT = MAX_TASK_LIMIT = 50
 DEFAULT_LIMIT = DEFAULT_TASK_LIMIT = 20
-MAX_LEAD_QUERY = 128
+MAX_QUERY = MAX_LEAD_QUERY = 128
 MAX_ID = 2**63 - 1
 _HOST = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:amocrm\.ru|kommo\.com)", re.ASCII)
 _DECIMAL_ID = re.compile(r"[1-9][0-9]{0,18}", re.ASCII)
 _OPENER = build_opener(NoRedirect())
+_LIST_COLLECTIONS = {LEADS_PATH: "leads", CONTACTS_PATH: "contacts", TASKS_PATH: "tasks"}
 _ID_SCHEMA = {"type": "string", "pattern": "^" + _DECIMAL_ID.pattern + "$"}
 _REF_SCHEMA = {"type": "object", "additionalProperties": False,
                "properties": {"provider": {"enum": [PROVIDER]}, "id": _ID_SCHEMA,
                               "connection": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
                "required": ["provider", "id", "connection"]}
+_CONTACT_REF_SCHEMA = {**_REF_SCHEMA,
+                       "properties": {**_REF_SCHEMA["properties"], "entity": {"enum": ["contact"]}},
+                       "required": [*_REF_SCHEMA["required"], "entity"]}
 _PAGE_FIELDS = {
     "page": {"type": "integer", "minimum": 1, "maximum": MAX_PAGE, "default": 1},
     "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "default": DEFAULT_LIMIT},
 }
+_DISCOVERY_FIELDS = {**_PAGE_FIELDS, "query": {"type": "string", "minLength": 1, "maxLength": MAX_QUERY}}
 DESCRIPTORS = {
     LIST_LEADS: {"title": "List CRM leads",
                  "description": "Read one page of amoCRM or Kommo leads, optionally with a search query.",
                  "inputSchema": {"type": "object", "additionalProperties": False,
-                                 "properties": {**_PAGE_FIELDS, "query": {"type": "string", "minLength": 1,
-                                                                           "maxLength": MAX_LEAD_QUERY}}},
+                                 "properties": _DISCOVERY_FIELDS},
                  "annotations": {"readOnlyHint": True}},
+    LIST_CONTACTS: {"title": "List CRM contacts",
+                    "description": "Read contact IDs, display names and update times from one page of amoCRM or Kommo contacts.",
+                    "inputSchema": {"type": "object", "additionalProperties": False,
+                                    "properties": _DISCOVERY_FIELDS},
+                    "annotations": {"readOnlyHint": True}},
     READ_LEAD: {"title": "Read a CRM lead",
                 "description": "Read metadata and linked contact references for one selected amoCRM or Kommo lead.",
                 "inputSchema": {"type": "object", "additionalProperties": False,
@@ -58,8 +69,10 @@ DESCRIPTORS = {
     READ_CONTACT: {"title": "Read a linked CRM contact",
                    "description": "Read contact metadata for a contact linked to the selected CRM lead.",
                    "inputSchema": {"type": "object", "additionalProperties": False,
-                                   "properties": {"lead": _REF_SCHEMA, "contact_id": _ID_SCHEMA},
-                                   "required": ["lead", "contact_id"]},
+                                   "properties": {"lead": _REF_SCHEMA, "contact_id": _ID_SCHEMA,
+                                                  "contact": _CONTACT_REF_SCHEMA},
+                                   "required": ["lead"],
+                                   "oneOf": [{"required": ["contact_id"]}, {"required": ["contact"]}]},
                    "annotations": {"readOnlyHint": True}},
     LIST_LEAD_TASKS: {"title": "List tasks for a CRM lead",
                       "description": "Read one page of tasks attached to the selected amoCRM or Kommo lead.",
@@ -95,7 +108,7 @@ def _get(host, path, query, token):
     try:
         with _OPENER.open(request, timeout=10) as response:
             if response.status == 204:
-                collection = {LEADS_PATH: "leads", TASKS_PATH: "tasks"}.get(path)
+                collection = _LIST_COLLECTIONS.get(path)
                 if collection is not None:
                     return {"_embedded": {collection: []}}
                 raise ProviderError("kommo_not_found")
@@ -181,8 +194,8 @@ def _lead_metadata(lead, lead_id):
     }
 
 
-def _lead_ref(lead_id, connection):
-    return {"provider": PROVIDER, "id": lead_id, "connection": connection}
+def _record_ref(entity_id, connection):
+    return {"provider": PROVIDER, "id": entity_id, "connection": connection}
 
 
 def _pagination(args):
@@ -211,21 +224,33 @@ def _collection_page(response, collection, page, limit, error):
     return rows, {"page": page, "limit": limit, "has_more": has_more, "next_page": next_page}
 
 
-def _lead_list(request, account_id, connection, page, limit, query):
+def _record_list(request, path, account_id, connection, page, limit, query):
+    listing_contacts = path == CONTACTS_PATH
+    collection = _LIST_COLLECTIONS[path]
+    error = "kommo_invalid_contact_page" if listing_contacts else "kommo_invalid_lead_page"
     params = {"order[id]": "asc", "page": page, "limit": limit}
     if query is not None:
         params["query"] = query
-    response = request(LEADS_PATH, params)
-    rows, pagination = _collection_page(response, "leads", page, limit, "kommo_invalid_lead_page")
-    leads, seen = [], set()
+    rows, pagination = _collection_page(request(path, params), collection, page, limit, error)
+    records, seen = [], set()
     for row in rows:
-        lead_id = _id(row.get("id")) if isinstance(row, dict) else None
-        if lead_id is None or lead_id in seen:
-            raise ProviderError("kommo_invalid_lead_page")
-        _verify_record(row, lead_id, account_id)
-        seen.add(lead_id)
-        leads.append({**_lead_metadata(row, lead_id), "lead_ref": _lead_ref(lead_id, connection)})
-    return {"provider": PROVIDER, "leads": leads, **pagination}
+        entity_id = _id(row.get("id")) if isinstance(row, dict) else None
+        if entity_id is None or entity_id in seen:
+            raise ProviderError(error)
+        _verify_record(row, entity_id, account_id)
+        seen.add(entity_id)
+        ref = _record_ref(entity_id, connection)
+        if listing_contacts:
+            name = row.get("name")
+            records.append({
+                "id": entity_id,
+                "name": name[:MAX_TEXT] if isinstance(name, str) else None,
+                "updated_at": inbox._epoch(row.get("updated_at")),
+                "contact_ref": {**ref, "entity": "contact"},
+            })
+        else:
+            records.append({**_lead_metadata(row, entity_id), "lead_ref": ref})
+    return {"provider": PROVIDER, collection: records, **pagination}
 
 
 def _lead_tasks(request, lead_ref, account_id, page, limit):
@@ -268,39 +293,50 @@ def execute(subject, client, operation, args, *, resolve, get=_get, now=time):
     if not isinstance(operation, str) or operation not in OPERATIONS or not isinstance(args, dict):
         raise ProviderError("kommo_unsupported_operation")
     reading_lead = operation == READ_LEAD
-    listing_leads = operation == LIST_LEADS
+    listing_records = operation in (LIST_LEADS, LIST_CONTACTS)
     listing_tasks = operation == LIST_LEAD_TASKS
-    if listing_leads:
+    if listing_records:
         if args.keys() - {"page", "limit", "query"}:
             raise ProviderError("kommo_invalid_arguments")
         page, limit = _pagination(args)
         query = None
         if "query" in args:
             value = args["query"]
-            if (not isinstance(value, str) or len(value) > MAX_LEAD_QUERY
+            if (not isinstance(value, str) or len(value) > MAX_QUERY
                     or not value.isprintable() or not value.strip()):
-                raise ProviderError("kommo_invalid_lead_query")
+                error = "kommo_invalid_contact_query" if operation == LIST_CONTACTS else "kommo_invalid_lead_query"
+                raise ProviderError(error)
             query = value.strip()
     elif listing_tasks:
         if "lead" not in args or args.keys() - {"lead", "page", "limit"}:
             raise ProviderError("kommo_invalid_arguments")
         page, limit = _pagination(args)
-    elif set(args) != ({"lead_id"} if reading_lead else {"lead", "contact_id"}):
+    elif reading_lead and args.keys() != {"lead_id"}:
         raise ProviderError("kommo_invalid_arguments")
-    lead_id = reference = None
+    elif operation == READ_CONTACT and args.keys() not in ({"lead", "contact_id"}, {"lead", "contact"}):
+        raise ProviderError("kommo_invalid_arguments")
+    lead_id = reference = contact_ref = None
     if reading_lead:
         lead_id = _id(args["lead_id"])
-    elif not listing_leads:
+    elif not listing_records:
         reference = args["lead"]
         if (not isinstance(reference, dict) or set(reference) != {"provider", "id", "connection"}
                 or reference["provider"] != PROVIDER):
             raise ProviderError("kommo_invalid_lead_ref")
         lead_id = _id(reference["id"])
         if operation == READ_CONTACT:
-            contact_id = _id(args["contact_id"])
+            if "contact" in args:
+                contact_ref = args["contact"]
+                if (not isinstance(contact_ref, dict)
+                        or contact_ref.keys() != {"provider", "id", "connection", "entity"}
+                        or contact_ref["provider"] != PROVIDER or contact_ref["entity"] != "contact"):
+                    raise ProviderError("kommo_invalid_contact_ref")
+                contact_id = _id(contact_ref["id"])
+            else:
+                contact_id = _id(args["contact_id"])
             if contact_id is None:
                 raise ProviderError("kommo_invalid_id")
-    if not listing_leads and lead_id is None:
+    if not listing_records and lead_id is None:
         raise ProviderError("kommo_invalid_id")
 
     original = _binding(subject, client, operation, resolve, now)
@@ -308,6 +344,8 @@ def execute(subject, client, operation, args, *, resolve, get=_get, now=time):
     connection = inbox._connection_ref(original, PROVIDER, [original.tenant_host, account_id])
     if reference is not None and reference["connection"] != connection:
         raise ProviderError("kommo_stale_lead_ref")
+    if contact_ref is not None and contact_ref["connection"] != connection:
+        raise ProviderError("kommo_stale_contact_ref")
 
     def unchanged():
         if _binding(subject, client, operation, resolve, now) != original:
@@ -329,12 +367,13 @@ def execute(subject, client, operation, args, *, resolve, get=_get, now=time):
     if account.get("subdomain") != original.tenant_host.split(".", 1)[0]:
         raise ProviderError("kommo_tenant_mismatch")
 
-    if listing_leads:
-        return _lead_list(request, account_id, connection, page, limit, query)
+    if listing_records:
+        path = CONTACTS_PATH if operation == LIST_CONTACTS else LEADS_PATH
+        return _record_list(request, path, account_id, connection, page, limit, query)
 
     lead = request(f"{LEADS_PATH}/{lead_id}", {} if listing_tasks else {"with": "contacts"})
     _verify_record(lead, lead_id, account_id)
-    lead_ref = _lead_ref(lead_id, connection)
+    lead_ref = _record_ref(lead_id, connection)
     if listing_tasks:
         return _lead_tasks(request, lead_ref, account_id, page, limit)
 
@@ -347,7 +386,7 @@ def execute(subject, client, operation, args, *, resolve, get=_get, now=time):
 
     if contact_id not in linked_contacts:
         raise ProviderError("kommo_contact_not_linked")
-    contact = request(f"/api/v4/contacts/{contact_id}", {"with": "leads"})
+    contact = request(f"{CONTACTS_PATH}/{contact_id}", {"with": "leads"})
     _verify_record(contact, contact_id, account_id)
     if lead_id not in _relations(contact, "leads"):
         raise ProviderError("kommo_contact_not_linked")

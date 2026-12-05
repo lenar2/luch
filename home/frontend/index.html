@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="direct-browser.css">
   <script defer src="core-settings-panel.js"></script>
   <script defer src="direct-browser.js"></script>
+  <script defer src="home-cases.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -135,6 +136,11 @@
           <div class="page-heading"><p class="eyebrow" data-i18n="yourWorkspace">YOUR WORKSPACE</p>
           <h1><span data-i18n="hello">Good to see you,</span> <span id="hello-name"></span><span class="period">.</span></h1>
           <p data-i18n="overviewIntro">Your assistants, available tools and saved results live here. Use only the connections and permissions that belong to your workspace.</p></div>
+          <a id="case-product-return" class="button primary" hidden></a>
+          <section id="home-case-panel" class="surface wide-surface case-panel" hidden>
+            <h2 data-i18n="caseContinue">Continue your work</h2>
+            <div id="home-case-content"></div>
+          </section>
           <section class="surface wide-surface workspace-connection" data-workspace-connection>
  <h2 data-connection-title>Your LUCH account</h2>
  <p data-connection-account class="field-note" hidden></p>

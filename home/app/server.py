@@ -13,6 +13,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import importlib.util
 import developer_studio as studio
+import home_cases
+import product_search
 _agent_spec=importlib.util.spec_from_file_location('owner_agent',pathlib.Path(__file__).with_name('owner_agent.py'))
 agent=importlib.util.module_from_spec(_agent_spec)
 _agent_spec.loader.exec_module(agent)
@@ -83,6 +85,7 @@ def initialize():
         );
         CREATE INDEX IF NOT EXISTS activity_by_user ON activity(user_id, at DESC);
         """)
+        home_cases.initialize(c)
         agent.initialize(c)
         studio.initialize(c)
         account_core.initialize(c)
@@ -405,14 +408,14 @@ class Handler(BaseHTTPRequestHandler):
                 continue
         return self.client_address[0]
 
-    def post_body(self):
+    def post_body(self, maximum=MAX_BODY):
         if self.headers.get("Transfer-Encoding"):
             raise ValueError("Chunked requests are not supported.")
         try:
             n=int(self.headers.get("Content-Length","0"))
         except ValueError:
             n=0
-        if not 1 <= n <= MAX_BODY or self.headers.get("Content-Type","").split(";")[0].strip() != "application/json":
+        if not 1 <= n <= maximum or self.headers.get("Content-Type","").split(";")[0].strip() != "application/json":
             raise ValueError("Invalid or oversized JSON request.")
         try:
             data=json.loads(self.rfile.read(n))
@@ -423,7 +426,7 @@ class Handler(BaseHTTPRequestHandler):
         return data
 
     def check_origin(self):
-        return self.headers.get("Origin") == PUBLIC_ORIGIN and self.headers.get("Sec-Fetch-Site","same-origin") in ("same-origin","none")
+        return self.headers.get("Origin") in (PUBLIC_ORIGIN, "https://luchone.com") and self.headers.get("Sec-Fetch-Site","same-origin") in ("same-origin","none")
 
     def do_HEAD(self):
         self._head_only=True
@@ -443,7 +446,7 @@ class Handler(BaseHTTPRequestHandler):
             if not f.is_file() or f.is_symlink():return self.problem(404,"Not found.")
             mime={"html":"text/html; charset=utf-8","css":"text/css; charset=utf-8","js":"application/javascript; charset=utf-8"}
             return self.send_payload(200,mime[name.split(".")[-1]],f.read_bytes())
-        if path in ("/","/index.html","/app.css","/app.js","/mark.svg","/brand-wordmark.svg","/core-settings-panel.js","/core-settings-panel.css","/direct-browser.js","/direct-browser.css"):
+        if path in ("/","/index.html","/app.css","/app.js","/mark.svg","/brand-wordmark.svg","/core-settings-panel.js","/core-settings-panel.css","/direct-browser.js","/direct-browser.css","/home-cases.js"):
             name="index.html" if path in ("/","/index.html") else path[1:]
             f=WWW/name
             if not f.is_file() or f.is_symlink():
@@ -575,6 +578,15 @@ class Handler(BaseHTTPRequestHandler):
                 if not expected or len(expected)>128 or expected!=binding["subject"]:
                     return self.json(403,{"ok":False,"error":"account_mismatch"})
                 return self.json(200,{"ok":True})
+        if path == "/api/cases" or path.startswith("/api/cases/"):
+            with connect_db() as c:
+                s = self.session(c)
+                if not s:
+                    return self.problem(401, "Sign in to continue.")
+                if path == "/api/cases":
+                    return self.json(200, home_cases.list_cases(c, s["uid"]))
+                status, payload = home_cases.get_case(c, s["uid"], path.removeprefix("/api/cases/"))
+                return self.json(status, payload)
         if path == "/api/state":
             with connect_db() as c:
                 s=self.session(c)
@@ -594,7 +606,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path=urllib.parse.urlsplit(self.path).path
-        if path not in ("/api/register","/api/login","/api/logout","/api/delete-account","/api/consent","/api/revoke","/api/check","/api/recovery/reset","/api/recovery/rotate","/api/agent/grant","/api/agent/revoke","/api/agent/send","/api/agent/core-status","/api/core/link","/api/core/devices","/api/core/revoke","/api/core/native-jobs/cancel","/api/core/chats/options","/api/core/chats/send","/api/core/chats/result","/api/core-settings","/api/core-settings-connect","/api/core-settings-confirm","/api/core-settings-disconnect",*studio.ROUTES):
+        if path == product_search.ROUTE:
+            if limited("ip:"+self.ip_key()+":"+path,24,60) or limited("global:search",220,60):
+                return self.problem(429,"Too many requests. Try again later.")
+            try:
+                data = self.post_body()
+            except ValueError as error:
+                return self.problem(400, str(error))
+            status, result = product_search.search(data)
+            return self.json(status, result)
+        if path not in ("/api/cases/save","/api/register","/api/login","/api/logout","/api/delete-account","/api/consent","/api/revoke","/api/check","/api/recovery/reset","/api/recovery/rotate","/api/agent/grant","/api/agent/revoke","/api/agent/send","/api/agent/core-status","/api/core/link","/api/core/devices","/api/core/revoke","/api/core/native-jobs/cancel","/api/core/chats/options","/api/core/chats/send","/api/core/chats/result","/api/core-settings","/api/core-settings-connect","/api/core-settings-confirm","/api/core-settings-disconnect",*studio.ROUTES):
             return self.problem(404,"Not found.")
         if not self.check_origin():
             return self.problem(403,"Request origin not authorized.")
@@ -602,7 +623,7 @@ class Handler(BaseHTTPRequestHandler):
         if limited("global:post",220,60) or limited("ip:"+ip+":"+path,24,60):
             return self.problem(429,"Too many requests. Try again later.")
         try:
-            data=self.post_body()
+            data=self.post_body(home_cases.MAX_BODY if path == "/api/cases/save" else MAX_BODY)
         except ValueError as e:
             return self.problem(400,str(e))
         if path in ("/api/register","/api/login"):
@@ -615,6 +636,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.problem(401,"Sign in to continue.")
             if not hmac.compare_digest(self.headers.get("X-LUCH-CSRF",""),s["csrf"]):
                 return self.problem(403,"Session validation failed. Refresh and try again.")
+            if path == "/api/cases/save":
+                status, payload = home_cases.save(c, s["uid"], data)
+                return self.json(status, payload)
             if path in studio.ROUTES:
                 status,payload=studio.post(c,s["uid"],path,data)
                 return self.json(status,payload)

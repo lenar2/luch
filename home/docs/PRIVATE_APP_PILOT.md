@@ -82,6 +82,12 @@ latest heading, v1 again after rollback); the version switch itself never trigge
 a read. Home stores bounded result summaries against their original installations
 and rejects a foreign account. The rehearsal is not a public release registry,
 customer consent issuance, production Core call or live deployment.
+The Chromium rehearsal also downloads the buyer's only public setup artifact,
+validates it, uses the pinned SDK over the loopback provider's typed file
+response, commits the isolated receipt, then shows the useful result after
+reloading Home. Its two timings start at the accept click and are local fixture
+measurements only, not a real buyer's consent time or intervention count.
+
 
 ## Composed platform candidate (5 December)
 

@@ -1,4 +1,5 @@
 """One real Home + pinned SDK HTTP run per version on an isolated fixture."""
+import base64
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -15,7 +16,7 @@ import test_studio_private_install as home_fixture
 sys.path[:0] = [str(HOME / x) for x in ("frontend", "tests/fixtures", "app")]
 import developer_studio as studio
 from luch_core_sdk import LuchCore
-from release_notes import index_notes
+from release_notes import exact_notes_bytes, index_notes
 from studio_private_result import record_isolated
 
 DOC = "## Release 2026.12\nNew feature.\n## Release 2026.11\nFixed issue."
@@ -60,7 +61,10 @@ class Lifecycle(unittest.TestCase):
                 elif req["method"] == "tools/call" and req.get("params") == {
                     "name":"files_read","arguments":{"deviceId":DEVICE,"path":FILE,"operation":"read"}
                 }:
-                    result = {"structuredContent": {"data": DOC}}
+                    raw = DOC.encode("utf-8")
+                    result = {"structuredContent": {"ok": True, "provider": "luch.files.v0.1",
+                        "operation": "read", "result": {"path": FILE, "size": len(raw), "encoding": "utf8",
+                        "sha256": hashlib.sha256(raw).hexdigest(), "truncated": False, "data": DOC}}}
                 else:
                     self.send_error(403)
                     return
@@ -149,6 +153,20 @@ class Lifecycle(unittest.TestCase):
         self.assertNotIn(DOC,json.dumps(data))
         self.assertNotIn(TOKEN,json.dumps(data))
         self.assertEqual(home.req(P+"installs",who=home.other)[1]["installs"],[])
+
+    def test_reference_app_accepts_only_exact_native_result(self):
+        raw = DOC.encode("utf-8")
+        data = {"path": FILE, "size": len(raw), "encoding": "utf8", "data": DOC,
+                "sha256": hashlib.sha256(raw).hexdigest(), "truncated": False}
+        envelope = {"ok": True, "provider": "luch.files.v0.1", "operation": "read", "result": data}
+        self.assertEqual(exact_notes_bytes(envelope,FILE), raw)
+        self.assertEqual(exact_notes_bytes(envelope|{"result":data|{"encoding":"base64",
+                         "data":base64.b64encode(raw).decode("ascii")}},FILE), raw)
+        self.assertRaises(ValueError,exact_notes_bytes,{"data":DOC},FILE)
+        for override in ({"path": "/synthetic/other.md"},{"sha256":"0"*64},{"truncated":True},
+                         {"size":32769},{"size":True},{"encoding":"base64","data":"?"*len(raw)}):
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                exact_notes_bytes(envelope|{"result":data|override},FILE)
 
     def test_latest_receipt_is_commit_order_not_wall_clock_or_random_id(self):
         from unittest.mock import patch

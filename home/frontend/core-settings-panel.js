@@ -41,7 +41,7 @@ window.createCoreSettingsPanel = function(root, request) {
       const d=await request("core-settings");if(run!==epoch||!signed)return;
       if(!valid(d)){notice="invalid";return}snapshot=d;notice=reason||"connected";
     }catch{if(run===epoch){notice="unavailable";snapshot=null}}
-    finally{if(run===epoch){busy=false;paint()}}
+    finally{if(run===epoch){busy=false;paint();root.dispatchEvent(new Event("luch-connection-change"))}}
   }
   async function save(name,wanted) {
     if(!signed||busy||!snapshot)return;
@@ -88,6 +88,16 @@ window.createCoreSettingsPanel = function(root, request) {
       if(signed!==Boolean(auth)||sessionKey!==key){epoch++;signed=Boolean(auth);sessionKey=key;busy=false;snapshot=null;link=null;notice="";filter="";search.value=""}
       paint();
     },
+    async continueConnection(action,account){
+      if(!signed||busy)return false;
+      const key=sessionKey;
+      await load();
+      if(!signed||busy||key!==sessionKey||!link)return false;
+      if(action==="confirm"&&link.stage==="AUTHORIZED"&&link.account===account){linkAction.click();return true;}
+      if(action==="connect"&&!["AUTHORIZED","LINKED"].includes(link.stage)){linkAction.click();return true;}
+      return false;
+    },
+    connectionState(){return {loaded:Boolean(snapshot),unavailable:notice==="unavailable"||notice==="invalid"}},
     enter(){if(signed&&!busy&&!snapshot&&!notice)load()}
   };
 };

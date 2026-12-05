@@ -119,12 +119,27 @@ class Lifecycle(unittest.TestCase):
         two = swap("Private test · Release Notes 2.0.0", one)
         self.assertEqual(seen.count("tools/call"), 1)
         b = run(two, "2"*32)
+        # One additional SDK read has already completed, but its projection arrives
+        # after rollback. It must not be assigned to either revision.
+        st, held, _ = home.req(P+"handoff", {"id":two["id"]}, home.buyer)
+        self.assertEqual(st, 200)
+        late_report = index_notes(core, version=versions[held["configuration_revision"]], device=DEVICE, file=FILE)
         restored = swap(home.data["description"], two)
-        self.assertEqual(seen.count("tools/call"), 2)
+        self.assertEqual(seen.count("tools/call"), 3)
+        with sqlite3.connect(home.db) as c:
+            c.row_factory = sqlite3.Row
+            uid = c.execute("SELECT id FROM users WHERE username='clientone'").fetchone()[0]
+            args = dict(install_handoff=held, uid=uid, run_id="4"*32,
+                        sdk_result={"status":"EXPECTED_RESULT_MATCH","app_id":home.app,
+                                    "sha256":late_report["document_sha256"],"bytes":len(DOC.encode())},
+                        exact_handoff=handoff, release_notes=late_report)
+            with self.assertRaisesRegex(ValueError,"install_changed_or_not_owned"):
+                record_isolated(c, **args)
+            self.assertIsNone(c.execute("SELECT 1 FROM studio_private_results WHERE run_id=?", ("4"*32,)).fetchone())
         self.assertEqual(run(restored, "3"*32), a)
         self.assertEqual(b["latest_release"], "Release 2026.12")
         self.assertNotIn("latest_release", a)
-        self.assertEqual(seen, ["tools/list", "tools/call"]*3)
+        self.assertEqual(seen, ["tools/list", "tools/call"]*4)
         self.assertEqual(home.req(P+"handoff", {"id":two["id"]}, home.buyer)[0],404)
         data = home.req(P+"installs",who=home.buyer)[1]["installs"]
         receipts = {r["id"]:r["last_test_result"] for r in data}

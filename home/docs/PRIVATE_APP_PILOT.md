@@ -82,3 +82,25 @@ latest heading, v1 again after rollback); the version switch itself never trigge
 a read. Home stores bounded result summaries against their original installations
 and rejects a foreign account. The rehearsal is not a public release registry,
 customer consent issuance, production Core call or live deployment.
+
+## Composed platform candidate (5 December)
+
+This private pilot is composed on the exact current PR35 source
+`09dcd97a980426322427acec23d6a076f229c2f7` with its existing issuer
+and public SDK checker changes. It does not replace the incumbent deployment
+or migrate the issuer. The browser test checks that the Studio language is
+remembered across navigation, the client setup link follows it, and the same
+private install/version/rollback/tenant checks still work. The release-notes
+HTTP/SQLite test also completes an SDK read for v2, rolls back before the
+result is recorded, and verifies that the late v2 result is not recorded on
+either install. Historical accepted results are unchanged.
+
+Run on the composed checkout with test Home bound to loopback:
+`python3 -B home/tests/test_studio_release_notes_lifecycle.py`,
+`python3 -B home/tests/test_studio_private_install.py`,
+`python3 -B home/tests/test_studio_private_dcr_composition.py`,
+`python3 -B home/tests/test_platform_live_compose.py --home home`, and
+`CHROMIUM_PATH=/path/to/chromium python3 -B home/tests/test_studio_private_install_browser.py`.
+Use the already pinned SDK for the checker's fixture, as documented above.
+These are staging checks; old-bearer denial against the live issuer/Authority
+and independent client acceptance are separate release gates.

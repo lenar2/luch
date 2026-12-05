@@ -299,6 +299,26 @@ def add_event(c, user_id, event, detail):
     c.execute("INSERT INTO activity(id,user_id,event,detail,at) VALUES (?,?,?,?,?)",
               (secrets.token_hex(12), user_id, event, detail[:140], int(time.time())))
 
+def workspace_core_connection(c, session):
+    """Read-only presentation of the two existing account connections."""
+    uid,sid=session["uid"],session["digest"]
+    view=account_core.view(c,uid,sid)
+    setting=corelink.state(c,sid)
+    stage=setting.get("stage","UNLINKED")
+    task=c.execute("SELECT subject FROM home_core_links WHERE user_id=? AND active=1",(uid,)).fetchone()
+    same=None
+    if task and stage in ("AUTHORIZED","LINKED") and setting.get("subject"):
+        same=bool(task["subject"] and task["subject"]==setting["subject"])
+    try:
+        corelink.config()
+        settings_configured=True
+    except corelink.LinkError:
+        settings_configured=False
+    view["connection"]={"settings_stage":stage,"settings_configured":settings_configured,
+                        "same_account":same,"account":setting.get("account") if same is not False and stage in ("AUTHORIZED","LINKED") else None}
+    return view
+
+
 class BoundedServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
@@ -341,7 +361,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
         self.send_header("Content-Security-Policy",
-                         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+                         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' wss://luch.lenarsalimov.ru; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
         if attachment is not None:
             disposition = f'attachment; filename="{attachment.name}"'
             if attachment.preferred_name:
@@ -424,7 +444,7 @@ class Handler(BaseHTTPRequestHandler):
             if not f.is_file() or f.is_symlink():return self.problem(404,"Not found.")
             mime={"html":"text/html; charset=utf-8","css":"text/css; charset=utf-8","js":"application/javascript; charset=utf-8"}
             return self.send_payload(200,mime[name.split(".")[-1]],f.read_bytes())
-        if path in ("/","/index.html","/app.css","/app.js","/mark.svg","/brand-wordmark.svg","/core-settings-panel.js","/core-settings-panel.css"):
+        if path in ("/","/index.html","/app.css","/app.js","/mark.svg","/brand-wordmark.svg","/core-settings-panel.js","/core-settings-panel.css","/direct-browser.js","/direct-browser.css"):
             name="index.html" if path in ("/","/index.html") else path[1:]
             f=WWW/name
             if not f.is_file() or f.is_symlink():
@@ -492,7 +512,7 @@ class Handler(BaseHTTPRequestHandler):
             with connect_db() as c:
                 session=self.session(c)
                 if not session:return self.problem(401,"Sign in to continue.")
-                return self.json(200,account_core.view(c,session["uid"],session["digest"]))
+                return self.json(200,workspace_core_connection(c,session))
         if path == "/api/core/chats":
             with connect_db() as c:
                 session=self.session(c)
@@ -552,6 +572,16 @@ class Handler(BaseHTTPRequestHandler):
                     data=corelink.state(c,sid) if path.endswith("-link") else corelink.settings(c,sid)
                 return self.json(200,data)
             except corelink.LinkError as e:return self.json(e.status,{"ok":False,"error":e.code})
+        if path == "/api/browser/binding":
+            with account_core.lock, connect_db() as c:
+                session=self.session(c)
+                if not session:return self.json(401,{"ok":False,"error":"home_sign_in_required"})
+                _,binding=account_core._binding(c,session["uid"],session["digest"])
+                if not binding:return self.json(403,{"ok":False,"error":"home_core_unlinked"})
+                expected=self.headers.get("X-LUCH-Browser-Subject","")
+                if not expected or len(expected)>128 or expected!=binding["subject"]:
+                    return self.json(403,{"ok":False,"error":"account_mismatch"})
+                return self.json(200,{"ok":True})
         if path == "/api/state":
             with connect_db() as c:
                 s=self.session(c)

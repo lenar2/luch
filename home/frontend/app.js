@@ -149,7 +149,7 @@ document.querySelectorAll('[data-i18n]').forEach(n=>{n.dataset.enOriginal=n.text
 const escapeText=value=>String(value??'');
 let lang=new URLSearchParams(location.search).get('lang')==='ru'?'ru':'en';
 let state={authenticated:false}, page='overview', busy=false, lastResult=null, pendingGuestSite='', selectingOtherSite=false, failedAttempt=null;
-Object.assign(RU,{"browserNav":"Браузер","browserGuestTitle":"Работайте в браузере вместе с LUCH","browserGuestCopy":"Подключите свой браузер или познакомьтесь с персональным облачным пилотом.","browserExplore":"Варианты подключения ↗","browserEyebrow":"ВАШ БРАУЗЕР","browserOverviewTitle":"Браузер, который работает вместе с вами.","browserOverviewCopy":"Подключите свой браузер, познакомьтесь с облачным пилотом или проверьте публичный сайт.","browserOpen":"Открыть браузер","browserHeading":"Работайте в интернете.","browserIntro":"Выберите удобный способ работы.","cloudPilot":"ПИЛОТ · TELEGRAM","cloudTitle":"Персональный облачный браузер","cloudCopy":"Познакомьтесь с пилотом для FL.ru через LUCH Agent в Telegram. Он предназначен для работы без компьютера.","cloudOpen":"Познакомиться с облачным пилотом","cloudLimit":"Открытие и продолжение общей облачной сессии прямо в Home пока недоступны. У пилота отдельное подключение."});
+Object.assign(RU,{"browserNav":"Браузер","browserGuestTitle":"Работайте в браузере вместе с LUCH","browserGuestCopy":"Подключите свой браузер или познакомьтесь с персональным облачным пилотом.","browserExplore":"Варианты подключения ↗","browserEyebrow":"ВАШ БРАУЗЕР","browserOverviewTitle":"Браузер, который работает вместе с вами.","browserOverviewCopy":"Подключите свой браузер, познакомьтесь с облачным пилотом или проверьте публичный сайт.","browserOpen":"Открыть браузер","browserHeading":"Работайте в интернете.","browserIntro":"Выберите удобный способ работы.","cloudPilot":"ПИЛОТ · TELEGRAM","cloudTitle":"Персональный облачный браузер","cloudCopy":"Познакомьтесь с пилотом для FL.ru через LUCH Agent в Telegram. Он предназначен для работы без компьютера.","cloudOpen":"Познакомиться с облачным пилотом","cloudLimit":"У пилота Telegram отдельное подключение."});
 Object.assign(RU,{"localMode":"НА ВАШЕМ УСТРОЙСТВЕ","localTitle":"Ваш браузер","localCopy":"Подключите поддерживаемый настольный браузер через LUCH Browser Companion и работайте с привычными сайтами.","localOpen":"Подключить мой браузер","localLimit":"Подключение аккаунта Core само по себе не подтверждает доступ к вкладке.","browserReady":"ДОСТУПНО СЕЙЧАС","browserCheckTitle":"Проверить публичный сайт","browserCheckCopy":"Получите фактические данные о главной HTTPS-странице и сохраните результат в своём пространстве.","browserCheckLimit":"Проверка только на чтение, а не интерактивный браузер с входом в аккаунты.","browserConnection":"ВАШЕ ПОДКЛЮЧЕНИЕ","browserAccountTitle":"Ваш аккаунт LUCH","browserCoreUnknown":"Проверяем подключение аккаунта…","browserManageConnection":"Управление подключением Core","browserCompare":"Сравнить варианты работы в браузере ↗"});
 function tx(key){return P[lang][key]||key}
 function translate(){
@@ -231,6 +231,7 @@ function showPage(next){
  });
  const u=new URL(location.href);u.hash=next==='overview'?'':next;
  history.replaceState(null,'',u.pathname+u.search+u.hash);
+ window.LUCHDirectBrowser?.sync(true,lang,page,coreIdentity());
  window.scrollTo({top:0,behavior:'instant'});
 }
 function formatDate(n){
@@ -798,7 +799,61 @@ async function accountChatSend(){
 ac('load').addEventListener('click',accountChatLoad);ac('device').addEventListener('change',accountChatLoadThreads);
 ac('thread').addEventListener('change',accountChatControls);ac('message').addEventListener('input',accountChatControls);ac('send').addEventListener('click',accountChatSend);
 
+
+let workspaceConnectionView=null;
+function paintWorkspaceConnection(){
+ const v=workspaceConnectionView,c=v?.connection;
+ const task=Boolean(v?.session_ready),configured=Boolean(v?.configured),stage=c?.settings_stage;
+ const linked=stage==='LINKED',match=c?.same_account;
+ const settingsState=corePanel.connectionState(),same=task&&linked&&match===true;
+ const taskText=!v?al('Status unavailable','Состояние недоступно'):task?al('Connected','Подключён'):v.linked?al('Reconnect','Переподключить'):configured?al('Not connected','Не подключён'):al('Unavailable','Недоступен');
+ const settingText=!v?al('Status unavailable','Состояние недоступно'):c?.settings_configured===false?al('Unavailable','Недоступно'):
+   match===false?al('Different account','Другой аккаунт'):
+   stage==='AUTHORIZED'?al('Confirm account','Подтвердите аккаунт'):
+   linked?(settingsState.unavailable?al('Authorized · settings unavailable','Авторизован · настройки недоступны'):settingsState.loaded?al('Functions loaded','Функции загружены'):al('Account linked','Аккаунт связан')):al('Not connected','Не подключено');
+ const explanation=!v?al('Connection status is being loaded or is temporarily unavailable.','Состояние подключения загружается или временно недоступно.'):
+   match===false?al('Use the same LUCH account for both connections.','Используйте один аккаунт LUCH для обоих подключений.'):
+   !task?al('Connect Core first to use your own AI and devices.','Сначала подключите CORE для работы со своими ИИ и устройствами.'):
+   !linked?al('Next: authorize function settings for this same account.','Далее: авторизуйте настройки функций для этого же аккаунта.'):
+   same?(settingsState.unavailable?al('Both connections belong to one account; Core settings are not responding.','Оба подключения относятся к одному аккаунту, но CORE пока не выдаёт настройки.'):al('Both connections belong to the same LUCH account.','Оба подключения относятся к одному аккаунту LUCH.')):
+   al('Account matching has not been confirmed.','Совпадение аккаунтов пока не подтверждено.');
+ for(const root of document.querySelectorAll('[data-workspace-connection]')){
+  const set=(key,value)=>{const n=root.querySelector('[data-connection-'+key+']');if(n)n.textContent=value};
+  set('title',al('Your LUCH account','Ваш аккаунт LUCH'));
+  set('task-label',al('CORE and connected AI','CORE и подключённые ИИ'));
+  set('task',taskText);
+  set('settings-label',al('Function settings','Управление функциями'));
+  set('settings',settingText);
+  set('summary',explanation);
+  const a=root.querySelector('[data-connection-account]');a.hidden=!c?.account||match===false;a.textContent=c?.account||'';
+  const next=root.querySelector('[data-connection-next]');
+  next.textContent=!task?al('Connect Core','Подключить CORE'):match===false?al('Review linked account','Проверить привязанный аккаунт'):!linked?stage==='AUTHORIZED'?al('Confirm settings account','Подтвердить аккаунт настроек'):al('Connect function settings','Подключить управление функциями'):al('Manage functions','Управлять функциями');
+  next.disabled=!v||coreBusy||(!task&&!configured)||(task&&c?.settings_configured===false);
+  const ai=root.querySelector('[data-connection-ai]');ai.textContent=al('Open my AI','Открыть мои ИИ');ai.disabled=!task;
+ }
+ const status=$('overview-core-connection');if(status)status.textContent=task?al('Core connected','CORE подключён'):al('Not connected','Не подключён');
+}
+function setWorkspaceConnection(v){workspaceConnectionView=v;paintWorkspaceConnection()}
+for(const root of document.querySelectorAll('[data-workspace-connection]')){
+ root.querySelector('[data-connection-next]').addEventListener('click',async()=>{
+  const v=workspaceConnectionView;
+  if(!state.authenticated||!v||coreBusy)return;
+  if(!v.session_ready){await coreAction('link',{});return;}
+  const c=v.connection;
+  if(c?.same_account!==false&&c?.settings_stage!=='LINKED'){
+   await corePanel.continueConnection(c?.settings_stage==='AUTHORIZED'?'confirm':'connect',c?.account);
+  }
+  showPage('permissions');
+  $('core-settings-panel').scrollIntoView({block:'start',behavior:'smooth'});
+ });
+ root.querySelector('[data-connection-ai]').addEventListener('click',()=>showPage('assistants'));
+}
+$('core-settings-panel').addEventListener('luch-connection-change',()=>{
+ if(state.authenticated){paintWorkspaceConnection();refreshCore();}
+});
+
 function clearCore(){
+ setWorkspaceConnection(null);
  clearAccountChat();
  text('browser-core-status',al('Checking your account connection…','Проверяем подключение аккаунта…'));
  coreEpoch++;clearTimeout(coreTimer);coreBusy=false;coreRetry=null;
@@ -815,6 +870,7 @@ function coreArtifactAvailable(view){
 }
 function renderCore(v){
  const active=Boolean(v.session_ready), linked=Boolean(v.linked), configured=Boolean(v.configured);
+ setWorkspaceConnection(v);
  syncAccountChat(v);
  text('browser-core-status',active?al('Core connected in this session. Browser access is separate.','Core подключён в этой сессии. Доступ к браузеру настраивается отдельно.'):linked?al('Reconnect your Core account to continue.','Чтобы продолжить, переподключите аккаунт Core.'):al('Core account is not connected.','Аккаунт Core не подключён.'));
  const catalog=v.catalog?.tools||[], jobs=v.jobs||[], processing=jobs.some(j=>j.state==='pending');
@@ -872,6 +928,7 @@ async function refreshCore(){
   if(coreAwaitingResult)coreTimer=setTimeout(refreshCore,corePollInterval);
  }catch(e){
   if(!current())return;
+  setWorkspaceConnection(null);
   $('home-core-read').disabled=true;
   text('browser-core-status',al('Connection could not be verified.','Не удалось проверить подключение.'));
   const interrupted=!e.status||e.status===408||e.status===429||e.status>=500;
@@ -890,7 +947,7 @@ async function refreshCore(){
 }
 async function coreAction(action,body){
  if(coreBusy||!coreIdentity())return;
- const identity=coreIdentity();coreBusy=true;$('home-core-link').disabled=true;$('home-core-read').disabled=true;
+ const identity=coreIdentity();coreBusy=true;$('home-core-link').disabled=true;$('home-core-read').disabled=true;paintWorkspaceConnection();
  showCoreArtifact();
  try{
   const v=await request('core/'+action,body);
@@ -932,6 +989,7 @@ function render(){
  $('side-nav').hidden=!signed;$('user-chip').hidden=!signed;$('logout').hidden=!signed;
  document.body.classList.toggle('signed-in',signed);
  corePanel.sync(signed,lang,signed?state.csrf:null);
+ window.LUCHDirectBrowser?.sync(signed,lang,page,coreIdentity());
  if(!signed){
   clearAgent();clearCore();
   $('guest').hidden=false;

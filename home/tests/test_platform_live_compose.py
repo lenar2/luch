@@ -20,10 +20,11 @@ def main():
         server.initialize()
         home=server.BoundedServer(("127.0.0.1",0),server.Handler)
         t=threading.Thread(target=home.serve_forever,daemon=True);t.start()
-        def req(path,body=None,cookie=None,csrf=None):
+        def req(path,body=None,cookie=None,csrf=None,subject=None):
             h={"Origin":server.PUBLIC_ORIGIN,"Connection":"close"}
             if cookie:h["Cookie"]=cookie
             if csrf:h["X-LUCH-CSRF"]=csrf
+            if subject is not None:h["X-LUCH-Browser-Subject"]=subject
             if body is not None:h["Content-Type"]="application/json"
             conn=http.client.HTTPConnection("127.0.0.1",home.server_port,timeout=12)
             try:
@@ -75,10 +76,24 @@ def main():
                 st,x,_=req("/studio")
                 ck("Studio links new real routes",st==200 and b'/home/developers' in x and b'/home/luch_core_sdk.py' in x and b'/home/catalog' in x)
                 ck("anonymous publish protected",req("/api/studio/publish",{})[0]==401)
+            if not args.baseline:
+                route="/api/browser/binding"
+                ck("browser binding requires Home session",req(route,subject="synthetic-composea")[0]==401)
+                ck("browser binding requires explicit matching subject",req(route,cookie=a)[0]==403)
+                ck("browser binding rejects other account",req(route,cookie=a,subject="synthetic-composeb")[0]==403)
+                ck("browser binding rejects inverse account",req(route,cookie=b,subject="synthetic-composea")[0]==403)
+                ck("browser binding matches A",req(route,cookie=a,subject="synthetic-composea")[:2]==(200,{"ok":True}))
+                ck("browser binding matches B",req(route,cookie=b,subject="synthetic-composeb")[:2]==(200,{"ok":True}))
+                for asset in ("/direct-browser.js","/direct-browser.css"):
+                    ck("browser asset served "+asset,req(asset)[0]==200)
+                ck("browser asset and Studio coexist",b'direct-browser.js' in html and req("/studio")[0]==200)
             st,x,_=req("/api/core/chats",cookie=a)
             ck("chat history unchanged after guest route reads",st==200 and x["jobs"][0]["reply"]=="reply-composea")
             ck("revoke uses existing Home handler",req("/api/core/revoke",{},a,ac)[0]==200)
             ck("revoked A history inaccessible",req("/api/core/chats",cookie=a)[0]==403)
+            if not args.baseline:
+                ck("browser binding A denied after revoke",req("/api/browser/binding",cookie=a,subject="synthetic-composea")[0]==403)
+                ck("browser binding B remains",req("/api/browser/binding",cookie=b,subject="synthetic-composeb")[0]==200)
             st,x,_=req("/api/core/chats",cookie=b)
             ck("B history survives A revoke",st==200 and x["jobs"][0]["reply"]=="reply-composeb")
             print(json.dumps({"passed":len(checks),"checks":checks,"baseline":args.baseline,"mode":"isolated actual HTTP and SQLite; seeded test-only history, no provider send or OAuth effect"}))

@@ -118,7 +118,7 @@ def callback(core, db, session, provider, query):
         try:
             _rpc(core, db, session, binding,
                  {"action": "finish", "provider": provider, "state": state, "code": codes[0]})
-            status = "connected"
+            status = "authorized"
         except ConnectError as e:
             status = "unconfigured" if e.reason == "provider_enrollment_unconfigured" else "failed"
     with core.lock:
@@ -132,3 +132,13 @@ def result(core, db, session, provider):
     with core.lock:
         binding = _binding(core, db, session)
         return {"ok": True, "status": binding.get("inbox_results", {}).get(provider, "unknown")}
+
+def catalog(core, db, session):
+    """The existing CORE is authoritative for account-specific integration state."""
+    binding = _binding(core, db, session)
+    response = _rpc(core, db, session, binding, {"action": "catalog"})
+    if _binding(core, db, session) is not binding:
+        raise ConnectError(409, "home_core_changed")
+    if not isinstance(response.get("services"), list):
+        raise ConnectError(502, "inbox_connection_unavailable")
+    return {"ok": True, "services": response["services"]}

@@ -54,6 +54,9 @@ class TestInboxHome(unittest.TestCase):
     def rpc(self, method, params):
         self.assertEqual(method, "luch/inbox/enrollment")
         self.rpc_calls.append(params)
+        if params == {"action":"catalog"}:
+            return {"ok": True, "services":[{"id":"avito", "name":"Avito","category":"marketplace",
+                "description":{"ru":"Чаты","en":"Chats"},"origin":"https://avito.ru","path":"/oauth","status":"authorized"}]}
         provider = params["provider"]
         if params["action"] == "finish":
             return {"ok": True, "token": "private-upstream-value"}
@@ -101,7 +104,7 @@ class TestInboxHome(unittest.TestCase):
                 self.assertEqual(headers["Cache-Control"], "no-store")
                 self.assertEqual(headers["Referrer-Policy"], "no-referrer")
                 self.assertEqual(self.rpc_calls[-1], {"action": "finish", "provider": p, "code": "private-fixture-code", "state": state})
-                self.assertEqual(self.request(f"/api/inbox/{p}/result", account=self.account)[2], {"ok": True, "status": "connected"})
+                self.assertEqual(self.request(f"/api/inbox/{p}/result", account=self.account)[2], {"ok": True, "status": "authorized"})
                 self.assertEqual(self.request(f"/api/inbox/{p}/result", account=self.other)[2]["status"], "unknown")
                 self.assertIn("inbox=invalid", self.request(path, account=self.account)[1]["Location"])
                 self.assertNotIn(state, self.log.getvalue())
@@ -109,6 +112,15 @@ class TestInboxHome(unittest.TestCase):
                             for args in self.client.call_args_list))
         self.assertEqual(self.client.return_value.init.call_count, 4)
         self.assertNotIn("private-", self.log.getvalue())
+
+    def test_catalog_uses_current_account_and_never_grants_access(self):
+        self.assertEqual(self.request("/api/integrations")[0],401)
+        self.assertEqual(self.request("/api/integrations",account=self.account,method="HEAD")[0],405)
+        data=self.request("/api/integrations",account=self.account)
+        self.assertEqual(data[0],200)
+        self.assertEqual(data[2]["services"][0]["status"],"authorized")
+        self.assertEqual(self.rpc_calls,[{"action":"catalog"}])
+        self.assertNotIn("private-",json.dumps(data))
 
     def test_explicit_denial_and_malformed_callback(self):
         start = self.start("avito")

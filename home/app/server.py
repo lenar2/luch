@@ -432,6 +432,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urllib.parse.urlsplit(self.path).path
+        if path == "/api/integrations":
+            if self.command != "GET":
+                return self.problem(405, "GET required.")
+            with connect_db() as c:
+                session = self.session(c)
+            if not session:
+                return self.problem(401, "Sign in to continue.")
+            try:
+                return self.json(200, inbox_connect.catalog(account_core, connect_db, session))
+            except inbox_connect.ConnectError as e:
+                return self.problem(e.status, e.reason)
         if path in inbox_connect.CALLBACK or path in inbox_connect.RESULT:
             if self.command != "GET":
                 return self.problem(405, "GET required.")

@@ -13,57 +13,114 @@ window.createCoreSettingsPanel = function(root, request) {
   const linkBar=el("div","core-settings-bar"), linkInfo=el("p","field-note"), linkAction=el("button","button secondary"), unlink=el("button","button secondary");
   linkAction.type=unlink.type="button";linkBar.append(linkInfo,linkAction,unlink);
   root.append(heading,intro,linkBar,bar,feedback,count,list);bar.append(search,reload);
-  const inbox=el("section"), inboxTitle=el("h2"), inboxHelp=el("p","field-note"),
-        inboxBar=el("div","permission-buttons"), inboxFeedback=el("p","form-feedback");
-  const providers={instagram:{name:"Instagram",origin:"https://www.instagram.com",path:"/oauth/authorize"},
-                   avito:{name:"Avito",origin:"https://avito.ru",path:"/oauth"}};
-  let inboxBusy=false, inboxMessage="", inboxProvider="";
-  inboxFeedback.setAttribute("role","status");
-  inbox.append(inboxTitle,inboxHelp,inboxBar,inboxFeedback);
-  root.insertBefore(inbox,heading);
-  const labels={
-    ru:{title:"Входящие",help:"Выберите аккаунт для подключения к LUCH.",connect:"Подключить",
-        connected:"Аккаунт подключён.",cancelled:"Подключение отменено.",failed:"Подключение не завершено. Попробуйте ещё раз.",
-        link:"В разделе «Ваш аккаунт LUCH» нажмите «Подключить CORE».",unconfigured:"Подключение пока не настроено в LUCH.",waiting:"Открываем страницу разрешений…"},
-    en:{title:"Inbox",help:"Choose an account to connect to LUCH.",connect:"Connect",
-        connected:"Account connected.",cancelled:"Connection cancelled.",failed:"Connection could not be completed. Try again.",
-        link:"Under “Your LUCH account”, select “Connect Core”.",unconfigured:"This connection has not been set up in LUCH yet.",waiting:"Opening the permissions page…"}
+
+  // A single directory entry. No provider-specific controls on the workspace.
+  const hub=el("section","integrations-hub"), hubCopy=el("div"), hubTitle=el("h2"), hubHint=el("p","field-note"), openHub=el("button","button secondary");
+  hubCopy.append(hubTitle,hubHint);hub.append(hubCopy,openHub);root.insertBefore(hub,heading);
+  openHub.type="button";
+  const dialog=el("dialog","integrations-dialog"), shell=el("div","integrations-shell"), header=el("header","integrations-header"), titleBox=el("div"), dialogTitle=el("h2"), dialogHint=el("p","field-note"), close=el("button","integration-close");
+  dialogTitle.id="integration-directory-title";dialog.setAttribute("aria-labelledby",dialogTitle.id);
+  titleBox.append(dialogTitle,dialogHint);header.append(titleBox,close);close.type="button";close.textContent="×";
+  const controls=el("div","integration-controls"), tabs=el("div","integration-tabs"), all=el("button"), connected=el("button"), query=el("input"), category=el("select"), reloadDirectory=el("button","integration-refresh");
+  for(const b of [all,connected,reloadDirectory])b.type="button";
+  query.type="search";tabs.append(all,connected);controls.append(tabs,query,category,reloadDirectory);
+  const status=el("p","integration-notice"), cards=el("div","integration-list"), footer=el("div","integration-pagination"), prev=el("button","button secondary"), pages=el("span","field-note"), next=el("button","button secondary"), detail=el("section","integration-detail");
+  status.setAttribute("role","status");status.setAttribute("aria-live","polite");prev.type=next.type="button";
+  footer.append(prev,pages,next);shell.append(header,controls,status,cards,footer,detail);dialog.append(shell);root.append(dialog);
+  const iw={
+    ru:{title:"Интеграции",hint:"Подключайте сервисы и управляйте доступом в одном месте.",browse:"Открыть каталог",close:"Закрыть",all:"Все",connected:"Подключения",search:"Найти сервис",categories:"Все категории",category:"Категория",refresh:"Обновить",loading:"Загрузка интеграций…",error:"Каталог временно недоступен. Обновите список.",link:"Сначала войдите в свой аккаунт CORE.",empty:"Ничего не найдено.",emptyConnected:"Пока нет подтверждённых подключений.",ready:"Доступно для настройки",unconfigured:"Настройка не завершена",authorized:"Вход подтверждён · доступ ещё не активирован",active:"Доступ к чтению разрешён",partial:"Доступ разрешён частично",unavailable:"Статус недоступен",connect:"Подключить",reconnect:"Подключить заново",back:"Назад к каталогу",waiting:"Открываем страницу сервиса…",cancelled:"Подключение отменено.",failed:"Подключение не завершено.",social:"Социальные сети",marketplace:"Маркетплейсы",communication:"Коммуникации",productivity:"Работа и документы",business:"Бизнес",finance:"Финансы",previous:"Назад",next:"Далее",activeNote:"Подключение проверено для текущего аккаунта CORE. Это не подтверждение получения сообщений.",authorizedNote:"Сервис подтвердил вход. Доступ через CORE ещё не подтверждён.",partialNote:"Часть функций доступна. Полный доступ ещё не подтверждён.",readyNote:"Подключите свой аккаунт на сайте сервиса.",unconfiguredNote:"Настройка приложения LUCH у провайдера ещё не завершена.",unavailableNote:"Состояние подключения пока не подтверждено."},
+    en:{title:"Integrations",hint:"Connect your services and manage access in one place.",browse:"Browse integrations",close:"Close",all:"All",connected:"Connections",search:"Find a service",categories:"All categories",category:"Category",refresh:"Refresh",loading:"Loading integrations…",error:"Directory is unavailable. Refresh to try again.",link:"Connect your CORE account first.",empty:"No matches.",emptyConnected:"No confirmed connections yet.",ready:"Available to configure",unconfigured:"Setup incomplete",authorized:"Signed in · access not yet active",active:"Read access authorized",partial:"Partial access",unavailable:"Status unavailable",connect:"Connect",reconnect:"Reconnect",back:"Back to directory",waiting:"Opening provider…",cancelled:"Connection cancelled.",failed:"Connection could not be completed.",social:"Social",marketplace:"Marketplaces",communication:"Communication",productivity:"Productivity",business:"Business",finance:"Finance",previous:"Previous",next:"Next",activeNote:"Access is authorized for this CORE account. No message read has been verified.",authorizedNote:"The provider confirmed sign-in. CORE access is not yet confirmed.",partialNote:"Some operations are authorized. Full access is not confirmed.",readyNote:"Connect your account on the provider website.",unconfiguredNote:"The LUCH provider application is not configured yet.",unavailableNote:"Connection status has not been verified."}
   };
-  function paintInbox(){
-    const words=labels[lang];
-    inboxTitle.textContent=words.title;inboxHelp.textContent=words.help;
-    for(const [id,p] of Object.entries(providers)){
-      p.button.textContent=words.connect+" "+(id==="avito"&&lang==="ru"?"Авито":p.name);
-      p.button.disabled=!signed||inboxBusy;
+  let directory=[], dirLoaded=false, dirBusy=false, dirError="", dirEpoch=0, tab="all", pageNo=0, selected=null, callbackNote="";
+  const tr=k=>iw[lang][k]||k;
+  const linked=s=>["active","authorized","partial"].includes(s);
+  function directoryValid(d) {
+    return d?.ok===true&&Array.isArray(d.services)&&new Set(d.services.map(x=>x.id)).size===d.services.length&&d.services.every(x=>typeof x.id==="string"&&/^[a-z][a-z0-9_-]{0,63}$/.test(x.id)&&typeof x.name==="string"&&typeof x.category==="string"&&typeof x.description?.ru==="string"&&typeof x.description?.en==="string"&&["ready","unconfigured","authorized","active","partial","unavailable"].includes(x.status)&&typeof x.origin==="string"&&typeof x.path==="string");
+  }
+  function filtered(){
+    const q=query.value.trim().toLocaleLowerCase();
+    return directory.filter(x=>(tab==="all"||linked(x.status))&&(!category.value||x.category===category.value)&&(!q||(x.name+" "+x.id+" "+x.description[lang]+" "+tr(x.category)).toLocaleLowerCase().includes(q)));
+  }
+  function button(label,fn,cls="button secondary"){const b=el("button",cls);b.type="button";b.textContent=label;b.addEventListener("click",fn);return b}
+  function renderDirectory(){
+    hubTitle.textContent=dialogTitle.textContent=tr("title");hubHint.textContent=dialogHint.textContent=tr("hint");
+    openHub.textContent=tr("browse");openHub.disabled=!signed;close.setAttribute("aria-label",tr("close"));
+    all.textContent=tr("all");connected.textContent=tr("connected")+(dirLoaded?" · "+directory.filter(x=>linked(x.status)).length:"");
+    all.setAttribute("aria-pressed",String(tab==="all"));connected.setAttribute("aria-pressed",String(tab==="connected"));
+    query.placeholder=tr("search");query.setAttribute("aria-label",tr("search"));category.setAttribute("aria-label",tr("category"));reloadDirectory.textContent=tr("refresh");reloadDirectory.disabled=dirBusy;
+    const oldCategory=category.value, cats=[...new Set(directory.map(x=>x.category))].sort();
+    category.replaceChildren(...["",...cats].map(c=>{const o=el("option");o.value=c;o.textContent=tr(c||"categories");return o}));
+    category.value=cats.includes(oldCategory)?oldCategory:"";
+    status.textContent=dirBusy?tr("loading"):dirError?tr(dirError):callbackNote?tr(callbackNote):"";
+    const current=directory.find(x=>x.id===selected);
+    controls.hidden=cards.hidden=footer.hidden=!!current;
+    detail.hidden=!current;detail.replaceChildren();cards.replaceChildren();
+    if(current){
+      const back=button(tr("back"),()=>{selected=null;renderDirectory();query.focus()},"integration-back");
+      const h=el("h3"), desc=el("p"), state=el("p","integration-state"), info=el("p","field-note");
+      h.textContent=current.name;desc.textContent=current.description[lang];state.textContent=tr(current.status);info.textContent=tr(current.status+"Note");
+      detail.append(back,h,desc,state,info);
+      if(current.status==="ready"||current.status==="partial"){
+        const action=button(tr(current.status==="partial"?"reconnect":"connect"),()=>connectService(current.id),"button primary");
+        action.disabled=dirBusy;detail.append(action);
+      }
+      return;
     }
-    inboxFeedback.textContent=(inboxProvider?(inboxProvider==="avito"&&lang==="ru"?"Авито":providers[inboxProvider].name)+" · ":"")+(words[inboxMessage]||"");
+    const rows=filtered(), pageSize=12, total=Math.max(1,Math.ceil(rows.length/pageSize));pageNo=Math.min(pageNo,total-1);
+    for(const x of rows.slice(pageNo*pageSize,(pageNo+1)*pageSize)){
+      const row=el("button","integration-row"), icon=el("span","integration-icon"), words=el("span","integration-words"), name=el("strong"), desc=el("small"), state=el("span","integration-state"), chevron=el("span","integration-chevron");
+      row.type="button";icon.textContent=x.name.slice(0,1).toUpperCase();icon.setAttribute("aria-hidden","true");name.textContent=x.name;desc.textContent=x.description[lang];state.textContent=tr(x.status);chevron.textContent="›";chevron.setAttribute("aria-hidden","true");words.append(name,desc,state);row.append(icon,words,chevron);cards.append(row);
+      row.addEventListener("click",()=>{selected=x.id;renderDirectory();detail.querySelector("button")?.focus()});
+    }
+    if(!rows.length&&dirLoaded&&!dirError){const note=el("p","field-note");note.textContent=tr(tab==="connected"&&!query.value?"emptyConnected":"empty");cards.append(note)}
+    footer.hidden=total===1;prev.textContent=tr("previous");next.textContent=tr("next");pages.textContent=(pageNo+1)+" / "+total;prev.disabled=pageNo===0;next.disabled=pageNo>=total-1;
   }
-  for(const [id,p] of Object.entries(providers)){
-    p.button=el("button","button secondary");p.button.type="button";inboxBar.append(p.button);
-    p.button.addEventListener("click",async()=>{
-      if(!signed||inboxBusy)return;
-      const key=sessionKey;inboxBusy=true;inboxMessage="waiting";inboxProvider=id;paintInbox();
-      try{
-        const d=await request("inbox/"+id+"/start",{lang});
-        if(!signed||key!==sessionKey)return;
-        const url=new URL(d.authorize_url);
-        if(url.origin!==p.origin||url.pathname!==p.path||url.username||url.password)throw Error();
-        location.assign(url.href);
-      }catch(e){if(signed&&key===sessionKey)inboxMessage=e?.message==="home_core_unlinked"?"link":e?.message==="provider_enrollment_unconfigured"?"unconfigured":"failed"}
-      finally{if(signed&&key===sessionKey){inboxBusy=false;paintInbox()}}
-    });
-  }
-  async function inboxReturn(){
-    const page=new URL(location.href), id=page.searchParams.get("inbox");
-    if(!signed||!id)return;
-    page.searchParams.delete("inbox");history.replaceState(null,"",page.pathname+page.search+page.hash);
-    if(!Object.hasOwn(providers,id)){inboxMessage="failed";paintInbox();return}
-    const key=sessionKey;inboxProvider=id;
+  async function loadDirectory(){
+    if(!signed||dirBusy)return;const run=++dirEpoch,key=sessionKey;
+    dirBusy=true;dirError="";renderDirectory();
     try{
-      const d=await request("inbox/"+id+"/result");
-      if(key===sessionKey)inboxMessage=["connected","cancelled","unconfigured"].includes(d.status)?d.status:"failed";
-    }catch{if(key===sessionKey)inboxMessage="failed"}
-    if(key===sessionKey)paintInbox();
+      const data=await request("integrations");
+      if(run!==dirEpoch||key!==sessionKey||!signed)return;
+      if(!directoryValid(data))throw Error("invalid_catalog");
+      directory=data.services;dirLoaded=true;if(!directory.some(x=>x.id===selected))selected=null;
+    }catch(e){if(run===dirEpoch){directory=[];dirLoaded=false;dirError=e?.message==="home_core_unlinked"?"link":"error"}}
+    finally{if(run===dirEpoch){dirBusy=false;renderDirectory()}}
+  }
+  async function connectService(id){
+    const row=directory.find(x=>x.id===id);
+    if(!signed||dirBusy||!row||!["ready","partial"].includes(row.status))return;
+    const run=++dirEpoch,key=sessionKey;dirBusy=true;callbackNote="waiting";renderDirectory();
+    try{
+      const d=await request("inbox/"+id+"/start",{lang});
+      if(run!==dirEpoch||key!==sessionKey||!signed)return;
+      const u=new URL(d.authorize_url);
+      if(u.protocol!=="https:"||u.origin!==row.origin||u.pathname!==row.path||u.username||u.password||u.hash)throw Error();
+      location.assign(u.href);
+    }catch(e){if(run===dirEpoch)callbackNote=e?.message==="home_core_unlinked"?"link":e?.message==="provider_enrollment_unconfigured"?"unconfigured":"failed"}
+    finally{if(run===dirEpoch){dirBusy=false;renderDirectory()}}
+  }
+  function showDirectory(){if(!signed)return;if(!dialog.open)dialog.showModal();loadDirectory()}
+  openHub.addEventListener("click",showDirectory);close.addEventListener("click",()=>dialog.close());
+  dialog.addEventListener("click",e=>{if(e.target===dialog)dialog.close()});
+  all.addEventListener("click",()=>{tab="all";pageNo=0;renderDirectory()});
+  connected.addEventListener("click",()=>{tab="connected";pageNo=0;renderDirectory()});
+  query.addEventListener("input",()=>{pageNo=0;renderDirectory()});
+  category.addEventListener("change",()=>{pageNo=0;renderDirectory()});
+  reloadDirectory.addEventListener("click",loadDirectory);
+  prev.addEventListener("click",()=>{pageNo--;renderDirectory()});next.addEventListener("click",()=>{pageNo++;renderDirectory()});
+  function resetDirectory(){dirEpoch++;directory=[];dirLoaded=dirBusy=false;dirError=callbackNote="";tab="all";pageNo=0;selected=null;query.value="";if(dialog.open)dialog.close()}
+  async function inboxReturn(){
+    const u=new URL(location.href),id=u.searchParams.get("inbox");
+    if(!signed||!id)return;u.searchParams.delete("inbox");history.replaceState(null,"",u.pathname+u.search+u.hash);
+    // The catalog is authoritative after callback, not a local success flag.
+    callbackNote=id==="invalid"?"failed":"";selected=id==="invalid"?null:id;showDirectory();
+    if(id!=="invalid"&&/^[a-z][a-z0-9_-]{0,63}$/.test(id)){
+      const key=sessionKey,run=dirEpoch;
+      try{
+        const r=await request("inbox/"+id+"/result");
+        if(key===sessionKey&&run===dirEpoch&&["cancelled","failed","unconfigured"].includes(r.status)){callbackNote=r.status;renderDirectory()}
+      }catch{}
+    }
   }
   const valid=d=> d&&d.ok===true&&Number.isSafeInteger(d.revision)&&d.revision>=0&&Number.isSafeInteger(d.total)&&d.total>0&&Array.isArray(d.tools)&&d.tools.length===d.total&&new Set(d.tools.map(x=>x.name)).size===d.total&&d.tools.every(x=>typeof x.name==="string"&&/^[a-z][a-z0-9_]*$/.test(x.name)&&typeof x.title==="string"&&typeof x.enabled==="boolean");
   function paint() {
@@ -137,8 +194,8 @@ window.createCoreSettingsPanel = function(root, request) {
   return {
     sync(auth,language,key) {
       lang=language==="ru"?"ru":"en";
-      if(signed!==Boolean(auth)||sessionKey!==key){epoch++;signed=Boolean(auth);sessionKey=key;busy=false;snapshot=null;link=null;notice="";filter="";search.value="";inboxBusy=false;inboxMessage="";inboxProvider=""}
-      paintInbox();inboxReturn();
+      if(signed!==Boolean(auth)||sessionKey!==key){epoch++;signed=Boolean(auth);sessionKey=key;busy=false;snapshot=null;link=null;notice="";filter="";search.value="";resetDirectory()}
+      renderDirectory();inboxReturn();
       paint();
     },
     async continueConnection(action,account){

@@ -1,1 +1,27 @@
 .core-settings-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:14px 0}.core-settings-bar input{flex:1;min-width:0}.core-settings-list{display:grid;gap:0;max-height:560px;overflow:auto;overscroll-behavior:contain}.core-settings-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 4px;border-bottom:1px solid rgba(120,140,145,.24);cursor:pointer}.core-settings-words{min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}.core-settings-words code,.core-settings-words small{font-size:.77rem;line-height:1.4;opacity:.8}.core-settings-row input[role=switch]{appearance:auto;width:24px;height:24px;min-width:24px;margin:0;accent-color:#147d78;cursor:pointer}.core-settings-row input:disabled{cursor:default}@media(max-width:480px){.core-settings-bar{align-items:stretch}.core-settings-bar input,.core-settings-bar button{width:100%}.core-settings-list{max-height:460px}}
+
+/* One adaptive service directory, separate from individual tool settings. */
+.integrations-hub{display:flex;justify-content:space-between;align-items:center;gap:16px;margin:0 0 24px;padding-bottom:24px;border-bottom:1px solid rgba(120,140,145,.24)}
+.integrations-hub h2,.integrations-header h2{margin:0 0 5px}
+.integrations-hub p,.integrations-header p{margin:0;line-height:1.55}
+.integrations-dialog{width:min(720px,calc(100% - 32px));max-width:720px;max-height:min(85dvh,800px);overflow:auto;padding:0;border:1px solid var(--line,#d6e5e3);border-radius:24px;background:var(--white,#fffdf5);color:var(--ink,#0b2930);box-shadow:0 20px 70px #0005}
+.integrations-dialog::backdrop{background:rgba(0,0,0,.62)}
+.integrations-shell{padding:24px}
+.integrations-header{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:20px}
+.integration-close,.integration-refresh,.integration-back,.integration-tabs button{font:inherit;background:transparent;color:inherit;border:0;cursor:pointer}
+.integration-close{font-size:28px;line-height:1;width:40px;height:40px;flex-shrink:0;border-radius:50%;border:1px solid rgba(128,140,145,.35)}
+.integration-controls{display:grid;grid-template-columns:1fr minmax(120px,auto) auto;gap:12px;align-items:center}
+.integration-tabs{grid-column:1/-1;display:flex;gap:8px;margin-bottom:4px}
+.integration-tabs button{padding:10px 16px;border-radius:12px;border:1px solid rgba(128,140,145,.3)}
+.integration-tabs button[aria-pressed=true]{background:var(--accent,#eaf3f1);border-color:var(--green,#286e70)}
+.integration-controls input,.integration-controls select{width:100%;min-width:0;font:inherit;color:inherit;background:transparent;border:1px solid rgba(128,140,145,.35);border-radius:12px;padding:12px}
+.integration-controls select option{background:var(--white,#fffdf5);color:var(--ink,#0b2930)}
+.integration-refresh{padding:10px}.integration-notice{margin:12px 0;min-height:0;font-size:.86rem}
+.integration-list{display:grid;gap:0}
+.integration-row{font:inherit;text-align:left;background:transparent;color:inherit;border:0;border-bottom:1px solid rgba(128,140,145,.22);padding:16px 3px;display:grid;grid-template-columns:42px minmax(0,1fr) 16px;gap:12px;align-items:center;cursor:pointer}
+.integration-row:hover{background:rgba(128,140,145,.08)}.integration-icon{width:42px;height:42px;display:grid;place-items:center;border:1px solid rgba(128,140,145,.35);border-radius:13px;font-size:19px;font-weight:600}
+.integration-words{min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}.integration-words small{opacity:.75;font-size:.86rem}.integration-state{font-size:.77rem;line-height:1.4;opacity:.85}
+.integration-chevron{font-size:24px;opacity:.6}.integration-pagination{display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:16px}
+.integration-detail{min-height:180px;padding:8px 0 20px}.integration-detail h3{font-size:1.45rem;margin:20px 0 8px}.integration-detail p{line-height:1.5}.integration-back{padding:8px 0;text-decoration:underline}
+.integrations-dialog [hidden]{display:none!important}.integrations-dialog button:focus-visible,.integrations-dialog input:focus-visible,.integrations-dialog select:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+@media(max-width:520px){.integrations-hub{align-items:flex-start;flex-direction:column}.integrations-dialog{width:calc(100% - 16px);max-height:90dvh;border-radius:20px}.integrations-shell{padding:18px}.integration-controls{grid-template-columns:minmax(0,1fr) auto}.integration-controls input{grid-column:1/-1}.integration-tabs button{padding:9px 13px}.integration-row{gap:10px;padding:14px 0}}

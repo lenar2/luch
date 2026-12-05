@@ -1,0 +1,40 @@
+(async()=>{
+  const results=[],assert=(ok,message)=>{if(!ok)throw Error(message);results.push(message)},wait=()=>new Promise(r=>setTimeout(r,25));
+  const rows=Array.from({length:120},(_,i)=>({id:"service-"+i,name:i===0?"Instagram":i===1?"Авито":"Service "+i,category:i%2?"marketplace":"social",status:i===0?"active":i===1?"authorized":i===2?"unconfigured":"ready",origin:"https://example.test",path:"/oauth",description:{ru:"Тестовый сервис",en:"Test service"}}));
+  const calls=[];
+  const request=async(path,payload)=>{calls.push({path,payload});if(path==="integrations")return {ok:true,services:rows};if(path.endsWith("/start"))return {ok:true,authorize_url:"https://unrelated.invalid/oauth"};if(path.endsWith("/result"))return {ok:true,status:"cancelled"};throw Error("unexpected "+path)};
+  try{
+    const panel=createCoreSettingsPanel(document.querySelector("#panel"),request);panel.sync(true,"ru","test-session");
+    const q=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],click=s=>q(s).click();
+    assert(all(".integrations-hub button").length===1,"one workspace entry");
+    assert(all(".integration-row").length===0,"no expanded list before opening");
+    click(".integrations-hub button");await wait();
+    assert(q("dialog").open,"dialog opens");
+    assert(all(".integration-row").length===12,"120-service directory paginated to 12");
+    assert(calls.filter(c=>c.path==="integrations").length===1,"one catalog request");
+    assert(q("dialog").scrollWidth<=q("dialog").clientWidth+1,"no dialog horizontal overflow");
+    assert(document.documentElement.scrollWidth<=innerWidth+1,"no page horizontal overflow");
+    click(".integration-pagination button:last-child");
+    assert(q(".integration-pagination span").textContent==="2 / 10","pagination reaches page two");
+    const input=q(".integration-controls input");input.value="Service 119";input.dispatchEvent(new Event("input"));
+    assert(all(".integration-row").length===1&&q(".integration-row strong").textContent==="Service 119","search across all pages");
+    click(".integration-row");assert(!q(".integration-detail").hidden,"one service details");
+    assert(q(".integration-detail .primary").textContent==="Подключить","one contextual connect action");
+    click(".integration-detail .primary");await wait();
+    assert(calls.some(c=>c.path==="inbox/service-119/start"),"generic provider dispatch");
+    assert(q(".integration-notice").textContent==="Подключение не завершено.","foreign URL rejected");
+    click(".integration-back");input.value="";input.dispatchEvent(new Event("input"));
+    click(".integration-tabs button:last-child");
+    assert(all(".integration-row").length===2,"connections filter");
+    click(".integration-row:first-child");
+    assert(!q(".integration-detail .primary"),"active connection does not request another login");
+    assert(q(".integration-detail .integration-state").textContent==="Доступ к чтению разрешён","active truthful access state");
+    click(".integration-back");click(".integration-row:last-child");
+    assert(q(".integration-detail .integration-state").textContent.includes("ещё не активирован"),"authorization is not active access");
+    panel.sync(false,"ru","none");assert(!q("dialog").open,"logout closes and clears directory");
+    panel.sync(true,"en","new-session");click(".integrations-hub button");await wait();
+    assert(q(".integrations-header h2").textContent==="Integrations","English locale");
+    document.querySelector("#result").textContent=JSON.stringify({ok:true,checks:results,width:innerWidth,dialogWidth:q("dialog").getBoundingClientRect().width});
+  }catch(e){document.querySelector("#result").textContent=JSON.stringify({ok:false,error:String(e),checks:results,width:innerWidth})}
+  parent.postMessage(document.querySelector("#result").textContent,"*");
+})();

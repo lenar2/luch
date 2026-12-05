@@ -2,7 +2,9 @@ import Foundation
 
 // Keep the ordinary account routes separate from the protected public MCP release.
 enum RoutePolicy {
-    static let homeHost = "luch.lenarsalimov.ru"
+    static let homeHost = "luchone.com"
+    static let legacyHomeHost = "luch.lenarsalimov.ru"
+    static let homeHosts = [homeHost, legacyHomeHost]
     static let apiHost = "api.lenarsalimov.ru"
     static let issuerHost = "axeudbiyabdqtdvjjhns.supabase.co"
     static let home = URL(string: "https://\(homeHost)/home/")!
@@ -23,7 +25,7 @@ enum RoutePolicy {
 
     static let homeLanguageScript = """
     (() => {
-      if (location.origin !== 'https://luch.lenarsalimov.ru' || location.pathname !== '/home/') return;
+      if (!['https://luchone.com','https://luch.lenarsalimov.ru'].includes(location.origin) || location.pathname !== '/home/') return;
       const root = document.documentElement;
       let previous;
       const sync = () => {
@@ -133,7 +135,7 @@ enum RoutePolicy {
     }
 
     static func isHomeWorkspace(_ url: URL) -> Bool {
-        return trusted(url) && url.host?.lowercased() == homeHost && URLComponents(url: url, resolvingAgainstBaseURL: false)?.path == "/home/"
+        return trusted(url) && homeHosts.contains(url.host?.lowercased() ?? "") && URLComponents(url: url, resolvingAgainstBaseURL: false)?.path == "/home/"
     }
 
     static func isCompanionWorkspace(_ url: URL) -> Bool {
@@ -160,10 +162,13 @@ enum RoutePolicy {
 
     static func homeSection(_ section: HomeSection, current: URL?) -> URL {
         var c = URLComponents(url: home, resolvingAgainstBaseURL: false)!
-        if let current, isHomeWorkspace(current),
-           let language = URLComponents(url: current, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "lang" })?.value,
-           ["en", "ru"].contains(language) {
-            c.queryItems = [URLQueryItem(name: "lang", value: language)]
+        // Preserve the currently authenticated origin during the domain transition.
+        if let current, isHomeWorkspace(current) {
+            c.host = current.host?.lowercased()
+            if let language = URLComponents(url: current, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "lang" })?.value,
+               ["en", "ru"].contains(language) {
+                c.queryItems = [URLQueryItem(name: "lang", value: language)]
+            }
         }
         c.fragment = section == .overview ? nil : section.rawValue
         return c.url!
@@ -173,7 +178,7 @@ enum RoutePolicy {
         guard let c = URLComponents(url: url, resolvingAgainstBaseURL: false),
               c.scheme?.lowercased() == "https", c.user == nil, c.password == nil,
               c.port == nil || c.port == 443, let host = c.host?.lowercased() else { return false }
-        return [homeHost, apiHost, issuerHost].contains(host)
+        return (homeHosts + [apiHost, issuerHost]).contains(host)
     }
 
     static func externalHTTPS(_ url: URL) -> Bool {
@@ -183,7 +188,7 @@ enum RoutePolicy {
 
     static func downloadAllowed(_ url: URL) -> Bool {
         if url.scheme == "blob", let nested = URL(string: String(url.absoluteString.dropFirst(5))) {
-            return trusted(nested) && nested.host?.lowercased() == homeHost
+            return trusted(nested) && homeHosts.contains(nested.host?.lowercased() ?? "")
         }
         return trusted(url) && url.host?.lowercased() != issuerHost
     }
@@ -227,7 +232,7 @@ enum RoutePolicy {
     }
 
     static func isArtifact(_ url: URL) -> Bool {
-        guard trusted(url), url.host?.lowercased() == homeHost else { return false }
+        guard trusted(url), homeHosts.contains(url.host?.lowercased() ?? "") else { return false }
         let prefix = "/home/api/core/artifacts/"
         guard url.path.hasPrefix(prefix) else { return false }
         return UUID(uuidString: String(url.path.dropFirst(prefix.count))) != nil

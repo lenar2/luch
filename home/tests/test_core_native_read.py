@@ -25,7 +25,7 @@ class Native(unittest.TestCase):
         self.drive=d.Binding("a","public","drive",1,"permission",frozenset({d.METADATA_SCOPE,s.SHEETS_SCOPE}),"fixture")
         self.a.grant(P,s.GET_METADATA,self.drive)
     def test_exact_native_operations(self):
-        self.assertEqual(len(n.OPERATIONS),20)
+        self.assertEqual(len(n.OPERATIONS),21)
         for op,mod in n.MODULES.items():
             self.assertTrue(callable(mod.execute),op)
             self.assertEqual(b._validate(req(op))[1],op)
@@ -71,7 +71,7 @@ class Native(unittest.TestCase):
     def test_all_native_grant_dispatch_routes(self):
         from home.app import gmail_inbox as g, google_calendar_read as c, outlook_inbox as o
         fixtures={
-            g:g.Binding("a","public","gmail",1,"a@example.test",g.READ_SCOPES,"fixture"),
+            g:g.Binding("a","public","gmail",1,"a@example.test",g.BODY_READ_SCOPES,"fixture"),
             c:c.Binding("a","public","calendar",1,"a@example.test","a@example.test",c.CALENDAR_SCOPES|c.EVENT_SCOPES,"fixture"),
             d:self.drive,
             s:self.drive,

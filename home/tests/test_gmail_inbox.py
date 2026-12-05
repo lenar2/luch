@@ -210,6 +210,7 @@ class InboxTest(unittest.TestCase):
     def test_existing_core_client_sees_same_results_for_independently_authorized_surfaces(self):
         endpoint = core_mcp.ENDPOINTS["public"]
         home, telegram = (core_mcp.MCP(endpoint, bearer) for bearer in ("fixture-home", "fixture-telegram"))
+        metadata_operations = sorted((gmail.LIST_THREADS, gmail.READ_THREAD))
 
         def core_open(request, timeout):
             self.assertEqual(request.full_url, endpoint)
@@ -218,7 +219,7 @@ class InboxTest(unittest.TestCase):
             if rpc["method"] == "tools/list":
                 available = (A, caller) in self.bindings
                 result = {"tools": [{"name": name, "_meta": {"luch/enabled": available,
-                    "luch/availability": "AVAILABLE" if available else "UNAVAILABLE"}} for name in sorted(gmail.OPERATIONS)]}
+                    "luch/availability": "AVAILABLE" if available else "UNAVAILABLE"}} for name in metadata_operations]}
             else:
                 self.assertEqual(rpc["method"], "tools/call")
                 params = rpc["params"]
@@ -230,14 +231,14 @@ class InboxTest(unittest.TestCase):
             return HTTPResult(json.dumps({"jsonrpc": "2.0", "id": rpc["id"], "result": result}).encode())
 
         with patch.object(core_mcp.OPENER, "open", side_effect=core_open):
-            self.assertEqual(core_mcp.public_account_tools(home), sorted(gmail.OPERATIONS))
-            self.assertEqual(core_mcp.public_account_tools(telegram), sorted(gmail.OPERATIONS))
+            self.assertEqual(core_mcp.public_account_tools(home), metadata_operations)
+            self.assertEqual(core_mcp.public_account_tools(telegram), metadata_operations)
             selected = home.call(gmail.LIST_THREADS, {})["threads"][0]["thread_id"]
             self.assertEqual(home.call(gmail.READ_THREAD, {"thread_id": selected}),
                              telegram.call(gmail.READ_THREAD, {"thread_id": selected}))
             del self.bindings[A, TELEGRAM]
             self.assertEqual(core_mcp.public_account_tools(telegram), [])
-            self.assertEqual(core_mcp.public_account_tools(home), sorted(gmail.OPERATIONS))
+            self.assertEqual(core_mcp.public_account_tools(home), metadata_operations)
             with self.assertRaisesRegex(core_mcp.LinkError, "^core_tool_error$"):
                 telegram.call(gmail.READ_THREAD, {"thread_id": selected})
         self.assertEqual(len(self.calls), 3)

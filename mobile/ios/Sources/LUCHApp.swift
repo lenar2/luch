@@ -207,6 +207,23 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         }
     }
 
+    func openAccountOverview() {
+        guard !loading, let current = web.url, RoutePolicy.isHomeWorkspace(current) else {
+            if !loading { open(RoutePolicy.home) }
+            status = (en: "Open Home, then choose Account & credits.", ru: "Откройте главную, затем выберите «Аккаунт и кредиты».")
+            return
+        }
+        sectionRequest += 1
+        let request = sectionRequest
+        status = nil
+        web.evaluateJavaScript(RoutePolicy.accountOverviewScript) { [weak self] value, error in
+            guard let self, self.sectionRequest == request, let latest = self.web.url,
+                  RoutePolicy.isHomeWorkspace(latest) else { return }
+            if error == nil, let result = value as? String, ["account", "signin"].contains(result) { return }
+            self.status = (en: "The account panel is not available yet. Open Home and try again.", ru: "Панель аккаунта пока недоступна. Откройте главную и попробуйте снова.")
+        }
+    }
+
     func performCoreAction(_ action: RoutePolicy.CoreAction) {
         guard !loading, let current = web.url, RoutePolicy.isHomeWorkspace(current) else {
             if !loading { openSection(.assistants) }
@@ -433,6 +450,7 @@ struct WorkspaceView: View {
                     .accessibilityLabel(tr("Connected AI conversation", "Чат с ИИ"))
                 Spacer()
                 Menu(tr("More", "Ещё")) {
+                    Button(tr("Account & credits", "Аккаунт и кредиты")) { showingCompanion = false; session.openAccountOverview() }
                     Button(tr("Assistants & Core", "Ассистенты и Core")) { home(.assistants) }
                     Button(tr("Website check", "Проверка сайта")) { home(.check) }
                     Button(tr("Permissions", "Разрешения")) { home(.permissions) }

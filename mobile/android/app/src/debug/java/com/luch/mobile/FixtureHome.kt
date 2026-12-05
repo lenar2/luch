@@ -42,7 +42,8 @@ internal class FixtureNativeTasks(private val preferences: SharedPreferences? = 
 }
 
 /** Offline fixture of the existing Home responses, compiled only into the debug application. */
-internal class FixtureHome(private val nativeTasks: FixtureNativeTasks? = null) {
+internal class FixtureHome(private val nativeTasks: FixtureNativeTasks? = null,
+                           private val sampleArtifacts: List<FixtureArtifactSample> = emptyList()) {
     private data class Row(
         val id: String, val device: String, val provider: String, val thread: String, val message: String,
         val carrier: String, var phase: String = "pending", var reads: Int = 0,
@@ -140,6 +141,9 @@ internal class FixtureHome(private val nativeTasks: FixtureNativeTasks? = null) 
                             put("id", task.id); put("tool", task.tool); put("deviceId", task.deviceId)
                             put("state", task.state); put("listingSource", "companion"); put("outcomeUnknown", task.outcomeUnknown)
                             task.error?.let { put("error", it) }
+                        }) }; sampleArtifacts.forEach { sample -> add(obj {
+                            put("id", sample.id(account)); put("tool", "files_read"); put("deviceId", device)
+                            put("state", "DONE"); put("listingSource", "companion")
                         }) } })
                     })
                     "home/api/core/native-jobs/cancel" -> {
@@ -156,7 +160,12 @@ internal class FixtureHome(private val nativeTasks: FixtureNativeTasks? = null) 
                     }
                     else -> {
                         val id = path.removePrefix("home/api/core/artifacts/")
-                        if (path == "home/api/core/artifacts/$id" && nativeTasks?.rows(account)
+                        val sample = sampleArtifacts.singleOrNull { it.id(account) == id }
+                        if (path == "home/api/core/artifacts/$id" && sample != null) {
+                            artifactReads++
+                            WireResponse(200, mapOf("Content-Type" to "application/octet-stream",
+                                "Content-Disposition" to "attachment; filename=\"${sample.filename}\""), sample.data.copyOf())
+                        } else if (path == "home/api/core/artifacts/$id" && nativeTasks?.rows(account)
                                 ?.any { it.id == id && it.mayReadFile } == true) {
                             artifactReads++
                             WireResponse(200, mapOf("Content-Type" to "application/octet-stream",

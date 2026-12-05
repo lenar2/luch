@@ -23,6 +23,10 @@ FILES = {
     "e": "e348b9b6-bb07-4d58-ae8a-5e378c7cc2e6",
     "f": "f348b9b6-bb07-4d58-ae8a-5e378c7cc2e6",
 }
+SAMPLES = json.loads((pathlib.Path(__file__).resolve().parents[2] / "contracts/artifacts-v6-fixture.json").read_text())["artifacts"]
+M6_FILES = {owner: {f"{owner}{row['index']}48b9b6-bb07-4d58-ae8a-5e378c7cc2e6":
+                    (row["filename"], base64.b64decode(row["base64"], validate=True)) for row in SAMPLES}
+            for owner in "78"}
 ARTIFACT = b"\x00exact Home fixture file\n\xff"
 TOOLS = ("device_list", "chat_bridge_status", "chat_bridge_threads", "chat_bridge_send",
          "chat_bridge_result", "job_status", "job_list", "job_cancel")
@@ -47,13 +51,14 @@ def descriptors():
 class FixtureCore:
     runs = {}
     e_lists = 0
+    seven_lists = 0
     tasks = {(owner, job_id): {"id": job_id, "tool": "device_list", "deviceId": "device-" + owner,
                               "state": "PENDING", "listingSource": "companion"}
              for owner, kinds in TASKS.items() for job_id in kinds.values()}
     link_error = None
 
     def __init__(self, url, token):
-        assert token in tuple("fixture-core-" + owner for owner in "abcdef")
+        assert token in tuple("fixture-core-" + owner for owner in "abcdef78")
         self.owner = token[-1]
         self.url = url
 
@@ -105,6 +110,12 @@ class FixtureCore:
                 self.__class__.e_lists += 1
                 if self.e_lists == 1: rows[0]["state"] = "CLAIMED"
                 elif self.e_lists > 2: rows = []
+            if owner in M6_FILES:
+                rows = [{"id": job, "tool": "files_read", "deviceId": dev,
+                         "state": "DONE", "listingSource": "companion"} for job in M6_FILES[owner]]
+                if owner == "7":
+                    self.__class__.seven_lists += 1
+                    if self.seven_lists > 1: rows = [] # older verified identities remain directly readable
             return {"ok": True, "partial": False,
                     "sources": {name: {"available": True, "partial": False}
                                 for name in ("companion", "transport_router", "direct_agent_relay")},
@@ -132,17 +143,19 @@ class FixtureCore:
             return {"ok": True, "cancelled": True, "job": dict(row)}
         if tool == "job_status":
             job = args["jobId"]
-            if job != FILES.get(owner) or owner == "e" and self.e_lists < 2:
+            sample = M6_FILES.get(owner, {}).get(job)
+            if sample is None and (job != FILES.get(owner) or owner == "e" and self.e_lists < 2):
                 return {"ok": False, "error": "job_not_found"}
-            encoded = base64.b64encode(ARTIFACT).decode()
+            name, content = sample if sample is not None else ("Отчёт.bin", ARTIFACT)
+            encoded = base64.b64encode(content).decode()
             payload = {"ok": True, "provider": "luch.files.v0.1", "operation": "read",
-                       "result": {"path": "/fixture/Отчёт.bin", "truncated": False, "encoding": "base64",
-                                  "data": encoded, "size": len(ARTIFACT), "sha256": digest(ARTIFACT)}}
+                       "result": {"path": "/fixture/" + name, "truncated": False, "encoding": "base64",
+                                  "data": encoded, "size": len(content), "sha256": digest(content)}}
             raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
             receipt = {"schema": "luch.core.native-result-bytes.v1", "jobId": job,
                        "executionSubject": f"fixture-subject-{owner}", "deviceId": dev,
                        "result": {"encoding": "utf8", "bytes": len(raw.encode()), "sha256": digest(raw.encode())},
-                       "artifact": {"encoding": "base64-content", "bytes": len(ARTIFACT), "sha256": digest(ARTIFACT)}}
+                       "artifact": {"encoding": "base64-content", "bytes": len(content), "sha256": digest(content)}}
             return {"ok": True, "job": {"id": job, "tool": "files_read", "deviceId": dev,
                                         "state": "DONE", "error": "", "resultByteBinding": "VERIFIED",
                                         "resultByteReceipt": receipt,
@@ -166,7 +179,7 @@ def run(repo):
         home.initialize()
         now = int(time.time())
         with home.connect_db() as db:
-            for owner in "abcdef":
+            for owner in "abcdef78":
                 uid, username = f"fixture-user-{owner}", f"fixture-{owner}"
                 sid = digest((owner * 48).encode())
                 db.execute("INSERT INTO users(id,username,salt,password_hash,created) VALUES(?,?,?,?,?)",

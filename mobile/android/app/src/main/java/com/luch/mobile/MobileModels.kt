@@ -87,6 +87,7 @@ class Artifact internal constructor(
     val filename: String,
     bytes: ByteArray,
 ) {
+    init { require(NATIVE_JOB_ID.matches(jobId) && safeArtifactName(filename) && bytes.size <= ARTIFACT_MAX) }
     private val data = bytes.copyOf()
     val size: Int get() = data.size
     // A local checksum of returned bytes; not a new server attestation.

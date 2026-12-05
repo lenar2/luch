@@ -7,7 +7,7 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
         <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name=".LuchFileProvider"
             android:authorities="${applicationId}.exports"
             android:exported="false"
             android:grantUriPermissions="true">

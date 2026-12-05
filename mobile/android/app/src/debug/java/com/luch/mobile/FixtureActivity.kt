@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
@@ -38,34 +39,56 @@ private class AndroidJournal(context: Context) : PendingJournal {
     override fun remove(scope: String, id: String) { preferences.edit().putStringSet(scope, ids(scope) - id).commit() }
 }
 
-internal enum class DeviceNotice { NONE, SAVED, SAVE_UNAVAILABLE, SHARE_UNAVAILABLE, DICTATION_UNAVAILABLE, CAPTURE_UNAVAILABLE }
+internal enum class DeviceNotice { NONE, SAVED, SAVE_UNAVAILABLE, SHARE_UNAVAILABLE, OPEN_UNAVAILABLE, DICTATION_UNAVAILABLE, CAPTURE_UNAVAILABLE }
 internal data class ImportTicket(val epoch: Long, val offer: ShareOffer)
-private data class ExportTicket(val epoch: Long, val artifact: Artifact)
 private data class PickerTicket(val epoch: Long, val origin: MediaOrigin)
 private data class CaptureTicket(val epoch: Long, val capture: NativeCapture)
 
 internal open class FixtureWorkspaceModel(application: Application, private val legacy: Boolean) : AndroidViewModel(application) {
-    val workspace = Workspace(AndroidJournal(application), taskJournal = FileTaskJournal(File(application.noBackupFilesDir, "native-tasks-v4")))
+    val workspace = Workspace(AndroidJournal(application), taskJournal = FileTaskJournal(File(application.noBackupFilesDir, "native-tasks-v4")),
+        artifactJournal = FileArtifactJournal(File(application.noBackupFilesDir, "saved-artifact-v6/selection.json")))
     private val fixture = FixtureHome()
     private val stageStore = MediaStageStore(File(application.noBackupFilesDir, "mobile-media-m2"))
     val media = MediaDraftController(stageStore, viewModelScope, workspace::setMediaPending)
     val import = MutableStateFlow<ImportTicket?>(null)
     val deviceNotice = MutableStateFlow(DeviceNotice.NONE)
+    val artifactPreview = MutableStateFlow(ArtifactPreviewState())
+    val artifactExportBusy = MutableStateFlow(false)
+    private val previewEngine = AndroidArtifactPreview(application)
+    private var previewTicket: ArtifactTicket? = null
+    private var previewJob: Job? = null
     // Keep the old outstanding ticket until its result arrives, even after switching accounts.
     // This prevents a delayed picker/camera result from being mistaken for a new selection.
     private var picker: PickerTicket? = null
     private var capture: CaptureTicket? = null
     var voiceEpoch: Long? = null
-    private var export: ExportTicket? = null
+    private var export: ArtifactTicket? = null
+    private var savePending = false
 
     init {
         cleanInterruptedCaptures(application)
+        clearLocalExports(application)
+        clearPrivatePreviews(application)
         if (legacy) switchAccount("fixture-a")
         viewModelScope.launch {
+            var lastEpoch = workspace.currentEpoch()
             workspace.state.collect { current ->
                 val local = media.state.value
                 if (local.scope != null && (current.account?.coreReady != true || current.epoch != local.epoch))
                     media.detach(purge = true)
+                if (current.epoch != lastEpoch) {
+                    lastEpoch = current.epoch
+                    clearLocalExports(application)
+                    clearPrivatePreviews(application)
+                    export = null // keep the outstanding picker slot, never its old bytes
+                }
+                val ticket = workspace.artifactTicket()
+                if (ticket != previewTicket) {
+                    previewJob?.cancel()
+                    previewTicket = ticket
+                    artifactPreview.value = ArtifactPreviewState()
+                    if (ticket != null) renderPreview(ticket, 0)
+                }
             }
         }
     }
@@ -91,9 +114,12 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
         import.value = null
         deviceNotice.value = DeviceNotice.NONE
         clearLocalExports(getApplication())
+        clearPrivatePreviews(getApplication())
+        previewJob?.cancel(); previewTicket = null; artifactPreview.value = ArtifactPreviewState()
     }
 
     fun hideSession(purge: MediaScope?) {
+        purge?.let { workspace.purgeArtifactSelection(it.key) }
         val active = media.state.value.scope
         media.detach(purge = purge != null && purge == active)
         // Even a cold-start revocation must remove the previous verified binding's bytes.
@@ -107,7 +133,7 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
     suspend fun attachSession(proof: SessionProof, gateway: MobileGateway): Boolean {
         hideSession(null)
         val before = workspace.currentEpoch()
-        workspace.connect(gateway)
+        workspace.connect(gateway, NoticeBinding.verified(proof))
         val account = workspace.state.value.account ?: return false
         val e = workspace.currentEpoch()
         // Workspace invalidates one extra epoch when the verified Home account is not Core-bound.
@@ -188,50 +214,113 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
         text?.let { workspace.appendSharedText(e, it) }
     }
 
-    fun prepareSave(): String? {
-        val e = workspace.currentEpoch()
-        val artifact = workspace.currentArtifact(e) ?: return null
-        export = ExportTicket(e, artifact)
-        return artifact.filename
+    protected open fun artifactSessionCurrent(ticket: ArtifactTicket) = workspace.matchesArtifact(ticket)
+    protected open suspend fun verifyExportSession(ticket: ArtifactTicket) = artifactSessionCurrent(ticket)
+    protected open suspend fun waitPreviewSession(ticket: ArtifactTicket) = artifactSessionCurrent(ticket)
+    protected open fun exportLeaseMillis(ticket: ArtifactTicket) = EXPORT_LEASE_MILLIS
+
+    private suspend fun recheckArtifact(ticket: ArtifactTicket): Boolean {
+        workspace.state.first { !it.busy || !ticket.matches(it) }
+        return artifactSessionCurrent(ticket) && workspace.authorizeArtifact(ticket) && artifactSessionCurrent(ticket)
     }
 
-    fun saved(uri: Uri?) {
-        val ticket = export ?: return
-        export = null
-        val current = workspace.currentArtifact(ticket.epoch)
-        if (uri == null || current?.jobId != ticket.artifact.jobId || current.localSha256 != ticket.artifact.localSha256) return
-        viewModelScope.launch {
-            val success = withContext(Dispatchers.IO) {
-                runCatching { saveArtifact(getApplication<Application>().contentResolver, uri, ticket.artifact) }.isSuccess
+    private fun renderPreview(ticket: ArtifactTicket, page: Int) {
+        previewJob?.cancel()
+        artifactPreview.value = ArtifactPreviewState(ticket.artifact, loading = true)
+        previewJob = viewModelScope.launch {
+            val rendered = withContext(Dispatchers.IO) { previewEngine.render(ticket.artifact, page) }
+            if (previewTicket != ticket || !waitPreviewSession(ticket) || !recheckArtifact(ticket)) {
+                rendered.bitmap?.recycle() // never presented
+                if (previewTicket == ticket) {
+                    artifactPreview.value = ArtifactPreviewState()
+                    if (workspace.matchesArtifact(ticket)) workspace.clearArtifact()
+                }
+                return@launch
             }
-            if (workspace.currentEpoch() == ticket.epoch) deviceNotice.value =
-                if (success) DeviceNotice.SAVED else DeviceNotice.SAVE_UNAVAILABLE
+            if (previewTicket == ticket) artifactPreview.value = ArtifactPreviewState(ticket.artifact, presentation = rendered)
+            else rendered.bitmap?.recycle()
         }
     }
 
-    fun share(context: Context) {
-        val e = workspace.currentEpoch()
-        val artifact = workspace.currentArtifact(e) ?: return
+    fun previewPage(index: Int) {
+        val ticket = previewTicket ?: return
+        val view = artifactPreview.value.presentation ?: return
+        if (view.phase != PreviewPhase.PDF_PAGE || index !in 0 until view.pages || index == view.page ||
+            artifactPreview.value.loading || !artifactSessionCurrent(ticket)) return
+        renderPreview(ticket, index)
+    }
+
+    fun cleanupExports() { pruneLocalExports(getApplication()) }
+
+    fun prepareSave(): Intent? {
+        if (savePending || artifactExportBusy.value) return null
+        val ticket = workspace.artifactTicket() ?: return null
+        if (!artifactSessionCurrent(ticket)) return null
+        val format = artifactPreview.value.takeIf { it.artifact === ticket.artifact }?.presentation?.format ?: ArtifactFormat.UNKNOWN
+        savePending = true
+        export = ticket
+        return artifactSaveIntent(ticket.artifact, format)
+    }
+
+    fun saved(uri: Uri?) {
+        val ticket = export
+        export = null
+        savePending = false
+        if (ticket == null || uri == null || !workspace.matchesArtifact(ticket) || artifactExportBusy.value) return
+        artifactExportBusy.value = true
         viewModelScope.launch {
-            val prepared = withContext(Dispatchers.IO) {
-                runCatching { prepareArtifactShare(getApplication(), artifact) }.getOrNull()
-            }
-            val current = workspace.currentArtifact(e)
-            if (current?.jobId != artifact.jobId || current.localSha256 != artifact.localSha256) {
-                prepared?.discard()
-                return@launch
-            }
-            if (prepared == null || runCatching {
-                    context.startActivity(Intent.createChooser(prepared.intent, null))
-                }.isFailure) {
-                prepared?.discard()
-                deviceNotice.value = DeviceNotice.SHARE_UNAVAILABLE
+            try {
+                if (!waitPreviewSession(ticket) || !verifyExportSession(ticket) || !recheckArtifact(ticket)) {
+                    deviceNotice.value = DeviceNotice.SAVE_UNAVAILABLE; return@launch
+                }
+                val success = withContext(Dispatchers.IO) {
+                    runCatching { saveArtifact(getApplication<Application>().contentResolver, uri, ticket.artifact) {
+                        ticket.matches(workspace.state.value)
+                    } }.isSuccess
+                }
+                if (artifactSessionCurrent(ticket)) deviceNotice.value =
+                    if (success) DeviceNotice.SAVED else DeviceNotice.SAVE_UNAVAILABLE
+            } finally { artifactExportBusy.value = false }
+        }
+    }
+
+    fun handoff(context: Context, action: ArtifactHandoff) {
+        if (artifactExportBusy.value || savePending) return
+        val ticket = workspace.artifactTicket() ?: return
+        if (!artifactSessionCurrent(ticket)) return
+        artifactExportBusy.value = true
+        val failure = if (action == ArtifactHandoff.OPEN) DeviceNotice.OPEN_UNAVAILABLE else DeviceNotice.SHARE_UNAVAILABLE
+        viewModelScope.launch {
+            var prepared: PreparedShare? = null
+            var launched = false
+            try {
+                if (!verifyExportSession(ticket)) return@launch
+                val lifetime = exportLeaseMillis(ticket)
+                if (lifetime <= 0) return@launch
+                withContext(Dispatchers.IO) {
+                    prepared = runCatching { prepareArtifactHandoff(getApplication(), ticket.artifact, action, lifetime) }.getOrNull()
+                }
+                // Session may have been revoked/switched during local staging. No OS grant until this
+                // fresh check of the exact current artifact, and no launch from a destroyed/background Activity.
+                if (prepared == null || !recheckArtifact(ticket) || prepared?.limitRemaining(exportLeaseMillis(ticket)) != true ||
+                    (context as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == false ||
+                    (context as? android.app.Activity)?.let { it.isFinishing || it.isDestroyed } == true) {
+                    if (workspace.matchesArtifact(ticket)) deviceNotice.value = failure
+                    return@launch
+                }
+                launched = runCatching { context.startActivity(Intent.createChooser(prepared!!.intent, null)) }.isSuccess
+                if (!launched) deviceNotice.value = failure
+            } finally {
+                if (!launched) prepared?.discard()
+                artifactExportBusy.value = false
             }
         }
     }
 
     override fun onCleared() {
         media.detach()
+        previewJob?.cancel()
+        clearPrivatePreviews(getApplication())
         capture?.capture?.clean(getApplication())
         super.onCleared()
     }
@@ -290,6 +379,25 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
         if (s.stage != SessionStage.SIGNED_IN || proof.expiresAt <= System.currentTimeMillis() / 1000 ||
             workspace.state.value.account?.journalScope != proof.scopeKey || workspace.state.value.account?.coreReady != true) return null
         return NoticeBinding.verified(proof)
+    }
+
+    override fun artifactSessionCurrent(ticket: ArtifactTicket) =
+        ticket.binding != null && verifiedBinding() == ticket.binding && workspace.matchesArtifact(ticket)
+
+    override suspend fun waitPreviewSession(ticket: ArtifactTicket): Boolean {
+        session.state.first { it.stage !in setOf(SessionStage.STARTING, SessionStage.CHECKING) }
+        return artifactSessionCurrent(ticket)
+    }
+
+    override suspend fun verifyExportSession(ticket: ArtifactTicket): Boolean {
+        if (!artifactSessionCurrent(ticket)) return false
+        session.check()
+        return waitPreviewSession(ticket)
+    }
+    override fun exportLeaseMillis(ticket: ArtifactTicket): Long {
+        if (!artifactSessionCurrent(ticket)) return 0
+        val proof = session.state.value.proof ?: return 0
+        return (proof.expiresAt - System.currentTimeMillis() / 1000).coerceIn(0L, EXPORT_LEASE_MILLIS / 1000) * 1000L
     }
 
     private fun syncNotices() {
@@ -402,6 +510,7 @@ class FixtureActivity : ComponentActivity() {
         super.onNewIntent(intent)
         consumeShare(intent)
     }
+    override fun onResume() { super.onResume(); model.cleanupExports() }
     private fun consumeShare(intent: Intent) {
         model.offer(intent)
         // Rotation/recreation cannot silently replay a share.
@@ -418,7 +527,7 @@ class SessionActivity : ComponentActivity() {
         if (savedInstanceState == null || intent.action == TASK_NOTICE_ACTION) consumeShare(intent, true)
         setContent { FixtureSurface(model, model) }
     }
-    override fun onResume() { super.onResume(); model.foreground() }
+    override fun onResume() { super.onResume(); model.cleanupExports(); model.foreground() }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); consumeShare(intent, false) }
     private fun consumeShare(intent: Intent, cold: Boolean) {
         when (intent.action) {
@@ -436,6 +545,8 @@ private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewMode
     val media by model.media.state.collectAsStateWithLifecycle()
     val offered by model.import.collectAsStateWithLifecycle()
     val deviceNotice by model.deviceNotice.collectAsStateWithLifecycle()
+    val artifactPreview by model.artifactPreview.collectAsStateWithLifecycle()
+    val artifactExportBusy by model.artifactExportBusy.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val sessionState = native?.session?.state?.collectAsStateWithLifecycle()?.value
@@ -482,7 +593,9 @@ private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewMode
         model.dictated(if (result.resultCode == android.app.Activity.RESULT_OK)
             result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() else null)
     }
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { model.saved(it) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        model.saved(if (it.resultCode == android.app.Activity.RESULT_OK) it.data?.data else null)
+    }
     val pendingIds = state.history.filter { it.phase == ChatPhase.PENDING && it.canReadResult }.map { it.id }
     val admitted = sessionState == null || sessionState.stage == SessionStage.SIGNED_IN
     val expiresAt = sessionState?.proof?.expiresAt
@@ -540,7 +653,9 @@ private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewMode
                 model.deviceNotice.value = DeviceNotice.DICTATION_UNAVAILABLE
             }
         },
-        onSave = { model.prepareSave()?.let { save.launch(it) } }, onShare = { model.share(context) },
+        artifactPreview = artifactPreview, artifactExportBusy = artifactExportBusy, onPreviewPage = model::previewPage,
+        onSave = { model.prepareSave()?.let { intent -> if (runCatching { save.launch(intent) }.isFailure) model.saved(null) } },
+        onShare = { model.handoff(context, ArtifactHandoff.SHARE) }, onOpen = { model.handoff(context, ArtifactHandoff.OPEN) },
         session = sessionControls,
     )
 }

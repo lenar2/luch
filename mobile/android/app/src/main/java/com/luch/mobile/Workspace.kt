@@ -31,6 +31,8 @@ internal data class WorkspaceState(
     val nativeTasks: NativeTasksState = NativeTasksState(),
     val artifact: Artifact? = null,
     val openedResult: SavedResultView? = null,
+    val artifactSelection: ArtifactMemo? = null,
+    val artifactJournalReady: Boolean = true,
 ) {
     val canSend get() = !busy && account?.capabilities?.chat == true &&
         selectedConversation != null && draft.isNotBlank() && attachments.isEmpty() && !mediaPending && unresolved.isEmpty()
@@ -60,11 +62,13 @@ internal class MemoryJournal : PendingJournal {
  * The server owns tasks/history/results; no local message history or backend is introduced.
  */
 internal class Workspace(private val journal: PendingJournal, private val newId: () -> String = ::requestId,
-                         taskJournal: NativeTaskJournal = MemoryTaskJournal()) {
+                         taskJournal: NativeTaskJournal = MemoryTaskJournal(),
+                         private val artifactJournal: ArtifactJournal = MemoryArtifactJournal()) {
     private val mutable = MutableStateFlow(WorkspaceState())
     val state: StateFlow<WorkspaceState> = mutable.asStateFlow()
     private var gateway: MobileGateway? = null
     private var epoch = 0L
+    private var artifactBinding: NoticeBinding? = null
     private val taskRecovery = TaskRecovery(taskJournal)
     /** Synchronous fresh-read observation only. The session host owns admission and notification policy. */
     var onTaskObservation: ((Long, String, List<TaskObservation>) -> Unit)? = null
@@ -79,19 +83,22 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
     private fun accessLost() {
         gateway = null
         epoch++
+        artifactBinding = null
         mutable.value = WorkspaceState(epoch = epoch, notice = Notice.SIGN_IN_REQUIRED)
     }
 
     fun disconnect() {
         gateway = null
         epoch++
+        artifactBinding = null
         mutable.value = WorkspaceState(epoch = epoch)
     }
 
-    suspend fun connect(g: MobileGateway) {
+    suspend fun connect(g: MobileGateway, binding: NoticeBinding? = null) {
         epoch++
         val e = epoch
         gateway = g
+        artifactBinding = binding
         mutable.value = WorkspaceState(epoch = e, busy = true, notice = Notice.LOADING)
         try {
             load(g, e)
@@ -148,6 +155,8 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
         if (!isCurrent(g, e)) return
         val previous = state.value
         val same = previous.account?.journalScope == account.journalScope
+        val restored = if (same) previous.artifactSelection to previous.artifactJournalReady
+            else restoreArtifactSelection(account.journalScope)
         update {
             (if (same) it else WorkspaceState(epoch = e, busy = true)).copy(
                 account = account, history = if (historyAvailable) rows else if (same) it.history else emptyList(),
@@ -155,6 +164,7 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
                 notice = if (historyAvailable) Notice.NONE else Notice.READ_UNAVAILABLE,
                 artifact = null, // a refreshed view never keeps a stale downloaded file
                 openedResult = null,
+                artifactSelection = restored.first, artifactJournalReady = restored.second,
                 devices = if (account.capabilities.chat) it.devices else emptyList(),
                 selectedDevice = if (account.capabilities.chat) it.selectedDevice else null,
                 conversations = if (account.capabilities.chat) it.conversations else emptyList(),
@@ -332,8 +342,84 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
         val s = state.value
         if (s.account?.capabilities?.artifactRead != true || s.nativeTasks.entries.none { it.id == id && it.mayReadFile }) return@operate
         update { it.copy(artifact = null) }
+        val memo = selectArtifact(id)
         val file = g.artifact(id)
-        if (isCurrent(g, e) && file.jobId == id) update { it.copy(artifact = file) }
+        if (!isCurrent(g, e) || state.value.artifactSelection != memo) return@operate
+        if (!memo.matches(file)) throw ProtocolFailure()
+        val latest = g.account()
+        if (!isCurrent(g, e) || state.value.artifactSelection != memo) return@operate
+        if (!latest.coreReady || latest.differentCoreAccount || latest.journalScope != s.account.journalScope) throw AccessLost()
+        if (!latest.capabilities.artifactRead) throw ProtocolFailure()
+        acceptArtifact(memo, file)
+    }
+
+    private fun restoreArtifactSelection(scope: String): Pair<ArtifactMemo?, Boolean> {
+        val binding = artifactBinding?.takeIf { it.scope == scope } ?: return null to true
+        return try {
+            val stored = artifactJournal.read()
+            if (stored != null && stored.binding != binding) {
+                // A verified replacement binding must not inherit another session's selected file.
+                null to artifactJournal.replace(stored, null)
+            } else stored?.memo to true
+        } catch (_: Exception) { null to false }
+    }
+
+    private fun persistArtifactMemo(memo: ArtifactMemo?): Boolean {
+        val binding = artifactBinding ?: return true // historical offline acceptance Activity has no native session
+        if (state.value.account?.journalScope != binding.scope) return false
+        return runCatching {
+            val prior = artifactJournal.read()
+            if (prior != null && prior.binding == binding && prior.memo.jobId == memo?.jobId &&
+                prior.memo.stamp != null && memo.stamp != prior.memo.stamp) return@runCatching false
+            artifactJournal.replace(prior, memo?.let { ArtifactResume(binding, it) })
+        }.getOrDefault(false)
+    }
+
+    private fun selectArtifact(id: String): ArtifactMemo {
+        val memory = state.value.artifactSelection?.takeIf { it.jobId == id }
+        val durable = artifactBinding?.let { binding ->
+            runCatching { artifactJournal.read()?.takeIf { it.binding == binding && it.memo.jobId == id }?.memo }.getOrNull()
+        }
+        if (memory?.stamp != null && durable?.stamp != null && memory.stamp != durable.stamp) throw ProtocolFailure()
+        val memo = if (durable?.stamp != null) durable else memory ?: durable ?: ArtifactMemo(id)
+        val ready = persistArtifactMemo(memo)
+        update { it.copy(artifactSelection = memo, artifactJournalReady = ready, artifact = null) }
+        return memo
+    }
+
+    private fun acceptArtifact(memo: ArtifactMemo, file: Artifact) {
+        check(memo.matches(file))
+        val exact = memo.copy(stamp = ArtifactStamp.of(file))
+        val ready = persistArtifactMemo(exact)
+        update { it.copy(artifactSelection = exact, artifactJournalReady = ready, artifact = file) }
+    }
+
+    /** A user-selected current row opens its actual file detail; a prior durable selection may be
+     * re-read independently of recent-list retention. Neither path invokes the execution tool. */
+    suspend fun openArtifactDetail(id: String): Boolean {
+        val s = state.value
+        val scope = s.account?.journalScope ?: return false
+        val target = s.nativeTasks.entries.singleOrNull { it.id == id && it.mayReadFile }?.taskObservation() ?: return false
+        return openSavedResult(scope, target)
+    }
+    suspend fun resumeArtifact(): Boolean {
+        val s = state.value
+        val memo = s.artifactSelection ?: return false
+        val scope = s.account?.journalScope ?: return false
+        return openSavedResult(scope, TaskObservation(ResultKind.NATIVE, memo.jobId, ObservedPhase.COMPLETED, file = true))
+    }
+    fun forgetArtifact() {
+        if (state.value.busy) return
+        val ready = persistArtifactMemo(null)
+        update { it.copy(artifactSelection = null, artifactJournalReady = ready, artifact = null,
+            openedResult = it.openedResult?.takeUnless { r -> r.target.file }) }
+    }
+    /** Definitive M3 loss includes a cold-start revocation before the workspace was attached. */
+    fun purgeArtifactSelection(scope: String) {
+        runCatching {
+            val prior = artifactJournal.read()
+            if (prior?.binding?.scope == scope) artifactJournal.replace(prior, null)
+        }
     }
 
     /** Notification detail is a re-read of a previously observed terminal identity, never an action invocation. */
@@ -369,10 +455,14 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
                     }
                     target.file -> {
                         if (!s.account.capabilities.artifactRead) throw ProtocolFailure()
+                        val memo = selectArtifact(target.id)
                         // This existing GET verifies subject, exact UUID and byte receipt independently of recent list retention.
                         val file = g.artifact(target.id)
-                        if (file.jobId != target.id) throw ProtocolFailure()
-                        if (authorizedAfterRead()) update { it.copy(openedResult = reading.copy(phase = ResultViewPhase.FILE), artifact = file) }
+                        if (!memo.matches(file)) throw ProtocolFailure()
+                        if (authorizedAfterRead() && state.value.artifactSelection == memo) {
+                            acceptArtifact(memo, file)
+                            update { it.copy(openedResult = reading.copy(phase = ResultViewPhase.FILE)) }
+                        }
                     }
                     else -> {
                         if (!s.account.capabilities.jobList) throw ProtocolFailure()
@@ -394,5 +484,35 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
     fun closeSavedResult() = update { if (it.openedResult == null) it else it.copy(openedResult = null, artifact = null) }
 
     fun currentArtifact(e: Long): Artifact? = state.value.takeIf { e == epoch && it.account?.coreReady == true }?.artifact
+    fun artifactTicket(): ArtifactTicket? {
+        val s = state.value
+        val account = s.account?.takeIf { it.coreReady && it.capabilities.artifactRead } ?: return null
+        val file = s.artifact ?: return null
+        return ArtifactTicket(s.epoch, account.journalScope, artifactBinding, file)
+    }
+    fun matchesArtifact(ticket: ArtifactTicket) = ticket.matches(state.value) && artifactBinding == ticket.binding
+    private fun withholdArtifact() = update { s ->
+        s.copy(artifact = null, openedResult = s.openedResult?.let {
+            if (it.target.file) it.copy(phase = ResultViewPhase.UNAVAILABLE) else it
+        }, notice = Notice.FILE_UNAVAILABLE)
+    }
+    /** Re-check the same live Home account after decoding/staging and before presentation or a
+     * user-granted export. A failure never leaves the previous bytes exportable. */
+    suspend fun authorizeArtifact(ticket: ArtifactTicket): Boolean {
+        if (!matchesArtifact(ticket) || state.value.busy) return false
+        var verified = false
+        operate(Notice.FILE_UNAVAILABLE) { g, e ->
+            try {
+                val latest = g.account()
+                if (!isCurrent(g, e) || !matchesArtifact(ticket)) return@operate
+                if (!latest.coreReady || latest.differentCoreAccount || latest.journalScope != ticket.scope) throw AccessLost()
+                if (!latest.capabilities.artifactRead) { withholdArtifact(); return@operate }
+                verified = true
+            } catch (x: CancellationException) { throw x }
+            catch (x: AccessLost) { throw x }
+            catch (_: Exception) { if (isCurrent(g, e) && matchesArtifact(ticket)) withholdArtifact() }
+        }
+        return verified && matchesArtifact(ticket)
+    }
     fun clearArtifact() = update { it.copy(artifact = null) }
 }

@@ -120,7 +120,8 @@ internal fun sessionFixture(app: Application): SessionFixtureEnvironment {
     (app as? SessionFixtureEnvironment)?.let { return it }
     return defaultFixture ?: object : SessionFixtureEnvironment {
         override val authority = FixtureAuthority(PersistentFixtureGrants(app),
-            FixtureHome(FixtureNativeTasks(app.getSharedPreferences("m4-synthetic-job-states", Context.MODE_PRIVATE))))
+            FixtureHome(FixtureNativeTasks(app.getSharedPreferences("m4-synthetic-job-states", Context.MODE_PRIVATE)),
+                fixtureArtifactSamples(app)))
         override val vault = EncryptedSessionVault.forApp(app)
     }.also { defaultFixture = it }
 }

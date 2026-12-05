@@ -2,6 +2,7 @@ package com.luch.mobile
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -11,11 +12,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -67,7 +71,8 @@ internal fun MobileScreen(
     onAccount: (String?) -> Unit, onAcceptShare: () -> Unit, onDiscardShare: () -> Unit,
     onPhotos: () -> Unit, onFiles: () -> Unit, onCamera: (MediaOrigin) -> Unit,
     onRemoveMedia: (String) -> Unit, onCancelMedia: () -> Unit, onRetryMedia: () -> Unit, onDismissMediaFailure: () -> Unit,
-    onDictate: () -> Unit, onSave: () -> Unit, onShare: () -> Unit,
+    onDictate: () -> Unit, onSave: () -> Unit, onShare: () -> Unit, onOpen: () -> Unit,
+    artifactPreview: ArtifactPreviewState, artifactExportBusy: Boolean, onPreviewPage: (Int) -> Unit,
     session: SessionControls? = null,
 ) {
     val selectedMedia = if (media.epoch == state.epoch && state.account != null) media else MediaDraftState()
@@ -144,12 +149,14 @@ internal fun MobileScreen(
                     }
                     if (session != null && !signedIn) SessionSignInPage(session)
                     else if (session != null && state.openedResult?.target?.destination == page) {
-                        SavedResultPage(state, workspace::closeSavedResult, session.onRetry, onSave, onShare, deviceNotice)
+                        SavedResultPage(state, workspace::closeSavedResult, session.onRetry, onSave, onShare, onOpen,
+                            artifactPreview, artifactExportBusy, onPreviewPage, deviceNotice)
                     }
                     else when (page) {
                         MobileDestination.CHAT -> ChatPage(state, workspace, selectedMedia, onPhotos, onFiles, onCamera,
                             onRemoveMedia, onCancelMedia, onRetryMedia, onDismissMediaFailure, onDictate)
-                        MobileDestination.TASKS -> TasksPage(state, workspace, onSave, onShare, deviceNotice)
+                        MobileDestination.TASKS -> TasksPage(state, workspace, onSave, onShare, onOpen,
+                            artifactPreview, artifactExportBusy, onPreviewPage, deviceNotice, session != null)
                         MobileDestination.ACCOUNT -> AccountPage(state, onAccount, deviceNotice, session)
                     }
                 }
@@ -161,7 +168,9 @@ internal fun MobileScreen(
 
 /** Notification handoff presents the exact saved reply/file/status ahead of the normal history lists. */
 @Composable private fun SavedResultPage(state: WorkspaceState, onClose: () -> Unit, onRetry: () -> Unit,
-                                        onSave: () -> Unit, onShare: () -> Unit, deviceNotice: DeviceNotice) {
+                                        onSave: () -> Unit, onShare: () -> Unit, onOpen: () -> Unit,
+                                        preview: ArtifactPreviewState, exportBusy: Boolean, onPage: (Int) -> Unit,
+                                        deviceNotice: DeviceNotice) {
     val result = state.openedResult ?: return
     BackHandler(onBack = onClose)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp).testTag("saved-result-detail"),
@@ -183,20 +192,7 @@ internal fun MobileScreen(
                     "Прочитано из истории Home. Новое сообщение не отправлялось."), style = MaterialTheme.typography.bodySmall)
             }
             ResultViewPhase.FILE -> state.artifact?.takeIf { it.jobId == result.target.id }?.let { file ->
-                Text(file.filename, style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("saved-file-name"))
-                Text("${file.size} B · SHA-256 ${file.localSha256.take(12)}…")
-                Text(t("Read through the existing verified-file route.", "Получено через существующий маршрут проверенных файлов."),
-                    style = MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onSave) { Text(t("Save", "Сохранить")) }
-                    OutlinedButton(onClick = onShare) { Text(t("Share", "Поделиться")) }
-                }
-                when (deviceNotice) {
-                    DeviceNotice.SAVED -> Text(t("File saved.", "Файл сохранён."))
-                    DeviceNotice.SAVE_UNAVAILABLE -> Text(t("Could not save the selected file.", "Не удалось сохранить файл."))
-                    DeviceNotice.SHARE_UNAVAILABLE -> Text(t("Share sheet unavailable.", "Меню отправки недоступно."))
-                    else -> Unit
-                }
+                ArtifactPanel(file, preview, !state.busy && !exportBusy, onPage, onOpen, onSave, onShare, deviceNotice)
             } ?: Text(t("The verified file is unavailable.", "Подтверждённый файл недоступен."))
             ResultViewPhase.STATUS -> {
                 Text(taskPhaseLabel(result.status ?: NativeTaskPhase.UNKNOWN), style = MaterialTheme.typography.titleLarge)
@@ -211,6 +207,71 @@ internal fun MobileScreen(
             OutlinedButton(onClick = onRetry, enabled = !state.busy, modifier = Modifier.testTag("saved-result-read-again")) {
                 Text(t("Read saved result again", "Прочитать сохранённый результат снова"))
             }
+    }
+}
+
+@Composable private fun ArtifactPanel(file: Artifact, preview: ArtifactPreviewState, enabled: Boolean,
+    onPage: (Int) -> Unit, onOpen: () -> Unit, onSave: () -> Unit, onShare: () -> Unit, deviceNotice: DeviceNotice) {
+    val current = preview.takeIf { it.artifact === file }
+    val view = current?.presentation
+    Text(file.filename, style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("saved-file-name"))
+    Text("${file.size} B · SHA-256 ${file.localSha256.take(12)}…")
+    Text(t("Original saved bytes verified by Home. Preview is local.", "Исходные сохранённые байты проверены Home. Предпросмотр локальный."),
+        style = MaterialTheme.typography.bodySmall)
+    if (current == null || current.loading) {
+        LinearProgressIndicator(Modifier.fillMaxWidth().testTag("artifact-preview-loading"))
+        Text(t("Preparing preview…", "Готовим предпросмотр…"), style = MaterialTheme.typography.bodySmall)
+    } else when (view?.phase) {
+        PreviewPhase.IMAGE, PreviewPhase.PDF_PAGE -> if (view.bitmap != null) {
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.fillMaxWidth()) {
+                Image(view.bitmap.asImageBitmap(),
+                    contentDescription = if (view.phase == PreviewPhase.IMAGE) t("Saved image preview", "Предпросмотр изображения")
+                        else t("Saved PDF page", "Страница PDF"),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp).padding(8.dp).testTag("artifact-preview-image"),
+                    contentScale = ContentScale.Fit)
+            }
+            if (view.phase == PreviewPhase.PDF_PAGE) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = { onPage(view.page - 1) }, enabled = enabled && view.page > 0) { Text(t("Previous", "Назад")) }
+                    Text(t("Page ${view.page + 1} of ${view.pages}", "Страница ${view.page + 1} из ${view.pages}"),
+                        modifier = Modifier.testTag("artifact-preview-page"))
+                    TextButton(onClick = { onPage(view.page + 1) }, enabled = enabled && view.page + 1 < view.pages) { Text(t("Next", "Далее")) }
+                }
+            }
+        }
+        PreviewPhase.TEXT -> {
+            Text(if (view.format == ArtifactFormat.DOCX) t("Document text preview (layout not rendered)", "Текст документа (без исходной вёрстки)")
+                else t("Text preview", "Предпросмотр текста"), style = MaterialTheme.typography.labelLarge)
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                SelectionContainer {
+                    Text(view.text?.value.orEmpty(), modifier = Modifier.heightIn(max = 340.dp)
+                        .verticalScroll(rememberScrollState()).padding(14.dp).testTag("artifact-preview-text"))
+                }
+            }
+            if (view.text?.truncated == true) Text(t("Preview shortened. The original file is complete.",
+                "Предпросмотр сокращён. Исходный файл полный."), style = MaterialTheme.typography.bodySmall)
+        }
+        PreviewPhase.UNSUPPORTED -> Text(t("No in-app preview for this file type. Open or share the original file.",
+            "Для этого формата нет предпросмотра. Откройте или передайте исходный файл."),
+            modifier = Modifier.testTag("artifact-preview-unsupported"))
+        else -> Text(t("The preview could not be rendered. You can still open the verified original file.",
+            "Предпросмотр недоступен. Можно открыть подтверждённый исходный файл."),
+            modifier = Modifier.testTag("artifact-preview-unavailable"))
+    }
+    Button(onClick = onOpen, enabled = enabled, modifier = Modifier.fillMaxWidth().testTag("artifact-open")) {
+        Text(t("Open with an app", "Открыть в приложении"))
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onSave, enabled = enabled, modifier = Modifier.weight(1f)) { Text(t("Save", "Сохранить")) }
+        OutlinedButton(onClick = onShare, enabled = enabled, modifier = Modifier.weight(1f)) { Text(t("Share", "Поделиться")) }
+    }
+    when (deviceNotice) {
+        DeviceNotice.SAVED -> Text(t("File saved.", "Файл сохранён."))
+        DeviceNotice.SAVE_UNAVAILABLE -> Text(t("Could not save the selected file.", "Не удалось сохранить файл."))
+        DeviceNotice.SHARE_UNAVAILABLE -> Text(t("Share sheet unavailable.", "Меню отправки недоступно."))
+        DeviceNotice.OPEN_UNAVAILABLE -> Text(t("Could not open the system app chooser.", "Не удалось открыть выбор приложения."))
+        else -> Unit
     }
 }
 
@@ -458,7 +519,8 @@ private fun MediaDraftPanel(media: MediaDraftState, onRemove: (String) -> Unit, 
 }
 
 @Composable
-private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () -> Unit, onShare: () -> Unit, deviceNotice: DeviceNotice) {
+private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () -> Unit, onShare: () -> Unit, onOpen: () -> Unit,
+    preview: ArtifactPreviewState, exportBusy: Boolean, onPage: (Int) -> Unit, deviceNotice: DeviceNotice, native: Boolean) {
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val canRead = state.account?.coreReady == true && state.account.capabilities.jobList
@@ -490,6 +552,23 @@ private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () ->
                     modifier = Modifier.testTag("native-task-refresh")) { Text(t("Check saved status", "Проверить статус")) }
             }
         }
+        if (state.artifactSelection != null && state.artifact == null) item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(t("Previously selected file", "Ранее выбранный файл"), style = MaterialTheme.typography.titleMedium)
+                    Text(state.artifactSelection.jobId, style = MaterialTheme.typography.labelSmall)
+                    Text(t("Read this same saved file again; no task will be repeated.", "Прочитать тот же сохранённый файл; задача не запустится снова."))
+                    Button(onClick = { scope.launch { workspace.resumeArtifact() } },
+                        enabled = !state.busy && state.account?.capabilities?.artifactRead == true,
+                        modifier = Modifier.testTag("artifact-reopen")) { Text(t("Reopen saved file", "Открыть сохранённый файл")) }
+                    TextButton(onClick = workspace::forgetArtifact, enabled = !state.busy) { Text(t("Forget selection", "Забыть выбор")) }
+                }
+            }
+        }
+        if (!state.artifactJournalReady) item {
+            Text(t("Local file-selection recovery is unavailable. You can still read an owned file.",
+                "Восстановление выбора файла недоступно. Свой файл по-прежнему можно прочитать."))
+        }
         items(state.nativeTasks.entries, key = { it.id }) { entry ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -506,7 +585,8 @@ private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () ->
                         }
                     }
                     if (entry.mayReadFile && state.account?.capabilities?.artifactRead == true) {
-                        Button(onClick = { scope.launch { workspace.readArtifact(entry.id) } }, enabled = !state.busy) {
+                        Button(onClick = { scope.launch { if (native) workspace.openArtifactDetail(entry.id) else workspace.readArtifact(entry.id) } },
+                            enabled = !state.busy, modifier = Modifier.testTag("read-artifact-${entry.id}")) {
                             Text(t("Read saved file", "Получить файл"))
                         }
                     }
@@ -517,20 +597,7 @@ private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () ->
             item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(file.filename, style = MaterialTheme.typography.titleLarge)
-                        Text("${file.size} B · SHA-256 ${file.localSha256.take(12)}…")
-                        Text(t("Received via Home's verified-file route (fixture).",
-                            "Получено через маршрут проверенных файлов Home (тест)."))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = onSave) { Text(t("Save", "Сохранить")) }
-                            OutlinedButton(onClick = onShare) { Text(t("Share", "Поделиться")) }
-                        }
-                        when (deviceNotice) {
-                            DeviceNotice.SAVED -> Text(t("File saved.", "Файл сохранён."))
-                            DeviceNotice.SAVE_UNAVAILABLE -> Text(t("Could not save the selected file.", "Не удалось сохранить файл."))
-                            DeviceNotice.SHARE_UNAVAILABLE -> Text(t("Share sheet unavailable.", "Меню отправки недоступно."))
-                            else -> Unit
-                        }
+                        ArtifactPanel(file, preview, !state.busy && !exportBusy, onPage, onOpen, onSave, onShare, deviceNotice)
                     }
                 }
             }

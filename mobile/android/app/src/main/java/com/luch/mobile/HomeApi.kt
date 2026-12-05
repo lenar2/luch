@@ -84,7 +84,9 @@ internal class HomeHttpTransport private constructor(base: HttpUrl, sessionClien
                     override fun writeTo(sink: BufferedSink) { sink.write(json) }
                 }
                 request.header("Origin", origin.url).header("X-LUCH-CSRF", csrf).post(body)
-            }
+            } else if (path.startsWith("home/api/core/artifacts/") && !csrf.isNullOrBlank())
+                // Existing GET accepts its current session. A37 also admits this optional same-session header.
+                request.header("X-LUCH-CSRF", csrf)
             val call = client.newCall(request.build())
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
@@ -371,6 +373,14 @@ internal class HomeApi(private val transport: HomeTransport) : MobileGateway {
         if (response.status == 401 || response.status == 403) lost()
         if (response.status != 200) throw HttpFailure(response.status)
         if (response.header("Content-Type") != "application/octet-stream" || response.bytes.size > ARTIFACT_MAX) throw ProtocolFailure()
+        response.header("Content-Length")?.let {
+            if (it.toLongOrNull() != response.bytes.size.toLong()) throw ProtocolFailure()
+        }
+        // The current download route has no required digest header. Verify it if a compatible
+        // owner revision supplies one; never synthesize or claim a missing server attestation.
+        response.header("X-LUCH-Artifact-SHA256")?.let {
+            if (!RECEIPT.matches(it) || it != sha256(response.bytes)) throw ProtocolFailure()
+        }
         val disposition = response.header("Content-Disposition") ?: throw ProtocolFailure()
         if (!disposition.substringBefore(';').trim().equals("attachment", ignoreCase = true)) throw ProtocolFailure()
         return Artifact(jobId, attachmentName(disposition), response.bytes)
@@ -378,8 +388,7 @@ internal class HomeApi(private val transport: HomeTransport) : MobileGateway {
 }
 
 // Home emits a sanitized ASCII filename, optionally a UTF-8 RFC 5987 preferred basename.
-internal fun attachmentName(disposition: String): String {
-    fun safe(value: String): Boolean = value.isNotBlank() && value !in setOf(".", "..") &&
+internal fun safeArtifactName(value: String): Boolean = value.isNotBlank() && value !in setOf(".", "..") &&
         value.toByteArray(StandardCharsets.UTF_8).size <= 180 &&
         value.codePoints().allMatch { cp ->
             cp in intArrayOf('.'.code, '_'.code, ' '.code, '-'.code) ||
@@ -387,8 +396,9 @@ internal fun attachmentName(disposition: String): String {
                     Character.NON_SPACING_MARK.toInt(), Character.COMBINING_SPACING_MARK.toInt(),
                     Character.ENCLOSING_MARK.toInt(), Character.LETTER_NUMBER.toInt(), Character.OTHER_NUMBER.toInt())
         }
+internal fun attachmentName(disposition: String): String {
     val preferred = Regex("(?i)(?:^|;)[ \\t]*filename\\*=UTF-8''([^;]+)").find(disposition)?.groupValues?.get(1)
         ?.let { try { URLDecoder.decode(it.replace("+", "%2B"), "UTF-8") } catch (_: Exception) { null } }
     val fallback = Regex("(?i)(?:^|;)[ \\t]*filename=\"([^\"]*)\"").find(disposition)?.groupValues?.get(1)
-    return listOfNotNull(preferred, fallback).firstOrNull(::safe) ?: "artifact.bin"
+    return listOfNotNull(preferred, fallback).firstOrNull(::safeArtifactName) ?: "artifact.bin"
 }

@@ -14,8 +14,8 @@ android {
         applicationId = "com.luch.mobile.fixture"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "M5-fixture"
+        versionCode = 6
+        versionName = "M6-fixture"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
@@ -40,6 +40,8 @@ android {
         getByName("test").java.srcDir("src/uiTest/java")
         getByName("test").resources.srcDir("../../contracts")
         getByName("androidTest").java.srcDir("src/uiTest/java")
+        // Debug-only shared synthetic fixture; same bytes consumed by exact Home loopback tests.
+        getByName("debug").assets.srcDir("../../contracts")
     }
 }
 

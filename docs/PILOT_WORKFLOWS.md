@@ -4,7 +4,9 @@
 
 ## English
 
-**Bring one real task, not a list of features.** LUCH is built to help the AI you already use work with authorized digital resources and return an outcome you can check. The pilot is early access; new-account enrollment, host availability, and supported routes vary. Start with a read-only task and check the result.
+**Try your first task for free.** [Open LUCH in English](https://luchone.com/en/), choose a suggested task or enter a question about public information, and select **Run task**. No LUCH account is required. To start in Telegram, [open LUCH Agent](https://t.me/LuchAgentBot) and send your first request.
+
+If you already use LUCH in a connected AI client, try one of these tasks with resources you have authorized.
 
 | Your goal | Try this request in an already connected client | How to tell it worked |
 |---|---|---|
@@ -13,9 +15,9 @@
 | Check a website before release | Inspect the supplied public URL on desktop and mobile if supported. Identify broken links or layout issues; provide screenshots where available. Do not publish changes. | The findings can be reproduced on the actual site. |
 | Understand a file or server issue | Read the specific authorized test file or collect bounded diagnostics from the selected approved server. Explain the finding and propose the next step. Do not modify anything. | The answer includes observed evidence from the intended resource, not a guessed diagnosis. |
 
-**Want to try LUCH without a GitHub account?** [Open a public website check in LUCH Home](https://luchone.com/home/?lang=en). Enter a public HTTPS website, create or sign in to a LUCH workspace, approve the read-only check, then review and save the observed result. No email, credit card or AI API is required for this workspace. This is a separate first task, not admission to the Telegram pilot.
+**Checking a website from your workspace?** [Sign in to LUCH Home](https://luchone.com/home/?lang=en), open the website check, enter a public HTTPS address, and approve the read-only check to see the result.
 
-**For the work-conversation pilot:** [open LUCH Agent in Telegram](https://t.me/LuchAgentBot) if your access is already enabled. If not, [request pilot access](https://github.com/lenar2/luch/issues/new?template=telegram-pilot.yml) or see [connection support](https://luchone.com/support/). The request form is public and may require GitHub sign-in; describe only the kind of task. Never include a customer's identity, private messages, login codes or credentials.
+**Working with an FL.ru conversation?** The FL.ru pilot requires separate access. If you already have it, [open the FL.ru pilot in Telegram](https://t.me/LuchAgentBot?start=connect_fl). To join, [request pilot access](https://github.com/lenar2/luch/issues/new?template=telegram-pilot.yml) or contact [support](https://luchone.com/support/). The request form is public and may require GitHub sign-in. Describe only the type of work you want to try. Keep customer identities, private messages and sign-in details out of the public form.
 
 The [documented FL.ru owner test](../README.md#work-conversations-through-telegram) is one approved reply with a verified appearance in the intended conversation; it is not proof of independent customer onboarding, automatic alerts or universal reply delivery. Use the supported read-only path first; do not assume sending or cloud access is available.
 
@@ -27,7 +29,9 @@ The [documented FL.ru owner test](../README.md#work-conversations-through-telegr
 
 ## Русский
 
-**Принесите одну реальную задачу, а не список функций.** Луч помогает знакомому вам ИИ работать с разрешёнными цифровыми ресурсами и получать результат, который можно проверить. Сейчас это ранний доступ: подключение новых аккаунтов и доступность функций зависят от клиента и разрешений. Начните с чтения и проверьте ответ.
+**Попробуйте первое поручение бесплатно.** [Откройте LUCH на русском](https://luchone.com/ru/), выберите одно из предложений или задайте свой вопрос по открытым источникам и нажмите **Поручить**. Регистрироваться в LUCH не нужно. Если вам удобнее Telegram, [откройте LUCH Agent](https://t.me/LuchAgentBot) и отправьте первое поручение.
+
+Если LUCH уже подключён к вашему ИИ, попробуйте одну из задач с ресурсами, к которым вы открыли доступ.
 
 | Цель | Пример запроса в уже подключённом клиенте | Как проверить результат |
 |---|---|---|
@@ -36,9 +40,9 @@ The [documented FL.ru owner test](../README.md#work-conversations-through-telegr
 | Проверить сайт до публикации | Проверь указанный публичный сайт на компьютере и мобильной ширине, если это поддерживается. Найди сломанные ссылки и вёрстку, приложи доступные снимки. Ничего не публикуй. | Дефекты воспроизводятся на самом сайте. |
 | Разобраться в файле или состоянии сервера | Прочитай конкретный разрешённый тестовый файл или выполни ограниченную диагностику выбранного разрешённого сервера. Объясни причину и предложи следующий шаг. Ничего не меняй. | Есть наблюдаемые данные именно с нужного ресурса, а не предположения. |
 
-**Хотите попробовать LUCH без аккаунта GitHub?** [Откройте проверку публичного сайта в LUCH Home](https://luchone.com/home/?lang=ru). Укажите открытый HTTPS-сайт, создайте кабинет LUCH или войдите в него, разрешите проверку только на чтение и посмотрите сохранённый результат. Для кабинета не нужны email, банковская карта или AI API. Это отдельная первая задача, а не подключение к пилоту Telegram.
+**Хотите проверить сайт из своего кабинета?** [Войдите в LUCH Home](https://luchone.com/home/?lang=ru), откройте проверку сайта, укажите публичный HTTPS-адрес и подтвердите проверку только на чтение, чтобы увидеть результат.
 
-**Пилот рабочих переписок:** если доступ уже включён, [откройте Луч Агента в Telegram](https://t.me/LuchAgentBot). Для нового подключения — [запрос на пилот](https://github.com/lenar2/luch/issues/new?template=telegram-pilot.yml) или [поддержка](https://luchone.com/support/). Форма публичная и может требовать входа в GitHub; опишите только тип задачи. Не указывайте данные клиентов, тексты переписки, коды входа и пароли.
+**Хотите работать с перепиской на FL.ru?** Для этого пилота нужен отдельный доступ. Если он уже есть, [откройте пилот FL.ru в Telegram](https://t.me/LuchAgentBot?start=connect_fl). Чтобы подключиться, [подайте заявку на пилот](https://github.com/lenar2/luch/issues/new?template=telegram-pilot.yml) или обратитесь в [поддержку](https://luchone.com/support/). Форма заявки публичная и может потребовать входа в GitHub. Достаточно указать, какую задачу вы хотите решить. Данные клиентов, тексты переписки и коды входа оставьте за пределами публичной заявки.
 
 В [описанном тесте владельца на FL.ru](../README.md#work-conversations-through-telegram) доставлен один согласованный ответ и проверено его появление в нужном диалоге. Это не доказательство доступности подключения для всех новых клиентов, автоматических уведомлений или отправки ответов в любом аккаунте. Начните с поддерживаемого чтения; не считайте отправку или облачный доступ уже доступными без проверки.
 

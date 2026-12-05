@@ -147,6 +147,7 @@ class WorkerLifecycle(unittest.TestCase):
 
         def commit_edit_then_read(*args):
             writer = sqlite3.connect(self.db, timeout=1)
+            writer.row_factory = sqlite3.Row
             try:
                 self.assertEqual(studio.post(writer, "a", "/api/studio/configure", edited)[0], 200)
             finally:

@@ -59,3 +59,14 @@ Native source e28de2908188480592985592de28bb46ea5dcc67 adds first-level Browser 
 Exact tested source: 57/57 compiled Foundation tests and complete Swift frontend parse on the non-Founder Mac (Apple Swift 5.7.2, CLT only, receipt 4bc14a34-5ae7-49c5-9d37-6b4a0cd6517d), 41/41 generated JavaScript cases (OP-b58c006c570042a4952b8a3d19966cd0). New `Tests/live-home-navigation.cjs` executed OP-ab256fcec1e2411eb79958d51f0f93a2 (3/3 real WebKit scenarios, 390x844 RU, 768x1024 EN, 390x844 signed-out EN). Eight actual deployed assets were downloaded (OP-5e42359f788642fbb0ab879847eb8b1a), then used in the existing disposable P024 image with `--network none`, synthetic state/Core/agent API responses, no writes, one document for browser→AI→browser, and no page errors. Home app.js SHA256 e7c8ed8347ca6e93c17ec66b7d6f1187d05ac9beea394649e5810edc968652a9, direct-browser.js 85455d7facd48392161743430b7b6efe3e4bc9a1acde88b23622a12b0ba0f2ac. Reproduce by generating `actions.json` with the Swift action executable, saving the eight live files (index.html, app.js, app.css, core-settings-panel.js/css, direct-browser.js/css, mark.svg) and this test in one directory and mounting it read-only at /work in the existing P024 browser image with NODE_PATH=/app/node_modules and --network none. Test uses playwright-core, not playwright.
 
 This is exact deployed-asset navigation evidence and source compilation, not a native iOS binary or a physical device test. Actual authenticated cloud WSS, scoped AI hand-over, owner Core task/result/file, arbitrary upload and microphone capture remain open. No common deployment replay or Safari extension change.
+
+## Founder correction: local Xcode first (2026-12-06)
+
+Do not select or run GitHub Actions for LUCH mobile builds. The automatically triggered PR37 workflow was removed. The historical successful simulator run 47550191586 remains build evidence only, not a financial receipt. Use the already-installed authorized Apple Xcode first, specifying its developer directory for this command without changing the machine-wide developer selection:
+
+```sh
+cd mobile/ios
+DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer bash build-local.sh
+```
+
+This produces an unsigned local simulator app; no signing, upload, hosted CI or automatic build. If the local SDK is unavailable, check the existing Apple Developer team's included Xcode Cloud allowance before starting a cloud build; use only the verified included allocation. Compare other lower-cost Mac build providers only if necessary, with no new spending without authorization. Keep simulator and physical device evidence separate. Existing PR37 and product architecture are unchanged.

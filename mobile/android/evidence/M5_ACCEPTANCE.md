@@ -1,0 +1,55 @@
+# SUPERVISOR-LUCH-MOBILE-20261206-M5 — native task notification/result acceptance
+
+**M5_NATIVE_OBSERVED_NOTIFICATION_AND_DIRECT_SAVED_RESULT_VERIFIED / REMOTE_PUSH_AND_LIVE_NATIVE_AUTH_NOT_ADMITTED.** Final local verification 2026-12-05 21:28:01 UTC (2026-12-06 04:28:01 Altai).
+
+## Exact source and owner alignment
+
+- Same isolated `p029/mobile-android-m1-20261206`, exact M4 parent `9b7bb5e1d15b937fc740d483a081521b74466cf3` ([M4 receipt](M4_ACCEPTANCE.md)), parent root tree `9a5e115a5e1135a3425cc85f72303fa8353a4710`. Tested staged root tree before this receipt `d042a1841040937fe34fbd5c9e4e69ac071f0b61` (22 changed/added files, Android and shared mobile contracts only). No existing iOS/PR35/main/Home/Core source edited.
+- Actual AWS direct read-only inspection (initial and repeated before final tests) on existing LUCH Server `ip-172-31-94-53`, installed `/opt/luch-home-aws-r1-20261206/app`: server SHA-256 `4f76e91b4b2eac7e7ebdcca88ab07d6d3c3c28b0f5dc92ff07fdce60848a7e6a`, account_core `4bd6a4c29ff6b2d49f290044bc412e7a2b5781215a34691d93affe4f725a07f6`, native_file_result `b4aa297ab019b57c6a9a047803d88049de958dfd2e9b54e78587929e5dffbb1d`. Four relevant task/history/result/file handler bodies match exact current PR35 `2cd4677fddf3fd82ea483b2fc57dd0d07f5d8e24` by AST source SHA-256; verified file module byte-identical. See [shared contract and exact function hashes](../../contracts/TASK_NOTIFICATIONS_V5.md). Existing routes only; no admitted mobile server push/registration/stream. No production login, task result read, upload, cancellation, deployment or provider call.
+- Actual `chat_result` returns the already-terminal owned row before a Core call, even outside the latest 20; exact native artifact GET independently verifies owned UUID and byte receipt, not recent-list membership. Native other/cancelled tasks only have saved status in current companion summary. M5 uses these exact routes; no model replay, new executor/queue, API, polling daemon, or backend. Canonical `luchone.com` and explicit RU/EN selection unchanged.
+- PR35 current head unchanged. Existing [A37 candidate](https://github.com/lenar2/luch/pull/35#issuecomment-7444898213), [independent composition](https://github.com/lenar2/luch/pull/35#issuecomment-7445614971), and [A38 document-session check](https://github.com/lenar2/luch/pull/35#issuecomment-7445339380) remain owner candidates; installed source rechecked unchanged. M5 direct result path independently checks current admitted session after response body, before reply/file/status presentation; no invented preview route. PR37 head advanced during M5 from `5930e1d1f439b33b25c8f672d00f41d91411700a` to `7c298f26854a9cfb345f9599657580fe62acf5a1`; exact diff is only Xcode project orientation settings, Swift source blobs identical. [Existing owner's new unsigned ARM64 local build and provisioning blocker](https://github.com/lenar2/luch/pull/37#issuecomment-7445256744) consumed. Existing owner retains all iOS source, physical/login/provisioning/release; M5 changes none. No new worker, GitHub Actions, paid resource, signing or external publication.
+
+## Behavior implemented
+
+Native system notification from a fresh verified unresolved→proven terminal Home observation; no old-history alert flood, unknown/cached result or permission-denied backfill. Private durable same-account/binding/session ledger contains opaque IDs, receipt digest and one reservation/token; known chat/carrier alias dedupe, exact same session on restart, old/wrong/revoked binding and permission-off invalidation. At most one OS presentation attempt; crash/lost OS acknowledgment cannot duplicate. Explicit immutable PendingIntent resolves only a durable local token after verified session restoration. Tap opens the exact saved reply/file/status in its intended section with unchanged explicit language, or truthful unavailable/stale state; no rerun. Independently reverify same session after bytes/body; offline/lost session never exposes stale data. Save/share existing exact bytes via normal OS choices. No FCM/APNs, registration, remote delivery while closed, new lifecycle timer or background poll; uses existing M1/M4 polls only. Shared [executable vectors](../../contracts/notifications-v5-fixture.json).
+
+## Actual local builds/tests
+
+Existing local JDK 17 / Gradle 8.9 / AGP 8.7.3 / Kotlin 2.0.21 / SDK35 / Compose BOM 2025.02.00. Fresh loopback fixture in same test shell; readiness verified. Commands in [README](../README.md):
+
+```sh
+LUCH_TEST_HOME_URL=http://127.0.0.1:<fixture-port>/ gradle --offline --no-daemon --console=plain -Pkotlin.compiler.execution.strategy=in-process :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest
+# exact separate PR35 owner checkout; original unchanged HTTP/SQLite suite
+PYTHONPATH=home/app python3 -B home/tests/test_account_core.py
+python3 -B tools/exact_google_contract_fixture.py --home-checkout /path/to/exact-PR35 --source-package /path/to/release.json.gz.b64
+```
+
+Final **BUILD SUCCESSFUL in 2m 03s, exit 0**. JUnit XML **149/149** from 33 suites, zero failures/errors/skips (**114 M1–M4 + 35 M5**). Original exact Home/Core 109/109 and exact M3 Google module 6/6, both local synthetic providers and actual SQLite; not production authentication or external QA.
+
+| Executed M5 suite | Count | Actual coverage |
+|---|---:|---|
+| TaskNotificationRecoveryTest | 13/13 | Real private file/atomic CAS, previous pending and exact private target survive journal reopen, baseline/no repeated final, denied permission/no backfill, lost OS receipt/process interruption, stale/new/revoked binding and wrong account, conflict/carrier/receipt, cancellation vs unknown, alias-specific single alert and same token handoff, corrupt/write failure, no duplicate attempt. |
+| SavedResultReadTest | 9/9 | Exact saved chat read outside recent list, file bytes via same ID outside list, no changed draft/submit, missing/offline and explicit same-ID retry, post-body session revocation/unavailable verification, delayed account switch or closed detail, current status-only cancellation and unavailable companion. |
+| SavedResultWireTest | 3/3 | Real loopback MockWebServer one-shot existing result POST and only Home ID, canonical Origin and CSRF, exact carrier/receipt, mismatched/unproven/missing/503/403, no retry or origin fallback. |
+| AndroidTaskNoticePlatformTest | 4/4 | Android API35 Robolectric system channel, actual NotificationManager post and per-app/channel/runtime permission denial; private generic RU/EN content, immutable unique explicit PendingIntent delivery, strict opaque token, unrelated app-local notification untouched. |
+| 4 independent native Compose Activity scenarios | 4/4 | NativeTaskNotificationComposeTest: actual observed external synthetic file completion, one OS notice, cold recreate Activity/ViewModel from delivered PendingIntent, exact file in RU Tasks, no repeated auth/action/alert. NativeChatNoticeComposeTest: actual chat send→saved reply notice, warm tap from Account to EN Chat, one original send/one saved read. NativeTaskNoticePermissionComposeTest: no startup prompt, actual permission request denial, no backfill; later enabled future cancellation opens saved status only. NativeTaskNoticeRevocationComposeTest: revoke and old-tap, B switch, no old result read/no section change. Each runs in a separate JVM fork because a multi-method Compose suite initially retained a stale native test root; independent rerun and final full suite pass. |
+| ExactHomeNotificationIntegrationTest | 1/1 | Actual exact unmodified PR35 Home HTTP/SQLite and matching installed handler bodies; separate synthetic E/F subjects. Existing E file CLAIMED→DONE→missing from recent list, one recorded notice and durable token, same exact UUID returns 26 binary bytes and Unicode filename via actual byte verifier. Older E stored chat outside 20 opens actual same SQLite row and receipt; F wrong owner both 404; E missing, logout fence, F still connected. Core log: E four `job_list`, one `job_status`; F one intentional foreign `job_status`; **zero E/F `chat_bridge_send`, `chat_bridge_result`, or cancel**. M1 original A has exactly one `chat_bridge_send`, two same-ID result reads; M4 C four exact cancels, D one intentional foreign check. |
+| NotificationContractFixtureTest | 1/1 | Shared JSON local observation/restart, denied permission, revocation/switch, conflicting receipt and exact carrier alias vectors executed through native durable book. |
+| M1–M4 regressions | 114/114 | Previous native chat, actual selected bytes/picker permission/staging/recovery, auth/session/Keystore-compatible storage/locale, native task cancellation/recovery and exact Home integration unchanged. |
+| Original Home/Core owner suite | 109/109 Python | Exact original PR35 HTTP/SQLite with loopback OAuth/MCP, ownership/subject, history, file byte receipt, cancellation and logout fences; no edits to owner checkout. |
+| Exact M3 Google module | 6/6 Python | Original immutable browser Google-auth/identity source and synthetic issuer, real SQLite identity/history/generation; no live Google completion. |
+
+Final local Gradle output SHA-256 `7df7b3244a010503abb09aecc62370650f4d25818cfec4f6e8468caf10501075`; loopback Home output `d4c61e9fc0c004b021ac2a5b7988fa8726d777c13ae716ad8bd736b27e34adce`. Reproduce with source, fresh local fixture, and existing toolchain; no real user content in fixtures.
+
+## Binary verification (local only)
+
+| Local output | Bytes | SHA-256 |
+|---|---:|---|
+| app-debug.apk, M5-fixture / version code 5 | 10,261,528 | `6983f0d01d05bff0942d924d26da47cbc0af081160d243a231d4e61c60e18c25` |
+| app-debug-androidTest.apk (unchanged instrumented tests) | 1,041,915 | `59233fcdf91e6c9503f4575bbb8dafac0fe7c345225a5b07a4445ab4af354447` |
+
+`apksigner verify --verbose` both verify v2, one debug signer; `aapt dump badging` package `com.luch.mobile.fixture`, min 26 / target 35, launcher `com.luch.mobile.SessionActivity`. Adds **only POST_NOTIFICATIONS** alongside preexisting AndroidX app-local signature receiver permission, no INTERNET, CAMERA, microphone or broad storage permissions. No new public link filter or service. Debug/app test APKs not committed; no production signing/release. System UI/notification path executed in Robolectric API35; device notification tray/physical process kill/real account and remote push not claimed. Physical Android remains separate acceptance; no new spend.
+
+## Next independent bounded stage
+
+M6: Android native saved-artifact presentation and handoff, using the exact same already verified result bytes/UUID and current admitted MIME/filename/length/hash; bounded local image/PDF/text preview and ordinary OS Open/Save/Share for supported types, session/epoch/post-read and export fences, no rerun/upload or new endpoint. Inspect latest A37/A38/Home owner first and consume only actually admitted verified artifact/preview paths. Shared iOS owner can reuse contract without overriding PR37. Native account admission, shared inbound-media transport and external closed-app push remain existing-owner dependencies; do not wait for them to finish independent M5.

@@ -17,7 +17,7 @@ internal class FixtureNativeTasks(private val preferences: SharedPreferences? = 
         ?: memory[id] ?: if (index == 0) Phase.PENDING else Phase.CLAIMED
     @Synchronized fun rows(account: String): List<CoreJob> = ids(account).mapIndexed { index, id ->
         val phase = phase(id, index)
-        CoreJob(id, if (index == 0) "device_list" else "chat_bridge_status", "device-$account",
+        CoreJob(id, if (index == 0) "device_list" else "files_read", "device-$account",
             if (phase == Phase.CANCELLED) "DONE" else phase.name, if (phase == Phase.CANCELLED) "CANCELLED_BY_USER" else null, false)
     }
     @Synchronized fun cancel(account: String, id: String): Pair<Int, JsonObject> {
@@ -48,6 +48,10 @@ internal class FixtureHome(private val nativeTasks: FixtureNativeTasks? = null) 
         val carrier: String, var phase: String = "pending", var reads: Int = 0,
     )
     private val rows = mutableMapOf<String, MutableList<Row>>()
+    // Synthetic wire tallies used only in local acceptance, no production history or telemetry.
+    var sends = 0; private set
+    var savedResultReads = 0; private set
+    var artifactReads = 0; private set
     private val toolNames = listOf("device_list", "chat_bridge_status", "chat_bridge_threads",
         "chat_bridge_send", "chat_bridge_result", "job_list", "job_status") + if (nativeTasks != null) listOf("job_cancel") else emptyList()
     private val files = mapOf("fixture-a" to "a348b9b6-bb07-4d58-ae8a-5e378c7cc2e6",
@@ -113,11 +117,13 @@ internal class FixtureHome(private val nativeTasks: FixtureNativeTasks? = null) 
                             !REQUEST_ID.matches(id)) return error(400)
                         val old = history.firstOrNull { it.id == id }
                         if (old != null && old.message != text) return error(409)
+                        sends++
                         val admitted = old ?: Row(id, device, "chatgpt", thread, text, UUID.randomUUID().toString()).also { history.add(it) }
                         response(obj { put("ok", true); put("job", row(admitted)) })
                     }
                     "home/api/core/chats/result" -> {
                         val run = history.firstOrNull { it.id == get("id") } ?: return error(404)
+                        if (run.phase == "done") savedResultReads++
                         run.reads++
                         if (run.reads >= 2) run.phase = "done"
                         response(obj { put("ok", true); put("job", row(run)) })
@@ -142,11 +148,22 @@ internal class FixtureHome(private val nativeTasks: FixtureNativeTasks? = null) 
                         else if (body?.keys != setOf("jobId") || task == null || !NATIVE_JOB_ID.matches(task)) error(400)
                         else nativeTasks.cancel(account, task).let { (status, payload) -> response(payload, status) }
                     }
-                    "home/api/core/artifacts/${files.getValue(account)}" -> WireResponse(200,
-                        mapOf("Content-Type" to "application/octet-stream",
+                    "home/api/core/artifacts/${files.getValue(account)}" -> {
+                        artifactReads++
+                        WireResponse(200, mapOf("Content-Type" to "application/octet-stream",
                             "Content-Disposition" to "attachment; filename=\"fixture-result.txt\""),
-                        "Synthetic artifact for $account\n".encodeToByteArray())
-                    else -> error(404)
+                            "Synthetic artifact for $account\n".encodeToByteArray())
+                    }
+                    else -> {
+                        val id = path.removePrefix("home/api/core/artifacts/")
+                        if (path == "home/api/core/artifacts/$id" && nativeTasks?.rows(account)
+                                ?.any { it.id == id && it.mayReadFile } == true) {
+                            artifactReads++
+                            WireResponse(200, mapOf("Content-Type" to "application/octet-stream",
+                                "Content-Disposition" to "attachment; filename=\"fixture-saved-task.txt\""),
+                                "Synthetic saved task $account\n".encodeToByteArray())
+                        } else error(404)
+                    }
                 }
             }
         })

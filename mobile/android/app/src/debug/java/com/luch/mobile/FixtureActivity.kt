@@ -1,6 +1,7 @@
 package com.luch.mobile
 
 import android.app.Application
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -241,14 +242,119 @@ internal class FixtureViewModel(application: Application) : FixtureWorkspaceMode
 
 internal class SessionViewModel(application: Application) : FixtureWorkspaceModel(application, false) {
     private val environment = sessionFixture(application)
-    val session = NativeSessionController(environment.vault, environment.authority, object : SessionHost {
-        override fun hide(purge: MediaScope?) = hideSession(purge)
+    private val notices = TaskNoticeCoordinator(NoticeBook(FileNoticeJournal(File(application.noBackupFilesDir,
+        "task-notices-v5/observations.json"))), AndroidTaskNoticePlatform(application, SessionActivity::class.java))
+    val noticeAccess = MutableStateFlow(NoticeAccess())
+    val staleNotice = MutableStateFlow(false)
+    private data class ObservationWindow(val epoch: Long, val scope: String, val values: LinkedHashSet<TaskObservation> = linkedSetOf())
+    private var deferred: ObservationWindow? = null
+    private var activeNoticeBinding: NoticeBinding? = null
+    private var openingNotice = false
+    val session: NativeSessionController = NativeSessionController(environment.vault, environment.authority, object : SessionHost {
+        override fun hide(purge: MediaScope?) {
+            deferred = null
+            if (purge != null) invalidateNotices()
+            hideSession(purge)
+        }
         override suspend fun attach(proof: SessionProof, gateway: MobileGateway) = attachSession(proof, gateway)
     }, ReturnPolicy(FIXTURE_RETURN))
     init {
+        workspace.onTaskObservation = ::observeTasks
+        viewModelScope.launch {
+            session.state.collect { s ->
+                when (s.stage) {
+                    SessionStage.SIGNED_IN -> syncNotices()
+                    SessionStage.STARTING, SessionStage.CHECKING -> Unit
+                    // A temporarily unverified session cannot open or create notices. Retain its opaque
+                    // targets for a verified restart; contrast a definitive logout/revoke below.
+                    SessionStage.UNAVAILABLE -> { deferred = null }
+                    else -> {
+                        deferred = null
+                        invalidateNotices()
+                    }
+                }
+            }
+        }
         viewModelScope.launch { session.restore() }
         viewModelScope.launch {
             workspace.state.collect { if (it.notice == Notice.SIGN_IN_REQUIRED) session.workspaceLost() }
+        }
+    }
+    private fun invalidateNotices() {
+        activeNoticeBinding = null
+        noticeAccess.value = notices.activate(null, session.state.value.selection.locale)
+    }
+    private fun verifiedBinding(): NoticeBinding? {
+        val s = session.state.value
+        val proof = s.proof ?: return null
+        if (s.stage != SessionStage.SIGNED_IN || proof.expiresAt <= System.currentTimeMillis() / 1000 ||
+            workspace.state.value.account?.journalScope != proof.scopeKey || workspace.state.value.account?.coreReady != true) return null
+        return NoticeBinding.verified(proof)
+    }
+
+    private fun syncNotices() {
+        val s = session.state.value
+        if (s.stage != SessionStage.SIGNED_IN) return
+        val binding = verifiedBinding()
+        val pending = deferred?.takeIf { it.epoch == workspace.currentEpoch() && it.scope == binding?.scope }
+        deferred = null
+        val access = notices.activate(binding, s.selection.locale)
+        activeNoticeBinding = binding.takeIf { access.journalReady }
+        noticeAccess.value = if (binding != null && pending != null && access.journalReady)
+            notices.observe(binding, pending.values.toList(), s.selection.locale) else access
+    }
+
+    private fun observeTasks(epoch: Long, scope: String, values: List<TaskObservation>) {
+        if (epoch != workspace.currentEpoch()) return
+        val s = session.state.value
+        val binding = verifiedBinding()
+        if (binding != null && binding.scope == scope) {
+            if (activeNoticeBinding != binding || deferred != null) syncNotices()
+            if (activeNoticeBinding == binding) noticeAccess.value = notices.observe(binding, values, s.selection.locale)
+        } else if (s.stage == SessionStage.CHECKING) {
+            // Only observations already read during this exact attachment/verification; no extra poll/queue.
+            val window = deferred?.takeIf { it.epoch == epoch && it.scope == scope }
+                ?: ObservationWindow(epoch, scope).also { deferred = it }
+            values.forEach { if (window.values.size < 4096) window.values.add(it) }
+        }
+    }
+
+    fun notificationPermissionChanged() = syncNotices()
+    fun dismissStaleNotice() { staleNotice.value = false }
+
+    /** A cold/warm OS tap waits for verified restoration, verifies again, then reads only its durable owned target. */
+    fun receiveTaskNotice(token: String?) {
+        if (token == null) { staleNotice.value = true; return }
+        if (openingNotice) return
+        openingNotice = true
+        viewModelScope.launch {
+            try {
+                session.state.first { it.stage !in setOf(SessionStage.STARTING, SessionStage.CHECKING) }
+                val previous = verifiedBinding() ?: run { staleNotice.value = true; return@launch }
+                session.check()
+                session.state.first { it.stage !in setOf(SessionStage.STARTING, SessionStage.CHECKING) }
+                if (verifiedBinding() != previous) { staleNotice.value = true; return@launch }
+                syncNotices()
+                if (notices.resolve(previous, token) == null) { staleNotice.value = true; return@launch }
+                val epoch = workspace.currentEpoch()
+                workspace.state.first { !it.busy || it.epoch != epoch }
+                if (workspace.currentEpoch() != epoch || verifiedBinding() != previous) {
+                    staleNotice.value = true; return@launch
+                }
+                // A concurrent already-in-flight read may have invalidated this target/permission or
+                // resolved the exact native carrier to a saved chat reply while we were waiting.
+                syncNotices()
+                val target = notices.resolve(previous, token) ?: run { staleNotice.value = true; return@launch }
+                // Explicit language choice survives the notification's section handoff.
+                session.choose(session.state.value.selection.copy(section = target.destination))
+                if (verifiedBinding() != previous || session.state.value.selection.section != target.destination ||
+                    notices.resolve(previous, token) != target) {
+                    staleNotice.value = true; return@launch
+                }
+                staleNotice.value = false
+                notices.dismiss(token)
+                if (!workspace.openSavedResult(previous.scope, target)) staleNotice.value = true
+            } finally { openingNotice = false }
         }
     }
     fun returned(intent: Intent?) {
@@ -258,12 +364,22 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
             session.receive(intent?.dataString)
         }
     }
-    fun foreground() { viewModelScope.launch { session.check() } }
+    fun foreground() { viewModelScope.launch { session.check(); syncNotices() } }
     fun refreshSession() { viewModelScope.launch {
         session.check()
-        if (session.state.value.stage == SessionStage.SIGNED_IN) workspace.refresh()
+        val binding = verifiedBinding()
+        if (session.state.value.stage == SessionStage.SIGNED_IN) {
+            val opened = workspace.state.value.openedResult
+            if (opened != null && binding != null) workspace.openSavedResult(binding.scope, opened.target)
+            else workspace.refresh()
+            syncNotices()
+        }
     } }
-    fun signOut() { viewModelScope.launch { session.signOut() } }
+    fun signOut() { viewModelScope.launch {
+        staleNotice.value = false
+        invalidateNotices()
+        session.signOut()
+    } }
     fun receiveShare(intent: Intent, cold: Boolean) {
         viewModelScope.launch {
             val current = if (cold) session.state.first { it.stage !in setOf(SessionStage.STARTING, SessionStage.CHECKING) }
@@ -299,13 +415,16 @@ class SessionActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) consumeShare(intent, true)
+        if (savedInstanceState == null || intent.action == TASK_NOTICE_ACTION) consumeShare(intent, true)
         setContent { FixtureSurface(model, model) }
     }
     override fun onResume() { super.onResume(); model.foreground() }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); consumeShare(intent, false) }
     private fun consumeShare(intent: Intent, cold: Boolean) {
-        if (intent.action in setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) model.receiveShare(intent, cold)
+        when (intent.action) {
+            TASK_NOTICE_ACTION -> model.receiveTaskNotice(taskNoticeToken(intent))
+            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> model.receiveShare(intent, cold)
+        }
         setIntent(Intent(this, SessionActivity::class.java))
     }
 }
@@ -320,19 +439,35 @@ private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewMode
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val sessionState = native?.session?.state?.collectAsStateWithLifecycle()?.value
+    val noticeAccess = native?.noticeAccess?.collectAsStateWithLifecycle()?.value ?: NoticeAccess()
+    val staleNotice = native?.staleNotice?.collectAsStateWithLifecycle()?.value ?: false
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        native?.notificationPermissionChanged()
+    }
     val approval = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         // A missing/unrelated cancellation never clears a newer attempt.
         native?.returned(result.data)
     }
     var webUnavailable by remember { mutableStateOf(false) }
     val sessionControls = if (native != null && sessionState != null) SessionControls(
-        sessionState, onChoose = native.session::choose,
+        sessionState, onChoose = { choice ->
+            if (choice.section != sessionState.selection.section) workspace.closeSavedResult()
+            native.session.choose(choice)
+        },
         onStart = { native.session.start()?.let { start ->
             if (runCatching { approval.launch(fixtureBrowserIntent(context, start)) }.isFailure) native.session.cancel()
         } }, onCancel = native.session::cancel, onRetry = native::refreshSession,
         onSignOut = native::signOut, onReset = native.session::resetLocal,
         onOpenWeb = { webUnavailable = runCatching { context.startActivity(existingHomeBrowserIntent(sessionState.selection)) }.isFailure },
         webUnavailable = webUnavailable,
+        noticeAccess = noticeAccess, staleNotice = staleNotice, onDismissNotice = native::dismissStaleNotice,
+        onEnableNotices = {
+            if (!notificationRuntimeGranted(context))
+                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            else runCatching { context.startActivity(taskNotificationSettings(context)) }
+            Unit
+        },
+        onNoticeSettings = { runCatching { context.startActivity(taskNotificationSettings(context)) }; Unit },
     ) else null
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(6)) { uris ->
         model.picked(MediaOrigin.PHOTO_PICKER, uris)

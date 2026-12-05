@@ -128,6 +128,8 @@ internal interface MobileGateway {
     suspend fun history(): List<ChatRun>
     suspend fun send(message: OutboundMessage): ChatRun
     suspend fun result(previous: ChatRun): ChatRun
+    // Same Home result read, including terminal rows outside the bounded recent history.
+    suspend fun savedChat(target: TaskObservation): ChatRun
     suspend fun jobs(): JobsPage
     suspend fun cancelWaitingJob(jobId: String): CancelReceipt = CancelReceipt(jobId, CancelKind.UNAVAILABLE)
     suspend fun artifact(jobId: String): Artifact
@@ -274,6 +276,15 @@ internal class HomeApi(private val transport: HomeTransport) : MobileGateway {
         val run = chat(call("core/chats/result", jsonObject("id" to previous.id)).obj("job"))
         if (run.id != previous.id || run.conversation != previous.conversation ||
             run.message != previous.message || run.carrierId != previous.carrierId) throw ProtocolFailure()
+        return run
+    }
+
+    override suspend fun savedChat(target: TaskObservation): ChatRun {
+        require(target.kind == ResultKind.CHAT && target.terminal)
+        // Existing chat_result returns an already-terminal row directly from Home's owned history;
+        // a pending/unknown row can only cause a status read, never chat_bridge_send.
+        val run = chat(call("core/chats/result", jsonObject("id" to target.id)).obj("job"))
+        if (!target.matches(run)) throw ProtocolFailure()
         return run
     }
 

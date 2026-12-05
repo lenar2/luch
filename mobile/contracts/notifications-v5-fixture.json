@@ -1,0 +1,44 @@
+{
+  "schema": "luch.mobile.notifications.v5",
+  "observations": {
+    "nativeActive": {"kind":"NATIVE","id":"a248b9b6-bb07-4d58-ae8a-5e378c7cc2e6","phase":"UNRESOLVED"},
+    "nativeFile": {"kind":"NATIVE","id":"a248b9b6-bb07-4d58-ae8a-5e378c7cc2e6","phase":"COMPLETED","file":true},
+    "nativeCancelled": {"kind":"NATIVE","id":"a148b9b6-bb07-4d58-ae8a-5e378c7cc2e6","phase":"CANCELLED"},
+    "carrierActive": {"kind":"NATIVE","id":"a148b9b6-bb07-4d58-ae8a-5e378c7cc2e6","phase":"UNRESOLVED"},
+    "carrierDone": {"kind":"NATIVE","id":"a148b9b6-bb07-4d58-ae8a-5e378c7cc2e6","phase":"COMPLETED"},
+    "chatActive": {"kind":"CHAT","id":"cccccccccccccccccccccccccccccccc","phase":"UNRESOLVED","carrier":"a148b9b6-bb07-4d58-ae8a-5e378c7cc2e6"},
+    "chatDone": {"kind":"CHAT","id":"cccccccccccccccccccccccccccccccc","phase":"COMPLETED","carrier":"a148b9b6-bb07-4d58-ae8a-5e378c7cc2e6","receipt":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"},
+    "chatConflict": {"kind":"CHAT","id":"cccccccccccccccccccccccccccccccc","phase":"COMPLETED","carrier":"a148b9b6-bb07-4d58-ae8a-5e378c7cc2e6","receipt":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}
+  },
+  "cases":[
+    {"name":"old terminal baseline never rearmed", "steps":[
+      {"session":"a1","permission":true,"events":["nativeFile"],"posts":0,"tokens":0},
+      {"session":"a1","permission":true,"events":["nativeActive","nativeFile"],"posts":0,"tokens":0}
+    ]},
+    {"name":"same verified session restart and repeated final", "steps":[
+      {"session":"a1","permission":true,"events":["nativeActive"],"posts":0,"tokens":0},
+      {"session":"a1","permission":true,"restart":true,"events":["nativeFile"],"posts":1,"tokens":1},
+      {"session":"a1","permission":true,"restart":true,"events":["nativeFile"],"posts":1,"tokens":1,"tap":"nativeFile"}
+    ]},
+    {"name":"permission denied no old backfill", "steps":[
+      {"session":"a1","permission":false,"events":["nativeActive","nativeFile"],"posts":0,"tokens":0},
+      {"session":"a1","permission":true,"events":["nativeFile","carrierActive","nativeCancelled"],"posts":1,"tokens":1,"tap":"nativeCancelled"},
+      {"session":"a1","permission":false,"events":[],"posts":1,"tokens":0}
+    ]},
+    {"name":"switch revoke and stale taps", "steps":[
+      {"session":"a1","permission":true,"events":["nativeActive","nativeFile"],"posts":1,"tokens":1},
+      {"session":"b1","permission":true,"events":["nativeFile"],"posts":1,"tokens":0},
+      {"session":"a2","permission":true,"restart":true,"events":["nativeFile"],"posts":1,"tokens":0},
+      {"session":null,"permission":true,"events":[],"posts":1,"tokens":0}
+    ]},
+    {"name":"known carrier only one verified reply", "steps":[
+      {"session":"a1","permission":true,"events":["chatActive","carrierActive","carrierDone"],"posts":0,"tokens":0},
+      {"session":"a1","permission":true,"events":["chatDone","carrierDone"],"posts":1,"tokens":1,"tap":"chatDone"},
+      {"session":"a1","permission":true,"events":["chatConflict"],"posts":1,"tokens":0}
+    ]},
+    {"name":"late carrier alias retains original token", "steps":[
+      {"session":"a1","permission":true,"events":["carrierActive","carrierDone"],"posts":1,"tokens":1,"tap":"carrierDone"},
+      {"session":"a1","permission":true,"events":["chatActive","chatDone"],"posts":1,"tokens":1,"tap":"chatDone"}
+    ]}
+  ]
+}

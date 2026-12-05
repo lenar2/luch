@@ -4,7 +4,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.io.IOException
 
 internal enum class Notice {
     NONE, LOADING, SIGN_IN_REQUIRED, NOT_LINKED, DIFFERENT_ACCOUNT, READ_UNAVAILABLE,
@@ -31,6 +30,7 @@ internal data class WorkspaceState(
     val jobsPartial: Boolean = false,
     val nativeTasks: NativeTasksState = NativeTasksState(),
     val artifact: Artifact? = null,
+    val openedResult: SavedResultView? = null,
 ) {
     val canSend get() = !busy && account?.capabilities?.chat == true &&
         selectedConversation != null && draft.isNotBlank() && attachments.isEmpty() && !mediaPending && unresolved.isEmpty()
@@ -66,10 +66,16 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
     private var gateway: MobileGateway? = null
     private var epoch = 0L
     private val taskRecovery = TaskRecovery(taskJournal)
+    /** Synchronous fresh-read observation only. The session host owns admission and notification policy. */
+    var onTaskObservation: ((Long, String, List<TaskObservation>) -> Unit)? = null
 
     fun currentEpoch() = epoch
     private fun isCurrent(g: MobileGateway, e: Long) = gateway === g && epoch == e
     private fun update(change: (WorkspaceState) -> WorkspaceState) { mutable.value = change(mutable.value) }
+    private fun observed(scope: String, values: List<TaskObservation>) {
+        if (state.value.account?.journalScope == scope && state.value.account?.coreReady == true && values.isNotEmpty())
+            runCatching { onTaskObservation?.invoke(epoch, scope, values) }
+    }
     private fun accessLost() {
         gateway = null
         epoch++
@@ -148,6 +154,7 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
                 unresolved = if (historyAvailable) reconcile(account.journalScope, rows) else journal.ids(account.journalScope),
                 notice = if (historyAvailable) Notice.NONE else Notice.READ_UNAVAILABLE,
                 artifact = null, // a refreshed view never keeps a stale downloaded file
+                openedResult = null,
                 devices = if (account.capabilities.chat) it.devices else emptyList(),
                 selectedDevice = if (account.capabilities.chat) it.selectedDevice else null,
                 conversations = if (account.capabilities.chat) it.conversations else emptyList(),
@@ -156,25 +163,31 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
                 nativeTasks = if (same && account.capabilities.jobList) it.nativeTasks else NativeTasksState(),
             )
         }
+        if (historyAvailable) observed(account.journalScope, rows.mapNotNull { it.taskObservation() })
         if (account.capabilities.jobList) {
             loadNativeTasks(g, e, account.journalScope)
         }
     }
 
-    private suspend fun loadNativeTasks(g: MobileGateway, e: Long, scope: String) {
+    private suspend fun loadNativeTasks(g: MobileGateway, e: Long, scope: String): Boolean {
         val before = taskRecovery.readBefore(scope)
-        try {
+        return try {
             val page = g.jobs()
             if (isCurrent(g, e) && state.value.account?.journalScope == scope) {
                 val projected = taskRecovery.accept(scope, before, page)
                 update { s -> s.copy(jobs = page.jobs, jobsPartial = page.partial, nativeTasks = projected,
                     artifact = s.artifact?.takeUnless { file -> projected.entries.any { it.id == file.jobId && it.freshness == TaskFreshness.CONFLICT } }) }
-            }
+                val sourceAvailable = page.sources["companion"]?.available == true
+                if (sourceAvailable)
+                    observed(scope, projected.entries.mapNotNull { it.taskObservation() })
+                sourceAvailable
+            } else false
         } catch (x: CancellationException) { throw x }
         catch (x: AccessLost) { throw x }
         catch (_: Exception) {
             if (isCurrent(g, e) && state.value.account?.journalScope == scope)
                 update { it.copy(jobs = emptyList(), jobsPartial = true, nativeTasks = taskRecovery.unavailable(scope, it.nativeTasks)) }
+            false
         }
     }
 
@@ -197,8 +210,11 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
             }
             update { it.copy(nativeTasks = taskRecovery.sending(it.nativeTasks, started)) }
             fun receipt(value: CancelReceipt) {
-                if (isCurrent(g, e) && state.value.account?.journalScope == account.journalScope)
+                if (isCurrent(g, e) && state.value.account?.journalScope == account.journalScope) {
                     update { it.copy(nativeTasks = taskRecovery.received(account.journalScope, it.nativeTasks, started, value)) }
+                    val exact = state.value.nativeTasks.entries.singleOrNull { it.id == id }?.taskObservation()
+                    if (exact != null && exact.phase == ObservedPhase.CANCELLED) observed(account.journalScope, listOf(exact))
+                }
             }
             try { receipt(g.cancelWaitingJob(id)) }
             catch (x: CancellationException) { receipt(CancelReceipt(id, CancelKind.UNCONFIRMED)); throw x }
@@ -287,6 +303,7 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
             if (!isCurrent(g, e)) return@operate
             journal.remove(account.journalScope, outgoing.id)
             merge(row)
+            row.taskObservation()?.let { observed(account.journalScope, listOf(it)) }
             update { it.copy(unresolved = it.unresolved - outgoing.id,
                 notice = if (row.phase == ChatPhase.PENDING || row.isProven) Notice.ACCEPTED else Notice.RESULT_UNCONFIRMED) }
         }
@@ -305,7 +322,10 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
         if (s.account?.capabilities?.resultRead != true) return@operate
         val row = s.history.firstOrNull { it.id == id && it.canReadResult } ?: return@operate
         val latest = g.result(row)
-        if (isCurrent(g, e)) merge(latest)
+        if (isCurrent(g, e)) {
+            merge(latest)
+            latest.taskObservation()?.let { observed(s.account.journalScope, listOf(it)) }
+        }
     }
 
     suspend fun readArtifact(id: String) = operate(Notice.FILE_UNAVAILABLE) { g, e ->
@@ -315,6 +335,63 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
         val file = g.artifact(id)
         if (isCurrent(g, e) && file.jobId == id) update { it.copy(artifact = file) }
     }
+
+    /** Notification detail is a re-read of a previously observed terminal identity, never an action invocation. */
+    suspend fun openSavedResult(scope: String, target: TaskObservation): Boolean {
+        val s = state.value
+        if (!target.terminal || s.busy || gateway == null || s.account?.coreReady != true ||
+            s.account.journalScope != scope) return false
+        operate(Notice.READ_UNAVAILABLE) { g, e ->
+            val reading = SavedResultView(target)
+            update { it.copy(openedResult = reading, artifact = null) }
+            fun current() = isCurrent(g, e) && state.value.account?.journalScope == scope &&
+                state.value.openedResult == reading
+            fun unavailable() {
+                if (current()) update { it.copy(openedResult = reading.copy(phase = ResultViewPhase.UNAVAILABLE), artifact = null) }
+            }
+            // Same-session readback after the response body, before exposing reply/bytes/status.
+            // This complements the owner-side post-body session check (A38) and our local epoch fence.
+            suspend fun authorizedAfterRead(): Boolean {
+                if (!current()) return false
+                val latest = g.account()
+                if (!current()) return false
+                if (!latest.coreReady || latest.journalScope != scope || latest.differentCoreAccount) throw AccessLost()
+                if (target.file && !latest.capabilities.artifactRead ||
+                    target.kind == ResultKind.NATIVE && !target.file && !latest.capabilities.jobList) throw ProtocolFailure()
+                return true
+            }
+            try {
+                when {
+                    target.kind == ResultKind.CHAT -> {
+                        val row = g.savedChat(target)
+                        if (!target.matches(row)) throw ProtocolFailure()
+                        if (authorizedAfterRead()) update { it.copy(openedResult = reading.copy(phase = ResultViewPhase.CHAT, chat = row)) }
+                    }
+                    target.file -> {
+                        if (!s.account.capabilities.artifactRead) throw ProtocolFailure()
+                        // This existing GET verifies subject, exact UUID and byte receipt independently of recent list retention.
+                        val file = g.artifact(target.id)
+                        if (file.jobId != target.id) throw ProtocolFailure()
+                        if (authorizedAfterRead()) update { it.copy(openedResult = reading.copy(phase = ResultViewPhase.FILE), artifact = file) }
+                    }
+                    else -> {
+                        if (!s.account.capabilities.jobList) throw ProtocolFailure()
+                        val sourceAvailable = loadNativeTasks(g, e, scope)
+                        if (!current()) return@operate
+                        if (!sourceAvailable) throw ProtocolFailure()
+                        val row = state.value.nativeTasks.entries.singleOrNull { it.id == target.id }
+                        if (row == null || row.taskObservation() != target || row.freshness != TaskFreshness.CURRENT) throw ProtocolFailure()
+                        if (authorizedAfterRead()) update { it.copy(openedResult = reading.copy(phase = ResultViewPhase.STATUS, status = row.phase)) }
+                    }
+                }
+            } catch (x: CancellationException) { unavailable(); throw x }
+            catch (x: AccessLost) { throw x }
+            catch (_: Exception) { unavailable() }
+        }
+        return true
+    }
+
+    fun closeSavedResult() = update { if (it.openedResult == null) it else it.copy(openedResult = null, artifact = null) }
 
     fun currentArtifact(e: Long): Artifact? = state.value.takeIf { e == epoch && it.account?.coreReady == true }?.artifact
     fun clearArtifact() = update { it.copy(artifact = null) }

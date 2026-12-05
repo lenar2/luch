@@ -20,6 +20,8 @@ import uuid
 FILES = {
     "a": "a348b9b6-bb07-4d58-ae8a-5e378c7cc2e6",
     "b": "b348b9b6-bb07-4d58-ae8a-5e378c7cc2e6",
+    "e": "e348b9b6-bb07-4d58-ae8a-5e378c7cc2e6",
+    "f": "f348b9b6-bb07-4d58-ae8a-5e378c7cc2e6",
 }
 ARTIFACT = b"\x00exact Home fixture file\n\xff"
 TOOLS = ("device_list", "chat_bridge_status", "chat_bridge_threads", "chat_bridge_send",
@@ -44,13 +46,14 @@ def descriptors():
 
 class FixtureCore:
     runs = {}
+    e_lists = 0
     tasks = {(owner, job_id): {"id": job_id, "tool": "device_list", "deviceId": "device-" + owner,
                               "state": "PENDING", "listingSource": "companion"}
              for owner, kinds in TASKS.items() for job_id in kinds.values()}
     link_error = None
 
     def __init__(self, url, token):
-        assert token in ("fixture-core-a", "fixture-core-b", "fixture-core-c", "fixture-core-d")
+        assert token in tuple("fixture-core-" + owner for owner in "abcdef")
         self.owner = token[-1]
         self.url = url
 
@@ -96,6 +99,12 @@ class FixtureCore:
             rows = ([{"id": FILES[owner], "tool": "files_read", "deviceId": dev,
                       "state": "DONE", "listingSource": "companion"}] if owner in FILES else
                     [dict(row) for (account, _), row in self.tasks.items() if account == owner])
+            if owner == "e":
+                # External synthetic executor: first observed running, then completed, then absent
+                # from recent list. The original verified result remains under the same UUID.
+                self.__class__.e_lists += 1
+                if self.e_lists == 1: rows[0]["state"] = "CLAIMED"
+                elif self.e_lists > 2: rows = []
             return {"ok": True, "partial": False,
                     "sources": {name: {"available": True, "partial": False}
                                 for name in ("companion", "transport_router", "direct_agent_relay")},
@@ -123,7 +132,7 @@ class FixtureCore:
             return {"ok": True, "cancelled": True, "job": dict(row)}
         if tool == "job_status":
             job = args["jobId"]
-            if job != FILES.get(owner):
+            if job != FILES.get(owner) or owner == "e" and self.e_lists < 2:
                 return {"ok": False, "error": "job_not_found"}
             encoded = base64.b64encode(ARTIFACT).decode()
             payload = {"ok": True, "provider": "luch.files.v0.1", "operation": "read",
@@ -157,7 +166,7 @@ def run(repo):
         home.initialize()
         now = int(time.time())
         with home.connect_db() as db:
-            for owner in ("a", "b", "c", "d"):
+            for owner in "abcdef":
                 uid, username = f"fixture-user-{owner}", f"fixture-{owner}"
                 sid = digest((owner * 48).encode())
                 db.execute("INSERT INTO users(id,username,salt,password_hash,created) VALUES(?,?,?,?,?)",
@@ -169,6 +178,15 @@ def run(repo):
                 core.sessions[(uid, sid)] = {"subject": subject, "generation": 1, "token": f"fixture-core-{owner}",
                     "expires": now + 3600, "catalog": {"observed_at": now,
                     "tools": [{"name": t, "available": True} for t in TOOLS]}}
+            # M5's previously saved reply is deliberately older than Home's 20-row recent list.
+            # Seed the original schema, not a new endpoint, and perform zero provider/model sends.
+            for idx in range(21):
+                rid = "e" * 32 if idx == 0 else f"{idx:032x}"
+                carrier = "e648b9b6-bb07-4d58-ae8a-5e378c7cc2e6" if idx == 0 else str(uuid.uuid4())
+                reply = "Saved exact Home M5 reply" if idx == 0 else f"Other synthetic reply {idx}"
+                db.execute("""INSERT INTO home_core_chat(user_id,id,subject,device,provider,thread,message,state,created,job_id,reply,receipt)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""", ("fixture-user-e", rid, "fixture-subject-e", "device-e", "chatgpt",
+                    "thread-e", "Previously saved synthetic message", "done", now + idx, carrier, reply, digest(reply.encode())))
 
         class EdgePrefix(home.Handler):
             def do_GET(self):

@@ -1,6 +1,7 @@
 package com.luch.mobile
 
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -31,6 +32,8 @@ internal data class SessionControls(
     val state: NativeSessionState, val onChoose: (HomeSelection) -> Unit, val onStart: () -> Unit,
     val onCancel: () -> Unit, val onRetry: () -> Unit, val onSignOut: () -> Unit, val onReset: () -> Unit,
     val onOpenWeb: () -> Unit, val webUnavailable: Boolean,
+    val noticeAccess: NoticeAccess = NoticeAccess(), val staleNotice: Boolean = false,
+    val onDismissNotice: () -> Unit = {}, val onEnableNotices: () -> Unit = {}, val onNoticeSettings: () -> Unit = {},
 )
 
 @Composable
@@ -131,7 +134,18 @@ internal fun MobileScreen(
                             }
                         }
                     }
+                    if (session?.staleNotice == true) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(t("This notification is no longer available for the verified session.",
+                                "Это уведомление недоступно для подтверждённой сессии."), Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = session.onDismissNotice) { Text(t("Dismiss", "Закрыть")) }
+                        }
+                    }
                     if (session != null && !signedIn) SessionSignInPage(session)
+                    else if (session != null && state.openedResult?.target?.destination == page) {
+                        SavedResultPage(state, workspace::closeSavedResult, session.onRetry, onSave, onShare, deviceNotice)
+                    }
                     else when (page) {
                         MobileDestination.CHAT -> ChatPage(state, workspace, selectedMedia, onPhotos, onFiles, onCamera,
                             onRemoveMedia, onCancelMedia, onRetryMedia, onDismissMediaFailure, onDictate)
@@ -142,6 +156,61 @@ internal fun MobileScreen(
             }
         }
     }
+    }
+}
+
+/** Notification handoff presents the exact saved reply/file/status ahead of the normal history lists. */
+@Composable private fun SavedResultPage(state: WorkspaceState, onClose: () -> Unit, onRetry: () -> Unit,
+                                        onSave: () -> Unit, onShare: () -> Unit, deviceNotice: DeviceNotice) {
+    val result = state.openedResult ?: return
+    BackHandler(onBack = onClose)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp).testTag("saved-result-detail"),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(t("Saved result", "Сохранённый результат"), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+            TextButton(onClick = onClose) { Text(t("Close", "Закрыть")) }
+        }
+        Text(result.target.id, style = MaterialTheme.typography.labelSmall)
+        when (result.phase) {
+            ResultViewPhase.READING -> {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(t("Reading the existing result…", "Получаем существующий результат…"))
+            }
+            ResultViewPhase.CHAT -> result.chat?.let { row ->
+                Text(row.conversation.provider + " · " + row.conversation.thread, style = MaterialTheme.typography.labelLarge)
+                Text(row.reply.orEmpty(), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("saved-chat-reply"))
+                Text(t("Read from saved Home history. No new message was sent.",
+                    "Прочитано из истории Home. Новое сообщение не отправлялось."), style = MaterialTheme.typography.bodySmall)
+            }
+            ResultViewPhase.FILE -> state.artifact?.takeIf { it.jobId == result.target.id }?.let { file ->
+                Text(file.filename, style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("saved-file-name"))
+                Text("${file.size} B · SHA-256 ${file.localSha256.take(12)}…")
+                Text(t("Read through the existing verified-file route.", "Получено через существующий маршрут проверенных файлов."),
+                    style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onSave) { Text(t("Save", "Сохранить")) }
+                    OutlinedButton(onClick = onShare) { Text(t("Share", "Поделиться")) }
+                }
+                when (deviceNotice) {
+                    DeviceNotice.SAVED -> Text(t("File saved.", "Файл сохранён."))
+                    DeviceNotice.SAVE_UNAVAILABLE -> Text(t("Could not save the selected file.", "Не удалось сохранить файл."))
+                    DeviceNotice.SHARE_UNAVAILABLE -> Text(t("Share sheet unavailable.", "Меню отправки недоступно."))
+                    else -> Unit
+                }
+            } ?: Text(t("The verified file is unavailable.", "Подтверждённый файл недоступен."))
+            ResultViewPhase.STATUS -> {
+                Text(taskPhaseLabel(result.status ?: NativeTaskPhase.UNKNOWN), style = MaterialTheme.typography.titleLarge)
+                Text(t("Home provides the saved status for this task, not a downloadable result.",
+                    "Home предоставляет сохранённый статус этой задачи, а не файл результата."))
+            }
+            ResultViewPhase.UNAVAILABLE -> Text(t("The saved result is unavailable or no longer matches this task. Nothing was run again.",
+                "Сохранённый результат недоступен или больше не соответствует задаче. Повторного запуска не было."),
+                modifier = Modifier.testTag("saved-result-unavailable"))
+        }
+        if (result.phase != ResultViewPhase.READING)
+            OutlinedButton(onClick = onRetry, enabled = !state.busy, modifier = Modifier.testTag("saved-result-read-again")) {
+                Text(t("Read saved result again", "Прочитать сохранённый результат снова"))
+            }
     }
 }
 
@@ -531,6 +600,24 @@ private fun AccountPage(state: WorkspaceState, onAccount: (String?) -> Unit, dev
         }
         HorizontalDivider()
         Text(t("Permissions & capabilities", "Разрешения и возможности"), style = MaterialTheme.typography.titleLarge)
+        if (session != null) {
+            Text(t("Task notifications", "Уведомления о задачах"), style = MaterialTheme.typography.titleMedium)
+            Text(if (session.noticeAccess.permitted) t("System notifications enabled", "Системные уведомления включены")
+                else t("System notifications disabled", "Системные уведомления выключены"),
+                modifier = Modifier.testTag("task-notification-access"))
+            Text(t("For saved task transitions observed by this app. No remote push while the app is closed.",
+                "Для изменений сохранённых задач, замеченных приложением. Удалённых push при закрытом приложении пока нет."),
+                style = MaterialTheme.typography.bodySmall)
+            if (!session.noticeAccess.journalReady)
+                Text(t("Notification recovery storage is unavailable. Saved tasks can still be read.",
+                    "Хранилище восстановления уведомлений недоступно. Задачи по-прежнему можно читать."))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!session.noticeAccess.permitted) OutlinedButton(onClick = session.onEnableNotices,
+                    modifier = Modifier.testTag("enable-task-notifications")) { Text(t("Enable", "Включить")) }
+                TextButton(onClick = session.onNoticeSettings) { Text(t("System settings", "Настройки системы")) }
+            }
+            HorizontalDivider()
+        }
         val account = state.account
         Text(t("Core session", "Сессия Core") + ": " + if (account?.coreReady == true) t("fixture connected", "подключён тест") else t("not connected", "не подключена"))
         Text(t("Conversation · result · task history: selected account only.", "Чат, результат, история задач: только выбранный аккаунт."))

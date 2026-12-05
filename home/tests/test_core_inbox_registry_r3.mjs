@@ -1,0 +1,37 @@
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const names=['inbox_list','inbox_history','inbox_reply'];
+const src=['ordinary','protected'].map(n=>fs.readFileSync(n+'.candidate.mjs','utf8'));
+const getHelper=s=>s.slice(s.indexOf('// Shared MCP registration source'),s.indexOf('async function accountFor(req){'));
+assert.equal(getHelper(src[0]),getHelper(src[1]));
+assert(src[0].includes('...INBOX_PORT_DESCRIPTORS];'));
+assert(src[0].includes('...INBOX_PORT_NAMES];'));
+assert(src[1].includes('...INBOX_PORT_NAMES]);'));
+assert(src[1].includes('...INBOX_PORT_DESCRIPTORS].filter'));
+let count=5;
+for(let i=0;i<2;i++){
+  const shape=new Proxy(function(){return shape},{get:()=>shape});
+  const context={z:shape,appToolMeta:{},jsonText:x=>({content:[{type:'text',text:JSON.stringify(x)}]}),console};
+  vm.createContext(context);
+  vm.runInContext(getHelper(src[i])+'\nglobalThis.testAPI={inboxVerifiedPrincipal,inboxPrincipals,inboxRegisterPort,INBOX_PORT_DESCRIPTORS}',context);
+  const api=context.testAPI;
+  assert.equal(api.INBOX_PORT_DESCRIPTORS.map(x=>x.name).join(','),names.join(','));count++;
+  const req={};api.inboxVerifiedPrincipal(req,{sub:'a',client_id:i?'public':'owner',session_id:'s'});
+  const principal=api.inboxPrincipals.get(req);assert.equal(principal.subject,'a');count++;
+  const handlers=new Map(),calls=[];
+  const register={registerTool:(n,o,fn)=>handlers.set(n,fn)};
+  const invoke=async x=>{calls.push(x);return {ok:true,result:{status:'synthetic'}}};
+  api.inboxRegisterPort(register,'a',principal,{'luch/operation_id':'op1'},invoke);
+  assert.deepEqual([...handlers.keys()],names);count++;
+  const r=await handlers.get('inbox_list')({providers:['instagram']});
+  assert.equal(JSON.parse(r.content[0].text).status,'synthetic');
+  assert.equal(calls[0].principal.client,i?'public':'owner');assert.equal(calls[0].operation_id,null);count++;
+  await handlers.get('inbox_reply')({message:'x',inbound_message_id:'m',thread:{}});
+  assert.equal(calls[1].operation_id,'op1');count++;
+  const no=new Map();api.inboxRegisterPort({registerTool:(n,o,f)=>no.set(n,f)},'b',principal,{},invoke);
+  assert.equal(JSON.parse((await no.get('inbox_list')({providers:['instagram']})).content[0].text).error,'provider_authenticated_client_required');count++;
+  const noKey=new Map();api.inboxRegisterPort({registerTool:(n,o,f)=>noKey.set(n,f)},'a',principal,{},invoke);
+  assert.equal(JSON.parse((await noKey.get('inbox_reply')({message:'x'})).content[0].text).error,'provider_operation_id_required');count++;
+}
+console.log('PASS '+count+' exact-composed registry/dispatch fixture groups; no live MCP or provider');

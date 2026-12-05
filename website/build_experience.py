@@ -156,21 +156,24 @@ def cta(lang):
  info="Если LUCH уже подключён к вашему ИИ, начните с двух публичных страниц и попросите сравнить их по существу. Личные ресурсы подключайте отдельно." if ru else "If LUCH is enabled for your AI, start with two public pages and ask for a source-backed comparison. Connect private resources separately."
  return f'<section class="cta-section"><div class="wrap cta-grid"><div><div class="eyebrow"><i></i>{LOC[lang]["next"]}</div><h2>{title}</h2><p>{info}</p></div><div class="cta-actions"><a class="button" href="/{lang}/connect/">{LOC[lang]["start"]} ↗</a><a class="button button-light" href="/{lang}/status/">{LOC[lang]["status"]} ↗</a></div></div></section>'
 def home(lang):
-    # The homepage is authored as a static HTML source fragment. All published
-    # home routes are deterministically regenerated from this same source.
-    assert lang in ("ru", "en")
-    # Preserve the actual current site's bilingual metadata across deterministic builds.
-    title = ("LUCH — ваш ИИ может заняться реальным делом"
-             if lang == "ru" else "LUCH — bring your AI into the work")
-    desc = ("LUCH помогает ИИ работать с сайтами, файлами, компьютерами и серверами, к которым вы разрешили доступ."
-            if lang == "ru" else
-            "See what your AI can do with the websites, files, computers and servers you authorize through LUCH.")
-    h = head(lang, "", title, desc)
-    h = h.replace(f"<title>{escape(title)} — LUCH</title>", f"<title>{escape(title)}</title>")
-    h = h.replace("</head>", '<link rel="stylesheet" href="/assets/editorial.css"></head>')
-    content = (P / "source" / f"home-{lang}.html").read_text(encoding="utf-8")
-    assert '<main class="ed-main"' in content and content.endswith("</main>")
-    return (h + header(lang) + content + footer(lang)).replace('href="/home/"', f'href="/home/?lang={lang}"')
+    description = {
+        "en": "Your AI agent for real work.",
+        "ru": "Ваш ИИ-агент для реальных дел.",
+    }[lang]
+    source = P / "source"
+    style = (source / "entry.css").read_text(encoding="utf-8").strip()
+    body = (source / f"home-{lang}.html").read_text(encoding="utf-8").strip()
+    return (
+        f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
+        '<meta name="theme-color" content="#fffdf5"><title>LUCH Agent</title>'
+        f'<meta name="description" content="{description}">'
+        f'<link rel="canonical" href="{BRAND}/{lang}/">'
+        f'<link rel="alternate" hreflang="en" href="{BRAND}/">'
+        f'<link rel="alternate" hreflang="ru" href="{BRAND}/ru/">'
+        '<link rel="icon" href="/assets/luch-ray.svg" type="image/svg+xml">'
+        f'<style>{style}</style></head><body>{body}</body></html>'
+    )
 
 def subpage(lang,slug):
  if slug in ("connect","clients","platform","status"):return human_render(lang,slug,head,header,footer,cta)

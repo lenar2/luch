@@ -151,7 +151,7 @@ def scoped_read_core(sdk,endpoint,token,*,require_https):
             return reply
     return ScopedReadCore(endpoint,token,require_https=require_https)
 
-def _read_result_bytes(result):
+def _read_result_bytes(result,requested_path):
     """Decode a complete, successful read without trusting provider metadata."""
     if not isinstance(result,dict):
         return None
@@ -162,7 +162,7 @@ def _read_result_bytes(result):
         payload=result.get("result")
         if not isinstance(payload,dict) or not {"path","size","sha256","truncated","encoding","data"} <= payload.keys():
             return None
-        if not isinstance(payload["path"],str) or not payload["path"] or payload["truncated"] is not False:
+        if not isinstance(payload["path"],str) or payload["path"] != requested_path or payload["truncated"] is not False:
             return None
     else:
         payload=result
@@ -239,7 +239,7 @@ def run(manifest,sdk_bytes,env,read=False,expected=None,fixture=False,validate_o
             if not read:return out(0,"DISCOVERY_RETURNED",files_read_available=True)
         phase="read"
         result=core.call("files_read",deviceId=dev,path=path,operation="read")
-        data=_read_result_bytes(result)
+        data=_read_result_bytes(result,path)
         if data is None:
             return out(4,"OUTCOME_UNKNOWN",phase=phase)
         digest=hashlib.sha256(data).hexdigest()

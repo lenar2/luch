@@ -163,13 +163,44 @@ def main():
                 other.goto(link)
                 expect(other.locator("#message")).to_contain_text("недоступно для этого аккаунта")
                 expect(other.locator("#preview")).to_be_hidden()
+                # A returning client can be signed out when opening the private link.
+                # Simulate the client reloading while the sign-in tab is still open.
+                customer.clear_cookies()
+                buyer.goto(link)
+                expect(buyer.locator("#signin")).to_be_visible()
+                assert urlsplit(buyer.url).fragment == ""
+                with buyer.expect_popup() as signin:
+                    buyer.locator("#signin").click()
+                signin.value.wait_for_load_state("domcontentloaded")
+                assert urlsplit(signin.value.url).fragment == ""
+                assert "invite" not in urlsplit(signin.value.url).query
+                buyer.reload()
+                expect(buyer.locator("#signin")).to_be_visible()
+                auth=customer.request.post(origin+"/home/api/login",headers={"Origin":origin},
+                    data={"username":"browserbuyer","password":"disposable-browser-pilot-password"})
+                assert auth.ok, auth.text()
+                signin.value.close()
+                buyer.locator("#reload").click()
+                expect(buyer.locator("#preview")).to_be_visible(timeout=2500)
+                assert urlsplit(buyer.url).fragment == ""
+                expect(buyer.locator("#apps")).not_to_contain_text("Release notes reader")
+                expect(buyer.locator("#scope")).to_contain_text("browserdev")
+                fresh_tab=customer.new_page()
+                fresh_tab.goto(buyer.url)
+                expect(fresh_tab.locator("#message")).to_contain_text("Получите код")
+                assert fresh_tab.evaluate("history.state?.luchPrivateInvite ?? null") is None
+                fresh_tab.close()
+                buyer.evaluate("history.replaceState({luchPrivateInvite:{...history.state.luchPrivateInvite,until:0}}, '')")
+                buyer.reload()
+                expect(buyer.locator("#message")).to_contain_text("Получите код")
+                assert buyer.evaluate("history.state?.luchPrivateInvite ?? null") is None
                 buyer.goto(link)
                 expect(buyer.locator("#preview")).to_be_visible()
-                assert "invite" not in buyer.url
-                expect(buyer.locator("#scope")).to_contain_text("browserdev")
+
                 install_click = time.monotonic()
                 buyer.get_by_role("button",name="Установить приложение без выдачи доступа").click()
                 expect(buyer.locator("#apps")).to_contain_text("не подключено")
+                assert buyer.evaluate("history.state?.luchPrivateInvite ?? null") is None
                 with buyer.expect_download() as downloaded:
                     buyer.get_by_role("button",name="Скачать настройки согласия").click()
                 setup=json.loads(Path(downloaded.value.path()).read_text())
@@ -229,7 +260,7 @@ def main():
                 browser.close()
         finally:
             proc.terminate();proc.wait(timeout=10)
-    print("BROWSER_PASS owner Studio -> private link -> other-account denial -> buyer Home -> receipt reload and tenant isolation -> active version works during draft -> v2 and rollback -> remove -> old link denied")
+    print("BROWSER_PASS owner Studio -> private link -> other-account denial -> signed-out buyer popup + refresh -> explicit install -> receipt reload and tenant isolation -> active version works during draft -> v2 and rollback -> remove -> old link denied")
 
 
 if __name__=="__main__":

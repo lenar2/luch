@@ -11,10 +11,26 @@ $("code").textContent=t("Generate my recipient code","Получить мой к
 $("install").textContent=t("Install app (no permissions granted)","Установить приложение без выдачи доступа");
 $("list-title").textContent=t("My private apps","Мои частные приложения");
 let invite=null, reviewedInvite=null, replacementId=null, csrf="", busy=false;
+const inviteToken=/^[A-Za-z0-9_-]{43}$/;
+const inviteMaxAge=60*60*1000;
+function saveInviteState(pending){
+    const state={...history.state};
+    if(pending)state.luchPrivateInvite=pending;
+    else delete state.luchPrivateInvite;
+    history.replaceState(state,"",location.pathname+location.search);
+}
 function captureLink(){
-    if(!location.hash)return;
-    invite=new URLSearchParams(location.hash.slice(1)).get("invite");
-    history.replaceState(null,"",location.pathname+location.search);
+    if(location.hash){
+        const incoming=new URLSearchParams(location.hash.slice(1)).get("invite");
+        invite=inviteToken.test(incoming||"")?incoming:null;
+        // Current tab/history entry only. Never transfer to the sign-in tab,
+        // URL query, storage shared by tabs, or the document's referrer.
+        saveInviteState(invite?{token:invite,until:Date.now()+inviteMaxAge}:null);
+        return;
+    }
+    const pending=history.state?.luchPrivateInvite;
+    invite=pending&&inviteToken.test(pending.token||"")&&pending.until>Date.now()?pending.token:null;
+    if(pending&&!invite)saveInviteState(null);
 }
 captureLink();
 const tell=(en,rr)=>{$("message").textContent=t(en,rr);};
@@ -108,7 +124,7 @@ $("install").addEventListener("click",()=>run($("install"),async()=>{
     if(!current||current!==invite||$("preview").hidden)return;
     const switching=!!replacementId;
     await api("studio/private/install",{invite:current,confirmed:true,...(switching?{replace_install_id:replacementId}:{})});
-    if(invite===current)invite=null;
+    if(invite===current){invite=null;saveInviteState(null);}
     reviewedInvite=null;replacementId=null;$("preview").hidden=true;await list();
     if(switching)tell("Version switched. No OAuth permissions changed.","Версия изменена. Разрешения OAuth не изменились.");
     else tell("App installed. No OAuth permissions were granted.","Приложение установлено. Разрешения OAuth не выданы.");

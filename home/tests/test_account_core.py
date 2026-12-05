@@ -1,7 +1,7 @@
 """R93 loopback integration: actual Home HTTP + SQLite + OAuth/MCP fixture.
 No external credentials, real provider, or production claim.
 """
-import base64, hashlib, importlib.util, json, os, pathlib, tempfile, threading, time
+import base64, hashlib, importlib.util, json, os, pathlib, struct, tempfile, threading, time, zlib
 import urllib.parse as u
 import urllib.request as q
 import urllib.error
@@ -15,6 +15,9 @@ available={"a":True,"b":True,"c":True}
 entered=threading.Event();release=threading.Event();block=[False]
 ARTIFACT_ID = "a348b9b6-bb07-4d58-ae8a-5e378c7cc2e6"
 ARTIFACT_BYTES = b"\x00exact fixture artifact\n\xff"
+IMAGE_ID = "a348b9b6-bb07-4d58-ae8a-5e378c7cc2e7"
+image_mode = "ready"
+image_receipt = None
 artifact_calls = []
 artifact_arguments = []
 artifact_projection = set()
@@ -83,6 +86,9 @@ def summary_reply(sub):
 
 def artifact_reply(sub, job_id, view=None):
     artifact_calls.append((sub, job_id))
+    if job_id == IMAGE_ID and sub == "a":
+        records = json.loads(image_receipt.read_bytes())
+        return records["replies"].get(image_mode, records["replies"]["ready"])
     if job_id != ARTIFACT_ID or sub != "a":
         return {"ok": False, "error": "job_not_found", "private": "upstream-diagnostic"}
     digest = hashlib.sha256(ARTIFACT_BYTES).hexdigest()
@@ -116,6 +122,31 @@ def artifact_reply(sub, job_id, view=None):
         artifact_entered.set()
         assert artifact_release.wait(8)
     return {"ok": True, "job": job}
+
+
+def fixture_png(width=2):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    header = chunk(b"IHDR", struct.pack(">IIBBBBB", width, 1, 8, 2, 0, 0, 0))
+    image = chunk(b"IDAT", zlib.compress(b"\0\xff\0\0\0\xff\0"))
+    return b"\x89PNG\r\n\x1a\n" + header + image + chunk(b"IEND", b"")
+
+
+def saved_image(data, *, state="DONE", hash_matches=True):
+    checksum = hashlib.sha256(data).hexdigest()
+    payload = {"ok": True, "provider": "luch.files.v0.1", "operation": "read", "result": {
+        "encoding": "base64", "truncated": False, "size": len(data), "sha256": checksum,
+        "data": base64.b64encode(data).decode("ascii"), "path": "/owned/provider-output.png",
+    }}
+    raw = json.dumps(payload, separators=(",", ":"))
+    receipt = {"schema": "luch.core.native-result-bytes.v1", "jobId": IMAGE_ID,
+               "executionSubject": "a", "deviceId": "fixture-device",
+               "result": {"encoding": "utf8", "bytes": len(raw), "sha256": hashlib.sha256(raw.encode()).hexdigest()},
+               "artifact": {"encoding": "base64-content", "bytes": len(data), "sha256": checksum if hash_matches else "0" * 64}}
+    return {"ok": True, "job": {"id": IMAGE_ID, "tool": "files_read", "deviceId": "fixture-device",
+            "state": state, "error": "", "resultByteBinding": "VERIFIED", "resultByteReceipt": receipt,
+            "result": {"isError": False, "content": [{"type": "text", "text": raw}], "structuredContent": payload}}}
 
 
 class Fixture(BaseHTTPRequestHandler):
@@ -184,7 +215,11 @@ class Fixture(BaseHTTPRequestHandler):
     assert set(arguments) in ({"jobId"}, {"jobId", "view"})
     assert "view" not in arguments or (sub in artifact_projection and arguments["view"] == "artifact-bytes-v1")
     artifact_arguments.append((sub, arguments))
-    result={"content":[{"type":"text","text":json.dumps(artifact_reply(sub,arguments["jobId"],arguments.get("view")))}]}
+    reply = artifact_reply(sub, arguments["jobId"], arguments.get("view"))
+    if arguments["jobId"] == IMAGE_ID and image_mode == "lost":
+     self.close_connection = True
+     return
+    result={"content":[{"type":"text","text":json.dumps(reply)}]}
    elif d["params"]["name"] == "job_list":
     arguments = d["params"]["arguments"]
     summary_calls.append((sub, arguments))
@@ -401,6 +436,9 @@ with tempfile.TemporaryDirectory() as d:
  check("artifact_download_headers",headers["Content-Type"]=="application/octet-stream"
        and headers["Content-Disposition"]=='attachment; filename="fixture.bin"'
        and headers["Cache-Control"]=="no-store" and headers["X-Content-Type-Options"]=="nosniff")
+ image_path = artifact_path + "?view=image"
+ check("image_preview_requires_matching_home_session", req(image_path, session=a, csrf=bc, raw_response=True)[0] == 403
+       and req(image_path, session=a, raw_response=True)[0] == 403 and artifact_calls == [("a", ARTIFACT_ID)])
  check("artifact_repeat_read_only",req(artifact_path,session=a,raw_response=True)[:2]==(200,ARTIFACT_BYTES)
        and artifact_calls==[("a",ARTIFACT_ID)]*2 and view(a)["jobs"]==before_artifact and calls==["a","b"])
  artifact_projection.add("a")
@@ -552,6 +590,61 @@ with tempfile.TemporaryDirectory() as d:
  before_retry=list(calls)
  check("old_request_retry_still_fenced",task(a,ac,"1"*32)[0]==409 and calls==before_retry)
  check("logout",req("/api/logout",{},b,bc)[0]==200 and req("/api/core",session=b)[0]==401)
+
+ png = fixture_png()
+ image_receipt = pathlib.Path(d) / "fixture-provider-image-receipt.json"
+ image_receipt.write_text(json.dumps({
+     "source_result_id": "synthetic-generation-1", "original_usage": {"calls": 1, "units": 17},
+     "replies": {"ready": saved_image(png), "pending": saved_image(png, state="PENDING"),
+                 "bad-hash": saved_image(png, hash_matches=False), "invalid": saved_image(b"<svg></svg>"),
+                 "corrupt": saved_image(png[:-1]), "too-wide": saved_image(fixture_png(width=4097))},
+ }))
+ original_receipt = image_receipt.read_bytes()
+ s, sc = user("fixtureimage")
+ check("image_original_owner_bind", "core=linked" in req(begin(s, sc, "a", "image-owner"), session=s)[2]["Location"])
+ original_home_jobs = view(s)["jobs"]
+ image_path = "/api/core/artifacts/" + IMAGE_ID + "?view=image"
+ original_path = image_path.split("?", 1)[0]
+ check("image_foreign_and_missing_match", req(image_path, session=a, csrf=ac)[:2] ==
+       req(image_path.replace(IMAGE_ID, ARTIFACT_ID[:-1] + "8"), session=a, csrf=ac)[:2] ==
+       (404, {"ok": False, "error": "Verified artifact not found."}))
+ check("image_old_session_token_is_rejected", req(image_path, session=s, csrf=ac)[0] == 403)
+ status, body, headers = req(image_path, session=s, csrf=sc, raw_response=True)
+ check("image_original_bytes_type_and_digest", (status, body) == (200, png)
+       and headers["Content-Type"] == "image/png" and headers["X-LUCH-Artifact-SHA256"] == hashlib.sha256(png).hexdigest()
+       and headers["Content-Disposition"] == 'attachment; filename="provider-output.png"'
+       and headers["Cache-Control"] == "no-store" and headers["X-Content-Type-Options"] == "nosniff")
+ status, body, headers = req(original_path, session=s, raw_response=True)
+ check("image_legacy_download_preserves_exact_bytes", (status, body) == (200, png)
+       and headers["Content-Type"] == "application/octet-stream")
+ for image_mode in ("invalid", "corrupt", "too-wide", "bad-hash", "pending"):
+  expected_status = 404 if image_mode in ("pending", "bad-hash") else 415
+  check("image_does_not_preview_" + image_mode,
+        req(image_path, session=s, csrf=sc, raw_response=True)[0] == expected_status)
+ attempts = len(artifact_calls)
+ image_mode = "lost"
+ check("image_lost_readback_is_unavailable_without_retry", req(image_path, session=s, csrf=sc)[0] == 503
+       and artifact_calls[attempts:] == [("a", IMAGE_ID)])
+ image_mode = "ready"
+ check("image_repeat_recovers_original_after_lost_readback",
+       req(image_path, session=s, csrf=sc, raw_response=True)[:2] == (200, png)
+       and artifact_calls[attempts:] == [("a", IMAGE_ID)] * 2)
+
+ server.shutdown();server.server_close()
+ core.sessions.clear();core.pending.clear()
+ m.initialize()
+ server=m.BoundedServer(("127.0.0.1",0),m.Handler)
+ threading.Thread(target=server.serve_forever,daemon=True).start()
+ root="http://127.0.0.1:"+str(server.server_address[1])
+ check("image_restart_requires_existing_core_reconnect", req(image_path, session=s, csrf=sc)[0] == 403)
+ check("image_same_owner_reconnect", "core=linked" in req(begin(s, sc, "a", "image-restart"), session=s)[2]["Location"])
+ check("image_same_bytes_after_restart_and_no_new_usage",
+       req(image_path, session=s, csrf=sc, raw_response=True)[:2] == (200, png) and view(s)["jobs"] == original_home_jobs
+       and image_receipt.read_bytes() == original_receipt and calls == before_retry)
+ check("image_revoked_core_session_denied", req("/api/core/revoke", {}, s, sc)[0] == 200
+       and req(image_path, session=s, csrf=sc)[0] == 403)
+ check("image_logged_out_home_session_denied", req("/api/logout", {}, s, sc)[0] == 200
+       and req(image_path, session=s, csrf=sc)[0] == 401)
  check("no_bearer_persisted",all(b"fixture." not in p.read_bytes() for p in pathlib.Path(d).glob("home.sqlite*")))
  server.shutdown()
 fixture.shutdown()

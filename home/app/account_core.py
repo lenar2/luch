@@ -357,7 +357,7 @@ def cancel_native_job(connect, uid, sid, data):
     return result
 
 
-def read_artifact(connect, uid, sid, job_id):
+def read_artifact(connect, uid, sid, job_id, *, image_preview=False):
     if not native_file.NATIVE_JOB_ID.fullmatch(job_id):
         return 404, None
     binding = _current_binding(connect, uid, sid)
@@ -376,9 +376,10 @@ def read_artifact(connect, uid, sid, job_id):
         return 503, None
     except native_file.NativeFileError:
         return 404, None
+    supported = not image_preview or native_file.previewable_png(artifact.data)
     if _current_binding(connect, uid, sid) is not binding:
         return 403, None
-    return 200, artifact
+    return (200, artifact) if supported else (415, None)
 
 
 def revoke(c,uid):

@@ -369,6 +369,8 @@ class Handler(BaseHTTPRequestHandler):
                 encoded_name = urllib.parse.quote(attachment.preferred_name, safe="")
                 disposition += f"; filename*=UTF-8''{encoded_name}"
             self.send_header("Content-Disposition", disposition)
+            if ctype == "image/png":
+                self.send_header("X-LUCH-Artifact-SHA256", attachment.sha256)
         if cookie:
             self.send_header("Set-Cookie", cookie)
         self.end_headers()
@@ -569,15 +571,23 @@ class Handler(BaseHTTPRequestHandler):
                 session = self.session(c)
             if not session:
                 return self.problem(401, "Sign in to continue.")
+            image_preview = urllib.parse.urlsplit(self.path).query == "view=image"
+            csrf = self.headers.get("X-LUCH-CSRF")
+            if (image_preview or csrf is not None) and (
+                    not csrf or not csrf.isascii() or not hmac.compare_digest(csrf, session["csrf"])):
+                return self.problem(403, "This artifact request requires the current Home session.")
             if limited("core-artifact:" + session["uid"], 24, 60):
                 return self.problem(429, "Too many requests. Try again later.")
             job_id = path.removeprefix("/api/core/artifacts/")
-            status, artifact = account_core.read_artifact(connect_db, session["uid"], session["digest"], job_id)
+            status, artifact = account_core.read_artifact(
+                connect_db, session["uid"], session["digest"], job_id, image_preview=image_preview)
             if status != 200:
                 return self.problem(status, {403: "Connect your Core account first.",
                                              404: "Verified artifact not found.",
+                                             415: "The saved file cannot be previewed as PNG.",
                                              503: "Artifact read is unavailable."}[status])
-            return self.send_payload(200, "application/octet-stream", artifact.data, attachment=artifact)
+            content_type = "image/png" if image_preview else "application/octet-stream"
+            return self.send_payload(200, content_type, artifact.data, attachment=artifact)
         if path == "/api/agent":
             with connect_db() as c:
                 s=self.session(c)

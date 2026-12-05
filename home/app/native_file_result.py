@@ -5,6 +5,8 @@ import binascii
 import hashlib
 import json
 import re
+import struct
+import zlib
 from typing import NamedTuple
 from unicodedata import category
 
@@ -12,6 +14,8 @@ from unicodedata import category
 NATIVE_FILE_MAX_BYTES = 2 * 1024 * 1024
 NATIVE_JOB_ID = re.compile(r"[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}", re.I)
 ARTIFACT_VIEW = "artifact-bytes-v1"
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+PNG_DEPTHS = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8), 4: (8, 16), 6: (8, 16)}
 
 
 class NativeFileError(ValueError):
@@ -65,6 +69,38 @@ def _checksum_matches(receipt, encoding, data):
     return (isinstance(receipt, dict) and receipt.get("encoding") == encoding
             and type(receipt.get("bytes")) is int and receipt["bytes"] == len(data)
             and receipt.get("sha256") == hashlib.sha256(data).hexdigest())
+
+
+def previewable_png(data):
+    """Check the container and bounds before the browser decodes verified bytes."""
+    if not 45 <= len(data) <= NATIVE_FILE_MAX_BYTES or not data.startswith(PNG_SIGNATURE):
+        return False
+    if data[8:16] != b"\x00\x00\x00\x0dIHDR":
+        return False
+    width, height, depth, colour, compression, filtering, interlace = struct.unpack_from(">IIBBBBB", data, 16)
+    if not (1 <= width <= 4096 and 1 <= height <= 4096 and depth in PNG_DEPTHS.get(colour, ())
+            and compression == filtering == 0 and interlace in (0, 1)):
+        return False
+
+    cursor, has_pixels = len(PNG_SIGNATURE), False
+    chunks = memoryview(data)
+    for _ in range(1024):
+        if cursor + 12 > len(data):
+            return False
+        size, kind = struct.unpack_from(">I4s", data, cursor)
+        checksum = cursor + 8 + size
+        end = checksum + 4
+        if end > len(data) or kind in (b"acTL", b"fcTL", b"fdAT"):
+            return False
+        if zlib.crc32(chunks[cursor + 4:checksum]) != struct.unpack_from(">I", data, checksum)[0]:
+            return False
+        if kind == b"IEND":
+            return has_pixels and size == 0 and end == len(data)
+        if kind == b"IHDR" and cursor != len(PNG_SIGNATURE):
+            return False
+        has_pixels = has_pixels or (kind == b"IDAT" and size > 0)
+        cursor = end
+    return False
 
 
 def verify_native_file(reply, job_id, subject, requested_view=None):

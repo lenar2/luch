@@ -432,6 +432,7 @@ main{flex:1;max-width:1510px;width:100%;margin:0 auto;padding:clamp(25px,4vw,61p
 .public-agent-shell .agent-info .button{margin-bottom:8px}
 #home-core-artifact{display:grid;gap:8px;margin:12px 0}
 #home-core-artifact button{justify-self:start}
+#home-core-artifact-image img{display:block;max-width:100%;height:auto}
 .core-jobs{list-style:none;padding:0;margin:8px 0}
 .core-jobs li{display:grid;gap:6px;padding:8px 0}
 .core-jobs li p{margin:0}

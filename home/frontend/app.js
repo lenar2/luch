@@ -543,6 +543,7 @@ const corePollInterval=1800;
 const nativeCoreJobId=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const coreArtifactForm=$('home-core-artifact'),coreArtifactId=$('home-core-artifact-id');
 const coreArtifactDownload=$('home-core-artifact-download');
+const coreArtifactPreview=$('home-core-artifact-preview'),coreArtifactImage=$('home-core-artifact-image');
 const coreArtifactState=$('home-core-artifact-state');
 const coreJobsRefresh=$('home-core-jobs-refresh'),coreJobs=$('home-core-jobs');
 let coreArtifactRequest=null;
@@ -552,14 +553,19 @@ let coreAwaitingResult=false,corePollDelay=corePollInterval;
 function setCoreArtifactState(message){
  coreArtifactState.hidden=!message;coreArtifactState.textContent=message;
 }
+function clearCoreArtifactImage(){
+ coreArtifactImage.hidden=true;coreArtifactImage.replaceChildren();
+}
 function showCoreArtifact(available=!coreArtifactForm.hidden){
  coreArtifactForm.hidden=!available;
  if(!available){
   coreArtifactRequest?.abort();coreArtifactRequest=null;
+  clearCoreArtifactImage();
   setCoreArtifactState('');
  }
  const disabled=!available||busy||coreBusy||Boolean(coreArtifactRequest);
  coreArtifactDownload.disabled=disabled||!nativeCoreJobId.test(coreArtifactId.value.trim());
+ coreArtifactPreview.disabled=coreArtifactDownload.disabled;
  for(const button of coreJobs.querySelectorAll('[data-core-artifact-check]')){
   button.hidden=!available;button.disabled=disabled;
  }
@@ -568,20 +574,40 @@ function clearCoreArtifact(){
  coreArtifactId.value='';
  showCoreArtifact(false);
 }
-async function downloadCoreArtifact(id,identity){
+async function decodeCoreArtifactImage(response,blob,filename){
+ const digest=response.headers.get('X-LUCH-Artifact-SHA256')||'';
+ if(!/^[a-f0-9]{64}$/.test(digest)||!blob.size||blob.size>2*1024*1024||
+    response.headers.get('Content-Length')!==String(blob.size))throw new Error('Artifact unverified');
+ const sha=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
+ if(Array.from(new Uint8Array(sha),byte=>byte.toString(16).padStart(2,'0')).join('')!==digest){
+  throw new Error('Artifact hash mismatch');
+ }
+ const dataUrl=await new Promise((resolve,reject)=>{
+  const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);
+  reader.readAsDataURL(blob);
+ });
+ const img=new Image();img.alt=filename;img.src=dataUrl;
+ await img.decode();
+ return img;
+}
+async function readCoreArtifact(id,identity,preview=false){
  if(!identity||coreIdentity()!==identity||coreArtifactForm.hidden||busy||coreBusy||coreArtifactRequest||!nativeCoreJobId.test(id))return;
  const controller=new AbortController();
  coreArtifactRequest=controller;
  const current=()=>coreArtifactRequest===controller&&coreIdentity()===identity;
  showCoreArtifact();
- setCoreArtifactState(al('Checking for a saved file…','Проверяем сохранённый файл…'));
+ if(preview)clearCoreArtifactImage();
+ setCoreArtifactState(preview?al('Checking for a saved image…','Проверяем сохранённое изображение…'):
+  al('Checking for a saved file…','Проверяем сохранённый файл…'));
  try{
-  const response=await fetch('/home/api/core/artifacts/'+id,{
+  const response=await fetch('/home/api/core/artifacts/'+id+(preview?'?view=image':''),{
+   headers:{'X-LUCH-CSRF':state.csrf},
    credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal,
   });
   if(!current())return;
   if(response.status===404){
-   setCoreArtifactState(al('No verified file is available for this job.','Для этого задания нет доступного проверенного файла.'));
+   setCoreArtifactState(preview?al('No verified image is available for this job.','Для этого задания нет доступного проверенного изображения.'):
+    al('No verified file is available for this job.','Для этого задания нет доступного проверенного файла.'));
    return;
   }
   if(response.status===401||response.status===403){
@@ -590,19 +616,35 @@ async function downloadCoreArtifact(id,identity){
     al('Reconnect your Core account to download saved files.','Подключите аккаунт Core заново, чтобы скачивать сохранённые файлы.'));
    return;
   }
+  if(preview&&response.status===415){
+   setCoreArtifactState(al('This file cannot be previewed as PNG. The original file can still be downloaded.',
+    'Этот файл нельзя показать как PNG. Исходный файл можно скачать.'));
+   return;
+  }
   const attachment=/^attachment; filename="([A-Za-z0-9._ -]{1,180})"(?:; filename\*=UTF-8''((?:[A-Za-z0-9._-]|%[0-9A-F]{2}){1,180}))?$/.exec(response.headers.get('Content-Disposition')||'');
-  if(!response.ok||response.headers.get('Content-Type')!=='application/octet-stream'||!attachment)throw new Error('Artifact unavailable');
+  if(!response.ok||response.headers.get('Content-Type')!==(preview?'image/png':'application/octet-stream')||!attachment)throw new Error('Artifact unavailable');
   const filename=attachment[2]?decodeURIComponent(attachment[2]):attachment[1];
   if(!/^[\p{L}\p{M}\p{N}._ -]+$/u.test(filename)||/^[ .]|[ .]$/.test(filename))throw new Error('Artifact filename unavailable');
   const blob=await response.blob();
   if(!current())return;
+  if(preview){
+   const img=await decodeCoreArtifactImage(response,blob,filename);
+   if(!current())return;
+   const next=await request('state');
+   if(!current())return;
+   if(coreIdentity(next)!==identity){applyWorkspaceState(next);return;}
+   coreArtifactImage.replaceChildren(img);coreArtifactImage.hidden=false;
+   setCoreArtifactState(al('Saved image verified.','Сохранённое изображение проверено.'));
+   return;
+  }
   const link=document.createElement('a'),url=URL.createObjectURL(blob);
   link.href=url;link.download=filename;
   document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
   setCoreArtifactState(al('Saved file download started.','Скачивание сохранённого файла началось.'));
  }catch{
-  if(current())setCoreArtifactState(al('The saved file is unavailable right now.','Сохранённый файл сейчас недоступен.'));
+  if(current())setCoreArtifactState(preview?al('Could not verify the saved image.','Не удалось проверить сохранённое изображение.'):
+   al('The saved file is unavailable right now.','Сохранённый файл сейчас недоступен.'));
  }finally{
   if(current()){coreArtifactRequest=null;showCoreArtifact();}
  }
@@ -634,7 +676,7 @@ function renderCoreJobs(view){
    const check=document.createElement('button');check.type='button';check.className='button secondary';
    check.dataset.coreArtifactCheck='';check.disabled=busy||coreBusy||Boolean(coreArtifactRequest);
    check.textContent=al('Check for saved file','Проверить сохранённый файл');
-   check.addEventListener('click',()=>downloadCoreArtifact(job.id.toLowerCase(),identity));
+   check.addEventListener('click',()=>readCoreArtifact(job.id.toLowerCase(),identity));
    row.append(check);
   }
   if(view.canCancel===true&&job.state==='PENDING'){
@@ -884,6 +926,7 @@ function renderCore(v){
  showCoreJobs(active&&catalog.some(t=>t.name==='job_list'&&t.available===true));
  text('home-core-artifact-label',al('Core job UUID','UUID задания Core'));
  text('home-core-artifact-download',al('Download saved file','Скачать сохранённый файл'));
+ text('home-core-artifact-preview',al('Preview saved PNG','Предпросмотр сохранённого PNG'));
  text('home-core-link',linked?al('Reconnect my LUCH account','Переподключить мой аккаунт LUCH'):al('Connect my LUCH account','Подключить мой аккаунт LUCH'));
  text('home-core-read',al('Read my devices','Получить список моих устройств'));
  text('home-core-revoke',al('Disconnect from Home','Отключить от Home'));
@@ -977,10 +1020,16 @@ $('home-core-read').addEventListener('click',()=>{
 });
 $('home-core-revoke').addEventListener('click',()=>coreAction('revoke',{}));
 coreJobsRefresh.addEventListener('click',refreshCoreJobs);
-coreArtifactId.addEventListener('input',()=>showCoreArtifact());
+coreArtifactId.addEventListener('input',()=>{
+ coreArtifactRequest?.abort();coreArtifactRequest=null;
+ clearCoreArtifactImage();setCoreArtifactState('');showCoreArtifact();
+});
+coreArtifactPreview.addEventListener('click',()=>{
+ readCoreArtifact(coreArtifactId.value.trim().toLowerCase(),coreIdentity(),true);
+});
 coreArtifactForm.addEventListener('submit',e=>{
  e.preventDefault();
- downloadCoreArtifact(coreArtifactId.value.trim().toLowerCase(),coreIdentity());
+ readCoreArtifact(coreArtifactId.value.trim().toLowerCase(),coreIdentity());
 });
 
 function render(){

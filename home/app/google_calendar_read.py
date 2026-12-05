@@ -1,20 +1,22 @@
 """Read calendars owned by the account's verified Google Calendar connection."""
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from http.client import HTTPException
 import json
 import re
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, build_opener
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .core_mcp import NoRedirect
 
 
 LIST_CALENDARS = "google_calendar_list_owned_calendars"
 LIST_EVENTS = "google_calendar_list_upcoming_events"
-OPERATIONS = frozenset((LIST_CALENDARS, LIST_EVENTS))
+LIST_EVENTS_IN_RANGE = "google_calendar_list_events_in_range"
+OPERATIONS = frozenset((LIST_CALENDARS, LIST_EVENTS, LIST_EVENTS_IN_RANGE))
 ORIGIN = "https://www.googleapis.com"
 CALENDAR_LIST = "/calendar/v3/users/me/calendarList"
 SCOPE = "https://www.googleapis.com/auth/"
@@ -25,8 +27,14 @@ EVENT_SCOPES = frozenset(SCOPE + name for name in (
     "calendar.events.owned", "calendar.events.owned.readonly", "calendar.app.created"))
 CALENDAR_FIELDS = "id,primary,accessRole,dataOwner,deleted"
 MAX_BODY = 1024 * 1024
+MAX_EVENT_RANGE = timedelta(days=31)
 _CALENDAR_ID = re.compile(r"[A-Za-z0-9._~+@-]{1,512}", re.ASCII)
 _EMAIL = re.compile(r"[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9.-]{1,253}", re.ASCII)
+_TIMESTAMP = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?"
+    r"(?P<offset>[Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])?",
+)
+_ZONE_NAME = re.compile(r"[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+)*")
 _OPENER = build_opener(NoRedirect())
 
 
@@ -83,7 +91,7 @@ def _binding(subject, client, operation, resolve):
             or not isinstance(binding.google_email, str) or not _EMAIL.fullmatch(binding.google_email)
             or not _valid_calendar_id(binding.primary_calendar_id)
             or not isinstance(binding.scopes, frozenset) or CALENDAR_SCOPES.isdisjoint(binding.scopes)
-            or (operation == LIST_EVENTS and EVENT_SCOPES.isdisjoint(binding.scopes))
+            or (operation in (LIST_EVENTS, LIST_EVENTS_IN_RANGE) and EVENT_SCOPES.isdisjoint(binding.scopes))
             or not isinstance(binding.token, str) or not binding.token
             or any(not 33 <= ord(char) <= 126 for char in binding.token)):
         raise ProviderError("calendar_not_authorized")
@@ -142,6 +150,94 @@ def _event(row):
             "status": _text(row.get("status"))}
 
 
+def _instant(value, error, local_zone=None):
+    match = _TIMESTAMP.fullmatch(value) if isinstance(value, str) else None
+    if match is None or (match.group("offset") is None and local_zone is None):
+        raise ProviderError(error)
+    if value[-1] in "Zz":
+        value = value[:-1] + "+00:00"
+    try:
+        instant = datetime.fromisoformat(value)
+        if instant.tzinfo is None:
+            instant = instant.replace(tzinfo=local_zone)
+            if instant.utcoffset() != instant.replace(fold=1).utcoffset():
+                # An explicit offset is needed to resolve a daylight-saving fold or gap.
+                raise ProviderError(error)
+        return instant.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        raise ProviderError(error) from None
+
+
+def _utc_timestamp(value):
+    return value.isoformat().replace("+00:00", "Z")
+
+
+def _event_range(args):
+    error = "calendar_invalid_interval"
+    start = _instant(args.get("time_min"), error)
+    end = _instant(args.get("time_max"), error)
+    if not start < end or end - start > MAX_EVENT_RANGE:
+        raise ProviderError(error)
+    # Google ignores fractional seconds in these filters. Widen only the provider query,
+    # then compare each returned event to the exact caller interval.
+    upper = end.replace(microsecond=0)
+    if end.microsecond:
+        try:
+            upper += timedelta(seconds=1)
+        except OverflowError:
+            raise ProviderError(error) from None
+    query = {"timeMin": _utc_timestamp(start.replace(microsecond=0)), "timeMax": _utc_timestamp(upper)}
+    return start, end, query
+
+
+def _time_zone(value):
+    if not isinstance(value, str) or not 1 <= len(value) <= 128 or not _ZONE_NAME.fullmatch(value):
+        raise ProviderError("calendar_invalid_time_zone")
+    try:
+        return ZoneInfo(value)
+    except (ValueError, ZoneInfoNotFoundError):
+        raise ProviderError("calendar_invalid_time_zone") from None
+
+
+def _event_instant(value, calendar_zone):
+    zone = _time_zone(value["timeZone"]) if "timeZone" in value else None
+    error = "calendar_invalid_event_time"
+    if "dateTime" in value:
+        return _instant(value["dateTime"], error, local_zone=zone)
+    if calendar_zone is None:
+        raise ProviderError("calendar_invalid_time_zone")
+    try:
+        day = date.fromisoformat(value["date"])
+        if day.isoformat() != value["date"]:
+            raise ProviderError(error)
+        return datetime.combine(day, time.min, tzinfo=calendar_zone).astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        raise ProviderError(error) from None
+
+
+def _events_in_range(response, calendar_id, start, end, limit):
+    zone_name = response.get("timeZone")
+    calendar_zone = _time_zone(zone_name) if zone_name is not None else None
+    events = []
+    for row in _items(response, limit):
+        if row.get("status") == "cancelled":
+            continue
+        event = _event(row)
+        all_day = "date" in event["start"]
+        if all_day != ("date" in event["end"]):
+            raise ProviderError("calendar_invalid_event_time")
+        event_start = _event_instant(event["start"], calendar_zone)
+        event_end = _event_instant(event["end"], calendar_zone)
+        if event_end < event_start or (all_day and event_end == event_start):
+            raise ProviderError("calendar_invalid_event_time")
+        if event_start < end and start < event_end:
+            events.append(event)
+    token = response.get("nextPageToken")
+    return {"calendar_id": calendar_id, "time_min": _utc_timestamp(start), "time_max": _utc_timestamp(end),
+            "time_zone": zone_name, "events": events,
+            "next_page_token": _page_token(token) if token not in (None, "") else None}
+
+
 def _utc_now():
     return datetime.now(timezone.utc)
 
@@ -153,7 +249,11 @@ def execute(subject, client, operation, args, *, resolve, get=_get, now=_utc_now
     if not isinstance(operation, str) or operation not in OPERATIONS or not isinstance(args, dict):
         raise ProviderError("calendar_unsupported_operation")
     listing = operation == LIST_CALENDARS
-    if set(args) - ({"limit", "page_token"} if listing else {"calendar_id", "limit"}):
+    ranged = operation == LIST_EVENTS_IN_RANGE
+    allowed_args = {"limit", "page_token"} if listing else {"calendar_id", "limit"}
+    if ranged:
+        allowed_args.update(("time_min", "time_max", "page_token"))
+    if args.keys() - allowed_args:
         raise ProviderError("calendar_invalid_arguments")
     limit = args.get("limit", 20)
     if type(limit) is not int or not 1 <= limit <= (250 if listing else 100):
@@ -162,6 +262,8 @@ def execute(subject, client, operation, args, *, resolve, get=_get, now=_utc_now
     if not listing and not _valid_calendar_id(calendar_id):
         raise ProviderError("calendar_invalid_id")
     page_token = _page_token(args["page_token"]) if "page_token" in args else None
+    if ranged:
+        range_start, range_end, event_query = _event_range(args)
 
     def request(path, query, expected=None):
         binding = _binding(subject, client, operation, resolve)
@@ -198,13 +300,22 @@ def execute(subject, client, operation, args, *, resolve, get=_get, now=_utc_now
             raise ProviderError("calendar_not_owned")
 
     check_secondary_owner()
-    start = now().astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-    response, _ = request(f"/calendar/v3/calendars/{selected}/events", {
-        "timeMin": start, "singleEvents": "true", "orderBy": "startTime", "maxResults": limit,
-        "showDeleted": "false", "fields": "accessRole,nextPageToken,items(id,summary,status,start,end)",
-    }, binding)
+    if not ranged:
+        start = now().astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        event_query = {"timeMin": start}
+    event_query.update({
+        "singleEvents": "true", "orderBy": "startTime", "maxResults": limit, "showDeleted": "false",
+        "fields": "accessRole,nextPageToken,items(id,summary,status,start,end)",
+    })
+    if ranged:
+        event_query["fields"] += ",timeZone"
+        if page_token is not None:
+            event_query["pageToken"] = page_token
+    response, _ = request(f"/calendar/v3/calendars/{selected}/events", event_query, binding)
     if response.get("accessRole") != "owner":
         raise ProviderError("calendar_not_owned")
     check_secondary_owner()
+    if ranged:
+        return _events_in_range(response, calendar_id, range_start, range_end, limit)
     return {"calendar_id": calendar_id, "time_min": start, "has_more": bool(response.get("nextPageToken")),
             "events": [_event(row) for row in _items(response, limit) if row.get("status") != "cancelled"]}

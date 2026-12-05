@@ -10,7 +10,9 @@ CREATE TABLE auth.oauth_consents (
  scopes text NOT NULL, granted_at timestamptz NOT NULL, revoked_at timestamptz,
  UNIQUE(user_id,client_id));
 CREATE TABLE auth.sessions (
- id uuid PRIMARY KEY, user_id uuid NOT NULL, oauth_client_id uuid, scopes text);
+ id uuid PRIMARY KEY, user_id uuid NOT NULL, oauth_client_id uuid, scopes text, not_after timestamptz);
+CREATE TABLE auth.oauth_clients (id uuid PRIMARY KEY, deleted_at timestamptz);
+INSERT INTO auth.oauth_clients VALUES ('20000000-0000-0000-0000-000000000001',NULL);
 \ir ../app/platform_issuer_exchange_witness.sql
 -- Explicit native order: associate user first, then approve + upsert in one tx.
 INSERT INTO auth.oauth_authorizations VALUES

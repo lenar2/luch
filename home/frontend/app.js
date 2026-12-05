@@ -149,20 +149,24 @@ document.querySelectorAll('[data-i18n]').forEach(n=>{n.dataset.enOriginal=n.text
 const escapeText=value=>String(value??'');
 let lang=new URLSearchParams(location.search).get('lang')==='ru'?'ru':'en';
 let state={authenticated:false}, page='overview', busy=false, lastResult=null, pendingGuestSite='', selectingOtherSite=false, failedAttempt=null;
+Object.assign(RU,{"browserNav":"Браузер","browserGuestTitle":"Работайте в браузере вместе с LUCH","browserGuestCopy":"Подключите свой браузер или познакомьтесь с персональным облачным пилотом.","browserExplore":"Варианты подключения ↗","browserEyebrow":"ВАШ БРАУЗЕР","browserOverviewTitle":"Браузер, который работает вместе с вами.","browserOverviewCopy":"Подключите свой браузер, познакомьтесь с облачным пилотом или проверьте публичный сайт.","browserOpen":"Открыть браузер","browserHeading":"Работайте в интернете.","browserIntro":"Выберите удобный способ работы.","cloudPilot":"ПИЛОТ · TELEGRAM","cloudTitle":"Персональный облачный браузер","cloudCopy":"Познакомьтесь с пилотом для FL.ru через LUCH Agent в Telegram. Он предназначен для работы без компьютера.","cloudOpen":"Познакомиться с облачным пилотом","cloudLimit":"У пилота Telegram отдельное подключение."});
+Object.assign(RU,{"localMode":"НА ВАШЕМ УСТРОЙСТВЕ","localTitle":"Ваш браузер","localCopy":"Подключите поддерживаемый настольный браузер через LUCH Browser Companion и работайте с привычными сайтами.","localOpen":"Подключить мой браузер","localLimit":"Подключение аккаунта Core само по себе не подтверждает доступ к вкладке.","browserReady":"ДОСТУПНО СЕЙЧАС","browserCheckTitle":"Проверить публичный сайт","browserCheckCopy":"Получите фактические данные о главной HTTPS-странице и сохраните результат в своём пространстве.","browserCheckLimit":"Проверка только на чтение, а не интерактивный браузер с входом в аккаунты.","browserConnection":"ВАШЕ ПОДКЛЮЧЕНИЕ","browserAccountTitle":"Ваш аккаунт LUCH","browserCoreUnknown":"Проверяем подключение аккаунта…","browserManageConnection":"Управление подключением Core","browserCompare":"Сравнить варианты работы в браузере ↗"});
 function tx(key){return P[lang][key]||key}
 function translate(){
  document.documentElement.lang=lang;
  document.title=lang==='ru'?'LUCH Home — ваше пространство':'LUCH Home — your workspace';
  document.querySelectorAll('[data-i18n]').forEach(n=>{
   let key=n.dataset.i18n;
-  if(lang==='ru' && RU[key]!==undefined)n.textContent=RU[key];
-  else n.textContent=n.dataset.enOriginal ??= n.textContent;
+  const original=n.dataset.enOriginal ??= n.textContent;
+  n.textContent=lang==='ru' && RU[key]!==undefined?RU[key]:original;
  });
  document.querySelectorAll('[data-language]').forEach(b=>{
   b.textContent=lang==='en'?'РУ':'EN';
   b.setAttribute('aria-label',lang==='en'?'Switch to Russian':'Переключить на английский');
  });
  document.querySelectorAll('[data-platform-path]').forEach(a=>a.href='/'+lang+'/'+a.dataset.platformPath+'/');
+ document.querySelectorAll('[data-studio-entry]').forEach(a=>a.href='/home/studio?lang='+lang);
+ document.querySelectorAll('[data-personal-cloud-entry]').forEach(a=>a.href='/home/telegram/oauth/agent/personal/?lang='+lang);
  $('agent-input').placeholder=lang==='ru'?'Чат недоступен':'Chat unavailable';
  document.querySelector('[data-privacy]').href=lang==='ru'?'/ru/privacy/':'/en/privacy/';
  document.querySelector('[data-terms]').href=lang==='ru'?'/ru/terms/':'/en/terms/';
@@ -213,6 +217,7 @@ function reportError(where,error){
 function setBusy(on){
  busy=on;
  document.querySelectorAll('form button[type=submit], #run-check, #revoke-grant, #rotate-recovery').forEach(x=>x.disabled=on);
+ showCoreArtifact();
 }
 function showPage(next){
  if(!state.authenticated)return;
@@ -226,6 +231,7 @@ function showPage(next){
  });
  const u=new URL(location.href);u.hash=next==='overview'?'':next;
  history.replaceState(null,'',u.pathname+u.search+u.hash);
+ window.LUCHDirectBrowser?.sync(true,lang,page,coreIdentity());
  window.scrollTo({top:0,behavior:'instant'});
 }
 function formatDate(n){
@@ -533,22 +539,351 @@ $('agent-send').addEventListener('click',async()=>{
  finally{if(state.username===user&&state.csrf===csrf&&state.authenticated){agentBusy=false;await refreshAgent()}}
 });
 
+const corePollInterval=1800;
+const nativeCoreJobId=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const coreArtifactForm=$('home-core-artifact'),coreArtifactId=$('home-core-artifact-id');
+const coreArtifactDownload=$('home-core-artifact-download');
+const coreArtifactState=$('home-core-artifact-state');
+const coreJobsRefresh=$('home-core-jobs-refresh'),coreJobs=$('home-core-jobs');
+let coreArtifactRequest=null;
+let coreJobsEpoch=0;
 let coreEpoch=0,coreTimer=null,coreBusy=false,coreRetry=null;
+let coreAwaitingResult=false,corePollDelay=corePollInterval;
+function setCoreArtifactState(message){
+ coreArtifactState.hidden=!message;coreArtifactState.textContent=message;
+}
+function showCoreArtifact(available=!coreArtifactForm.hidden){
+ coreArtifactForm.hidden=!available;
+ if(!available){
+  coreArtifactRequest?.abort();coreArtifactRequest=null;
+  setCoreArtifactState('');
+ }
+ const disabled=!available||busy||coreBusy||Boolean(coreArtifactRequest);
+ coreArtifactDownload.disabled=disabled||!nativeCoreJobId.test(coreArtifactId.value.trim());
+ for(const button of coreJobs.querySelectorAll('[data-core-artifact-check]')){
+  button.hidden=!available;button.disabled=disabled;
+ }
+}
+function clearCoreArtifact(){
+ coreArtifactId.value='';
+ showCoreArtifact(false);
+}
+async function downloadCoreArtifact(id,identity){
+ if(!identity||coreIdentity()!==identity||coreArtifactForm.hidden||busy||coreBusy||coreArtifactRequest||!nativeCoreJobId.test(id))return;
+ const controller=new AbortController();
+ coreArtifactRequest=controller;
+ const current=()=>coreArtifactRequest===controller&&coreIdentity()===identity;
+ showCoreArtifact();
+ setCoreArtifactState(al('Checking for a saved file…','Проверяем сохранённый файл…'));
+ try{
+  const response=await fetch('/home/api/core/artifacts/'+id,{
+   credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal,
+  });
+  if(!current())return;
+  if(response.status===404){
+   setCoreArtifactState(al('No verified file is available for this job.','Для этого задания нет доступного проверенного файла.'));
+   return;
+  }
+  if(response.status===401||response.status===403){
+   clearCoreArtifact();
+   setCoreArtifactState(response.status===401?tx('sessionExpired'):
+    al('Reconnect your Core account to download saved files.','Подключите аккаунт Core заново, чтобы скачивать сохранённые файлы.'));
+   return;
+  }
+  const attachment=/^attachment; filename="([A-Za-z0-9._ -]{1,180})"(?:; filename\*=UTF-8''((?:[A-Za-z0-9._-]|%[0-9A-F]{2}){1,180}))?$/.exec(response.headers.get('Content-Disposition')||'');
+  if(!response.ok||response.headers.get('Content-Type')!=='application/octet-stream'||!attachment)throw new Error('Artifact unavailable');
+  const filename=attachment[2]?decodeURIComponent(attachment[2]):attachment[1];
+  if(!/^[\p{L}\p{M}\p{N}._ -]+$/u.test(filename)||/^[ .]|[ .]$/.test(filename))throw new Error('Artifact filename unavailable');
+  const blob=await response.blob();
+  if(!current())return;
+  const link=document.createElement('a'),url=URL.createObjectURL(blob);
+  link.href=url;link.download=filename;
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+  setCoreArtifactState(al('Saved file download started.','Скачивание сохранённого файла началось.'));
+ }catch{
+  if(current())setCoreArtifactState(al('The saved file is unavailable right now.','Сохранённый файл сейчас недоступен.'));
+ }finally{
+  if(current()){coreArtifactRequest=null;showCoreArtifact();}
+ }
+}
+function showCoreJobs(available){
+ coreJobsRefresh.hidden=!available;
+ text('home-core-jobs-refresh',al('Check recent Core jobs','Проверить недавние задания Core'));
+ if(!available){
+  coreJobsEpoch++;coreJobsRefresh.disabled=false;coreJobs.replaceChildren();coreJobs.hidden=true;
+  $('home-core-jobs-state').hidden=true;text('home-core-jobs-state','');
+ }
+}
+function renderCoreJobs(view){
+ const identity=coreIdentity();
+ const descriptions={PENDING:al('Waiting','В очереди'),CLAIMED:al('Dispatched','Передано исполнителю'),DONE:al('Completed','Выполнено')};
+ coreJobs.replaceChildren();
+ for(const job of view.jobs){
+  if(!nativeCoreJobId.test(job.id))continue;
+  const status=job.error==='RESOURCE_GRANT_REVOKED_BEFORE_CLAIM'?al('Access revoked before dispatch','Доступ отозван до передачи')
+   :job.error==='CANCELLED_BY_USER'?al('Cancelled','Отменено')
+   :job.error?al('Unavailable','Недоступно')
+   :job.outcomeUnknown?al('Outcome not verified','Итог не подтверждён'):descriptions[job.state];
+  if(!status)continue;
+  const row=document.createElement('li'),summary=document.createElement('p'),id=document.createElement('code');
+  summary.textContent=(job.tool?job.tool+' · ':'')+status;
+  id.textContent=job.id;
+  row.append(summary,id);
+  if(job.tool==='files_read'&&job.state==='DONE'&&!job.error&&!coreArtifactForm.hidden){
+   const check=document.createElement('button');check.type='button';check.className='button secondary';
+   check.dataset.coreArtifactCheck='';check.disabled=busy||coreBusy||Boolean(coreArtifactRequest);
+   check.textContent=al('Check for saved file','Проверить сохранённый файл');
+   check.addEventListener('click',()=>downloadCoreArtifact(job.id.toLowerCase(),identity));
+   row.append(check);
+  }
+  if(view.canCancel===true&&job.state==='PENDING'){
+   const cancel=document.createElement('button');cancel.type='button';cancel.className='button secondary';
+   cancel.textContent=al('Cancel waiting job','Отменить задание в очереди');
+   cancel.addEventListener('click',()=>cancelCoreJob(job.id,view,cancel));
+   row.append(cancel);
+  }
+  coreJobs.append(row);
+ }
+ coreJobs.hidden=!coreJobs.childElementCount;
+ text('home-core-jobs-state',view.partial?al('Core reports a partial list.','Core вернул неполный список.')
+  :coreJobs.hidden?al('No recent native jobs.','Недавних заданий Core нет.'):'');
+}
+async function cancelCoreJob(id,view,button){
+ const identity=coreIdentity();
+ if(!identity||coreJobsRefresh.disabled||button.disabled||!nativeCoreJobId.test(id))return;
+ const epoch=++coreJobsEpoch;
+ const current=()=>epoch===coreJobsEpoch&&coreIdentity()===identity;
+ button.disabled=true;coreJobsRefresh.disabled=true;
+ $('home-core-jobs-state').hidden=false;text('home-core-jobs-state',al('Cancelling…','Отменяем…'));
+ try{
+  const result=await request('core/native-jobs/cancel',{jobId:id});if(!current())return;
+  if(result.job?.id!==id||result.job.state!=='DONE')throw new Error('Cancel outcome unavailable');
+  renderCoreJobs({...view,jobs:view.jobs.map(job=>job.id===id?{...job,...result.job}:job)});
+  text('home-core-jobs-state',result.cancelled||result.job.error==='CANCELLED_BY_USER'
+   ?al('Job cancelled.','Задание отменено.') :al('Job had already finished.','Задание уже завершилось.'));
+ }catch(e){
+  if(!current())return;
+  text('home-core-jobs-state',e.status===409?al('Already dispatched. Check saved status.','Уже передано исполнителю. Проверьте статус.')
+   :al('Cancellation was not confirmed. Check saved status.','Отмена не подтверждена. Проверьте статус.'));
+ }finally{if(current())coreJobsRefresh.disabled=false;}
+}
+async function refreshCoreJobs(){
+ const identity=coreIdentity();
+ if(!identity||coreJobsRefresh.hidden||coreJobsRefresh.disabled)return;
+ const epoch=++coreJobsEpoch;
+ const current=()=>epoch===coreJobsEpoch&&coreIdentity()===identity;
+ coreJobsRefresh.disabled=true;
+ $('home-core-jobs-state').hidden=false;text('home-core-jobs-state',al('Checking saved status…','Проверяем сохранённый статус…'));
+ try{
+  const view=await request('core/native-jobs');if(current())renderCoreJobs(view);
+ }catch(e){
+  if(!current())return;
+  coreJobs.replaceChildren();coreJobs.hidden=true;
+  text('home-core-jobs-state',al('Recent Core jobs are unavailable.','Недавние задания Core недоступны.'));
+ }finally{if(current())coreJobsRefresh.disabled=false;}
+}
+
+let accountChatIdentity=null,accountChatReady=false,accountChatBusy=false,accountChatEpoch=0,accountChatTimer=null,accountChatRows=[],accountChatThreads=[];
+const ac=id=>$('account-chat-'+id);
+function accountChatLabels(){
+ for(const [id,en,ru] of [
+ ['title','Your connected AI','Ваши подключённые ИИ'],['connect','Connect Core','Подключить CORE'],
+ ['load','Load my connected devices','Загрузить мои подключённые устройства'],['device-label','Device','Устройство'],
+ ['thread-label','Conversation','Чат'],['message-label','Message','Сообщение'],['send','Send to selected AI','Отправить выбранному ИИ'],
+ ['note','Replies come from your selected conversation through Core.','Ответы поступают из выбранного чата через CORE.']
+ ])text('account-chat-'+id,al(en,ru));
+}
+function accountChatControls(){
+ ac('connect').hidden=accountChatReady;
+ ac('load').disabled=!accountChatReady||accountChatBusy;
+ ac('device').disabled=!accountChatReady||accountChatBusy||ac('device').options.length===0;
+ ac('thread').disabled=!accountChatReady||accountChatBusy||accountChatThreads.length===0;
+ const selected=accountChatThreads[Number(ac('thread').value)];
+ ac('message').disabled=!accountChatReady||accountChatBusy||!selected;
+ ac('send').disabled=ac('message').disabled||!ac('message').value.trim();
+}
+function clearAccountChat(){
+ accountChatEpoch++;clearTimeout(accountChatTimer);accountChatIdentity=null;accountChatReady=false;accountChatBusy=false;accountChatRows=[];accountChatThreads=[];
+ ac('device').replaceChildren();ac('thread').replaceChildren();ac('message').value='';ac('history').replaceChildren();
+ accountChatLabels();text('account-chat-state',al('Connect your Core account first.','Сначала подключите свой аккаунт CORE.'));accountChatControls();
+}
+function accountChatCurrent(epoch){return epoch===accountChatEpoch&&coreIdentity()===accountChatIdentity&&accountChatReady}
+function accountChatRender(){
+ const panel=ac('history');panel.replaceChildren();
+ for(const j of accountChatRows){
+  const row=document.createElement('div');row.className='agent-history-row';
+  const label=document.createElement('strong');label.textContent=j.provider+' · '+j.thread;row.append(label);
+  const u=document.createElement('p');u.style.whiteSpace='pre-wrap';u.style.overflowWrap='anywhere';u.textContent=al('You: ','Вы: ')+j.message;row.append(u);
+  const answer=document.createElement('p');answer.style.whiteSpace='pre-wrap';answer.style.overflowWrap='anywhere';
+  answer.textContent=j.state==='done'&&j.reply?j.reply:j.state==='pending'||j.state==='admitting'?al('Awaiting response…','Ожидается ответ…'):al('Outcome not confirmed. No automatic resend.','Результат не подтверждён. Автоматического повтора нет.');
+  row.append(answer);
+  if((j.state==='pending'||j.state==='unknown')&&j.job_id){
+   const b=document.createElement('button');b.type='button';b.className='button secondary';b.textContent=al('Read result','Получить ответ');b.addEventListener('click',()=>accountChatResult(j.id));row.append(b);
+  }
+  panel.append(row);
+ }
+}
+function accountChatRemember(job){
+ const i=accountChatRows.findIndex(x=>x.id===job.id);
+ if(i>=0)accountChatRows[i]=job;else accountChatRows.push(job);
+ accountChatRender();
+}
+async function accountChatHistory(){
+ const epoch=accountChatEpoch;
+ try{const x=await request('core/chats');if(accountChatCurrent(epoch)){accountChatRows=x.jobs||[];accountChatRender();}}
+ catch(e){if(accountChatCurrent(epoch))text('account-chat-state',e.message)}
+}
+function syncAccountChat(v){
+ const identity=coreIdentity();
+ if(identity!==accountChatIdentity||accountChatReady!==Boolean(v.session_ready)){
+  clearAccountChat();accountChatIdentity=identity;accountChatReady=Boolean(v.session_ready);
+  text('account-chat-state',accountChatReady?al('Choose one of your connected devices.','Выберите одно из подключённых устройств.'):al('Connect your Core account first.','Сначала подключите свой аккаунт CORE.'));
+  accountChatControls();if(accountChatReady)accountChatHistory();
+ }else{accountChatLabels();accountChatRender();accountChatControls();}
+}
+ac('connect').addEventListener('click',()=>coreAction('link',{}));
+function accountChatOption(select,label,value){const opt=document.createElement('option');opt.value=value;opt.textContent=label;select.append(opt);}
+async function accountChatLoad(){
+ if(!accountChatReady||accountChatBusy)return;
+ const epoch=accountChatEpoch;accountChatBusy=true;accountChatControls();
+ ac('device').replaceChildren();ac('thread').replaceChildren();accountChatThreads=[];
+ try{
+  const x=await request('core/chats/options',{});
+  if(!accountChatCurrent(epoch))return;
+  accountChatOption(ac('device'),al('Choose a device','Выберите устройство'),'');
+  for(const d of x.devices||[])accountChatOption(ac('device'),d.name,d.id);
+  text('account-chat-state',(x.devices||[]).length?al('Choose a device to load its conversations.','Выберите устройство, чтобы загрузить его чаты.'):al('No online devices. Connect your Companion.','Нет устройств в сети. Подключите Companion.'));
+ }catch(e){if(accountChatCurrent(epoch))text('account-chat-state',e.message)}
+ finally{if(accountChatCurrent(epoch)){accountChatBusy=false;accountChatControls()}}
+}
+async function accountChatLoadThreads(){
+ if(!accountChatReady||accountChatBusy)return;
+ const epoch=accountChatEpoch,did=ac('device').value;
+ accountChatThreads=[];ac('thread').replaceChildren();accountChatControls();
+ if(!did)return;
+ accountChatBusy=true;accountChatControls();
+ try{
+  const x=await request('core/chats/options',{deviceId:did});if(!accountChatCurrent(epoch))return;
+  accountChatThreads=x.ready?x.threads||[]:[];
+  accountChatOption(ac('thread'),al('Choose a conversation','Выберите чат'),'-1');
+  accountChatThreads.forEach((t,i)=>accountChatOption(ac('thread'),t.provider+' · '+t.thread,String(i)));
+  text('account-chat-state',accountChatThreads.length?al('Choose a conversation.','Выберите чат.'):al('No ready AI conversations on this device.','На этом устройстве нет готовых чатов ИИ.'));
+ }catch(e){if(accountChatCurrent(epoch))text('account-chat-state',e.message)}
+ finally{if(accountChatCurrent(epoch)){accountChatBusy=false;accountChatControls()}}
+}
+async function accountChatResult(id,auto=false){
+ const epoch=accountChatEpoch;if(!accountChatCurrent(epoch))return;
+ try{
+  const x=await request('core/chats/result',{id});if(!accountChatCurrent(epoch))return;
+  accountChatRemember(x.job);
+  if(auto&&x.job.state==='pending'&&!document.hidden)accountChatTimer=setTimeout(()=>accountChatResult(id,true),3000);
+ }catch(e){if(accountChatCurrent(epoch))text('account-chat-state',e.message)}
+}
+async function accountChatSend(){
+ if(!accountChatReady||accountChatBusy||ac('send').disabled)return;
+ const epoch=accountChatEpoch,route=accountChatThreads[Number(ac('thread').value)];if(!route)return;
+ const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+ const message=ac('message').value.trim(),payload={id,deviceId:ac('device').value,provider:route.provider,thread:route.thread,message};
+ if(new TextEncoder().encode(JSON.stringify(payload)).length>2048){text('account-chat-state',al('Message exceeds the current Home request size. Shorten it.','Сообщение превышает текущий размер запроса Home. Сократите его.'));return;}
+ accountChatBusy=true;accountChatControls();
+ try{
+  const x=await request('core/chats/send',payload);if(!accountChatCurrent(epoch))return;
+  accountChatRemember(x.job);ac('message').value='';
+  if(x.job.state==='pending'){clearTimeout(accountChatTimer);accountChatTimer=setTimeout(()=>accountChatResult(id,true),1000);}
+  text('account-chat-state',x.job.state==='pending'?al('Accepted by Core. Awaiting response.','Принято CORE. Ожидается ответ.'):al('Outcome not confirmed.','Результат не подтверждён.'));
+ }catch(e){
+  if(accountChatCurrent(epoch)){if(e.status>=400&&e.status<500){text('account-chat-state',e.message)}else{text('account-chat-state',al('Submission not confirmed. Read saved history before sending again.','Отправка не подтверждена. Перед повтором прочтите сохранённую историю.'));ac('message').value='';await accountChatHistory();}}
+ }finally{if(accountChatCurrent(epoch)){accountChatBusy=false;accountChatControls()}}
+}
+ac('load').addEventListener('click',accountChatLoad);ac('device').addEventListener('change',accountChatLoadThreads);
+ac('thread').addEventListener('change',accountChatControls);ac('message').addEventListener('input',accountChatControls);ac('send').addEventListener('click',accountChatSend);
+
+
+let workspaceConnectionView=null;
+function paintWorkspaceConnection(){
+ const v=workspaceConnectionView,c=v?.connection;
+ const task=Boolean(v?.session_ready),configured=Boolean(v?.configured),stage=c?.settings_stage;
+ const linked=stage==='LINKED',match=c?.same_account;
+ const settingsState=corePanel.connectionState(),same=task&&linked&&match===true;
+ const taskText=!v?al('Status unavailable','Состояние недоступно'):task?al('Connected','Подключён'):v.linked?al('Reconnect','Переподключить'):configured?al('Not connected','Не подключён'):al('Unavailable','Недоступен');
+ const settingText=!v?al('Status unavailable','Состояние недоступно'):c?.settings_configured===false?al('Unavailable','Недоступно'):
+   match===false?al('Different account','Другой аккаунт'):
+   stage==='AUTHORIZED'?al('Confirm account','Подтвердите аккаунт'):
+   linked?(settingsState.unavailable?al('Authorized · settings unavailable','Авторизован · настройки недоступны'):settingsState.loaded?al('Functions loaded','Функции загружены'):al('Account linked','Аккаунт связан')):al('Not connected','Не подключено');
+ const explanation=!v?al('Connection status is being loaded or is temporarily unavailable.','Состояние подключения загружается или временно недоступно.'):
+   match===false?al('Use the same LUCH account for both connections.','Используйте один аккаунт LUCH для обоих подключений.'):
+   !task?al('Connect Core first to use your own AI and devices.','Сначала подключите CORE для работы со своими ИИ и устройствами.'):
+   !linked?al('Next: authorize function settings for this same account.','Далее: авторизуйте настройки функций для этого же аккаунта.'):
+   same?(settingsState.unavailable?al('Both connections belong to one account; Core settings are not responding.','Оба подключения относятся к одному аккаунту, но CORE пока не выдаёт настройки.'):al('Both connections belong to the same LUCH account.','Оба подключения относятся к одному аккаунту LUCH.')):
+   al('Account matching has not been confirmed.','Совпадение аккаунтов пока не подтверждено.');
+ for(const root of document.querySelectorAll('[data-workspace-connection]')){
+  const set=(key,value)=>{const n=root.querySelector('[data-connection-'+key+']');if(n)n.textContent=value};
+  set('title',al('Your LUCH account','Ваш аккаунт LUCH'));
+  set('task-label',al('CORE and connected AI','CORE и подключённые ИИ'));
+  set('task',taskText);
+  set('settings-label',al('Function settings','Управление функциями'));
+  set('settings',settingText);
+  set('summary',explanation);
+  const a=root.querySelector('[data-connection-account]');a.hidden=!c?.account||match===false;a.textContent=c?.account||'';
+  const next=root.querySelector('[data-connection-next]');
+  next.textContent=!task?al('Connect Core','Подключить CORE'):match===false?al('Review linked account','Проверить привязанный аккаунт'):!linked?stage==='AUTHORIZED'?al('Confirm settings account','Подтвердить аккаунт настроек'):al('Connect function settings','Подключить управление функциями'):al('Manage functions','Управлять функциями');
+  next.disabled=!v||coreBusy||(!task&&!configured)||(task&&c?.settings_configured===false);
+  const ai=root.querySelector('[data-connection-ai]');ai.textContent=al('Open my AI','Открыть мои ИИ');ai.disabled=!task;
+ }
+ const status=$('overview-core-connection');if(status)status.textContent=task?al('Core connected','CORE подключён'):al('Not connected','Не подключён');
+}
+function setWorkspaceConnection(v){workspaceConnectionView=v;paintWorkspaceConnection()}
+for(const root of document.querySelectorAll('[data-workspace-connection]')){
+ root.querySelector('[data-connection-next]').addEventListener('click',async()=>{
+  const v=workspaceConnectionView;
+  if(!state.authenticated||!v||coreBusy)return;
+  if(!v.session_ready){await coreAction('link',{});return;}
+  const c=v.connection;
+  if(c?.same_account!==false&&c?.settings_stage!=='LINKED'){
+   await corePanel.continueConnection(c?.settings_stage==='AUTHORIZED'?'confirm':'connect',c?.account);
+  }
+  showPage('permissions');
+  $('core-settings-panel').scrollIntoView({block:'start',behavior:'smooth'});
+ });
+ root.querySelector('[data-connection-ai]').addEventListener('click',()=>showPage('assistants'));
+}
+$('core-settings-panel').addEventListener('luch-connection-change',()=>{
+ if(state.authenticated){paintWorkspaceConnection();refreshCore();}
+});
+
 function clearCore(){
+ setWorkspaceConnection(null);
+ clearAccountChat();
+ text('browser-core-status',al('Checking your account connection…','Проверяем подключение аккаунта…'));
  coreEpoch++;clearTimeout(coreTimer);coreBusy=false;coreRetry=null;
+ coreAwaitingResult=false;corePollDelay=corePollInterval;
  $('home-core-link').hidden=true;$('home-core-read').hidden=true;$('home-core-revoke').hidden=true;
  $('home-core-catalog').hidden=true;$('home-core-tools').replaceChildren();$('home-core-history').replaceChildren();
+ clearCoreArtifact();
+ showCoreJobs(false);
  text('home-core-state',al('Not connected.','Не подключён.'));text('home-core-note','');
 }
-function coreIdentity(){return state.authenticated?state.username+':'+state.csrf:null}
+function coreIdentity(snapshot=state){return snapshot.authenticated?snapshot.username+':'+snapshot.csrf:null}
+function coreArtifactAvailable(view){
+ return Boolean(view.session_ready)&&(view.catalog?.tools||[]).some(t=>t.name==='job_status'&&t.available===true);
+}
 function renderCore(v){
  const active=Boolean(v.session_ready), linked=Boolean(v.linked), configured=Boolean(v.configured);
+ setWorkspaceConnection(v);
+ syncAccountChat(v);
+ text('browser-core-status',active?al('Core connected in this session. Browser access is separate.','Core подключён в этой сессии. Доступ к браузеру настраивается отдельно.'):linked?al('Reconnect your Core account to continue.','Чтобы продолжить, переподключите аккаунт Core.'):al('Core account is not connected.','Аккаунт Core не подключён.'));
  const catalog=v.catalog?.tools||[], jobs=v.jobs||[], processing=jobs.some(j=>j.state==='pending');
  const canRead=active;
  $('home-core-link').hidden=!configured||active;
  $('home-core-read').hidden=!canRead;
  $('home-core-revoke').hidden=!linked;
  $('home-core-link').disabled=coreBusy;$('home-core-read').disabled=coreBusy||processing;
+ if(coreArtifactAvailable(v))showCoreArtifact(true);
+ else clearCoreArtifact();
+ showCoreJobs(active&&catalog.some(t=>t.name==='job_list'&&t.available===true));
+ text('home-core-artifact-label',al('Core job UUID','UUID задания Core'));
+ text('home-core-artifact-download',al('Download saved file','Скачать сохранённый файл'));
  text('home-core-link',linked?al('Reconnect my LUCH account','Переподключить мой аккаунт LUCH'):al('Connect my LUCH account','Подключить мой аккаунт LUCH'));
  text('home-core-read',al('Read my devices','Получить список моих устройств'));
  text('home-core-revoke',al('Disconnect from Home','Отключить от Home'));
@@ -579,21 +914,59 @@ function renderCore(v){
 async function refreshCore(){
  const identity=coreIdentity();if(!identity){clearCore();return}
  const epoch=++coreEpoch;clearTimeout(coreTimer);
+ const current=()=>epoch===coreEpoch&&coreIdentity()===identity;
  try{
-  const v=await request('core');if(epoch!==coreEpoch||coreIdentity()!==identity)return;
-  if(renderCore(v))coreTimer=setTimeout(refreshCore,1800);
- }catch(e){if(epoch!==coreEpoch||coreIdentity()!==identity)return;$('home-core-read').disabled=true;text('home-core-state',al('Unable to verify connection.','Не удалось проверить подключение.'));}
+  const v=await request('core');if(!current())return;
+  if(coreArtifactForm.hidden&&coreArtifactId.value&&coreArtifactAvailable(v)){
+   // A login in another tab can replace the cookie while this form is suspended.
+   const next=await request('state');if(!current())return;
+   if(coreIdentity(next)!==identity){applyWorkspaceState(next);return;}
+  }
+  if(coreRetry&&v.jobs?.some(j=>j.id===coreRetry))coreRetry=null;
+  coreAwaitingResult=renderCore(v);
+  corePollDelay=corePollInterval;
+  if(coreAwaitingResult)coreTimer=setTimeout(refreshCore,corePollInterval);
+ }catch(e){
+  if(!current())return;
+  setWorkspaceConnection(null);
+  $('home-core-read').disabled=true;
+  text('browser-core-status',al('Connection could not be verified.','Не удалось проверить подключение.'));
+  const interrupted=!e.status||e.status===408||e.status===429||e.status>=500;
+  if(interrupted)showCoreArtifact(false);
+  else clearCoreArtifact();
+  showCoreJobs(false);
+  if(coreAwaitingResult&&interrupted){
+   text('home-core-state',al('Connection interrupted. Checking saved status again…','Связь прервалась. Повторно проверяем сохранённый статус…'));
+   coreTimer=setTimeout(refreshCore,corePollDelay);
+   corePollDelay=Math.min(corePollDelay*2,15000);
+  }else{
+   coreAwaitingResult=false;
+   text('home-core-state',al('Unable to verify connection.','Не удалось проверить подключение.'));
+  }
+ }
 }
 async function coreAction(action,body){
  if(coreBusy||!coreIdentity())return;
- const identity=coreIdentity();coreBusy=true;$('home-core-link').disabled=true;$('home-core-read').disabled=true;
+ const identity=coreIdentity();coreBusy=true;$('home-core-link').disabled=true;$('home-core-read').disabled=true;paintWorkspaceConnection();
+ showCoreArtifact();
  try{
   const v=await request('core/'+action,body);
   if(coreIdentity()!==identity)return;
   if(action==='link'){const u=new URL(v.authorization_url);if(u.protocol!=='https:'||u.hostname!=='axeudbiyabdqtdvjjhns.supabase.co'||u.pathname!=='/auth/v1/oauth/authorize')throw new Error('Invalid authorization route');location.assign(u.href);return;}
-  if(action==='devices')coreRetry=null;
+  if(action==='devices'){
+   if(v.state)coreRetry=null;
+   coreAwaitingResult=!v.state||v.state==='pending';
+  }
   if(action==='revoke'){clearCore();}
- }catch(e){if(coreIdentity()===identity){if(action==='devices'&&[400,401,403,409,429].includes(e.status))coreRetry=null;showToast(e.message||tx('error'));}}
+ }catch(e){
+  if(coreIdentity()!==identity)return;
+  if(action==='devices'){
+   // A lost submission response can still mean the request was accepted.
+   coreAwaitingResult=!e.status||e.status===408||e.status>=500;
+   if(!coreAwaitingResult)coreRetry=null;
+  }
+  showToast(e.message||tx('error'));
+ }
  finally{if(coreIdentity()===identity){coreBusy=false;refreshCore();}}
 }
 $('home-core-link').addEventListener('click',()=>coreAction('link',{}));
@@ -603,6 +976,12 @@ $('home-core-read').addEventListener('click',()=>{
  coreRetry=id;coreAction('devices',{id,consent:true});
 });
 $('home-core-revoke').addEventListener('click',()=>coreAction('revoke',{}));
+coreJobsRefresh.addEventListener('click',refreshCoreJobs);
+coreArtifactId.addEventListener('input',()=>showCoreArtifact());
+coreArtifactForm.addEventListener('submit',e=>{
+ e.preventDefault();
+ downloadCoreArtifact(coreArtifactId.value.trim().toLowerCase(),coreIdentity());
+});
 
 function render(){
  const signed=Boolean(state.authenticated);
@@ -610,6 +989,7 @@ function render(){
  $('side-nav').hidden=!signed;$('user-chip').hidden=!signed;$('logout').hidden=!signed;
  document.body.classList.toggle('signed-in',signed);
  corePanel.sync(signed,lang,signed?state.csrf:null);
+ window.LUCHDirectBrowser?.sync(signed,lang,page,coreIdentity());
  if(!signed){
   clearAgent();clearCore();
   $('guest').hidden=false;
@@ -641,12 +1021,12 @@ function render(){
  showPage(page);
  refreshAgent();refreshCore();
 }
+function applyWorkspaceState(next){
+ if(!next.authenticated||coreIdentity()!==coreIdentity(next)){clearAgent();clearCore();lastResult=null;selectingOtherSite=false;failedAttempt=null;}
+ state=next;render();
+}
 async function refresh(){
- try{
-  const next=await request('state');
-  if(!next.authenticated||state.username!==next.username||state.csrf!==next.csrf){clearAgent();clearCore();lastResult=null;selectingOtherSite=false;failedAttempt=null;}
-  state=next;render();
- }
+ try{applyWorkspaceState(await request('state'));}
  catch(e){showToast(tx('cannotConnect'))}
 }
 function revealAuth(preferLogin=false){
@@ -856,6 +1236,6 @@ $('delete-account').addEventListener('click',deleteAccount);
 $('logout').addEventListener('click',logout);
 translate();
 const hash=location.hash.replace('#','');
-if(['overview','check','permissions','activity','assistants'].includes(hash))page=hash;
+if(['overview','browser','check','permissions','activity','assistants'].includes(hash))page=hash;
 refresh();
 })();

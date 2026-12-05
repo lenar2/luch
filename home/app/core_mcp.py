@@ -4,6 +4,7 @@ No operator endpoint, bearer export, redirect or tools/call retry.
 """
 import json,re,urllib.request,urllib.error
 ENDPOINTS={"public":"https://api.lenarsalimov.ru/luch/core/mcp"}
+MCP_RESPONSE_LIMIT=4*1024*1024
 class LinkError(RuntimeError): pass
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*a,**kw): return None
@@ -27,9 +28,11 @@ class MCP:
                 if notify:return None
                 if "text/event-stream" in r.headers.get("Content-Type",""):
                     # Read only one matching JSON-RPC response, not an open-ended stream.
-                    current=[];total=0
-                    while total<4*1024*1024:
-                        line=r.readline(512*1024+1);total+=len(line)
+                    current=[];remaining=MCP_RESPONSE_LIMIT
+                    while remaining:
+                        line=r.readline(remaining+1)
+                        if len(line)>remaining:raise LinkError("core_response_too_large")
+                        remaining-=len(line)
                         if not line:break
                         if line.startswith(b"data:"):current.append(line[5:].strip())
                         if not line.strip() and current:
@@ -38,8 +41,8 @@ class MCP:
                     else:raise LinkError("core_response_too_large")
                     if 'obj' not in locals() or obj.get("id")!=self.seq:raise LinkError("core_response_missing")
                 else:
-                    raw=r.read(4*1024*1024+1)
-                    if len(raw)>4*1024*1024:raise LinkError("core_response_too_large")
+                    raw=r.read(MCP_RESPONSE_LIMIT+1)
+                    if len(raw)>MCP_RESPONSE_LIMIT:raise LinkError("core_response_too_large")
                     obj=json.loads(raw)
         except urllib.error.HTTPError as e:raise LinkError("core_http_"+str(e.code)) from None
         except LinkError:raise

@@ -13,13 +13,15 @@ from .core_mcp import NoRedirect
 
 LIST_FILES = "google_drive_list_owned_file_metadata"
 GET_FILE = "google_drive_get_owned_file_metadata"
-OPERATIONS = frozenset((LIST_FILES, GET_FILE))
+SEARCH_FILES = "google_drive_search_owned_file_metadata"
+OPERATIONS = frozenset((LIST_FILES, GET_FILE, SEARCH_FILES))
 METADATA_SCOPE = "https://www.googleapis.com/auth/drive.metadata.readonly"
 ORIGIN = "https://www.googleapis.com"
 ABOUT_PATH = "/drive/v3/about"
 FILES_PATH = "/drive/v3/files"
 FILE_FIELDS = "id,name,mimeType,modifiedTime,size,ownedByMe,owners(permissionId),shared,trashed,driveId"
 MAX_BODY = 1024 * 1024
+MAX_NAME_PREFIX = 128
 _FILE_ID = re.compile(r"[A-Za-z0-9._~-]{1,512}", re.ASCII)
 _OPENER = build_opener(NoRedirect())
 
@@ -88,6 +90,13 @@ def _page_token(value):
     return value
 
 
+def _name_prefix(value):
+    if (not isinstance(value, str) or not 1 <= len(value) <= MAX_NAME_PREFIX
+            or not value.isprintable() or not value.strip()):
+        raise ProviderError("drive_invalid_name_prefix")
+    return value
+
+
 def _private_owned(file, permission_id):
     owners = file.get("owners")
     return (file.get("ownedByMe") is True and file.get("shared") is False and file.get("trashed") is False
@@ -115,9 +124,14 @@ def execute(subject, client, operation, args, *, resolve, get=_get):
         raise ProviderError("drive_not_authorized")
     if not isinstance(operation, str) or operation not in OPERATIONS or not isinstance(args, dict):
         raise ProviderError("drive_unsupported_operation")
-    listing = operation == LIST_FILES
-    if set(args) - ({"limit", "page_token"} if listing else {"file_id"}):
+    searching = operation == SEARCH_FILES
+    listing = operation == LIST_FILES or searching
+    allowed_args = {"limit", "page_token"} if listing else {"file_id"}
+    if searching:
+        allowed_args.add("name_prefix")
+    if args.keys() - allowed_args:
         raise ProviderError("drive_invalid_arguments")
+    name_prefix = _name_prefix(args.get("name_prefix")) if searching else None
     limit = args.get("limit", 20)
     if type(limit) is not int or not 1 <= limit <= 100:
         raise ProviderError("drive_invalid_limit")
@@ -152,13 +166,21 @@ def execute(subject, client, operation, args, *, resolve, get=_get):
     query = {"q": "'me' in owners and trashed = false", "corpora": "user", "spaces": "drive",
              "includeItemsFromAllDrives": "false", "pageSize": limit,
              "fields": f"nextPageToken,incompleteSearch,files({FILE_FIELDS})"}
+    if name_prefix is not None:
+        escaped = name_prefix.replace("\\", "\\\\").replace("'", "\\'")
+        query["q"] += f" and name contains '{escaped}'"
     if page_token is not None:
         query["pageToken"] = page_token
     response, _ = request(FILES_PATH, query, binding)
     rows = response.get("files", [])
     if not isinstance(rows, list) or len(rows) > limit or any(not isinstance(row, dict) for row in rows):
         raise ProviderError("drive_invalid_page")
+    files = [row for row in rows if _private_owned(row, binding.drive_permission_id)]
+    if name_prefix is not None:
+        prefix = name_prefix.casefold()
+        files = [row for row in files
+                 if isinstance(row.get("name"), str) and row["name"].casefold().startswith(prefix)]
     token = response.get("nextPageToken")
-    return {"files": [_file_metadata(row) for row in rows if _private_owned(row, binding.drive_permission_id)],
+    return {"files": [_file_metadata(row) for row in files],
             "next_page_token": _page_token(token) if token not in (None, "") else None,
             "incomplete_search": response.get("incompleteSearch") is True}

@@ -150,6 +150,18 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     private var sharing: URL?
     private var revealMediaAfterLoad = false
     private var sectionRequest = 0
+    private var homeLoad: WKNavigation?
+    private var initialHomeSelection = RoutePolicy.InitialHomeSelection()
+    func discardPendingHomeSelection() { initialHomeSelection.discard() }
+    private func retainHomeSelection(_ destination: RoutePolicy.HomeDestination) -> Bool {
+        guard homeLoad != nil else { return false }
+        initialHomeSelection.select(destination)
+        return true
+    }
+    private func clearHomeLoad() {
+        homeLoad = nil
+        discardPendingHomeSelection()
+    }
     let web: WKWebView
     let voice: VoiceBridge
 
@@ -177,13 +189,24 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         guard RoutePolicy.trusted(url) else { return }
         sectionRequest += 1
         status = nil
-        web.load(URLRequest(url: url))
+        clearHomeLoad()
+        let navigation = web.load(URLRequest(url: url))
+        if RoutePolicy.isHomeWorkspace(url), let navigation {
+            homeLoad = navigation
+            loading = true
+        }
     }
 
     func openSection(_ section: RoutePolicy.HomeSection, focus: RoutePolicy.HomeFocus? = nil) {
+        let destination = RoutePolicy.HomeDestination.section(section, focus)
+        if retainHomeSelection(destination) { return }
         let current = web.url
         let target = RoutePolicy.homeSection(section, current: current)
-        guard let current, RoutePolicy.isHomeWorkspace(current) else { open(target); return }
+        guard let current, RoutePolicy.isHomeWorkspace(current) else {
+            open(target)
+            _ = retainHomeSelection(destination)
+            return
+        }
         guard !loading else {
             status = (en: "Home is opening. Choose the section again when ready.", ru: "Главная открывается. Выберите раздел, когда загрузка завершится.")
             return
@@ -208,8 +231,12 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     }
 
     func openAccountOverview() {
+        if retainHomeSelection(.account) { return }
         guard !loading, let current = web.url, RoutePolicy.isHomeWorkspace(current) else {
-            if !loading { open(RoutePolicy.home) }
+            if !loading {
+                open(RoutePolicy.home)
+                if retainHomeSelection(.account) { return }
+            }
             status = (en: "Open Home, then choose Account & credits.", ru: "Откройте главную, затем выберите «Аккаунт и кредиты».")
             return
         }
@@ -225,6 +252,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     }
 
     func performCoreAction(_ action: RoutePolicy.CoreAction) {
+        discardPendingHomeSelection()
         guard !loading, let current = web.url, RoutePolicy.isHomeWorkspace(current) else {
             if !loading { openSection(.assistants) }
             status = (en: "Open Home and sign in first. Choose the action again when ready.", ru: "Откройте главную и войдите в аккаунт. Затем выберите действие.")
@@ -275,6 +303,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     }
 
     func downloadArtifact(_ raw: String) {
+        discardPendingHomeSelection()
         guard let script = RoutePolicy.artifactAction(raw) else { status = (en: "Enter a valid Core job UUID.", ru: "Введите действительный UUID задачи Core."); return }
         guard !loading, let current = web.url, RoutePolicy.isHomeWorkspace(current) else {
             status = (en: "Open Home and connect your own Core account first.", ru: "Откройте главную и подключите свой аккаунт Core."); return
@@ -349,21 +378,36 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         decisionHandler(.allow)
     }
 
-    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { voice.cancel(); sectionRequest += 1; loading = true; status = nil }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        if let homeLoad, homeLoad !== navigation { clearHomeLoad() }
+        voice.cancel(); sectionRequest += 1; loading = true; status = nil
+    }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        // The canceled predecessor's callback must not consume the latest choice.
+        if let homeLoad, homeLoad !== navigation { return }
         loading = false
+        homeLoad = nil
+        let selection = initialHomeSelection.take(at: web.url)
+        switch selection {
+        case .section(let section, let focus): openSection(section, focus: focus)
+        case .account: openAccountOverview()
+        case nil: break
+        }
         if revealMediaAfterLoad {
             revealMediaAfterLoad = false
             revealExistingMediaCard()
         }
     }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error) }
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error, navigation: navigation) }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error, navigation: navigation) }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        clearHomeLoad()
         voice.cancel(); revealMediaAfterLoad = false
         loading = false; status = (en: "The web process stopped. Open Home again; tasks are not automatically resubmitted.", ru: "Веб-процесс остановился. Снова откройте главную. Задачи не отправляются повторно автоматически.")
     }
-    private func failed(_ error: Error) {
+    private func failed(_ error: Error, navigation: WKNavigation?) {
+        if let homeLoad, homeLoad !== navigation { return }
+        clearHomeLoad()
         revealMediaAfterLoad = false
         loading = false
         if (error as NSError).code == NSURLErrorCancelled { return }
@@ -371,9 +415,11 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        clearHomeLoad()
         loading = false; download.delegate = self
     }
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        clearHomeLoad()
         loading = false; download.delegate = self
     }
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
@@ -499,7 +545,9 @@ struct WorkspaceView: View {
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { notification in
             session.voice.audioInterruption(notification); companion.voice.audioInterruption(notification)
         }
-        .onChange(of: showingCompanion) { visible in if visible { session.voice.interrupt() } }
+        .onChange(of: showingCompanion) { visible in
+            if visible { session.discardPendingHomeSelection(); session.voice.interrupt() }
+        }
         .alert(tr("Download saved file", "Скачать сохранённый файл"), isPresented: $showFile) {
             TextField(tr("Core job UUID", "UUID задачи Core"), text: $jobID).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button(tr("Download", "Скачать")) { session.downloadArtifact(jobID) }

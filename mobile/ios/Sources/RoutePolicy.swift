@@ -44,6 +44,23 @@ enum RoutePolicy {
     enum HomeSection: String { case overview, browser, assistants, activity, check, permissions }
     enum HomeFocus: String { case accountChat = "account-chat-panel" }
 
+    // One explicit, latest navigation choice during a native Home load.
+    // No task, download, cloud-control or Send action can be retained here.
+    enum HomeDestination: Equatable {
+        case section(HomeSection, HomeFocus?)
+        case account
+    }
+    struct InitialHomeSelection {
+        private var pending: HomeDestination?
+        mutating func select(_ destination: HomeDestination) { pending = destination }
+        mutating func discard() { pending = nil }
+        mutating func take(at url: URL?) -> HomeDestination? {
+            defer { discard() }
+            guard let url, RoutePolicy.isHomeWorkspace(url) else { return nil }
+            return pending
+        }
+    }
+
     // Navigation stays in the existing authenticated Home document. The mobile
     // sidebar can be collapsed, so a fixed native choice may use its nav-link.
     // Never click Open browser, give control, Send, or any task operation here.

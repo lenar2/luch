@@ -104,3 +104,36 @@ Run on the composed checkout with test Home bound to loopback:
 Use the already pinned SDK for the checker's fixture, as documented above.
 These are staging checks; old-bearer denial against the live issuer/Authority
 and independent client acceptance are separate release gates.
+
+## Operator-assisted revoke and reauthorization witness
+
+Use this on the designated non-sensitive Release Notes file only, with an
+approved independent recipient and the existing registered private app. The
+checker does not create accounts or grants. Obtain the app's SDK manifest, OAuth
+config and recipient's exact install handoff through Home. Configure the approved
+fixture file/device as described above; use its known SHA-256, not a result read
+back after the fact:
+
+```sh
+python3 studio-sdk-check.py studio-manifest.json --sdk-file luch_core_sdk.py \
+  --oauth-config oauth-config.json --install-handoff install-handoff.json \
+  --read --expected-sha256 "$EXPECTED_FILE_SHA256" --verify-reauthorize
+```
+
+With a positive initial read, leave the checker open. The recipient revokes
+that app's exact grant in LUCH, confirms the first direct denial, then explicitly
+authorizes the same app to the same file again. A new accepted OAuth exchange
+must get the same verified file, and the original bearer (still unexpired) must
+remain denied. Outage, expiry, an unmatched account/client/resource, an unchanged
+bearer or an unexpected response are not a pass. None of the bearer, token claims,
+callback or file content is printed in receipts. The local JWT claim read is
+only a timing and consistency check, not signature or grant verification; the
+pinned SDK calls the actual protected Core endpoint for the effect.
+
+To finish operator acceptance, separately read the recipient Home's saved result
+and confirm that none of the denied reads added a result; verify the unrelated
+approved grant still works and an outsider has no result. Observe the actual
+Authority-side in-flight revoke barrier separately; rollback's isolated late
+receipt check is not a substitute. Keep the token and fixture accesses out of
+GitHub. The loopback test proves client handling, not that any live issuer,
+customer or release passed this procedure.

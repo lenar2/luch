@@ -5,13 +5,21 @@ spec=importlib.util.spec_from_file_location("check",ROOT/"frontend/studio-sdk-ch
 check=importlib.util.module_from_spec(spec);spec.loader.exec_module(check)
 sdk=pathlib.Path(sys.argv[1]).read_bytes()
 m={"schema":"luch.studio.sdk-config.v1","app_id":"a"*32,"name":"Reader","redirect_uri":"https://example.invalid/callback","requested_scope":"files_read","oauth_registered":False,"sdk_ref":check.SDK_REF,"sdk_sha256":check.SDK_SHA256}
-requests=[];mode="normal";checks=[]
+requests=[];mode="normal";checks=[];reauth_requests=[]
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self,*a):pass
     def do_POST(self):
         q=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         requests.append(q)
         if mode=="denied":self.send_error(403);return
+        if mode.startswith("reauth_"):
+            bearer=self.headers.get("Authorization","").removeprefix("Bearer ")
+            reauth_requests.append((bearer,q["method"]))
+            if q["method"]=="tools/call" and mode=="reauth_unavailable":
+                self.send_error(503);return
+            if (q["method"]=="tools/call" and bearer==old_token
+                    and mode in ("reauth_revoked","reauth_renewed")):
+                self.send_error(403);return
         if q["method"]=="tools/list":
             tool={"name":"files_read"}
             availability={
@@ -110,5 +118,64 @@ try:
     ck("authority unavailable is not revoke proof",check.verify_old_bearer(m,sdk,env,fixture=True)[0]==7 and len(requests)==n+1)
     mode="forged_denial";n=len(requests)
     ck("unexpected denial shape remains unknown",check.verify_old_bearer(m,sdk,env,fixture=True)[0]==7 and len(requests)==n+1)
+    now=[1_000_000_000]
+    def token(subject,expiry,key):
+        encode=lambda v:base64.urlsafe_b64encode(json.dumps(v).encode()).decode().rstrip("=")
+        return encode({"alg":"fixture"})+"."+encode({
+            "iss":check.ISSUER,"sub":subject,"client_id":env["LUCH_OAUTH_CLIENT_ID"],"exp":expiry
+        })+"."+key
+    old_token=token("same-owner",now[0]+300,"first")
+    new_token=token("same-owner",now[0]+600,"second")
+    old={**env,"LUCH_OWNER_GRANTED_OAUTH_TOKEN":old_token}
+    new={**env,"LUCH_OWNER_GRANTED_OAUTH_TOKEN":new_token}
+    def start():
+        global mode
+        mode="reauth_active"
+        return check.run(m,sdk,old,read=True,expected=expected,fixture=True)[1]
+    def confirm():
+        global mode
+        mode="reauth_revoked";return True
+    def renew(mode_after="reauth_renewed",cfg=None):
+        global mode
+        mode=mode_after;return new if cfg is None else cfg
+    def check_cycle(initial=None,revoked=confirm,fresh=renew,original=old):
+        first=start() if initial is None else initial
+        reauth_requests.clear()
+        return check.verify_reauthorization(m,sdk,original,first,expected,check.ISSUER,revoked,fresh,
+                                           fixture=True,clock=lambda:now[0])
+    code,res=check_cycle()
+    ck("same original bearer denied both times and fresh bearer reads same file",code==0
+       and res["status"]=="OLD_BEARER_DENIED_AFTER_REAUTHORIZATION" and reauth_requests==[
+           (old_token,"tools/call"),(new_token,"tools/list"),(new_token,"tools/call"),(old_token,"tools/call")])
+    result_json=json.dumps(res)
+    ck("reauthorization receipt contains no bearer subject or callback",not any(t in result_json for t in
+          (old_token,new_token,"same-owner","example.invalid","fixture content")))
+    code,res=check_cycle(fresh=lambda:renew("reauth_revival"))
+    ck("detect old bearer revival",code==6 and res["status"]=="OLD_BEARER_STILL_READS"
+       and reauth_requests[-1]==(old_token,"tools/call"))
+    code,res=check_cycle(fresh=lambda:renew(cfg={**new,"LUCH_OWNER_GRANTED_OAUTH_TOKEN":token("different-owner",now[0]+600,"third")}))
+    ck("wrong reauthorization owner cannot become a positive control",code!=0
+       and res["status"]=="NEW_CONSENT_CONTEXT_MISMATCH" and len(reauth_requests)==1)
+    code,res=check_cycle(fresh=lambda:renew(cfg={**new,"LUCH_GRANTED_TEST_FILE":"/synthetic/other.txt"}))
+    ck("different resource rejected before a fresh call",code!=0
+       and res["status"]=="NEW_CONSENT_CONTEXT_MISMATCH" and len(reauth_requests)==1)
+    code,res=check_cycle(fresh=lambda:renew(cfg=old))
+    ck("identical bearer is not a new token",code!=0 and res["status"]=="NEW_CONSENT_CONTEXT_MISMATCH"
+       and len(reauth_requests)==1)
+    code,res=check_cycle(revoked=lambda:False)
+    ck("explicit revoke confirmation is required",code!=0 and res["status"]=="REVOCATION_NOT_CHECKED" and not reauth_requests)
+    code,res=check_cycle(initial={"status":"READ_RETURNED"})
+    ck("exact initial result required",code!=0 and res["status"]=="INITIAL_FILE_NOT_VERIFIED" and not reauth_requests)
+    code,res=check_cycle(fresh=lambda:renew("reauth_unavailable"))
+    ck("fresh provider outage is not proof of reauthorization",code!=0
+       and res["status"]=="FRESH_BEARER_READ_UNCONFIRMED" and len(reauth_requests)==3)
+    def expire():
+        now[0]+=301
+        return renew()
+    code,res=check_cycle(fresh=expire)
+    ck("expired original is not successfully denied after reauthorization",code!=0
+       and res["status"]=="TOKEN_EXPIRY_WINDOW_ELAPSED" and len(reauth_requests)==3)
+    code,res=check_cycle(original={**old,"LUCH_OWNER_GRANTED_OAUTH_TOKEN":"opaque"})
+    ck("unverifiable window makes no probe",code!=0 and res["status"]=="TOKEN_CONTEXT_UNAVAILABLE" and not reauth_requests)
     print(json.dumps({"passed":len(checks),"checks":checks,"mode":"real pinned SDK over isolated HTTP fixture; not Core"},indent=2))
 finally:server.shutdown();server.server_close()

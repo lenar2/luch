@@ -6,8 +6,8 @@ import re
 import sys
 from pathlib import Path
 
-BEFORE="62685ce4d1690356f69c823a5d6d620727f4c04afbe4539ddda4fb09b2e0ae12"
-AFTER="bd9e953f08970c4b6507698b5f7d4420688261cec7094955a3d318bd60fa319e"
+BEFORE="710721c21991bc79361b741242a727c8ba40551b99926a75dc02de35df73b736"
+AFTER="c96efe375d22f2bd812ae55146770e111856ed265320eedb9e453e5516475304"
 EXTRA=b" /home/install /home/install/ /home/install.js"
 MATCH=rb"(?m)^(\s*@home_canonical_account path [^\r\n]+)$"
 

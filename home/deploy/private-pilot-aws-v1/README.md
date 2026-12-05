@@ -46,3 +46,9 @@ Validate the real request callback and PKCE in that fixture, preserve the
 installed canonical consent rewrite and check that a foreign issuer Location
 fails closed without an OAuth cookie. This is not real Google account
 acceptance, issuer consent or an enabled production pilot.
+
+After the R33 / canonical Agent release, the 41 Home program hashes were
+still byte-identical. Only Caddy needed a new pin. For the new ingress the
+same three-path preview passed Caddy adaptation with an exact data-structure
+comparison. R33, Guest Browser, Agent and issuer consent matchers are retained.
+Older edge digests are intentionally refused.

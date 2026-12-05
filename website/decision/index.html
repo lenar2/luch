@@ -28,8 +28,12 @@
     <label><span data-ru="Варианты, по одному на строку">Options, one per line</span><textarea name="options"></textarea></label>
     <label><span data-ru="Что важно учесть?">What matters to you?</span><textarea name="constraints"></textarea></label>
     <label><span data-ru="Ссылки на источники, по одной на строку">Source links, one per line</span><textarea name="sources"></textarea></label>
-    <button class="luch-action" type="submit" data-ru="Разобрать решение">Work through this decision</button>
+    <div class="luch-button-row">
+      <button class="luch-action" type="button" id="luch-review" data-ru="Сравнить мои варианты">Compare my options</button>
+      <button class="luch-secondary" type="submit" data-ru="Запросить разбор ИИ">Request an AI review</button>
+    </div>
   </form>
+  <section id="luch-comparison" aria-live="polite" hidden></section>
   <p class="luch-status" id="luch-status" role="status"></p>
   <div id="luch-decision-output" class="luch-output" aria-live="polite"></div>
   <details class="luch-notes"><summary data-ru="Зафиксировать свой выбор">Record my choice</summary><div class="luch-form">

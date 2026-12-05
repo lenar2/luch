@@ -26,3 +26,9 @@
 .luch-case-form select, .luch-case-form input { width: 100%; min-height: 44px; padding: .6rem; border-radius: .6rem; border: 1px solid #abb8af; background: white; color: inherit; font: inherit; }
 .luch-case-form button { justify-self: start; }
 .luch-result small { overflow-wrap: anywhere; }
+
+.luch-secondary { background: transparent; border: 1px solid #82958b; border-radius: .75rem; color: inherit; cursor: pointer; font: inherit; padding: .65rem 1rem; min-height: 44px; overflow-wrap: anywhere; }
+#luch-comparison { margin: 1.5rem 0; }
+#luch-comparison h2 { font-size: 1.3rem; }
+#luch-comparison ul { list-style: none; display: flex; flex-wrap: wrap; gap: .6rem; padding: 0; }
+#luch-comparison li { max-width: 100%; }

@@ -154,7 +154,39 @@
   }
 
   if (decision) {
+    const comparison = get("luch-comparison");
+    get("luch-review").addEventListener("click", () => {
+      if (!decision.reportValidity()) return;
+      const input = decisionInput();
+      const options = [...new Set(input.options.split("\n").map(line => line.trim()).filter(Boolean))];
+      if (!options.length) {
+        decision.elements.options.focus();
+        status.textContent = tr("Enter the options you want to compare.", "Введите варианты, которые хотите сравнить.");
+        return;
+      }
+      comparison.replaceChildren(node("h2", input.question));
+      if (input.constraints) comparison.append(node("p", input.constraints));
+      const choices = node("ul", "");
+      for (const option of options) {
+        const item = node("li", "");
+        const button = node("button", option);
+        button.type = "button";
+        button.className = "luch-secondary";
+        button.addEventListener("click", () => {
+          page.querySelector("details.luch-notes").open = true;
+          const field = page.querySelector('[name="choice"]');
+          field.value = option;
+          field.focus();
+        });
+        item.append(button);
+        choices.append(item);
+      }
+      comparison.append(node("p", tr("Select your choice", "Выберите подходящий вариант")), choices);
+      comparison.hidden = false;
+      status.textContent = "";
+    });
     decision.addEventListener("input", () => {
+      comparison.hidden = true;
       if (receipt && receipt.signature !== JSON.stringify(decisionInput())) {
         receipt = null;
         get("luch-decision-output").textContent = "";

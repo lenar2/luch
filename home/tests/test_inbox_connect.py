@@ -121,8 +121,39 @@ class TestInboxHome(unittest.TestCase):
         data=self.request("/api/integrations",account=self.account)
         self.assertEqual(data[0],200)
         self.assertEqual(data[2]["services"][0]["status"],"authorized")
+        surfaces = {row["id"]: row for row in data[2]["services"][1:]}
+        self.assertEqual(set(surfaces), {"getcourse", "google", "telegram"})
+        self.assertTrue(all(row["status"] == "managed" and row["can_connect"] is False
+                            for row in surfaces.values()))
+        self.assertEqual(data[2]["inbox_state"], "available")
         self.assertEqual(self.rpc_calls,[{"action":"catalog"}])
         self.assertNotIn("private-",json.dumps(data))
+
+    def test_existing_integrations_available_before_core_link_and_during_inbox_outage(self):
+        with server.connect_db() as c:
+            c.execute("UPDATE home_core_links SET active=0 WHERE user_id='another'")
+        status, _, result = self.request("/api/integrations", account=self.other)
+        self.assertEqual((status, result["inbox_state"]), (200, "unlinked"))
+        self.assertEqual([s["id"] for s in result["services"]], ["getcourse", "google", "telegram"])
+        self.client.assert_not_called()
+        self.client.return_value.rpc.side_effect = server.account_core.mcp.LinkError("offline")
+        status, _, result = self.request("/api/integrations", account=self.account)
+        self.assertEqual((status, result["inbox_state"]), (200, "unavailable"))
+        self.assertTrue(all(s["status"] == "managed" for s in result["services"]))
+
+    def test_directory_keeps_new_core_provider_and_discards_stale_catalog(self):
+        self.client.return_value.rpc.side_effect = None
+        telegram = {"id": "telegram", "status": "authorized"}
+        self.client.return_value.rpc.return_value = {"ok": True, "services": [telegram]}
+        data = self.request("/api/integrations", account=self.account)[2]["services"]
+        self.assertEqual([s for s in data if s["id"] == "telegram"], [telegram])
+        def unlink_on_response(method, params):
+            with server.connect_db() as c:
+                c.execute("UPDATE home_core_links SET active=0 WHERE user_id='owner'")
+            raise server.account_core.mcp.LinkError("lost link")
+        self.client.return_value.rpc.side_effect = unlink_on_response
+        status, _, result = self.request("/api/integrations", account=self.account)
+        self.assertEqual((status, result["error"]), (409, "home_core_changed"))
 
     def test_disconnect_current_session_and_csrf(self):
         path="/api/integrations/disconnect"

@@ -133,15 +133,45 @@ def result(core, db, session, provider):
         binding = _binding(core, db, session)
         return {"ok": True, "status": binding.get("inbox_results", {}).get(provider, "unknown")}
 
+HOME_SERVICES = (
+    {"id": "getcourse", "name": "GetCourse", "category": "business", "surface": "core_tools",
+     "description": {"ru": "Настройки функций GetCourse для вашего аккаунта LUCH.",
+                     "en": "GetCourse function settings for your LUCH account."}},
+    {"id": "google", "name": "Google", "category": "productivity", "surface": "home_signin",
+     "description": {"ru": "Вход в LUCH Home через Google.",
+                     "en": "Sign in to LUCH Home with Google."}},
+    {"id": "telegram", "name": "Telegram", "category": "communication", "surface": "telegram_bot",
+     "description": {"ru": "LUCH Agent, список ваших интеграций и входящие события в Telegram.",
+                     "en": "LUCH Agent, your integrations and incoming events in Telegram."}},
+)
+
+
 def catalog(core, db, session):
-    """The existing CORE is authoritative for account-specific integration state."""
-    binding = _binding(core, db, session)
-    response = _rpc(core, db, session, binding, {"action": "catalog"})
-    if _binding(core, db, session) is not binding:
-        raise ConnectError(409, "home_core_changed")
-    if not isinstance(response.get("services"), list):
-        raise ConnectError(502, "inbox_connection_unavailable")
-    return {"ok": True, "services": response["services"]}
+    """Combine account-scoped Inbox state with existing Home integration entry points."""
+    services = []
+    inbox_state = "available"
+    binding = core._current_binding(db, session["uid"], session["digest"])
+    if binding is None:
+        inbox_state = "unlinked"
+    else:
+        try:
+            response = _rpc(core, db, session, binding, {"action": "catalog"})
+            if not isinstance(response.get("services"), list) or any(
+                not isinstance(row, dict) or not isinstance(row.get("id"), str)
+                for row in response["services"]
+            ):
+                raise ConnectError(502, "inbox_connection_unavailable")
+            services = response["services"]
+        except ConnectError as e:
+            if e.reason not in ("inbox_connection_unavailable", "provider_enrollment_unconfigured"):
+                raise
+            inbox_state = "unavailable"
+        if core._current_binding(db, session["uid"], session["digest"]) is not binding:
+            raise ConnectError(409, "home_core_changed")
+    known = {row["id"] for row in services}
+    return {"ok": True, "inbox_state": inbox_state, "services": [
+        *services, *(dict(row, status="managed", can_connect=False)
+                     for row in HOME_SERVICES if row["id"] not in known)]}
 
 
 def disconnect(core,db,session,data):

@@ -33,7 +33,30 @@ window.createCoreSettingsPanel = function(root, request) {
   };
   Object.assign(iw.ru,{expired:"Нужно подключить заново",expiredNote:"Доступ истёк. Подключение можно восстановить без изменения настроек приложений.",account:"Аккаунт",accounts:"Подключённые аккаунты",automatic:"Автоматическое продление",manual:"Продление при повторном входе",pending:"Результат продления не подтверждён",expires:"Действует до",addAccount:"Добавить аккаунт",disconnectAll:"Отключить во всех приложениях",disconnecting:"Новые операции отключены. Завершаются текущие.",disconnected:"Аккаунт отключён от LUCH.",disconnectFailed:"Не удалось подтвердить отключение. Обновите список.",accountHint:"Подключение общее для приложений LUCH."});
   Object.assign(iw.en,{expired:"Reconnect required",expiredNote:"Access has expired. Reconnect without changing application settings.",account:"Account",accounts:"Connected accounts",automatic:"Automatic renewal",manual:"Renew by signing in again",pending:"Renewal not confirmed",expires:"Expires",addAccount:"Add account",disconnectAll:"Disconnect from all apps",disconnecting:"New operations disabled. Finishing admitted work.",disconnected:"Account disconnected from LUCH.",disconnectFailed:"Disconnect was not confirmed. Refresh the directory.",accountHint:"This connection is shared across LUCH apps."});
-  let directory=[], dirLoaded=false, dirBusy=false, dirError="", dirEpoch=0, tab="all", pageNo=0, selected=null, callbackNote="";
+  Object.assign(iw.ru,{
+    core_tools:"Функции CORE",core_toolsNote:"Откройте настройки своего аккаунта LUCH. Уведомления уже подключённой школы можно посмотреть в Telegram командой /events.",core_toolsAction:"Показать функции GetCourse",schoolEvents:"Открыть Telegram для /events",
+    home_signin:"Вход в Home",home_signinNote:"Вход подтверждает вашу личность в Home. Функции Gmail, Диска и Календаря можно проверить отдельно в настройках CORE.",home_signinAction:"Перейти ко входу через Google",workspaceTools:"Показать функции Google Workspace",
+    telegram_bot:"LUCH Agent в Telegram",telegram_botNote:"В личном чате откройте /integrations для списка функций или /events для событий подключённых источников.",telegram_botAction:"Открыть LUCH Agent",
+    inboxUnlinked:"Подключите аккаунт CORE, чтобы увидеть Instagram и Avito.",inboxUnavailable:"Сейчас не удалось получить статус Instagram и Avito."
+  });
+  Object.assign(iw.en,{
+    core_tools:"CORE functions",core_toolsNote:"Open your own LUCH settings. For notifications from an enrolled school, use /events in Telegram.",core_toolsAction:"Show GetCourse functions",schoolEvents:"Open Telegram for /events",
+    home_signin:"Home sign-in",home_signinNote:"Sign-in verifies your Home identity. Check CORE settings separately for Gmail, Drive and Calendar functions.",home_signinAction:"Continue to Google sign-in",workspaceTools:"Show Google Workspace functions",
+    telegram_bot:"LUCH Agent on Telegram",telegram_botNote:"In your private chat, use /integrations for your tools or /events for events from linked sources.",telegram_botAction:"Open LUCH Agent",
+    inboxUnlinked:"Connect your CORE account to see Instagram and Avito.",inboxUnavailable:"Instagram and Avito status is currently unavailable."
+  });
+  const surfaces={getcourse:"core_tools",google:"home_signin",telegram:"telegram_bot"};
+  // Older Home releases serve the same controls before they serve a catalogue API.
+  const homeEntries=[
+    ["getcourse","GetCourse","business","Настройки функций GetCourse для вашего аккаунта LUCH.","GetCourse function settings for your LUCH account."],
+    ["google","Google","productivity","Вход в LUCH Home через Google.","Sign in to LUCH Home with Google."],
+    ["telegram","Telegram","communication","LUCH Agent, список ваших интеграций и входящие события в Telegram.","LUCH Agent, your integrations and incoming events in Telegram."]
+  ].map(([id,name,category,ru,en])=>({id,name,category,description:{ru,en},surface:surfaces[id],status:"managed",can_connect:false}));
+  function withHomeEntries(rows){
+    const ids=new Set(rows.map(row=>row.id));
+    return [...rows,...homeEntries.filter(row=>!ids.has(row.id))];
+  }
+  let directory=[], dirLoaded=false, dirBusy=false, dirError="", inboxNotice="", dirEpoch=0, tab="all", pageNo=0, selected=null, callbackNote="";
   const tr=k=>iw[lang][k]||k;
   const linked=x=>Boolean(x.connections?.length)||["active","authorized","partial","expired"].includes(x.status);
   const connectable=x=>typeof x.can_connect==="boolean"?x.can_connect:["ready","partial","expired"].includes(x.status);
@@ -45,13 +68,40 @@ window.createCoreSettingsPanel = function(root, request) {
         &&["automatic","manual","pending"].includes(c.renewal)&&Number.isSafeInteger(c.expires_at)&&c.expires_at>0);
   }
   function directoryValid(d) {
-    return d?.ok===true&&Array.isArray(d.services)&&new Set(d.services.map(x=>x.id)).size===d.services.length&&d.services.every(x=>typeof x.id==="string"&&/^[a-z][a-z0-9_-]{0,63}$/.test(x.id)&&typeof x.name==="string"&&typeof x.category==="string"&&typeof x.description?.ru==="string"&&typeof x.description?.en==="string"&&["ready","unconfigured","authorized","active","partial","unavailable","expired"].includes(x.status)&&validAccounts(x)&&(x.can_connect===undefined||typeof x.can_connect==="boolean")&&typeof x.origin==="string"&&typeof x.path==="string");
+    if(d?.ok!==true||!Array.isArray(d.services)||d.services.some(x=>!x)||new Set(d.services.map(x=>x.id)).size!==d.services.length)return false;
+    return d.services.every(x=>{
+      if(typeof x.id!=="string"||!/^[a-z][a-z0-9_-]{0,63}$/.test(x.id)||typeof x.name!=="string"||typeof x.category!=="string"||typeof x.description?.ru!=="string"||typeof x.description?.en!=="string")return false;
+      if(x.surface!==undefined)return Object.hasOwn(surfaces,x.id)&&surfaces[x.id]===x.surface&&x.status==="managed"&&x.can_connect===false&&!x.connections;
+      return ["ready","unconfigured","authorized","active","partial","unavailable","expired"].includes(x.status)&&validAccounts(x)&&(x.can_connect===undefined||typeof x.can_connect==="boolean")&&typeof x.origin==="string"&&typeof x.path==="string";
+    });
   }
   function filtered(){
     const q=query.value.trim().toLocaleLowerCase();
     return directory.filter(x=>(tab==="all"||linked(x))&&(!category.value||x.category===category.value)&&(!q||(x.name+" "+x.id+" "+x.description[lang]+" "+tr(x.category)).toLocaleLowerCase().includes(q)));
   }
   function button(label,fn,cls="button secondary"){const b=el("button",cls);b.type="button";b.textContent=label;b.addEventListener("click",fn);return b}
+  function botLink(label,cls){
+    const a=el("a",cls);a.href="https://t.me/LuchAgentBot";a.target="_blank";a.rel="noopener noreferrer";a.textContent=label;
+    return a;
+  }
+  async function showToolSettings(term){
+    dialog.close();filter=search.value=term;paint();
+    if(!snapshot)await load();
+    if(signed)(search.disabled?(linkAction.hidden?reload:linkAction):search).focus();
+  }
+  function appendSurfaceAction(row){
+    const label=tr(row.surface+"Action"),actions=el("div","integration-account-actions");
+    detail.append(actions);
+    if(row.surface==="telegram_bot"){
+      actions.append(botLink(label,"button primary"));
+    }else if(row.surface==="home_signin"){
+      const signIn=document.querySelector(".account-danger-zone [data-google-signin]");
+      if(signIn)actions.append(button(label,()=>{dialog.close();signIn.click()},"button primary"));
+      actions.append(button(tr("workspaceTools"),()=>showToolSettings("Google Workspace")));
+    }else if(row.surface==="core_tools"){
+      actions.append(button(label,()=>showToolSettings("getcourse"),"button primary"),botLink(tr("schoolEvents"),"button secondary"));
+    }
+  }
   function renderDirectory(){
     hubTitle.textContent=dialogTitle.textContent=tr("title");hubHint.textContent=dialogHint.textContent=tr("hint");
     openHub.textContent=tr("browse");openHub.disabled=!signed;close.setAttribute("aria-label",tr("close"));
@@ -61,15 +111,17 @@ window.createCoreSettingsPanel = function(root, request) {
     const oldCategory=category.value, cats=[...new Set(directory.map(x=>x.category))].sort();
     category.replaceChildren(...["",...cats].map(c=>{const o=el("option");o.value=c;o.textContent=tr(c||"categories");return o}));
     category.value=cats.includes(oldCategory)?oldCategory:"";
-    status.textContent=dirBusy?tr("loading"):dirError?tr(dirError):callbackNote?tr(callbackNote):"";
+    status.textContent=dirBusy?tr("loading"):dirError?tr(dirError):callbackNote?tr(callbackNote):inboxNotice&&!selected?tr(inboxNotice):"";
     const current=directory.find(x=>x.id===selected);
     controls.hidden=cards.hidden=footer.hidden=!!current;
     detail.hidden=!current;detail.replaceChildren();cards.replaceChildren();
     if(current){
       const back=button(tr("back"),()=>{selected=null;renderDirectory();query.focus()},"integration-back");
       const h=el("h3"), desc=el("p"), state=el("p","integration-state"), info=el("p","field-note");
-      h.textContent=current.name;desc.textContent=current.description[lang];state.textContent=tr(current.status);info.textContent=tr(current.status+"Note");
+      const stateKey=current.surface||current.status;
+      h.textContent=current.name;desc.textContent=current.description[lang];state.textContent=tr(stateKey);info.textContent=tr(stateKey+"Note");
       detail.append(back,h,desc,state,info);
+      if(current.surface){appendSurfaceAction(current);return}
       const accounts=current.connections||[];
       if(accounts.length){
         const title=el("h4"), hint=el("p","field-note"), list=el("div","integration-accounts");
@@ -95,7 +147,7 @@ window.createCoreSettingsPanel = function(root, request) {
     const rows=filtered(), pageSize=12, total=Math.max(1,Math.ceil(rows.length/pageSize));pageNo=Math.min(pageNo,total-1);
     for(const x of rows.slice(pageNo*pageSize,(pageNo+1)*pageSize)){
       const row=el("button","integration-row"), icon=el("span","integration-icon"), words=el("span","integration-words"), name=el("strong"), desc=el("small"), state=el("span","integration-state"), chevron=el("span","integration-chevron");
-      row.type="button";icon.textContent=x.name.slice(0,1).toUpperCase();icon.setAttribute("aria-hidden","true");name.textContent=x.name;desc.textContent=x.description[lang];state.textContent=tr(x.status);chevron.textContent="›";chevron.setAttribute("aria-hidden","true");words.append(name,desc,state);row.append(icon,words,chevron);cards.append(row);
+      row.type="button";icon.textContent=x.name.slice(0,1).toUpperCase();icon.setAttribute("aria-hidden","true");name.textContent=x.name;desc.textContent=x.description[lang];state.textContent=tr(x.surface||x.status);chevron.textContent="›";chevron.setAttribute("aria-hidden","true");words.append(name,desc,state);row.append(icon,words,chevron);cards.append(row);
       row.addEventListener("click",()=>{selected=x.id;renderDirectory();detail.querySelector("button")?.focus()});
     }
     if(!rows.length&&dirLoaded&&!dirError){const note=el("p","field-note");note.textContent=tr(tab==="connected"&&!query.value?"emptyConnected":"empty");cards.append(note)}
@@ -108,9 +160,15 @@ window.createCoreSettingsPanel = function(root, request) {
       const data=await request("integrations");
       if(run!==dirEpoch||key!==sessionKey||!signed)return;
       if(!directoryValid(data))throw Error("invalid_catalog");
-      directory=data.services;dirLoaded=true;if(!directory.some(x=>x.id===selected))selected=null;
-    }catch(e){if(run===dirEpoch){directory=[];dirLoaded=false;dirError=e?.message==="home_core_unlinked"?"link":"error"}}
-    finally{if(run===dirEpoch){dirBusy=false;renderDirectory()}}
+      directory=withHomeEntries(data.services);dirLoaded=true;inboxNotice=({unavailable:"inboxUnavailable",unlinked:"inboxUnlinked"})[data.inbox_state]||"";
+    }catch(e){
+      if(run!==dirEpoch||key!==sessionKey||!signed)return;
+      const unlinked=e?.message==="home_core_unlinked";
+      if(unlinked||[404,502,503,504].includes(e?.status)){
+        directory=withHomeEntries([]);dirLoaded=true;inboxNotice=unlinked?"inboxUnlinked":"inboxUnavailable";
+      }else{directory=[];dirLoaded=false;dirError="error"}
+    }
+    finally{if(run===dirEpoch){if(!directory.some(x=>x.id===selected))selected=null;dirBusy=false;renderDirectory()}}
   }
   async function connectService(id){
     const row=directory.find(x=>x.id===id);
@@ -147,7 +205,7 @@ window.createCoreSettingsPanel = function(root, request) {
   category.addEventListener("change",()=>{pageNo=0;renderDirectory()});
   reloadDirectory.addEventListener("click",loadDirectory);
   prev.addEventListener("click",()=>{pageNo--;renderDirectory()});next.addEventListener("click",()=>{pageNo++;renderDirectory()});
-  function resetDirectory(){dirEpoch++;directory=[];dirLoaded=dirBusy=false;dirError=callbackNote="";tab="all";pageNo=0;selected=null;query.value="";if(dialog.open)dialog.close()}
+  function resetDirectory(){dirEpoch++;directory=[];dirLoaded=dirBusy=false;dirError=callbackNote=inboxNotice="";tab="all";pageNo=0;selected=null;query.value="";if(dialog.open)dialog.close()}
   async function inboxReturn(){
     const u=new URL(location.href),id=u.searchParams.get("inbox");
     if(!signed||!id)return;u.searchParams.delete("inbox");history.replaceState(null,"",u.pathname+u.search+u.hash);
@@ -172,7 +230,8 @@ window.createCoreSettingsPanel = function(root, request) {
     if(!snapshot)return;
     count.textContent=snapshot.tools.filter(x=>x.enabled).length+" / "+snapshot.total+" "+t("count");
     const q=filter.toLowerCase().trim();
-    const tools=snapshot.tools.filter(x=>(x.name+" "+x.title).toLowerCase().includes(q));
+    const tools=snapshot.tools.filter(x=>(x.name+" "+x.title).toLowerCase().includes(q)||
+      (q==="google workspace"&&/^(gmail_|google_(drive|docs|sheets|calendar)_|gdrive_|gdocs_|gsheets_|gcalendar_)/.test(x.name)));
     for(const x of tools){
       const row=el("label","core-settings-row"), words=el("span","core-settings-words"), title=el("strong"), id=el("code"), state=el("small"), box=el("input");
       title.textContent=x.title;id.textContent=x.name;state.textContent=t(x.enabled?"on":"off");box.type="checkbox";box.setAttribute("role","switch");box.setAttribute("aria-label",x.name);box.checked=x.enabled;box.disabled=busy;box.dataset.tool=x.name;

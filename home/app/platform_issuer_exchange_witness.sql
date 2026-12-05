@@ -92,7 +92,7 @@ BEGIN
         ON CONFLICT(tx,auth_row) DO UPDATE SET approved_at=excluded.approved_at;
     END IF;
     RETURN NEW;
-END $tag$
+END $tag$;
 CREATE FUNCTION p029_oauth_witness.capture_consent_write()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $tag$
 BEGIN
@@ -105,7 +105,7 @@ BEGIN
            AND approved_at IS NOT NULL;
     END IF;
     RETURN NEW;
-END $tag$
+END $tag$;
 CREATE FUNCTION p029_oauth_witness.finish_approval()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $tag$
 BEGIN
@@ -133,7 +133,7 @@ BEGIN
     DELETE FROM p029_oauth_witness.approval_pending
       WHERE tx=NEW.tx AND subject=NEW.subject AND client_id=NEW.client_id;
     RETURN NULL;
-END $tag$
+END $tag$;
 CREATE CONSTRAINT TRIGGER p029_finish_approval AFTER INSERT ON p029_oauth_witness.approval_pending
  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION p029_oauth_witness.finish_approval();
 CREATE TRIGGER p029_capture_approval AFTER UPDATE ON auth.oauth_authorizations

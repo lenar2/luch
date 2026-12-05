@@ -1,0 +1,102 @@
+{
+  "environment": "Chromium mobile viewport; not physical Safari",
+  "coverage": "anonymous document and shell, not OAuth, video or private pilot",
+  "checks": [
+    {
+      "route": "home",
+      "language": "ru",
+      "shell_visible_ms": 5129,
+      "locale_preserved": true,
+      "canonical_no_redirect": true,
+      "shell_anchor": "#heading",
+      "terminal_host": "luchone.com",
+      "documents": [
+        [
+          200,
+          "luchone.com",
+          "/home/"
+        ]
+      ],
+      "asset_failures": [],
+      "js_errors": [],
+      "blocked_writes": []
+    },
+    {
+      "route": "home",
+      "language": "en",
+      "shell_visible_ms": 5127,
+      "locale_preserved": true,
+      "canonical_no_redirect": true,
+      "shell_anchor": "#heading",
+      "terminal_host": "luchone.com",
+      "documents": [
+        [
+          200,
+          "luchone.com",
+          "/home/"
+        ]
+      ],
+      "asset_failures": [],
+      "js_errors": [],
+      "blocked_writes": []
+    },
+    {
+      "route": "guest",
+      "language": "ru",
+      "shell_visible_ms": 11882,
+      "locale_preserved": true,
+      "canonical_no_redirect": false,
+      "shell_anchor": "#db-address",
+      "terminal_host": "luch.lenarsalimov.ru",
+      "documents": [
+        [
+          302,
+          "luchone.com",
+          "/home/guest-browser/"
+        ],
+        [
+          200,
+          "luch.lenarsalimov.ru",
+          "/home/guest-browser/"
+        ]
+      ],
+      "asset_failures": [],
+      "js_errors": [],
+      "blocked_writes": [
+        [
+          "POST",
+          "/home/guest-browser/api/open"
+        ]
+      ]
+    },
+    {
+      "route": "guest",
+      "language": "en",
+      "shell_visible_ms": 11783,
+      "locale_preserved": true,
+      "canonical_no_redirect": false,
+      "shell_anchor": "#db-address",
+      "terminal_host": "luch.lenarsalimov.ru",
+      "documents": [
+        [
+          302,
+          "luchone.com",
+          "/home/guest-browser/"
+        ],
+        [
+          200,
+          "luch.lenarsalimov.ru",
+          "/home/guest-browser/"
+        ]
+      ],
+      "asset_failures": [],
+      "js_errors": [],
+      "blocked_writes": [
+        [
+          "POST",
+          "/home/guest-browser/api/open"
+        ]
+      ]
+    }
+  ]
+}

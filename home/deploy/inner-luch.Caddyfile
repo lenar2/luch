@@ -3,6 +3,13 @@
     auto_https off
 }
 :8080 {
+    handle /api/luch/search/v1 {
+        reverse_proxy luch-home-r7-public:8080 {
+            header_up X-LUCH-Client-IP {http.request.header.X-Forwarded-For}
+            header_up -Authorization
+            header_up -Cookie
+        }
+    }
     handle /home {
         redir /home/ 308
     }

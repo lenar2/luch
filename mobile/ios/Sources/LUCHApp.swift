@@ -133,8 +133,9 @@ final class HomeLanguageBridge: NSObject, WKScriptMessageHandler {
         guard message.frameInfo.isMainFrame,
               let source = message.frameInfo.request.url, RoutePolicy.isHomeWorkspace(source),
               let session, let current = session.web.url, RoutePolicy.isHomeWorkspace(current),
-              let value = message.body as? String, let language = RoutePolicy.HomeLanguage(rawValue: value) else { return }
-        session.updateHomeLanguage(language)
+              let value = message.body as? String else { return }
+        if message.name == "luchHomeReady", value == "ready" { session.resumePostLoginSelection(); return }
+        if message.name == "luchLanguage", let language = RoutePolicy.HomeLanguage(rawValue: value) { session.updateHomeLanguage(language) }
     }
 }
 
@@ -152,7 +153,24 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     private var sectionRequest = 0
     private var homeLoad: WKNavigation?
     private var initialHomeSelection = RoutePolicy.InitialHomeSelection()
-    func discardPendingHomeSelection() { initialHomeSelection.discard() }
+    private var postLoginSelection = RoutePolicy.InitialHomeSelection()
+    func discardPendingHomeSelection() {
+        initialHomeSelection.discard()
+        postLoginSelection.discard()
+        sectionRequest += 1
+    }
+    private func probeHomeReady() {
+        guard let current = web.url, RoutePolicy.isHomeWorkspace(current) else { return }
+        web.evaluateJavaScript(RoutePolicy.homeReadyProbe, completionHandler: nil)
+    }
+    func resumePostLoginSelection() {
+        guard !loading, let current = web.url, RoutePolicy.isHomeWorkspace(current),
+              let destination = postLoginSelection.take(at: current) else { return }
+        switch destination {
+        case .section(let section, let focus): openSection(section, focus: focus)
+        case .account: openAccountOverview()
+        }
+    }
     private func retainHomeSelection(_ destination: RoutePolicy.HomeDestination) -> Bool {
         guard homeLoad != nil else { return false }
         initialHomeSelection.select(destination)
@@ -160,7 +178,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     }
     private func clearHomeLoad() {
         homeLoad = nil
-        discardPendingHomeSelection()
+        initialHomeSelection.discard()
     }
     let web: WKWebView
     let voice: VoiceBridge
@@ -174,6 +192,8 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         config.userContentController.add(bridge, name: "luchVoice")
         let languageBridge = HomeLanguageBridge()
         config.userContentController.add(languageBridge, name: "luchLanguage")
+        config.userContentController.add(languageBridge, name: "luchHomeReady")
+        config.userContentController.addUserScript(WKUserScript(source: RoutePolicy.homeReadyScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         config.userContentController.addUserScript(WKUserScript(source: RoutePolicy.homeLanguageScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         web = WKWebView(frame: .zero, configuration: config)
         super.init()
@@ -189,6 +209,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         guard RoutePolicy.trusted(url) else { return }
         sectionRequest += 1
         status = nil
+        discardPendingHomeSelection()
         clearHomeLoad()
         let navigation = web.load(URLRequest(url: url))
         if RoutePolicy.isHomeWorkspace(url), let navigation {
@@ -199,6 +220,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
 
     func openSection(_ section: RoutePolicy.HomeSection, focus: RoutePolicy.HomeFocus? = nil) {
         let destination = RoutePolicy.HomeDestination.section(section, focus)
+        postLoginSelection.discard()
         if retainHomeSelection(destination) { return }
         let current = web.url
         let target = RoutePolicy.homeSection(section, current: current)
@@ -220,7 +242,12 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
             guard let self, self.sectionRequest == request,
                   let latest = self.web.url, RoutePolicy.isHomeWorkspace(latest) else { return }
             if error == nil, let outcome = value as? String {
-                if outcome == "ready" || outcome == "signin" { return }
+                if outcome == "ready" { return }
+                if outcome == "signin" {
+                    self.postLoginSelection.select(destination)
+                    self.probeHomeReady()
+                    return
+                }
                 if outcome == "section-only" {
                     self.status = (en: "The section is open. The requested panel is not available yet.", ru: "Раздел открыт. Нужная панель пока недоступна.")
                     return
@@ -231,6 +258,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     }
 
     func openAccountOverview() {
+        postLoginSelection.discard()
         if retainHomeSelection(.account) { return }
         guard !loading, let current = web.url, RoutePolicy.isHomeWorkspace(current) else {
             if !loading {
@@ -246,7 +274,14 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         web.evaluateJavaScript(RoutePolicy.accountOverviewScript) { [weak self] value, error in
             guard let self, self.sectionRequest == request, let latest = self.web.url,
                   RoutePolicy.isHomeWorkspace(latest) else { return }
-            if error == nil, let result = value as? String, ["account", "signin"].contains(result) { return }
+            if error == nil, let result = value as? String {
+                if result == "account" { return }
+                if result == "signin" {
+                    self.postLoginSelection.select(.account)
+                    self.probeHomeReady()
+                    return
+                }
+            }
             self.status = (en: "The account panel is not available yet. Open Home and try again.", ru: "Панель аккаунта пока недоступна. Откройте главную и попробуйте снова.")
         }
     }
@@ -393,6 +428,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         case .account: openAccountOverview()
         case nil: break
         }
+        probeHomeReady()
         if revealMediaAfterLoad {
             revealMediaAfterLoad = false
             revealExistingMediaCard()
@@ -402,12 +438,14 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error, navigation: navigation) }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         clearHomeLoad()
+        discardPendingHomeSelection()
         voice.cancel(); revealMediaAfterLoad = false
         loading = false; status = (en: "The web process stopped. Open Home again; tasks are not automatically resubmitted.", ru: "Веб-процесс остановился. Снова откройте главную. Задачи не отправляются повторно автоматически.")
     }
     private func failed(_ error: Error, navigation: WKNavigation?) {
         if let homeLoad, homeLoad !== navigation { return }
         clearHomeLoad()
+        discardPendingHomeSelection()
         revealMediaAfterLoad = false
         loading = false
         if (error as NSError).code == NSURLErrorCancelled { return }
@@ -514,7 +552,7 @@ struct WorkspaceView: View {
                     Button(tr("iPhone / iPad Companion", "Компаньон iPhone / iPad")) { showCompanion() }
                 }
                 Spacer()
-                Button { if active.web.canGoBack { active.web.goBack() } } label: { Image(systemName: "chevron.backward") }
+                Button { active.discardPendingHomeSelection(); if active.web.canGoBack { active.web.goBack() } } label: { Image(systemName: "chevron.backward") }
                     .accessibilityLabel(tr("Back", "Назад"))
             }.padding(.horizontal).padding(.vertical, 10)
             if active.loading { ProgressView().progressViewStyle(.linear) }

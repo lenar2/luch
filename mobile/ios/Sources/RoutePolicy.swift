@@ -41,6 +41,29 @@ enum RoutePolicy {
     })()
     """
 
+    // Retain navigation across either the existing in-document or standalone sign-in.
+    // The existing Home owns authentication; no credentials or tasks are retained.
+    static let homeReadyProbe = "window.__luchHomeReadyProbe?.()"
+    static let homeReadyScript = """
+    (() => {
+      if (!['https://luchone.com','https://luch.lenarsalimov.ru'].includes(location.origin) || location.pathname !== '/home/') return;
+      const visible = x => !!x && !x.closest('[hidden]') && !!x.getClientRects().length;
+      let wasReady = false, frame = null, forced = false;
+      const inspect = () => {
+        frame = null;
+        const ready = visible(document.getElementById('workspace')) &&
+          Array.from(document.querySelectorAll('#workspace [data-page]')).some(visible);
+        const notify = ready && (!wasReady || forced);
+        wasReady = ready; forced = false;
+        if (notify) window.webkit?.messageHandlers?.luchHomeReady?.postMessage('ready');
+      };
+      const schedule = () => { if (frame === null) frame = requestAnimationFrame(inspect); };
+      window.__luchHomeReadyProbe = () => { forced = true; schedule(); };
+      new MutationObserver(schedule).observe(document.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter:['hidden','class','style']});
+      schedule();
+    })()
+    """
+
     enum HomeSection: String { case overview, browser, assistants, activity, check, permissions }
     enum HomeFocus: String { case accountChat = "account-chat-panel" }
 
@@ -75,6 +98,7 @@ enum RoutePolicy {
         (() => {
           const visible = x => !!x && !x.closest('[hidden]') && !!x.getClientRects().length;
           \(guestSignIn)
+          if (visible(document.getElementById('google-signin'))) return 'signin';
           const pane = document.querySelector('[data-page="\(section.rawValue)"]');
           if (!visible(pane)) {
             const candidates = Array.from(document.querySelectorAll('button[data-go="\(section.rawValue)"]'));
@@ -115,6 +139,8 @@ enum RoutePolicy {
         card.scrollIntoView({block:'start'});
         return 'account';
       }
+      const google = document.getElementById('google-signin');
+      if (visible(google)) { google.scrollIntoView({block:'start'}); return 'signin'; }
       const login = document.getElementById('login-pane');
       if (visible(login)) { login.scrollIntoView({block:'start'}); return 'signin'; }
       const shortcut = Array.from(document.querySelectorAll('button[data-login-shortcut], button#show-login'))

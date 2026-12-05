@@ -26,11 +26,11 @@ class SavedWorkTest(unittest.TestCase):
         self.home.server_close()
         self.tmp.cleanup()
 
-    def api(self, path, data=None, auth=("", ""), origin="https://luchone.com"):
+    def api(self, path, data=None, auth=("", ""), origin=None):
         cookie, csrf = auth
         request = urllib.request.Request("http://127.0.0.1:%d/api/%s" % (self.home.server_port, path),
             data=json.dumps(data).encode() if data is not None else None, headers={
-                "Cookie": cookie, "X-LUCH-CSRF": csrf, "Content-Type": "application/json", "Origin": origin})
+                "Cookie": cookie, "X-LUCH-CSRF": csrf, "Content-Type": "application/json", "Origin": origin or server.PUBLIC_ORIGIN})
         try:
             response = urllib.request.urlopen(request, timeout=5)
         except urllib.error.HTTPError as err:
@@ -52,6 +52,8 @@ class SavedWorkTest(unittest.TestCase):
             "kind": "search", "question": "Где провести встречу?", "sources": ["https://example.org/a"]}}
         self.assertEqual(self.api("cases/save", search, (owner[0], "wrong"))[0], 403)
         self.assertEqual(self.api("cases/save", search, owner, origin="https://elsewhere.invalid")[0], 403)
+        if server.PUBLIC_ORIGIN != "https://luchone.com":
+            self.assertEqual(self.api("cases/save", search, owner, origin="https://luchone.com")[0], 403)
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
             responses = list(pool.map(lambda _: self.api("cases/save", search, owner), range(2)))
         self.assertEqual(sorted(r[0] for r in responses), [200, 201])

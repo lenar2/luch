@@ -426,7 +426,7 @@ class Handler(BaseHTTPRequestHandler):
         return data
 
     def check_origin(self):
-        return self.headers.get("Origin") in (PUBLIC_ORIGIN, "https://luchone.com") and self.headers.get("Sec-Fetch-Site","same-origin") in ("same-origin","none")
+        return self.headers.get("Origin") == PUBLIC_ORIGIN and self.headers.get("Sec-Fetch-Site","same-origin") in ("same-origin","none")
 
     def do_HEAD(self):
         self._head_only=True

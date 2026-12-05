@@ -246,7 +246,7 @@ class InstallHttpTests(unittest.TestCase):
             # Prior durable result reader exercised here; trusted SDK writer covered in the isolated integration.
             summary=json.dumps({"bytes":42,"sha256":"a"*64})
             with sqlite3.connect(self.db) as c:
-                c.execute("INSERT INTO studio_private_results VALUES(?,?,?,?,?)",(run,install_id,revision,int(time.time()),summary))
+                c.execute("INSERT INTO studio_private_results VALUES(?,?,?,?,?,1)",(run,install_id,revision,int(time.time()),summary))
 
         def replace(token, prior, who=None):
             return self.req(P+"install",{"invite":token,"confirmed":True,"replace_install_id":prior},who or self.buyer)

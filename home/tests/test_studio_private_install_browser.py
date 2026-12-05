@@ -107,7 +107,7 @@ def main():
                 expect(buyer.locator("#message")).to_contain_text("Для доступа к Core нужно отдельное согласие")
                 # Browser rendering only: the composed DCR suite checks the trusted write path.
                 with sqlite3.connect(db) as c:
-                    c.execute("INSERT INTO studio_private_results VALUES(?,?,?,?,?)",
+                    c.execute("INSERT INTO studio_private_results VALUES(?,?,?,?,?,1)",
                               ("1"*32, setup["install_id"], setup["configuration_revision"],
                                int(time.time()), json.dumps({"bytes":42,"sha256":"a"*64,"release_notes":{
                                    "app_version":"2.0.0","summary":"2 releases","latest_release":"Release 2026.12"}})))

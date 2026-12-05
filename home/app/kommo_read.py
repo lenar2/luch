@@ -1,4 +1,4 @@
-"""Read a selected amoCRM/Kommo lead and its linked contact metadata."""
+"""Read a selected amoCRM/Kommo lead, its linked contacts, and its tasks."""
 
 from dataclasses import dataclass, field
 from http.client import HTTPException
@@ -16,11 +16,17 @@ from .core_mcp import NoRedirect
 
 READ_LEAD = "kommo_read_lead"
 READ_CONTACT = "kommo_read_linked_contact"
-OPERATIONS = frozenset((READ_LEAD, READ_CONTACT))
+LIST_LEAD_TASKS = "kommo_list_lead_tasks"
+OPERATIONS = frozenset((READ_LEAD, READ_CONTACT, LIST_LEAD_TASKS))
 PROVIDER = "kommo"
 ACCOUNT_PATH = "/api/v4/account"
+TASKS_PATH = "/api/v4/tasks"
 MAX_BODY = 1024 * 1024
 MAX_CONTACT_REFS = 50
+MAX_TEXT = 512
+MAX_TASK_PAGE = 1000
+MAX_TASK_LIMIT = 50
+DEFAULT_TASK_LIMIT = 20
 MAX_ID = 2**63 - 1
 _HOST = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:amocrm\.ru|kommo\.com)", re.ASCII)
 _DECIMAL_ID = re.compile(r"[1-9][0-9]{0,18}", re.ASCII)
@@ -42,6 +48,17 @@ DESCRIPTORS = {
                                    "properties": {"lead": _REF_SCHEMA, "contact_id": _ID_SCHEMA},
                                    "required": ["lead", "contact_id"]},
                    "annotations": {"readOnlyHint": True}},
+    LIST_LEAD_TASKS: {"title": "List tasks for a CRM lead",
+                      "description": "Read one page of tasks attached to the selected amoCRM or Kommo lead.",
+                      "inputSchema": {"type": "object", "additionalProperties": False,
+                                      "properties": {
+                                          "lead": _REF_SCHEMA,
+                                          "page": {"type": "integer", "minimum": 1, "maximum": MAX_TASK_PAGE,
+                                                   "default": 1},
+                                          "limit": {"type": "integer", "minimum": 1, "maximum": MAX_TASK_LIMIT,
+                                                    "default": DEFAULT_TASK_LIMIT},
+                                      }, "required": ["lead"]},
+                      "annotations": {"readOnlyHint": True}},
 }
 
 
@@ -71,6 +88,8 @@ def _get(host, path, query, token):
     try:
         with _OPENER.open(request, timeout=10) as response:
             if response.status == 204:
+                if path == TASKS_PATH:
+                    return {"_embedded": {"tasks": []}}
                 raise ProviderError("kommo_not_found")
             if response.status != 200:
                 raise ProviderError(f"kommo_http_{response.status}")
@@ -140,10 +159,56 @@ def _metadata(record, entity_id):
     name = record.get("name")
     return {
         "id": entity_id,
-        "name": name[:512] if isinstance(name, str) else None,
+        "name": name[:MAX_TEXT] if isinstance(name, str) else None,
         "responsible_user_id": _id(record.get("responsible_user_id")),
         "updated_at": inbox._epoch(record.get("updated_at")),
     }
+
+
+def _lead_tasks(request, lead_ref, account_id, page, limit):
+    lead_id = lead_ref["id"]
+    response = request(TASKS_PATH, {
+        "filter[entity_type]": "leads", "filter[entity_id][]": lead_id,
+        "order[id]": "asc", "page": page, "limit": limit,
+    })
+    reported_page = response.get("_page", page)
+    embedded = response.get("_embedded")
+    rows = embedded.get("tasks") if isinstance(embedded, dict) else None
+    links = response.get("_links", {})
+    if (type(reported_page) is not int or reported_page != page or not isinstance(links, dict)
+            or not isinstance(rows, list) or len(rows) > limit):
+        raise ProviderError("kommo_invalid_task_page")
+    next_link = links.get("next")
+    if next_link is not None and (not isinstance(next_link, dict) or not inbox._text(next_link.get("href"), 4096)):
+        raise ProviderError("kommo_invalid_task_page")
+    has_more = next_link is not None
+
+    tasks, seen = [], set()
+    for row in rows:
+        task_id = _id(row.get("id")) if isinstance(row, dict) else None
+        if task_id is None or task_id in seen or type(row.get("is_completed")) is not bool:
+            raise ProviderError("kommo_invalid_task_page")
+        if _id(row.get("account_id")) != account_id:
+            raise ProviderError("kommo_account_mismatch")
+        if row.get("entity_type") != "leads" or _id(row.get("entity_id")) != lead_id:
+            raise ProviderError("kommo_task_outside_lead")
+        seen.add(task_id)
+        text = row.get("text")
+        tasks.append({
+            "id": task_id,
+            "task_type_id": _id(row.get("task_type_id")),
+            "responsible_user_id": _id(row.get("responsible_user_id")),
+            "is_completed": row["is_completed"],
+            "complete_till": inbox._epoch(row.get("complete_till")),
+            "updated_at": inbox._epoch(row.get("updated_at")),
+            "text": text[:MAX_TEXT] if isinstance(text, str) else None,
+            "text_truncated": isinstance(text, str) and len(text) > MAX_TEXT,
+        })
+
+    # Use the HAL link as a signal. Every request is built from the verified lead and numeric page.
+    next_page = page + 1 if has_more and page < MAX_TASK_PAGE else None
+    return {"provider": PROVIDER, "lead_ref": lead_ref, "page": page, "limit": limit,
+            "tasks": tasks, "has_more": has_more, "next_page": next_page}
 
 
 def execute(subject, client, operation, args, *, resolve, get=_get, now=time):
@@ -153,7 +218,16 @@ def execute(subject, client, operation, args, *, resolve, get=_get, now=time):
     if not isinstance(operation, str) or operation not in OPERATIONS or not isinstance(args, dict):
         raise ProviderError("kommo_unsupported_operation")
     reading_lead = operation == READ_LEAD
-    if set(args) != ({"lead_id"} if reading_lead else {"lead", "contact_id"}):
+    listing_tasks = operation == LIST_LEAD_TASKS
+    if listing_tasks:
+        if "lead" not in args or args.keys() - {"lead", "page", "limit"}:
+            raise ProviderError("kommo_invalid_arguments")
+        page = args.get("page", 1)
+        limit = args.get("limit", DEFAULT_TASK_LIMIT)
+        if (type(page) is not int or not 1 <= page <= MAX_TASK_PAGE
+                or type(limit) is not int or not 1 <= limit <= MAX_TASK_LIMIT):
+            raise ProviderError("kommo_invalid_pagination")
+    elif set(args) != ({"lead_id"} if reading_lead else {"lead", "contact_id"}):
         raise ProviderError("kommo_invalid_arguments")
     if reading_lead:
         lead_id = _id(args["lead_id"])
@@ -162,9 +236,11 @@ def execute(subject, client, operation, args, *, resolve, get=_get, now=time):
         if (not isinstance(reference, dict) or set(reference) != {"provider", "id", "connection"}
                 or reference["provider"] != PROVIDER):
             raise ProviderError("kommo_invalid_lead_ref")
-        lead_id, contact_id = _id(reference["id"]), _id(args["contact_id"])
-        if contact_id is None:
-            raise ProviderError("kommo_invalid_id")
+        lead_id = _id(reference["id"])
+        if operation == READ_CONTACT:
+            contact_id = _id(args["contact_id"])
+            if contact_id is None:
+                raise ProviderError("kommo_invalid_id")
     if lead_id is None:
         raise ProviderError("kommo_invalid_id")
 
@@ -194,10 +270,13 @@ def execute(subject, client, operation, args, *, resolve, get=_get, now=time):
     if account.get("subdomain") != original.tenant_host.split(".", 1)[0]:
         raise ProviderError("kommo_tenant_mismatch")
 
-    lead = request(f"/api/v4/leads/{lead_id}", {"with": "contacts"})
+    lead = request(f"/api/v4/leads/{lead_id}", {} if listing_tasks else {"with": "contacts"})
     _verify_record(lead, lead_id, account_id)
-    linked_contacts = _relations(lead, "contacts")
     lead_ref = {"provider": PROVIDER, "id": lead_id, "connection": connection}
+    if listing_tasks:
+        return _lead_tasks(request, lead_ref, account_id, page, limit)
+
+    linked_contacts = _relations(lead, "contacts")
     if reading_lead:
         metadata = {
             **_metadata(lead, lead_id),

@@ -13,8 +13,13 @@ def initialize(c):
             REFERENCES studio_private_installs(id) ON DELETE CASCADE,
         configuration_revision TEXT NOT NULL, recorded_at INTEGER NOT NULL,
         result TEXT NOT NULL)""")
-    c.execute("""CREATE INDEX IF NOT EXISTS studio_private_results_install
-        ON studio_private_results(install_id, recorded_at DESC, run_id DESC)""")
+    # Upgrades keep accepted receipts in their original SQLite insertion order.
+    # Wall-clock time remains presentation metadata.
+    if "commit_order" not in {row[1] for row in c.execute("PRAGMA table_info(studio_private_results)")}:
+        c.execute("ALTER TABLE studio_private_results ADD COLUMN commit_order INTEGER")
+    c.execute("UPDATE studio_private_results SET commit_order=rowid WHERE commit_order IS NULL")
+    c.execute("""CREATE UNIQUE INDEX IF NOT EXISTS studio_private_results_order
+        ON studio_private_results(install_id, commit_order)""")
 
 
 def record_isolated(c, *, install_handoff, uid, run_id, sdk_result, exact_handoff, release_notes=None):
@@ -66,8 +71,11 @@ def record_isolated(c, *, install_handoff, uid, run_id, sdk_result, exact_handof
             if tuple(old) != (ident, revision, payload):
                 raise ValueError("reference_run_conflict")
             return False
-        c.execute("INSERT INTO studio_private_results VALUES(?,?,?,?,?)",
-                  (run_id, ident, revision, int(time.time()), payload))
+        c.execute("""INSERT INTO studio_private_results
+                     (run_id,install_id,configuration_revision,recorded_at,result,commit_order)
+                     SELECT ?,?,?,?,?,COALESCE(MAX(commit_order),0)+1
+                     FROM studio_private_results WHERE install_id=?""",
+                  (run_id, ident, revision, int(time.time()), payload, ident))
         return True
 
 
@@ -76,7 +84,7 @@ def latest(c, uid, ident):
         FROM studio_private_results r
         JOIN studio_private_installs i ON r.install_id=i.id
         WHERE i.id=? AND i.recipient_id=?
-        ORDER BY r.recorded_at DESC,r.run_id DESC LIMIT 1""", (ident, uid)).fetchone()
+        ORDER BY r.commit_order DESC LIMIT 1""", (ident, uid)).fetchone()
     if row is None:
         return None
     return {"mode": "isolated_reference", "operation": "files_read",

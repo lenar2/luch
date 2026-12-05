@@ -150,6 +150,46 @@ class Lifecycle(unittest.TestCase):
         self.assertNotIn(TOKEN,json.dumps(data))
         self.assertEqual(home.req(P+"installs",who=home.other)[1]["installs"],[])
 
+    def test_latest_receipt_is_commit_order_not_wall_clock_or_random_id(self):
+        from unittest.mock import patch
+        home = home_fixture.InstallHttpTests()
+        self.addCleanup(home.doCleanups)
+        home.setUp()
+        install = home.install(home.issue())[1]["install"]["id"]
+        state, handoff, _ = home.req(P+"handoff", {"id": install}, home.buyer)
+        self.assertEqual(state, 200)
+        def exact(c, uid, ident):
+            return studio.studio_install._handoff(c, uid, ident, studio.draft_revision,
+                studio.studio_oauth.export, studio.sdk_config)
+        def record(run, when, size):
+            with sqlite3.connect(home.db) as c:
+                c.row_factory = sqlite3.Row
+                uid = c.execute("SELECT id FROM users WHERE username='clientone'").fetchone()[0]
+                with patch("studio_private_result.time", type("Clock", (), {"time": staticmethod(lambda: when)})):
+                    return record_isolated(c, install_handoff=handoff, uid=uid, run_id=run*32,
+                        sdk_result={"status": "EXPECTED_RESULT_MATCH", "app_id": home.app,
+                                    "bytes": size, "sha256": run*64}, exact_handoff=exact)
+        def latest():
+            return home.req(P+"installs", who=home.buyer)[1]["installs"][0]["last_test_result"]
+        self.assertTrue(record("f", 200, 1))
+        self.assertTrue(record("1", 200, 2))
+        self.assertEqual((latest()["run_id"],latest()["bytes"]), ("1"*32,2))
+        # Simulate the old on-disk schema and rerun its real initialization.
+        # Neither reinitialization nor VACUUM may reselect an earlier receipt.
+        from studio_private_result import initialize
+        with sqlite3.connect(home.db) as c:
+            c.execute("DROP INDEX studio_private_results_order")
+            c.execute("ALTER TABLE studio_private_results DROP COLUMN commit_order")
+            initialize(c)
+            initialize(c)
+        with sqlite3.connect(home.db) as c:
+            c.execute("VACUUM")
+        self.assertEqual(latest()["run_id"], "1"*32)
+        self.assertTrue(record("2", 190, 3))
+        self.assertFalse(record("f", 210, 1))
+        self.assertEqual((latest()["run_id"],latest()["bytes"]), ("2"*32,3))
+        self.assertEqual(home.req(P+"installs",who=home.other)[1]["installs"],[])
+
 
 if __name__ == "__main__":
     unittest.main()

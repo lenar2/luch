@@ -137,3 +137,10 @@
  .ed-hero h1{font-size:41px}
 }
 @media(prefers-reduced-motion:reduce){.ed-actions a{transition:none;transform:none!important}}
+
+.ed-entry-head > span,
+.ed-entry-code { color: #46636a; }
+.ed-no { color: #5d787d; }
+@media (max-width: 760px) {
+  .ed-hero-copy > #entry-scope { font-size: 14px; }
+}

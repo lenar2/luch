@@ -197,7 +197,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
             guard let self, self.sectionRequest == request,
                   let latest = self.web.url, RoutePolicy.isHomeWorkspace(latest) else { return }
             if error == nil, let outcome = value as? String {
-                if outcome == "ready" { return }
+                if outcome == "ready" || outcome == "signin" { return }
                 if outcome == "section-only" {
                     self.status = (en: "The section is open. The requested panel is not available yet.", ru: "Раздел открыт. Нужная панель пока недоступна.")
                     return

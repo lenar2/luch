@@ -25,7 +25,7 @@ class Native(unittest.TestCase):
         self.drive=d.Binding("a","public","drive",1,"permission",frozenset({d.METADATA_SCOPE,s.SHEETS_SCOPE}),"fixture")
         self.a.grant(P,s.GET_METADATA,self.drive)
     def test_exact_native_operations(self):
-        self.assertEqual(len(n.OPERATIONS),17)
+        self.assertEqual(len(n.OPERATIONS),18)
         for op,mod in n.MODULES.items():
             self.assertTrue(callable(mod.execute),op)
             self.assertEqual(b._validate(req(op))[1],op)

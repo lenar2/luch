@@ -1,5 +1,6 @@
 """Private pilot distribution within Home. Installation is not Core consent."""
 import hashlib
+import json
 import os
 import re
 import secrets
@@ -34,6 +35,9 @@ def initialize(c):
     c.execute("""CREATE TABLE IF NOT EXISTS studio_private_replacements (
       invite_digest TEXT PRIMARY KEY REFERENCES studio_private_invites(digest) ON DELETE CASCADE,
       prior_id TEXT NOT NULL REFERENCES studio_private_installs(id) ON DELETE CASCADE)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS studio_private_install_identity (
+      install_id TEXT PRIMARY KEY REFERENCES studio_private_installs(id) ON DELETE CASCADE,
+      public_config_sha256 TEXT NOT NULL)""")
     studio_private_result.initialize(c)
 
 
@@ -178,15 +182,36 @@ def post(c, uid, path, data, *, draft_revision, oauth_view, oauth_export, sdk_co
                         "requested_scope":app["requested_scope"],"developer":owner["username"]},
                         "expires":invite["expires"],"core_grant_created":False,
                         "configuration_revision":invite["draft_revision"],"replace_install_id":expected_prior}
+        # Pin the official public SDK and client metadata in the same transaction
+        # as installation. No OAuth secrets, grants or user-supplied export objects.
+        owner_id = app["user_id"]
+        oauth = oauth_export(c, owner_id, app["id"])
+        config = sdk_config(c, owner_id, app["id"])
+        if not _matching_config(oauth, config, app["id"], invite["client_id"], app["requested_scope"]):
+            return _err(409,"invite_configuration_changed")
         if prior is not None:
             c.execute("UPDATE studio_private_installs SET removed=? WHERE id=?", (now,prior["id"]))
         ident = secrets.token_hex(16)
         c.execute("INSERT INTO studio_private_installs VALUES (?,?,?,?,?,?,?,?,NULL,?)",
                   (ident,app["id"],uid,invite["draft_revision"],invite["client_id"],
                    app["name"],app["requested_scope"],now,digest))
+        c.execute("INSERT INTO studio_private_install_identity VALUES (?,?)",
+                  (ident, _config_digest(oauth, config)))
         c.execute("UPDATE studio_private_invites SET consumed=? WHERE digest=?", (now,digest))
         row = c.execute("SELECT * FROM studio_private_installs WHERE id=?", (ident,)).fetchone()
         return 201,{"ok":True,"install":_item(row),"replayed":False,"replaced_install_id":expected_prior}
+
+def _matching_config(oauth, config, app_id, client_id, scope):
+    return bool(oauth and config and oauth["client_id"] == client_id
+                and oauth["app_id"] == config["app_id"] == app_id
+                and oauth["redirect_uri"] == config["redirect_uri"]
+                and config["requested_scope"] == scope)
+
+
+def _config_digest(oauth, config):
+    canonical = json.dumps([oauth, config], sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(canonical.encode("ascii")).hexdigest()
+
 
 def _handoff(c, uid, ident, draft_revision, oauth_export, sdk_config):
     """Export public OAuth parameters for this existing install; never a token/grant."""
@@ -198,14 +223,20 @@ def _handoff(c, uid, ident, draft_revision, oauth_export, sdk_config):
     if row is None:
         return _err(404,"install_unavailable")
     app = c.execute("SELECT * FROM studio_apps WHERE id=?", (row["app_id"],)).fetchone()
-    if app is None or draft_revision(app)!=row["draft_revision"]:
+    if app is None:
         return _err(409,"installed_configuration_changed")
     oauth = oauth_export(c,row["developer_id"],row["app_id"])
     config = sdk_config(c,row["developer_id"],row["app_id"])
-    if not (oauth and config and oauth["client_id"]==row["client_id"]
-            and oauth["app_id"]==config["app_id"]==row["app_id"]
-            and oauth["redirect_uri"]==config["redirect_uri"] and
-            config["requested_scope"]==row["requested_scope"]):
+    if not _matching_config(oauth, config, row["app_id"], row["client_id"], row["requested_scope"]):
+        return _err(409,"installed_configuration_changed")
+    pin = c.execute("SELECT public_config_sha256 FROM studio_private_install_identity WHERE install_id=?",
+                    (ident,)).fetchone()
+    if pin is None:
+        # Legacy rows lack attestation: never infer a pin from somebody's later draft.
+        compatible = draft_revision(app) == row["draft_revision"]
+    else:
+        compatible = pin["public_config_sha256"] == _config_digest(oauth, config)
+    if not compatible:
         return _err(409,"installed_configuration_changed")
     return 200,{"ok":True,"schema":"luch.studio.install-handoff.v1","install_id":row["id"],
                 "configuration_revision":row["draft_revision"],"sdk_config":config,"oauth_config":oauth,

@@ -199,6 +199,36 @@ class InstallHttpTests(unittest.TestCase):
                       ("32345678-1000-4000-8000-0123456789ab",self.app))
         self.assertEqual(self.req(P+"handoff",{"id":installed["id"]},self.buyer)[0],409)
 
+    def test_installed_version_keeps_exact_handoff_during_compatible_draft(self):
+        installed=self.install(self.issue())[1]["install"]
+        req={"id":installed["id"]}
+        status, original, _ = self.req(P+"handoff",req,self.buyer)
+        self.assertEqual(status,200)
+        data={k:v for k,v in self.data.items() if k!="intent_key"}|{"id":self.app}
+        self.assertEqual(self.req("/api/studio/configure",data|{"description":"Unreleased version"},self.dev)[0],200)
+        self.assertEqual(self.req(P+"handoff",req,self.buyer)[:2],(200,original))
+        self.assertEqual(self.req(P+"handoff",req,self.other)[0],404)
+        self.assertEqual(self.req("/api/studio/configure",data|{"redirect_uri":"https://demo.example/different"},self.dev)[0],200)
+        self.assertEqual(self.req(P+"handoff",req,self.buyer)[0],409)
+        self.assertEqual(self.req("/api/studio/configure",data,self.dev)[0],200)
+        self.assertEqual(self.req(P+"handoff",req,self.buyer)[:2],(200,original))
+        with sqlite3.connect(self.db) as c:
+            c.execute("UPDATE studio_oauth_clients SET status='unknown' WHERE app_id=?",(self.app,))
+        self.assertEqual(self.req(P+"handoff",req,self.buyer)[0],409)
+
+    def test_legacy_install_cannot_infer_identity_from_later_draft(self):
+        installed=self.install(self.issue())[1]["install"]
+        req={"id":installed["id"]}
+        with sqlite3.connect(self.db) as c:
+            c.execute("DELETE FROM studio_private_install_identity WHERE install_id=?",(installed["id"],))
+        self.assertEqual(self.req(P+"handoff",req,self.buyer)[0],200)
+        data={k:v for k,v in self.data.items() if k!="intent_key"}|{"id":self.app,"description":"Unreleased"}
+        self.assertEqual(self.req("/api/studio/configure",data,self.dev)[0],200)
+        self.assertEqual(self.req(P+"handoff",req,self.buyer)[0],409)
+        with sqlite3.connect(self.db) as c:
+            self.assertIsNone(c.execute("SELECT 1 FROM studio_private_install_identity WHERE install_id=?",
+                                        (installed["id"],)).fetchone())
+
     def test_explicit_update_and_rollback_keep_revision_bound_history(self):
         v1_token=self.issue()
         v1_rev=self.revision

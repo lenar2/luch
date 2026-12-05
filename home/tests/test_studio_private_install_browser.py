@@ -118,10 +118,15 @@ def main():
                 other.reload()
                 expect(other.locator("#apps")).not_to_contain_text("Результат на стенде")
                 def offer_version(description):
+                    nonlocal setup
                     config=dev.request.post(origin+"/home/api/studio/configure",headers={"Origin":origin,"X-LUCH-CSRF":csrf},
                         data={"id":app,"name":"Release notes reader","redirect_uri":"https://demo.invalid/callback",
                               "description":description,"requested_scope":"files_read"})
                     assert config.ok,config.text()
+                    with buyer.expect_download() as downloaded:
+                        buyer.get_by_role("button",name="Скачать настройки согласия").click()
+                    retained=json.loads(Path(downloaded.value.path()).read_text())
+                    assert retained==setup, "a compatible unpublished draft must not disable the installed version"
                     buyer.get_by_role("button",name="Получить мой код").click()
                     expect(buyer.locator("#code-result")).to_be_visible()
                     owner.reload()
@@ -136,6 +141,12 @@ def main():
                     expect(buyer.get_by_role("button",name="Скачать настройки согласия")).to_have_count(1)
                     expect(buyer.locator("#apps")).to_contain_text("предыдущая установка")
                     expect(buyer.locator("#apps")).to_contain_text("42 байт")
+                    with buyer.expect_download() as downloaded:
+                        buyer.get_by_role("button",name="Скачать настройки согласия").click()
+                    updated=json.loads(Path(downloaded.value.path()).read_text())
+                    assert updated["install_id"]!=setup["install_id"]
+                    assert updated["oauth_config"]==setup["oauth_config"]
+                    setup=updated
                 offer_version("Private v2")
                 offer_version("Private test")
                 buyer.get_by_role("button",name="Удалить из списка").click()
@@ -146,7 +157,7 @@ def main():
                 browser.close()
         finally:
             proc.terminate();proc.wait(timeout=10)
-    print("BROWSER_PASS owner Studio -> private link -> other-account denial -> buyer Home -> receipt reload and tenant isolation -> v2 and rollback -> remove -> old link denied")
+    print("BROWSER_PASS owner Studio -> private link -> other-account denial -> buyer Home -> receipt reload and tenant isolation -> active version works during draft -> v2 and rollback -> remove -> old link denied")
 
 
 if __name__=="__main__":

@@ -62,6 +62,13 @@ class Composition(unittest.TestCase):
                 stack.callback(cleanup)
             stack.enter_context(patch.object(client, "I", "http://127.0.0.1:" + str(issuer.server_port)))
             # The actual export must carry the normal fixture issuer fields checked before OAuth.
+            # The standalone harness rewrites issuer globals; restore them when
+            # this test is run in the same process as lifecycle/receipt tests.
+            import studio_oauth
+            fields = ("ISSUER", "REGISTRATION_ENDPOINT", "AUTHORIZATION_ENDPOINT",
+                      "TOKEN_ENDPOINT", "OAUTH_RESOURCE", "OAUTH_SCOPE")
+            stack.enter_context(patch.multiple(studio_oauth, **{
+                field: getattr(studio_oauth,field) for field in fields}))
             client.register()
             self.assertEqual(len(issuer.requests), 1)
             report = test_path("/results/platform-registration.json").read_text()

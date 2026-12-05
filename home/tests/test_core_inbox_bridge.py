@@ -6,9 +6,9 @@ from dataclasses import replace
 from home.app import core_inbox_bridge as b, unified_inbox as u, instagram_professional as ig, avito_inbox as av
 from home.app import instagram_direct_reply as d
 NOW=datetime(2026,12,5,9,tzinfo=timezone.utc)
-P={"subject":"account1","client":"owner","session":"owner-session"}
-Q={"subject":"account1","client":"public","session":"public-session"}
-R={"subject":"other","client":"public","session":"other-session"}
+P={"subject":"account1","client":"owner","session":"owner-session","resource":"https://api.lenarsalimov.ru/luch/core/mcp"}
+Q={"subject":"account1","client":"public","session":"public-session","resource":"https://api.lenarsalimov.ru/luch/mcp"}
+R={"subject":"other","client":"public","session":"other-session","resource":"https://api.lenarsalimov.ru/luch/mcp"}
 
 class Authority:
     def __init__(self):
@@ -16,13 +16,13 @@ class Authority:
         self.journal={}
         self.connections={}
         for p,num in ((P,"123"),(Q,"123"),(R,"999")):
-            key=(p["subject"],p["client"],p["session"])
+            key=(p["subject"],p["client"],p["session"],p["resource"])
             self.connections[key,"instagram"]=ig.Binding(p["subject"],p["client"],"ig"+num,1,num,
                 frozenset([ig.BASIC,ig.MESSAGES]),"fake"+num)
             self.connections[key,"avito"]=av.Binding(p["subject"],p["client"],"av"+num,1,num,
                 frozenset([av.READ_SCOPE]),"fakeav"+num)
         self.calls=[]
-    def k(self,p):return tuple(p[x] for x in ("subject","client","session"))
+    def k(self,p):return tuple(p[x] for x in ("subject","client","session","resource"))
     def authorize(self,p,op):return (self.k(p),"instagram") in self.connections and (self.k(p),op) not in self.revoked
     def resolve(self,p,op):
         self.calls.append((self.k(p),op))

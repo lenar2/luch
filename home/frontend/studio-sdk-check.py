@@ -349,36 +349,41 @@ def verify_reauthorization(manifest,sdk_bytes,original_env,initial,expected,issu
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("manifest",type=Path);p.add_argument("--sdk-file",type=Path)
+    p.add_argument("manifest",type=Path,nargs="?",help="Studio manifest (not needed with --install-handoff)");p.add_argument("--sdk-file",type=Path)
     p.add_argument("--validate-only",action="store_true",help="validate the manifest and optionally verify the pinned SDK file locally")
-    p.add_argument("--install-handoff",type=Path,help="compare an authenticated Home install export to this app before requesting consent")
+    p.add_argument("--install-handoff",type=Path,help="use the public setup downloaded from the installed app in Home; other supplied configs must match")
     p.add_argument("--oauth-config",type=Path,help="use downloaded OAuth configuration and developer-controlled callback")
     p.add_argument("--read",action="store_true",help="explicitly read the authorized test file")
     p.add_argument("--verify-revoke",action="store_true",help="probe the same bearer after the owner revokes the exact resource grant")
     p.add_argument("--verify-reauthorize",action="store_true",help="verify the original still-unexpired bearer after manual revoke and same-app reauthorization")
     p.add_argument("--expected-sha256");p.add_argument("--isolated-fixture",action="store_true",help="only the existing isolated gate or loopback fixture")
     a=p.parse_args()
-    if a.verify_reauthorize and (a.verify_revoke or not a.install_handoff or not a.oauth_config or not a.read or not a.expected_sha256 or a.validate_only or a.isolated_fixture):p.error("--verify-reauthorize requires --install-handoff, --oauth-config, --read and --expected-sha256; do not combine with --verify-revoke")
-    if a.verify_revoke and (not a.oauth_config or not a.read or a.validate_only or a.isolated_fixture):p.error("--verify-revoke requires --oauth-config and --read")
-    if a.install_handoff and (not a.oauth_config or a.validate_only or a.isolated_fixture):p.error("--install-handoff requires real --oauth-config")
+    interactive=bool(a.install_handoff or a.oauth_config)
+    if a.manifest is None and not a.install_handoff:p.error("provide a Studio manifest or --install-handoff")
+    if a.verify_reauthorize and (a.verify_revoke or not a.install_handoff or not a.read or not a.expected_sha256 or a.validate_only or a.isolated_fixture):p.error("--verify-reauthorize requires --install-handoff, --read and --expected-sha256; do not combine with --verify-revoke")
+    if a.verify_revoke and (not interactive or not a.read or a.validate_only or a.isolated_fixture):p.error("--verify-revoke requires --install-handoff or --oauth-config, and --read")
+    if interactive and (a.validate_only or a.isolated_fixture):p.error("OAuth setup requires a real SDK check")
     if a.sdk_file is None and not a.validate_only:p.error("--sdk-file is required for a staging check")
     try:
-        m=json.loads(a.manifest.read_text(encoding="utf-8"))
+        def load(path):return json.loads(path.read_text(encoding="utf-8"))
+        handoff=load(a.install_handoff) if a.install_handoff else None
+        if a.install_handoff and type(handoff) is not dict:
+            raise ValueError("INSTALL_HANDOFF_MISMATCH")
+        m=load(a.manifest) if a.manifest else handoff.get("sdk_config")
         b=a.sdk_file.read_bytes() if a.sdk_file is not None else None
         env=os.environ
-        if a.oauth_config:
-            if a.validate_only or a.isolated_fixture:p.error("--oauth-config requires a real SDK check")
-            validate(m)
+        if interactive:
+            config=load(a.oauth_config) if a.oauth_config else handoff.get("oauth_config")
+            if a.install_handoff:validate_install_handoff(handoff,m,config)
+            else:validate_oauth(m,config)
             if hashlib.sha256(b).hexdigest()!=SDK_SHA256:raise ValueError("SDK_PIN_MISMATCH")
             if a.read and (not env.get("LUCH_GRANTED_DEVICE_ID") or not env.get("LUCH_GRANTED_TEST_FILE")):raise ValueError("EXPLICIT_TEST_RESOURCE_REQUIRED")
             if a.expected_sha256 is not None and (not a.read or not re.fullmatch(r"[a-f0-9]{64}",a.expected_sha256)):raise ValueError("INVALID_EXPECTED_SHA256")
-            config=json.loads(a.oauth_config.read_text(encoding="utf-8"))
-            if a.install_handoff:validate_install_handoff(json.loads(a.install_handoff.read_text(encoding="utf-8")),m,config)
             try:env=interactive_oauth(m,config,env)
             except (ValueError,getpass.GetPassWarning,EOFError,KeyboardInterrupt):
                 print(json.dumps({"status":"OAUTH_NOT_COMPLETED","core_launch_verified":False}));return 2
         code,result=run(m,b,env,read=a.read,expected=a.expected_sha256,fixture=a.isolated_fixture,validate_only=a.validate_only)
-        if a.oauth_config:result["oauth_exchange_completed"]=True
+        if interactive:result["oauth_exchange_completed"]=True
         if a.verify_reauthorize and code==0:
             print("Revoke the exact grant through LUCH; keep this process open.",file=sys.stderr)
             # Interactive only; never grant or revoke automatically.

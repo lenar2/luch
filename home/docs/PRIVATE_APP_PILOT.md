@@ -24,7 +24,7 @@ Connect this exact private install/version identity to the existing per-app Gate
 ## Recipient-bound OAuth setup handoff
 An installed, still-active recipient can download `luch-install-handoff.json` from Home. It contains only the public configs for the exact saved app revision and issuer client linked to that installation. A changed registered client or a changed SDK/OAuth configuration blocks retrieval; so does a removed installation or a different account. A compatible edit such as draft description does not disrupt a pinned active installation or switch its revision. Legacy installations without a pin still require the original exact draft. It is not consent, a credential, runtime authorization or an execution receipt.
 
-For the existing SDK check, add `--install-handoff luch-install-handoff.json` to the ordinary command with the matching downloaded Studio manifest and OAuth config. The command compares the actual public parameters before requesting separate OAuth consent, and still relies on the real Gateway/Authority for resource access. A local file comparison never attests that the token or user was authorized. The browser test also checks the actual private Home download.
+The recipient can now start the SDK check with just this single public setup file and the pinned SDK (`python3 studio-sdk-check.py --install-handoff luch-install-handoff.json --sdk-file luch_core_sdk.py`). There is no need to obtain two duplicate config files from the developer. If they are supplied, they must match the Home download exactly. Strict issuer, SDK and OAuth parameters are validated before consent; the actual OAuth exchange and Core grant checks still run separately. No local comparison attests account identity, an authorized file read or a receipt. The browser test checks the actual private Home download.
 
 ## One composed isolated rehearsal
 On a test host with the existing pinned R15.6 images and fixture directory, run:
@@ -109,14 +109,13 @@ and independent client acceptance are separate release gates.
 
 Use this on the designated non-sensitive Release Notes file only, with an
 approved independent recipient and the existing registered private app. The
-checker does not create accounts or grants. Obtain the app's SDK manifest, OAuth
-config and recipient's exact install handoff through Home. Configure the approved
+checker does not create accounts or grants. Download the recipient's exact install handoff through Home. Configure the approved
 fixture file/device as described above; use its known SHA-256, not a result read
 back after the fact:
 
 ```sh
-python3 studio-sdk-check.py studio-manifest.json --sdk-file luch_core_sdk.py \
-  --oauth-config oauth-config.json --install-handoff install-handoff.json \
+python3 studio-sdk-check.py --sdk-file luch_core_sdk.py \
+  --install-handoff install-handoff.json \
   --read --expected-sha256 "$EXPECTED_FILE_SHA256" --verify-reauthorize
 ```
 

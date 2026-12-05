@@ -14,8 +14,8 @@ android {
         applicationId = "com.luch.mobile.fixture"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "M1-fixture"
+        versionCode = 2
+        versionName = "M2-fixture"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
@@ -41,7 +41,7 @@ android {
     }
 }
 
-// The only executable target in M1 is a clearly marked, offline fixture.
+// The only executable target in M2 is a clearly marked, offline fixture.
 androidComponents.beforeVariants { variant ->
     if (variant.buildType != "debug") variant.enable = false
 }

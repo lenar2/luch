@@ -1,5 +1,7 @@
 # Luch Mobile — shared client contract, M1
 
+M2 continuation: [selected-media byte staging and recovery](MEDIA_STAGING_V2.md) and [shared media fixture](media-v2-fixture.json). The M1 sections below retain their exact historical acceptance scope; M2 advances local staging without inventing a production upload endpoint.
+
 Status: **implemented client slice / fixture acceptance**, not a new server API, live release or commercial brand specification. iOS and Android are clients of the one Luch Home, Core, account, permission fabric and server-held artifacts. The phone is also a future explicitly paired device provider; it is not a second backend. The existing iOS owner retains PR37, login/physical-device work and release. Android M1 adds only `mobile/android/` and this shared `mobile/contracts/` folder.
 
 ## Reality and scope

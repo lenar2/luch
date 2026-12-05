@@ -1,3 +1,4 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="mobile-exports" path="mobile-exports/" />
+    <cache-path name="mobile-capture" path="mobile-capture/" />
 </paths>

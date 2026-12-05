@@ -17,6 +17,7 @@ import org.junit.runner.RunWith
 class PlatformIntentAcceptance {
     @Test fun platformPickersShareReadAndExactFileExport() {
         val context = ApplicationProvider.getApplicationContext<Context>()
+        refreshFixtureProvider(context)
         val photo = ActivityResultContracts.PickVisualMedia().createIntent(context,
             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
         // AndroidX uses the system Photo Picker or system document picker fallback.

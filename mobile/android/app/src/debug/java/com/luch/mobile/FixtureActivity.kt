@@ -24,8 +24,10 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 private class AndroidJournal(context: Context) : PendingJournal {
     private val preferences = context.getSharedPreferences("opaque-pending-ids", Context.MODE_PRIVATE)
@@ -34,30 +36,54 @@ private class AndroidJournal(context: Context) : PendingJournal {
     override fun remove(scope: String, id: String) { preferences.edit().putStringSet(scope, ids(scope) - id).commit() }
 }
 
-internal enum class DeviceNotice { NONE, SAVED, SAVE_UNAVAILABLE, SHARE_UNAVAILABLE, DICTATION_UNAVAILABLE }
+internal enum class DeviceNotice { NONE, SAVED, SAVE_UNAVAILABLE, SHARE_UNAVAILABLE, DICTATION_UNAVAILABLE, CAPTURE_UNAVAILABLE }
 internal data class ImportTicket(val epoch: Long, val offer: ShareOffer)
 private data class ExportTicket(val epoch: Long, val artifact: Artifact)
+private data class PickerTicket(val epoch: Long, val origin: MediaOrigin)
+private data class CaptureTicket(val epoch: Long, val capture: NativeCapture)
 
 internal class FixtureViewModel(application: Application) : AndroidViewModel(application) {
     val workspace = Workspace(AndroidJournal(application))
     private val fixture = FixtureHome()
+    private val stageStore = MediaStageStore(File(application.noBackupFilesDir, "mobile-media-m2"))
+    val media = MediaDraftController(stageStore, viewModelScope, workspace::setMediaPending)
     val import = MutableStateFlow<ImportTicket?>(null)
     val deviceNotice = MutableStateFlow(DeviceNotice.NONE)
-    var pickerEpoch: Long? = null
+    // Keep the old outstanding ticket until its result arrives, even after switching accounts.
+    // This prevents a delayed picker/camera result from being mistaken for a new selection.
+    private var picker: PickerTicket? = null
+    private var capture: CaptureTicket? = null
     var voiceEpoch: Long? = null
     private var export: ExportTicket? = null
 
-    init { switchAccount("fixture-a") }
+    init {
+        cleanInterruptedCaptures(application)
+        switchAccount("fixture-a")
+        viewModelScope.launch {
+            workspace.state.collect { current ->
+                val local = media.state.value
+                if (local.scope != null && (current.account?.coreReady != true || current.epoch != local.epoch))
+                    media.detach(purge = true)
+            }
+        }
+    }
 
     fun switchAccount(name: String?) {
+        media.detach(purge = name == null)
+        capture?.capture?.let { old -> viewModelScope.launch(Dispatchers.IO) { old.clean(getApplication()) } }
         workspace.disconnect()
-        pickerEpoch = null
         voiceEpoch = null
         export = null
         import.value = null
         deviceNotice.value = DeviceNotice.NONE
         clearLocalExports(getApplication())
-        if (name != null) viewModelScope.launch { workspace.connect(fixture.gateway(name)) }
+        if (name != null) viewModelScope.launch {
+            workspace.connect(fixture.gateway(name))
+            val account = workspace.state.value.account
+            // Fixture subject namespace only. Never infer an issuer binding from a display username.
+            if (account?.username == name && account.coreReady)
+                media.bind(MediaScope.fixture(name), workspace.currentEpoch())
+        }
     }
 
     fun offer(intent: Intent) {
@@ -66,24 +92,63 @@ internal class FixtureViewModel(application: Application) : AndroidViewModel(app
 
     fun acceptOffer() {
         val ticket = import.value ?: return
+        if (ticket.epoch != workspace.currentEpoch() || workspace.state.value.account == null || media.state.value.busy) return
         import.value = null
-        if (ticket.epoch != workspace.currentEpoch() || workspace.state.value.account == null) return
         ticket.offer.text?.let { workspace.appendSharedText(ticket.epoch, it) }
-        if (ticket.offer.uris.isNotEmpty()) stage(ticket.epoch, ticket.offer.uris)
+        if (ticket.offer.uris.isNotEmpty()) stage(ticket.epoch, ticket.offer.uris, MediaOrigin.SHARE)
     }
 
-    fun picked(uris: List<Uri>) {
-        val e = pickerEpoch ?: return
-        pickerEpoch = null
-        if (uris.isNotEmpty()) stage(e, uris)
+    fun beginPicker(origin: MediaOrigin): Boolean {
+        val local = media.state.value
+        if (picker != null || capture != null || local.scope == null || local.busy || local.unavailable ||
+            local.epoch != workspace.currentEpoch()) return false
+        picker = PickerTicket(local.epoch, origin)
+        workspace.setMediaPending(local.epoch, true)
+        return true
     }
 
-    private fun stage(e: Long, uris: List<Uri>) = viewModelScope.launch {
-        val items = withContext(Dispatchers.IO) {
-            val resolver = getApplication<Application>().contentResolver
-            uris.distinct().mapNotNull { selectedAttachment(resolver, it) }
-        }
-        workspace.stageAttachments(e, items)
+    fun picked(origin: MediaOrigin, uris: List<Uri>) {
+        val ticket = picker ?: return
+        if (ticket.origin != origin) return
+        picker = null
+        if (ticket.epoch != workspace.currentEpoch()) return
+        if (uris.isEmpty() || !stage(ticket.epoch, uris, origin))
+            workspace.setMediaPending(ticket.epoch, media.state.value.blocksSend)
+    }
+
+    private fun stage(e: Long, uris: List<Uri>, origin: MediaOrigin, after: (() -> Unit)? = null): Boolean {
+        val resolver = getApplication<Application>().contentResolver
+        return media.stage(e, uris.distinct().map { uri -> { token: CopyControl ->
+            selectedMediaSource(resolver, uri, origin, token)
+        } }, after)
+    }
+
+    fun prepareCapture(origin: MediaOrigin): Intent? {
+        val local = media.state.value
+        if (picker != null || capture != null || local.scope == null || local.busy || local.unavailable ||
+            local.epoch != workspace.currentEpoch()) return null
+        val remaining = stageStore.limits.bytes - local.items.sumOf { it.ref?.bytes ?: 0L }
+        if (remaining <= 0L || local.items.size >= stageStore.limits.files) return null
+        val prepared = runCatching { prepareNativeCapture(getApplication(), origin, remaining) }.getOrNull()
+        if (prepared == null) { deviceNotice.value = DeviceNotice.CAPTURE_UNAVAILABLE; return null }
+        capture = CaptureTicket(local.epoch, prepared.first)
+        workspace.setMediaPending(local.epoch, true)
+        return prepared.second
+    }
+
+    fun captured(success: Boolean) {
+        val ticket = capture ?: return
+        capture = null
+        val clean = { ticket.capture.clean(getApplication<Application>()) }
+        if (success && ticket.epoch == workspace.currentEpoch() &&
+            stage(ticket.epoch, listOf(ticket.capture.uri), ticket.capture.origin, clean)) return
+        viewModelScope.launch(Dispatchers.IO) { clean() }
+        workspace.setMediaPending(ticket.epoch, media.state.value.blocksSend)
+    }
+
+    fun captureUnavailable() {
+        captured(false)
+        deviceNotice.value = DeviceNotice.CAPTURE_UNAVAILABLE
     }
 
     fun dictated(text: String?) {
@@ -133,6 +198,12 @@ internal class FixtureViewModel(application: Application) : AndroidViewModel(app
             }
         }
     }
+
+    override fun onCleared() {
+        media.detach()
+        capture?.capture?.clean(getApplication())
+        super.onCleared()
+    }
 }
 
 class FixtureActivity : ComponentActivity() {
@@ -158,14 +229,20 @@ class FixtureActivity : ComponentActivity() {
 private fun FixtureSurface(model: FixtureViewModel) {
     val workspace = model.workspace
     val state by workspace.state.collectAsStateWithLifecycle()
+    val media by model.media.state.collectAsStateWithLifecycle()
     val offered by model.import.collectAsStateWithLifecycle()
     val deviceNotice by model.deviceNotice.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        model.picked(listOfNotNull(uri))
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(6)) { uris ->
+        model.picked(MediaOrigin.PHOTO_PICKER, uris)
     }
-    val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.picked(it) }
+    val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
+        model.picked(MediaOrigin.DOCUMENT_PICKER, it)
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        model.captured(it.resultCode == android.app.Activity.RESULT_OK)
+    }
     val dictation = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         model.dictated(if (result.resultCode == android.app.Activity.RESULT_OK)
             result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() else null)
@@ -186,16 +263,27 @@ private fun FixtureSurface(model: FixtureViewModel) {
         }
     }
     MobileScreen(
-        state = state, workspace = workspace, offered = offered?.offer, deviceNotice = deviceNotice,
+        state = state, workspace = workspace, media = media, offered = offered?.offer, deviceNotice = deviceNotice,
         onAccount = model::switchAccount, onAcceptShare = model::acceptOffer, onDiscardShare = { model.import.value = null },
         onPhotos = {
-            model.pickerEpoch = workspace.currentEpoch()
-            photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+            if (model.beginPicker(MediaOrigin.PHOTO_PICKER)) {
+                if (runCatching { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }.isFailure)
+                    model.picked(MediaOrigin.PHOTO_PICKER, emptyList())
+            }
         },
         onFiles = {
-            model.pickerEpoch = workspace.currentEpoch()
-            documents.launch(arrayOf("*/*"))
+            if (model.beginPicker(MediaOrigin.DOCUMENT_PICKER)) {
+                if (runCatching { documents.launch(arrayOf("*/*")) }.isFailure)
+                    model.picked(MediaOrigin.DOCUMENT_PICKER, emptyList())
+            }
         },
+        onCamera = { origin ->
+            model.prepareCapture(origin)?.let { intent ->
+                if (runCatching { camera.launch(intent) }.isFailure) model.captureUnavailable()
+            }
+        },
+        onRemoveMedia = model.media::remove, onCancelMedia = model.media::cancelCopy,
+        onRetryMedia = model.media::retryRecovery, onDismissMediaFailure = model.media::dismissImportFailure,
         onDictate = {
             model.deviceNotice.value = DeviceNotice.NONE
             model.voiceEpoch = workspace.currentEpoch()

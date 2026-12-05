@@ -24,6 +24,7 @@ internal data class WorkspaceState(
     val selectedConversation: Conversation? = null,
     val draft: String = "",
     val attachments: List<LocalAttachment> = emptyList(),
+    val mediaPending: Boolean = false,
     val history: List<ChatRun> = emptyList(),
     val unresolved: Set<String> = emptySet(),
     val jobs: List<CoreJob> = emptyList(),
@@ -31,7 +32,7 @@ internal data class WorkspaceState(
     val artifact: Artifact? = null,
 ) {
     val canSend get() = !busy && account?.capabilities?.chat == true &&
-        selectedConversation != null && draft.isNotBlank() && attachments.isEmpty() && unresolved.isEmpty()
+        selectedConversation != null && draft.isNotBlank() && attachments.isEmpty() && !mediaPending && unresolved.isEmpty()
     val visibleHistory get() = selectedConversation?.let { route -> history.filter { it.conversation == route } } ?: history
 }
 
@@ -189,6 +190,11 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
 
     fun editDraft(text: String) { if (state.value.account != null) update { it.copy(draft = text) } }
 
+    /** Local M2 staging/uncertainty must never silently become a text-only M1 send. */
+    fun setMediaPending(e: Long, pending: Boolean) {
+        if (e == epoch && state.value.account != null) update { it.copy(mediaPending = pending) }
+    }
+
     fun stageAttachments(e: Long, items: List<LocalAttachment>) {
         if (e != epoch || state.value.account == null) return
         update { it.copy(attachments = (it.attachments + items).distinctBy(LocalAttachment::uri),
@@ -216,7 +222,7 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
     suspend fun send() {
         val snapshot = state.value
         val account = snapshot.account ?: return
-        if (snapshot.attachments.isNotEmpty()) {
+        if (snapshot.attachments.isNotEmpty() || snapshot.mediaPending) {
             update { it.copy(notice = Notice.MEDIA_NOT_UPLOADED) }
             return
         }

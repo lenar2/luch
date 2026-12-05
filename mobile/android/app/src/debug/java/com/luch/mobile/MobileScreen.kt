@@ -50,10 +50,13 @@ private fun notice(value: Notice): String = when (value) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MobileScreen(
-    state: WorkspaceState, workspace: Workspace, offered: ShareOffer?, deviceNotice: DeviceNotice,
+    state: WorkspaceState, workspace: Workspace, media: MediaDraftState, offered: ShareOffer?, deviceNotice: DeviceNotice,
     onAccount: (String?) -> Unit, onAcceptShare: () -> Unit, onDiscardShare: () -> Unit,
-    onPhotos: () -> Unit, onFiles: () -> Unit, onDictate: () -> Unit, onSave: () -> Unit, onShare: () -> Unit,
+    onPhotos: () -> Unit, onFiles: () -> Unit, onCamera: (MediaOrigin) -> Unit,
+    onRemoveMedia: (String) -> Unit, onCancelMedia: () -> Unit, onRetryMedia: () -> Unit, onDismissMediaFailure: () -> Unit,
+    onDictate: () -> Unit, onSave: () -> Unit, onShare: () -> Unit,
 ) {
+    val selectedMedia = if (media.epoch == state.epoch && state.account != null) media else MediaDraftState()
     val context = LocalContext.current
     val dark = isSystemInDarkTheme()
     // Platform defaults for the fixture; the Founder wordmark/tokens will be supplied by HEA.
@@ -91,6 +94,8 @@ internal fun MobileScreen(
                 Column(Modifier.widthIn(max = 760.dp).fillMaxWidth().fillMaxHeight().padding(horizontal = 16.dp)) {
                     val n = if (deviceNotice == DeviceNotice.DICTATION_UNAVAILABLE)
                         t("System dictation is unavailable. You can still type.", "Системная диктовка недоступна. Можно ввести текст.")
+                    else if (deviceNotice == DeviceNotice.CAPTURE_UNAVAILABLE)
+                        t("System camera is unavailable. Choose an existing file instead.", "Системная камера недоступна. Выберите готовый файл.")
                     else notice(state.notice)
                     if (n.isNotBlank()) Text(n, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
                     if (offered != null) {
@@ -100,14 +105,16 @@ internal fun MobileScreen(
                                 Text(t("Review ${offered.uris.size} selected files and text before sending.",
                                     "Проверьте выбранные файлы (${offered.uris.size}) и текст перед отправкой."))
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = onAcceptShare, enabled = state.account != null) { Text(t("Add to draft", "В черновик")) }
+                                    Button(onClick = onAcceptShare, enabled = state.account != null && selectedMedia.scope != null &&
+                                        !selectedMedia.busy && !selectedMedia.unavailable) { Text(t("Add to draft", "В черновик")) }
                                     TextButton(onClick = onDiscardShare) { Text(t("Discard", "Отменить")) }
                                 }
                             }
                         }
                     }
                     when (page) {
-                        Page.CHAT -> ChatPage(state, workspace, onPhotos, onFiles, onDictate)
+                        Page.CHAT -> ChatPage(state, workspace, selectedMedia, onPhotos, onFiles, onCamera,
+                            onRemoveMedia, onCancelMedia, onRetryMedia, onDismissMediaFailure, onDictate)
                         Page.TASKS -> TasksPage(state, workspace, onSave, onShare, deviceNotice)
                         Page.ACCOUNT -> AccountPage(state, onAccount, deviceNotice)
                     }
@@ -118,7 +125,10 @@ internal fun MobileScreen(
 }
 
 @Composable
-private fun ChatPage(state: WorkspaceState, workspace: Workspace, onPhotos: () -> Unit, onFiles: () -> Unit, onDictate: () -> Unit) {
+private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDraftState,
+                     onPhotos: () -> Unit, onFiles: () -> Unit, onCamera: (MediaOrigin) -> Unit,
+                     onRemoveMedia: (String) -> Unit, onCancelMedia: () -> Unit, onRetryMedia: () -> Unit,
+                     onDismissMediaFailure: () -> Unit, onDictate: () -> Unit) {
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
     Column(Modifier.fillMaxSize()) {
@@ -209,22 +219,98 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, onPhotos: () -
                 }
             }
         }
+        MediaDraftPanel(media, onRemoveMedia, onCancelMedia, onRetryMedia, onDismissMediaFailure)
         OutlinedTextField(value = state.draft, onValueChange = workspace::editDraft, minLines = 1, maxLines = 4,
             modifier = Modifier.fillMaxWidth().testTag("composer"), enabled = state.account != null,
             placeholder = { Text(t("Message Luch", "Сообщение для Luch")) })
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             var attach by remember { mutableStateOf(false) }
             Box {
-                OutlinedButton(onClick = { attach = true }, enabled = state.account != null) { Text(t("Attach", "Добавить")) }
+                OutlinedButton(onClick = { attach = true }, enabled = state.account != null && media.scope != null &&
+                    !media.busy && !media.unavailable && media.items.size < MediaLimits().files) { Text(t("Attach", "Добавить")) }
                 DropdownMenu(expanded = attach, onDismissRequest = { attach = false }) {
                     DropdownMenuItem(text = { Text(t("Photo or video", "Фото или видео")) }, onClick = { attach = false; onPhotos() })
                     DropdownMenuItem(text = { Text(t("Files", "Файлы")) }, onClick = { attach = false; onFiles() })
+                    DropdownMenuItem(text = { Text(t("Take photo", "Сделать фото")) }, onClick = { attach = false; onCamera(MediaOrigin.CAMERA_PHOTO) })
+                    DropdownMenuItem(text = { Text(t("Record video", "Снять видео")) }, onClick = { attach = false; onCamera(MediaOrigin.CAMERA_VIDEO) })
                 }
             }
             TextButton(onClick = onDictate, enabled = state.account != null) { Text(t("Dictate", "Диктовать")) }
             Spacer(Modifier.weight(1f))
-            Button(onClick = { scope.launch { workspace.send() } }, enabled = state.canSend,
+            Button(onClick = { scope.launch { workspace.send() } }, enabled = state.canSend && !media.blocksSend,
                 modifier = Modifier.testTag("send")) { Text(t("Send", "Отправить")) }
+        }
+    }
+}
+
+@Composable
+private fun MediaDraftPanel(media: MediaDraftState, onRemove: (String) -> Unit, onCancel: () -> Unit,
+                            onRetry: () -> Unit, onDismiss: () -> Unit) {
+    if (media.items.isEmpty() && !media.busy && media.notice == MediaDraftNotice.NONE) return
+    Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = MaterialTheme.shapes.medium) {
+        Column(Modifier.fillMaxWidth().padding(10.dp)) {
+            val total = media.items.sumOf { it.ref?.bytes ?: 0L }
+            Text(t("Local attachments", "Локальные вложения") + " · ${media.items.size}/6 · ${total / 1024} KiB / 20 MiB",
+                style = MaterialTheme.typography.labelLarge)
+            if (media.copying) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(if (media.notice == MediaDraftNotice.CANCEL_REQUESTED) t("Cancelling…", "Отмена…")
+                            else t("Preparing selected bytes…", "Подготавливаем выбранные файлы…"),
+                            style = MaterialTheme.typography.bodySmall)
+                        val p = media.progress
+                        if (p?.expected != null && p.expected > 0) {
+                            LinearProgressIndicator(progress = { (p.read.toDouble() / p.expected).coerceIn(0.0, 1.0).toFloat() },
+                                modifier = Modifier.fillMaxWidth())
+                        } else LinearProgressIndicator(Modifier.fillMaxWidth())
+                        p?.let { Text("${it.read / 1024} KiB", style = MaterialTheme.typography.labelSmall) }
+                    }
+                    TextButton(onClick = onCancel, enabled = media.notice != MediaDraftNotice.CANCEL_REQUESTED) {
+                        Text(t("Cancel", "Отменить"))
+                    }
+                }
+            } else if (media.busy) Text(t("Restoring selected files…", "Восстанавливаем выбранные файлы…"),
+                style = MaterialTheme.typography.bodySmall)
+            if (media.items.isNotEmpty()) {
+                Column(Modifier.heightIn(max = 144.dp).verticalScroll(rememberScrollState())) {
+                    media.items.forEach { item ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(item.meta.name, style = MaterialTheme.typography.bodyMedium)
+                                Text(when (item.phase) {
+                                    StagePhase.READY -> t("Ready locally", "Готово локально") + " · ${item.bytes} B · SHA-256 ${item.sha256!!.take(10)}…"
+                                    StagePhase.COPYING -> t("Preparing…", "Подготовка…")
+                                    StagePhase.INTERRUPTED -> t("Interrupted — choose again", "Прервано — выберите снова")
+                                    StagePhase.CANCELLED -> t("Cancelled", "Отменено")
+                                    StagePhase.PERMISSION_DENIED -> t("File permission denied or revoked", "Доступ к файлу запрещён или отозван")
+                                    StagePhase.SIZE_LIMIT -> t("Selected bytes exceed the limit", "Превышен размер вложений")
+                                    StagePhase.SIZE_MISMATCH -> t("Incomplete or changed file", "Файл неполный или изменился")
+                                    StagePhase.CORRUPT -> t("Local snapshot changed — choose again", "Локальный файл изменился — выберите снова")
+                                    StagePhase.UNAVAILABLE -> t("Cannot read this file", "Не удалось прочитать файл")
+                                }, style = MaterialTheme.typography.labelSmall)
+                            }
+                            TextButton(onClick = { onRemove(item.id) }, enabled = !media.busy) { Text(t("Remove", "Убрать")) }
+                        }
+                    }
+                }
+            }
+            when (media.notice) {
+                MediaDraftNotice.TOO_MANY -> Text(t("Up to six files in this fixture. Extra selections were not copied.",
+                    "В тесте до шести вложений. Остальные не скопированы."), style = MaterialTheme.typography.bodySmall)
+                MediaDraftNotice.STORE_UNAVAILABLE -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(t("Local draft unavailable.", "Локальный черновик недоступен."), Modifier.weight(1f))
+                    TextButton(onClick = onRetry, enabled = !media.busy) { Text(t("Retry", "Повторить")) }
+                }
+                MediaDraftNotice.IMPORT_UNAVAILABLE -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(t("Selection could not be opened.", "Выбранный файл недоступен."), Modifier.weight(1f))
+                    TextButton(onClick = onDismiss, enabled = !media.busy) { Text(t("Dismiss", "Убрать")) }
+                }
+                else -> Unit
+            }
+            if (media.items.isNotEmpty()) Text(t("Not uploaded. Core has no admitted attachment upload route yet.",
+                "Не загружено. У Core пока нет подключённого маршрута загрузки вложений."),
+                style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -300,12 +386,12 @@ private fun AccountPage(state: WorkspaceState, onAccount: (String?) -> Unit, dev
         val account = state.account
         Text(t("Core session", "Сессия Core") + ": " + if (account?.coreReady == true) t("fixture connected", "подключён тест") else t("not connected", "не подключена"))
         Text(t("Conversation · result · task history: selected account only.", "Чат, результат, история задач: только выбранный аккаунт."))
-        Text(t("Photos, videos and files: system picker or share sheet; selected items only.",
-            "Фото, видео и файлы: системный выбор или меню «Поделиться»; только выбранное."))
+        Text(t("Photos, videos and files: system picker, camera or share sheet; selected bytes are kept privately for this draft. Remove or Disconnect clears local copies.",
+            "Фото, видео и файлы: системный выбор, камера или «Поделиться»; выбранные байты хранятся локально. Удаление или отключение очищает копии."))
         Text(t("Dictation: system recognizer when installed; text is reviewed before Send.",
             "Диктовка: системное распознавание при наличии; текст проверяется перед отправкой."))
-        Text(t("Live AI, true streaming, media upload and common sign-in are not connected in M1.",
-            "Живой ИИ, настоящий поток, загрузка медиа и общий вход пока не подключены в M1."))
+        Text(t("Live AI, true streaming, media upload and common sign-in are not connected in M2.",
+            "Живой ИИ, настоящий поток, загрузка медиа и общий вход пока не подключены в M2."))
         if (deviceNotice == DeviceNotice.DICTATION_UNAVAILABLE) Text(t("System dictation is unavailable.", "Системная диктовка недоступна."))
     }
 }

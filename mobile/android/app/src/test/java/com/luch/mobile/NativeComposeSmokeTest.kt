@@ -50,10 +50,13 @@ class NativeComposeSmokeTest {
             fun has(node: SemanticsNode, text: String) =
                 node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true
             fun click(text: String) {
-                val button = nodes().firstOrNull {
+                fun available() = nodes().firstOrNull {
                     it.config.getOrNull(SemanticsActions.OnClick)?.action != null &&
-                        tree(it).any { child -> has(child, text) }
-                } ?: error("No active Compose action: $text")
+                        it.config.getOrNull(SemanticsProperties.Disabled) == null && tree(it).any { child -> has(child, text) }
+                }
+                val until = System.nanoTime() + 5_000_000_000L
+                while (available() == null && System.nanoTime() < until) { Thread.sleep(5); advance() }
+                val button = available() ?: error("No active Compose action: $text")
                 assertTrue(button.config[SemanticsActions.OnClick].action!!.invoke())
                 advance()
             }
@@ -68,6 +71,9 @@ class NativeComposeSmokeTest {
             }
             assertTrue(composer.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("Native model")))
             advance()
+            val until = System.nanoTime() + 5_000_000_000L
+            while (nodes().any { has(it, "Send") && it.config.getOrNull(SemanticsProperties.Disabled) != null } &&
+                System.nanoTime() < until) { Thread.sleep(5); advance() }
             click("Send")
             click("Read result")
             click("Read result")
@@ -83,4 +89,5 @@ class NativeComposeSmokeTest {
             c.pause().stop().destroy()
         }
     }
+
 }

@@ -34,6 +34,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 payload.update(encoding="base64",data=base64.b64encode(raw).decode())
             if mode=="native_truncated":payload["truncated"]=True
             if mode=="native_size":payload["size"]+=1
+            if mode=="native_other_path":payload["path"]="/synthetic/other.txt"
             if mode=="native_hash":payload["sha256"]="0"*64
             if mode=="native_error":envelope["ok"]=False
             if mode=="native_text":result={"content":[{"type":"text","text":json.dumps(envelope)}]}
@@ -95,6 +96,12 @@ try:
     for mode in ("native_truncated","native_size","native_hash","native_error"):
         n=len(requests)
         ck(mode+" not success",run(read=True,expected=expected)[1]["status"]=="OUTCOME_UNKNOWN" and len(requests)==n+2)
+
+    mode="native_other_path"
+    for digest in (expected,None):
+        n=len(requests)
+        code,res=run(read=True,expected=digest)
+        ck("native other path with identical bytes not success (digest="+str(digest is not None)+")",code!=0 and res["status"]=="OUTCOME_UNKNOWN" and len(requests)==n+2 and requests[-1]["params"]["arguments"]["path"]==env["LUCH_GRANTED_TEST_FILE"])
 
     mode="scope_denial";n=len(requests)
     code,res=check.verify_old_bearer(m,sdk,env,fixture=True)

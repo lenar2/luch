@@ -20,6 +20,9 @@ const artifactPath = '/home/api/core/artifacts/' + id;
 const imageId = 'a0b1c2d3-0123-4abc-8def-0123456789ac';
 const imagePath = '/home/api/core/artifacts/' + imageId;
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4z8DA8J8BAAf/Af8Bf4mnAAAAAElFTkSuQmCC', 'base64');
+const documentId = 'a0b1c2d3-0123-4abc-8def-0123456789ad';
+const documentPath = '/home/api/core/artifacts/' + documentId;
+const documentBytes = Buffer.from('Сохранённый отчёт\nДанные за 6 декабря.\n');
 const statId = '10000000-0000-4000-8000-000000000004';
 const statArtifactPath = '/home/api/core/artifacts/' + statId;
 const jobsPath = '/home/api/core/native-jobs';
@@ -36,6 +39,7 @@ function json(res, status, data) {
 (async () => {
   const artifactReads = [];
   const imageReads = [];
+  const documentReads = [];
   const downloadedFiles = [];
   const nativeJobsReads = [];
   const stateReads = [];
@@ -53,6 +57,7 @@ function json(res, status, data) {
   let disposition = 'attachment; filename="saved file.bin"';
   let artifactStatus = 200;
   let imageMode = 'ready', releaseImage, imageStarted;
+  let documentGate, releaseDocument;
   const blockedImage = new Promise(resolve => { releaseImage = resolve; });
   const pendingImage = new Promise(resolve => { imageStarted = resolve; });
   const blockedArtifactA = new Promise(resolve => { releaseArtifactA = resolve; });
@@ -150,6 +155,25 @@ function json(res, status, data) {
         await blockedImage;
       }
       if (!res.destroyed) res.end(content);
+      return;
+    }
+    if (url.pathname === documentPath) {
+      const csrf = req.headers['x-luch-csrf'];
+      documentReads.push({account, csrf, search:url.search});
+      if (!account) return json(res, 401, {});
+      if (csrf !== 'fixture-' + account || !links[account]) return json(res, 403, {});
+      if (account !== 'A') return json(res, 404, {});
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Disposition': 'attachment; filename="saved-report.txt"',
+        'Content-Length': documentBytes.length,
+        'Cache-Control': 'no-store',
+      });
+      if (documentGate) {
+        res.flushHeaders();
+        await documentGate;
+      }
+      if (!res.destroyed) res.end(documentBytes);
       return;
     }
     if (url.pathname === artifactPath || url.pathname === statArtifactPath) {
@@ -509,11 +533,62 @@ function json(res, status, data) {
     assert.equal(await draft.inputValue(), '');
     assert.deepEqual(unexpected, []);
     console.log('PASS a replaced Home session before or during a PNG read exposes no pixels');
+
+    async function reopenDocumentAsOwner() {
+      await context.addCookies([{name: 'fixture', value: 'A', url: origin}]);
+      await page.reload();
+      await form.waitFor();
+      await draft.fill(documentId);
+    }
+    const downloadsBeforeSessionChange = downloadedFiles.length;
+    for (const nextAccount of ['B', null]) {
+      await reopenDocumentAsOwner();
+      documentGate = new Promise(resolve => { releaseDocument = resolve; });
+      await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).pathname === documentPath),
+        draftDownload.click(),
+      ]);
+      assert.equal(await page.locator('#user-chip').textContent(), 'A');
+      if (nextAccount) await context.addCookies([{name: 'fixture', value: nextAccount, url: origin}]);
+      else await context.clearCookies({name:'fixture'});
+      const shown = nextAccount
+        ? page.waitForFunction(account => document.getElementById('user-chip').textContent === account, nextAccount)
+        : form.waitFor({state:'hidden'});
+      const outcome = Promise.race([
+        shown.then(() => 'session updated'),
+        page.waitForEvent('download').then(() => 'stale document downloaded'),
+      ]);
+      releaseDocument();
+      documentGate = null;
+      assert.equal(await outcome, 'session updated');
+      assert.equal(await draft.inputValue(), '');
+    }
+    assert.equal(downloadedFiles.length, downloadsBeforeSessionChange);
+    assert.deepEqual(documentReads, Array(2).fill({account:'A', csrf:'fixture-A', search:''}));
+    console.log('PASS ordinary document readback discards a late body after session replacement or logout in another tab');
+
+    await reopenDocumentAsOwner();
+    const downloadsBeforeStateFailure = downloadedFiles.length;
+    await page.route('**/home/api/state', route => route.fulfill({
+      status: 503, contentType: 'application/json', body: JSON.stringify({error:'fixture state unavailable'}),
+    }), {times:1});
+    await draftDownload.click();
+    await artifactState.getByText(/saved file is unavailable|Сохранённый файл сейчас недоступен/).waitFor();
+    assert.equal(downloadedFiles.length, downloadsBeforeStateFailure);
+    assert.equal(await draft.inputValue(), documentId);
+    assert.equal(documentReads.length, 3);
+    const [reopenedDocument] = await Promise.all([page.waitForEvent('download'), draftDownload.click()]);
+    assert.equal(reopenedDocument.suggestedFilename(), 'saved-report.txt');
+    assert.deepEqual(await fs.readFile(await reopenedDocument.path()), documentBytes);
+    assert.equal(documentReads.length, 4);
+    assert.deepEqual(unexpected, []);
+    console.log('PASS after an unavailable session check, only an explicit retry of the same UUID saves exact document bytes');
   } finally {
     releaseA();
     releaseJobsA();
     releaseArtifactA();
     releaseImage();
+    releaseDocument?.();
     if (browser) await browser.close();
     await new Promise(resolve => server.close(resolve));
   }

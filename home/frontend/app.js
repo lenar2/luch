@@ -627,12 +627,12 @@ async function readCoreArtifact(id,identity,preview=false){
   if(!/^[\p{L}\p{M}\p{N}._ -]+$/u.test(filename)||/^[ .]|[ .]$/.test(filename))throw new Error('Artifact filename unavailable');
   const blob=await response.blob();
   if(!current())return;
-  if(preview){
-   const img=await decodeCoreArtifactImage(response,blob,filename);
-   if(!current())return;
-   const next=await request('state');
-   if(!current())return;
-   if(coreIdentity(next)!==identity){applyWorkspaceState(next);return;}
+  const img=preview?await decodeCoreArtifactImage(response,blob,filename):null;
+  if(!current())return;
+  const next=await request('state');
+  if(!current())return;
+  if(coreIdentity(next)!==identity){applyWorkspaceState(next);return;}
+  if(img){
    coreArtifactImage.replaceChildren(img);coreArtifactImage.hidden=false;
    setCoreArtifactState(al('Saved image verified.','Сохранённое изображение проверено.'));
    return;

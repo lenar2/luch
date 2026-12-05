@@ -23,7 +23,7 @@ try{for(const cfg of [{w:390,h:844,lang:'ru',signed:true},{w:768,h:1024,lang:'en
  assert.equal(await p.evaluate(s=>eval(s),scripts['conversation-section']),'ready');
  assert.equal(new URL(p.url()).hash,'#assistants');assert.equal(await p.locator('#account-chat-panel').isVisible(),true);
  assert.equal(await p.evaluate(s=>eval(s),scripts['browser-section']),'ready');assert.equal(await p.evaluate(()=>window.__nativeNavTest),'same-document');assert.equal(docLoads,1);
- }else{assert.equal(await p.evaluate(s=>eval(s),scripts['browser-section']),'unavailable');assert.equal(await p.locator('#db-panel').isVisible(),false);}
+ }else{assert.equal(await p.evaluate(s=>eval(s),scripts['browser-section']),'signin');assert.equal(await p.locator('#login-pane').isVisible(),true);assert.equal(await p.locator('#db-panel').isVisible(),false);}
  assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);console.log('PASS '+JSON.stringify(cfg)+' exact live assets, no writes, one document');passed++;await c.close();}
  console.log(passed+'/'+passed+' new WebKit live-asset navigation scenarios');
 }finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});

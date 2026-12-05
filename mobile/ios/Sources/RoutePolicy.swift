@@ -70,6 +70,38 @@ enum RoutePolicy {
         """
     }
 
+    // Reveal the existing account/credits card or the ordinary Home sign-in.
+    // Never submit credentials, refresh credits, or open a second account flow.
+    static let accountOverviewScript = """
+    (() => {
+      const visible = x => !!x && !x.closest('[hidden]') && !!x.getClientRects().length;
+      const workspace = document.getElementById('workspace');
+      if (visible(workspace)) {
+        const pane = workspace.querySelector('[data-page="overview"]');
+        if (!visible(pane)) {
+          const navs = Array.from(document.querySelectorAll('button[data-go="overview"]'));
+          const nav = navs.find(x => !x.disabled && visible(x))
+            || navs.find(x => !x.disabled && x.classList.contains('nav-link'));
+          if (!nav) return 'unavailable';
+          nav.click();
+        }
+        const card = pane?.querySelector('[data-workspace-connection]');
+        if (!visible(pane) || !visible(card) || !visible(card.querySelector('[data-credit-balance]'))) return 'unavailable';
+        card.scrollIntoView({block:'start'});
+        return 'account';
+      }
+      const login = document.getElementById('login-pane');
+      if (visible(login)) { login.scrollIntoView({block:'start'}); return 'signin'; }
+      const shortcut = Array.from(document.querySelectorAll('button[data-login-shortcut], button#show-login'))
+        .find(x => !x.disabled && visible(x));
+      if (!shortcut) return 'unavailable';
+      shortcut.click();
+      if (!visible(login)) return 'unavailable';
+      login.scrollIntoView({block:'start'});
+      return 'signin';
+    })()
+    """
+
     enum CoreAction: String, CaseIterable {
         case readDevices = "home-core-read"
         case recentJobs = "home-core-jobs-refresh"

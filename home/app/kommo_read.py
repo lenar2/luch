@@ -18,10 +18,11 @@ READ_LEAD = "kommo_read_lead"
 READ_LEAD_STATUS = "kommo_read_lead_status"
 READ_CONTACT = "kommo_read_linked_contact"
 LIST_LEAD_TASKS = "kommo_list_lead_tasks"
+LIST_LEAD_NOTES = "kommo_list_lead_notes"
 LIST_OPEN_SALES_TASKS = "kommo_list_open_sales_tasks"
 LIST_LEADS = "kommo_list_leads"
 LIST_CONTACTS = "kommo_list_contacts"
-OPERATIONS = frozenset((READ_LEAD, READ_LEAD_STATUS, READ_CONTACT, LIST_LEAD_TASKS, LIST_OPEN_SALES_TASKS,
+OPERATIONS = frozenset((READ_LEAD, READ_LEAD_STATUS, READ_CONTACT, LIST_LEAD_TASKS, LIST_LEAD_NOTES, LIST_OPEN_SALES_TASKS,
                         LIST_LEADS, LIST_CONTACTS))
 PROVIDER = "kommo"
 ACCOUNT_PATH = "/api/v4/account"
@@ -37,12 +38,15 @@ MAX_PAGE = MAX_TASK_PAGE = 1000
 MAX_LIMIT = MAX_TASK_LIMIT = 50
 DEFAULT_LIMIT = DEFAULT_TASK_LIMIT = 20
 MAX_OPEN_TASKS = 5
+MAX_NOTE_PAGE = 10
+MAX_LEAD_NOTES = 10
 MAX_TASK_WINDOW_SECONDS = 31 * 86400
 MAX_DUE_TIMESTAMP = 253402300800 - 1
 MAX_QUERY = MAX_LEAD_QUERY = 128
 MAX_ID = 2**63 - 1
 _HOST = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:amocrm\.ru|kommo\.com)", re.ASCII)
 _DECIMAL_ID = re.compile(r"[1-9][0-9]{0,18}", re.ASCII)
+_LEAD_NOTES_PATH = re.compile(rf"{LEADS_PATH}/{_DECIMAL_ID.pattern}/notes", re.ASCII)
 _OPENER = build_opener(NoRedirect())
 _LIST_COLLECTIONS = {LEADS_PATH: "leads", CONTACTS_PATH: "contacts", TASKS_PATH: "tasks"}
 _ID_SCHEMA = {"type": "string", "pattern": "^" + _DECIMAL_ID.pattern + "$"}
@@ -93,6 +97,17 @@ DESCRIPTORS = {
                       "inputSchema": {"type": "object", "additionalProperties": False,
                                       "properties": {"lead": _REF_SCHEMA, **_PAGE_FIELDS}, "required": ["lead"]},
                       "annotations": {"readOnlyHint": True}},
+    LIST_LEAD_NOTES: {"title": "Read recent CRM lead notes",
+                      "description": "Read one bounded page of ordinary text notes with a CRM user author "
+                                     "for the selected amoCRM or Kommo lead, newest updates first.",
+                      "inputSchema": {"type": "object", "additionalProperties": False,
+                                      "properties": {"lead": _REF_SCHEMA,
+                                                     "page": {"type": "integer", "minimum": 1,
+                                                              "maximum": MAX_NOTE_PAGE, "default": 1},
+                                                     "limit": {"type": "integer", "minimum": 1,
+                                                               "maximum": MAX_LEAD_NOTES, "default": MAX_LEAD_NOTES}},
+                                      "required": ["lead"]},
+                      "annotations": {"readOnlyHint": True}},
     LIST_OPEN_SALES_TASKS: {"title": "Find open CRM sales tasks by deadline",
                            "description": "Read one bounded page of open tasks attached to amoCRM or Kommo leads, "
                                           "limited to a deadline window. Follow next_page for more provider pages.",
@@ -132,6 +147,8 @@ def _get(host, path, query, token):
         with _OPENER.open(request, timeout=10) as response:
             if response.status == 204:
                 collection = _LIST_COLLECTIONS.get(path)
+                if _LEAD_NOTES_PATH.fullmatch(path):
+                    collection = "notes"
                 if collection is not None:
                     return {"_embedded": {collection: []}}
                 raise ProviderError("kommo_not_found")
@@ -221,10 +238,10 @@ def _record_ref(entity_id, connection):
     return {"provider": PROVIDER, "id": entity_id, "connection": connection}
 
 
-def _pagination(args, *, max_limit=MAX_LIMIT):
+def _pagination(args, *, max_page=MAX_PAGE, max_limit=MAX_LIMIT):
     page = args.get("page", 1)
     limit = args.get("limit", min(DEFAULT_LIMIT, max_limit))
-    if (type(page) is not int or not 1 <= page <= MAX_PAGE
+    if (type(page) is not int or not 1 <= page <= max_page
             or type(limit) is not int or not 1 <= limit <= max_limit):
         raise ProviderError("kommo_invalid_pagination")
     return page, limit
@@ -238,7 +255,7 @@ def _deadline_window(args):
     return start, end
 
 
-def _collection_page(response, collection, page, limit, error):
+def _collection_page(response, collection, page, limit, error, *, max_page=MAX_PAGE):
     reported_page = response.get("_page", page)
     embedded = response.get("_embedded")
     rows = embedded.get(collection) if isinstance(embedded, dict) else None
@@ -251,7 +268,7 @@ def _collection_page(response, collection, page, limit, error):
         raise ProviderError(error)
     has_more = next_link is not None
     # Use the HAL link as a signal. All destinations are built from the current verified binding.
-    next_page = page + 1 if has_more and page < MAX_PAGE else None
+    next_page = page + 1 if has_more and page < max_page else None
     return rows, {"page": page, "limit": limit, "has_more": has_more, "next_page": next_page}
 
 
@@ -315,6 +332,41 @@ def _lead_tasks(request, lead_ref, account_id, page, limit):
         })
 
     return {"provider": PROVIDER, "lead_ref": lead_ref, "tasks": tasks, **pagination}
+
+
+def _lead_notes(request, lead_ref, account_id, page, limit):
+    lead_id = lead_ref["id"]
+    response = request(f"{LEADS_PATH}/{lead_id}/notes", {
+        "filter[note_type][]": "common", "order[updated_at]": "desc", "page": page, "limit": limit,
+    })
+    error = "kommo_invalid_lead_note_page"
+    rows, pagination = _collection_page(response, "notes", page, limit, error, max_page=MAX_NOTE_PAGE)
+    notes, seen = [], set()
+    for row in rows:
+        note_id = _id(row.get("id")) if isinstance(row, dict) else None
+        if note_id is None or note_id in seen:
+            raise ProviderError(error)
+        _verify_record(row, note_id, account_id)
+        if _id(row.get("entity_id")) != lead_id or row.get("entity_type", "lead") not in ("lead", "leads"):
+            raise ProviderError("kommo_note_outside_lead")
+        if row.get("note_type") != "common":
+            raise ProviderError("kommo_note_filter_mismatch")
+        seen.add(note_id)
+        if _id(row.get("created_by")) is None:
+            continue
+
+        params = row.get("params")
+        text = params.get("text") if isinstance(params, dict) else None
+        created_at = inbox._epoch(row.get("created_at"))
+        updated_at = inbox._epoch(row.get("updated_at"))
+        if not isinstance(text, str) or created_at is None or updated_at is None:
+            raise ProviderError(error)
+        text = text.strip()
+        if text:
+            notes.append({"id": note_id, "created_at": created_at, "updated_at": updated_at,
+                          "text": text[:MAX_TEXT], "text_truncated": len(text) > MAX_TEXT})
+
+    return {"provider": PROVIDER, "lead_ref": lead_ref, "notes": notes, "scanned": len(rows), **pagination}
 
 
 def _open_sales_tasks(request, account_id, connection, page, limit, window, as_of):
@@ -403,6 +455,7 @@ def execute(subject, client, operation, args, *, resolve, get=_get, now=time):
     reading_status = operation == READ_LEAD_STATUS
     listing_records = operation in (LIST_LEADS, LIST_CONTACTS)
     listing_tasks = operation == LIST_LEAD_TASKS
+    listing_notes = operation == LIST_LEAD_NOTES
     listing_open_tasks = operation == LIST_OPEN_SALES_TASKS
     if listing_records:
         if args.keys() - {"page", "limit", "query"}:
@@ -416,10 +469,13 @@ def execute(subject, client, operation, args, *, resolve, get=_get, now=time):
                 error = "kommo_invalid_contact_query" if operation == LIST_CONTACTS else "kommo_invalid_lead_query"
                 raise ProviderError(error)
             query = value.strip()
-    elif listing_tasks:
+    elif listing_tasks or listing_notes:
         if "lead" not in args or args.keys() - {"lead", "page", "limit"}:
             raise ProviderError("kommo_invalid_arguments")
-        page, limit = _pagination(args)
+        if listing_notes:
+            page, limit = _pagination(args, max_page=MAX_NOTE_PAGE, max_limit=MAX_LEAD_NOTES)
+        else:
+            page, limit = _pagination(args)
     elif listing_open_tasks:
         if args.keys() - {"due_from", "due_to", "page", "limit"}:
             raise ProviderError("kommo_invalid_arguments")
@@ -489,11 +545,14 @@ def execute(subject, client, operation, args, *, resolve, get=_get, now=time):
     if listing_open_tasks:
         return _open_sales_tasks(request, account_id, connection, page, limit, window, int(now()))
 
-    lead = request(f"{LEADS_PATH}/{lead_id}", {} if listing_tasks or reading_status else {"with": "contacts"})
+    lead_query = {"with": "contacts"} if reading_lead or operation == READ_CONTACT else {}
+    lead = request(f"{LEADS_PATH}/{lead_id}", lead_query)
     _verify_record(lead, lead_id, account_id)
     lead_ref = _record_ref(lead_id, connection)
     if listing_tasks:
         return _lead_tasks(request, lead_ref, account_id, page, limit)
+    if listing_notes:
+        return _lead_notes(request, lead_ref, account_id, page, limit)
     if reading_status:
         return _read_lead_status(request, lead, lead_ref, account_id)
 

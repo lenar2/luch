@@ -67,7 +67,7 @@ CREATE TABLE p029_oauth_witness.approval_origin (
 CREATE INDEX ON p029_oauth_witness.approval_origin(subject,client_id);
 
 CREATE FUNCTION p029_oauth_witness.capture_approval()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $tag$
 DECLARE cid uuid; ct timestamptz; cs text;
 BEGIN
     IF NEW.resource IS DISTINCT FROM 'https://api.lenarsalimov.ru/luch/core/mcp'
@@ -92,9 +92,9 @@ BEGIN
         ON CONFLICT(tx,auth_row) DO UPDATE SET approved_at=excluded.approved_at;
     END IF;
     RETURN NEW;
-END $;
+END $tag$
 CREATE FUNCTION p029_oauth_witness.capture_consent_write()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $tag$
 BEGIN
     -- Explicit approval is followed by the native consent upsert in this transaction.
     IF NEW.revoked_at IS NULL THEN
@@ -105,9 +105,9 @@ BEGIN
            AND approved_at IS NOT NULL;
     END IF;
     RETURN NEW;
-END $;
+END $tag$
 CREATE FUNCTION p029_oauth_witness.finish_approval()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $tag$
 BEGIN
     -- Never infer origin from a later consent lookup. Ambiguous transactions
     -- produce no witness; unrelated native issuer behavior remains unchanged.
@@ -133,7 +133,7 @@ BEGIN
     DELETE FROM p029_oauth_witness.approval_pending
       WHERE tx=NEW.tx AND subject=NEW.subject AND client_id=NEW.client_id;
     RETURN NULL;
-END $;
+END $tag$
 CREATE CONSTRAINT TRIGGER p029_finish_approval AFTER INSERT ON p029_oauth_witness.approval_pending
  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION p029_oauth_witness.finish_approval();
 CREATE TRIGGER p029_capture_approval AFTER UPDATE ON auth.oauth_authorizations

@@ -127,8 +127,22 @@ final class VoiceBridge: NSObject, WKScriptMessageHandler {
 }
 
 @MainActor
+final class HomeLanguageBridge: NSObject, WKScriptMessageHandler {
+    weak var session: BrowserSession?
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame,
+              let source = message.frameInfo.request.url, RoutePolicy.isHomeWorkspace(source),
+              let session, let current = session.web.url, RoutePolicy.isHomeWorkspace(current),
+              let value = message.body as? String, let language = RoutePolicy.HomeLanguage(rawValue: value) else { return }
+        session.updateHomeLanguage(language)
+    }
+}
+
+@MainActor
 final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     @Published var status = ""
+    @Published private(set) var homeLanguage: RoutePolicy.HomeLanguage = .en
+    func updateHomeLanguage(_ language: RoutePolicy.HomeLanguage) { homeLanguage = language }
     @Published var loading = false
     @Published var exported: ExportedFile?
     private var destinations: [ObjectIdentifier: URL] = [:]
@@ -146,9 +160,13 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         let bridge = VoiceBridge()
         voice = bridge
         config.userContentController.add(bridge, name: "luchVoice")
+        let languageBridge = HomeLanguageBridge()
+        config.userContentController.add(languageBridge, name: "luchLanguage")
+        config.userContentController.addUserScript(WKUserScript(source: RoutePolicy.homeLanguageScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         web = WKWebView(frame: .zero, configuration: config)
         super.init()
         bridge.web = web
+        languageBridge.session = self
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
@@ -394,6 +412,7 @@ struct WorkspaceView: View {
     @State private var showingCompanion = false
     @State private var showFile = false
     @State private var jobID = ""
+    private func tr(_ english: String, _ russian: String) -> String { session.homeLanguage.label(english, russian) }
     private var active: BrowserSession { showingCompanion ? companion : session }
     private func home(_ section: RoutePolicy.HomeSection, focus: RoutePolicy.HomeFocus? = nil) {
         showingCompanion = false
@@ -406,33 +425,33 @@ struct WorkspaceView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button("Home") { home(.overview) }
+                Button(tr("Home", "Главная")) { home(.overview) }
                 Spacer()
-                Button("Browser") { home(.browser) }
-                    .accessibilityLabel("Personal browser")
-                Button("AI") { home(.assistants, focus: .accountChat) }
-                    .accessibilityLabel("Connected AI conversation")
+                Button(tr("Browser", "Браузер")) { home(.browser) }
+                    .accessibilityLabel(tr("Personal browser", "Личный браузер"))
+                Button(tr("AI", "ИИ")) { home(.assistants, focus: .accountChat) }
+                    .accessibilityLabel(tr("Connected AI conversation", "Чат с ИИ"))
                 Spacer()
-                Menu("More") {
-                    Button("Assistants & Core") { home(.assistants) }
-                    Button("Website check") { home(.check) }
-                    Button("Permissions") { home(.permissions) }
-                    Button("Activity & results") { home(.activity) }
-                    Button("Read my devices") { showingCompanion = false; session.performCoreAction(.readDevices) }
-                    Button("Recent Core jobs") { showingCompanion = false; session.performCoreAction(.recentJobs) }
-                    Button("Saved file") {
+                Menu(tr("More", "Ещё")) {
+                    Button(tr("Assistants & Core", "Ассистенты и Core")) { home(.assistants) }
+                    Button(tr("Website check", "Проверка сайта")) { home(.check) }
+                    Button(tr("Permissions", "Разрешения")) { home(.permissions) }
+                    Button(tr("Activity & results", "История и результаты")) { home(.activity) }
+                    Button(tr("Read my devices", "Мои устройства")) { showingCompanion = false; session.performCoreAction(.readDevices) }
+                    Button(tr("Recent Core jobs", "Недавние задачи Core")) { showingCompanion = false; session.performCoreAction(.recentJobs) }
+                    Button(tr("Saved file", "Сохранённый файл")) {
                         showingCompanion = false
                         if let url = session.web.url, RoutePolicy.isHomeWorkspace(url) {
                             // The explicit download action will reveal the pane, without a separate race.
                         } else { session.openSection(.assistants) }
                         jobID = ""; showFile = true
                     }
-                    Button("Photos & video") { showingCompanion = true; companion.showMediaPicker() }
-                    Button("iPhone / iPad Companion") { showCompanion() }
+                    Button(tr("Photos & video", "Фото и видео")) { showingCompanion = true; companion.showMediaPicker() }
+                    Button(tr("iPhone / iPad Companion", "Компаньон iPhone / iPad")) { showCompanion() }
                 }
                 Spacer()
                 Button { if active.web.canGoBack { active.web.goBack() } } label: { Image(systemName: "chevron.backward") }
-                    .accessibilityLabel("Back")
+                    .accessibilityLabel(tr("Back", "Назад"))
             }.padding(.horizontal).padding(.vertical, 10)
             if active.loading { ProgressView().progressViewStyle(.linear) }
             if !active.status.isEmpty {
@@ -463,11 +482,11 @@ struct WorkspaceView: View {
             session.voice.audioInterruption(notification); companion.voice.audioInterruption(notification)
         }
         .onChange(of: showingCompanion) { visible in if visible { session.voice.interrupt() } }
-        .alert("Download saved file", isPresented: $showFile) {
-            TextField("Core job UUID", text: $jobID).textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("Download") { session.downloadArtifact(jobID) }
-            Button("Cancel", role: .cancel) {}
-        } message: { Text("Use the native job ID from your own Core result. Home must already be linked to Core.") }
+        .alert(tr("Download saved file", "Скачать сохранённый файл"), isPresented: $showFile) {
+            TextField(tr("Core job UUID", "UUID задачи Core"), text: $jobID).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button(tr("Download", "Скачать")) { session.downloadArtifact(jobID) }
+            Button(tr("Cancel", "Отмена"), role: .cancel) {}
+        } message: { Text(tr("Use the native job ID from your own Core result. Home must already be linked to Core.", "Укажите UUID своей задачи из результата Core. Home должен быть подключён к Core.")) }
         .sheet(item: $session.exported, onDismiss: session.finishSharing) { ShareSheet(url: $0.url) }
     }
 }

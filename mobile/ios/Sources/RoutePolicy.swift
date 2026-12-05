@@ -15,6 +15,30 @@ enum RoutePolicy {
         sceneIsBackground || (audioInterruptionBegan && audioActive)
     }
 
+    // Home's existing explicit language preference is authoritative. No second setting.
+    enum HomeLanguage: String {
+        case en, ru
+        func label(_ english: String, _ russian: String) -> String { self == .ru ? russian : english }
+    }
+
+    static let homeLanguageScript = """
+    (() => {
+      if (location.origin !== 'https://luch.lenarsalimov.ru' || location.pathname !== '/home/') return;
+      const root = document.documentElement;
+      let previous;
+      const sync = () => {
+        const lang = root.lang;
+        if ((lang !== 'en' && lang !== 'ru') || lang === previous) return;
+        const bridge = window.webkit?.messageHandlers?.luchLanguage;
+        if (!bridge) return;
+        bridge.postMessage(lang);
+        previous = lang;
+      };
+      new MutationObserver(sync).observe(root, {attributes:true, attributeFilter:['lang']});
+      sync();
+    })()
+    """
+
     enum HomeSection: String { case overview, browser, assistants, activity, check, permissions }
     enum HomeFocus: String { case accountChat = "account-chat-panel" }
 

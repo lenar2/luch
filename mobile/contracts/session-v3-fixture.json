@@ -1,0 +1,42 @@
+{
+  "status": "normalized synthetic native-return fixture; not a production route or OAuth registration",
+  "issuer": "https://axeudbiyabdqtdvjjhns.supabase.co/auth/v1",
+  "browserCallback": "https://luch.lenarsalimov.ru/home/api/core/callback",
+  "fixtureReturn": "https://native-auth.example.invalid/return",
+  "pkce": {
+    "verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+    "challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+  },
+  "state": "sssssssssssssssssssssssssssssssssssssssssss",
+  "returnCases": [
+    {"url": "https://native-auth.example.invalid/return?state=$STATE&code=fixture-code", "outcome": "code"},
+    {"url": "https://native-auth.example.invalid/return?error=access_denied&state=$STATE", "outcome": "cancel"},
+    {"url": "https://luch.lenarsalimov.ru/home/api/core/callback?state=$STATE&code=fixture-code", "outcome": "reject"},
+    {"url": "https://native-auth.example.invalid/return?state=$STATE&code=fixture-code&code=duplicate", "outcome": "reject"},
+    {"url": "https://native-auth.example.invalid/return?state=$STATE&access_token=synthetic", "outcome": "reject"},
+    {"url": "https://native-auth.example.invalid/return?state=$STATE&error=unknown", "outcome": "reject"},
+    {"url": "https://other.invalid/return?state=$STATE&code=fixture-code", "outcome": "reject"},
+    {"url": "https://native-auth.example.invalid/return/extra?state=$STATE&code=fixture-code", "outcome": "reject"},
+    {"url": "https://native-auth.example.invalid/return?state=$STATE&code=fixture-code#fragment", "outcome": "reject"}
+  ],
+  "sections": {"CHAT":"assistants", "TASKS":"activity", "ACCOUNT":"overview"},
+  "locales": ["en", "ru"],
+  "sessionProof": {
+    "account": {"issuer":"https://axeudbiyabdqtdvjjhns.supabase.co/auth/v1", "subject":"fixture-subject-a", "homeUserId":"fixture-home-a"},
+    "username":"fixture-a",
+    "sessionId":"fixture-mobile-session-a",
+    "generation":7,
+    "expiresAt":1765030000
+  },
+  "recoveryCases": [
+    {"event":"fresh callback", "requires":"matching pending state, PKCE verifier, unconsumed bounded attempt, current verified principal", "result":"consume once then inspect; return to latest explicit section"},
+    {"event":"restart waiting for approval", "requires":"fresh persisted attempt", "result":"wait for original callback; no browser reopen"},
+    {"event":"restart valid session", "requires":"same verified issuer, subject, Home ID, session ID, binding generation and nonexpired server session", "result":"reload owned history and same-scope selected bytes; no resend"},
+    {"event":"expired or revoked session", "requires":"definitive expiry/revocation", "result":"clear credential/drafts and hide data; reauth same account or explicit switch"},
+    {"event":"same display name but different subject", "result":"reject without reading workspace"},
+    {"event":"changed Core generation", "result":"old binding cannot recover; explicit reconnect required"},
+    {"event":"lost exchange receipt", "result":"consumed attempt; never replay; explicit new sign-in"},
+    {"event":"duplicate or stale callback", "result":"ignore; no second exchange, no change to latest navigation or account"},
+    {"event":"logout confirmation lost", "result":"local credential removed; remote outcome unknown; never restore old session"}
+  ]
+}

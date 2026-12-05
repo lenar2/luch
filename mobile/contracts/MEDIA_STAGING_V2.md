@@ -2,6 +2,8 @@
 
 Status: native Android selected-byte staging and a normalized client/fixture transfer contract. **Not a new service, wire endpoint, production upload or real provider acceptance.** M1's single Home/Core/account architecture and existing iOS PR37 remain authoritative. Android continues `22c5b117ef7ff72acfc6efa5ca81412e378888c1` on its isolated branch.
 
+M3 adds the [verified principal/binding session scope and recovery](NATIVE_SESSION_V3.md) in the native fixture. The M2 receipt and fixture transfer scope below describe their historical acceptance; the common live upload remains unadmitted.
+
 ## Reality and ownership (06 Dec 2026 Altai)
 
 | Existing source | What it actually permits | M2 decision |

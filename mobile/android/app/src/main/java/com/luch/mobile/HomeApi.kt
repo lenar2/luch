@@ -164,6 +164,13 @@ internal class HomeApi(private val transport: HomeTransport) : MobileGateway {
         return result
     }
 
+    /** Existing session-scoped Home logout. The admitted native-session owner supplies this same client.
+     *  Never substitutes a global Core revoke or a browser cookie; local identity is lost even if the receipt is not. */
+    suspend fun logout() {
+        try { if (!call("logout", buildJsonObject {}).flag("ok")) throw ProtocolFailure() }
+        finally { identity = null; available = Capabilities() }
+    }
+
     override suspend fun account(): AccountView {
         val state = call("state", requiresSession = false)
         if (!state.flag("authenticated")) throw AccessLost()

@@ -76,5 +76,11 @@ class ExactHomeIntegrationTest {
         try { apiB.artifact(job.id); fail("foreign artifact leaked") } catch (e: HttpFailure) { assertEquals(404, e.status) }
         try { apiB.result(row); fail("foreign result leaked") } catch (e: HttpFailure) { assertEquals(404, e.status) }
         assertEquals(1, sends)
+
+        // M3: the actual existing Home logout invalidates just this opaque session. B remains authorized.
+        apiA.logout()
+        try { HomeApi(transport(url, 'a')).account(); fail("signed-out Home session restored") } catch (_: AccessLost) { }
+        assertEquals("fixture-b", apiB.account().username)
+        assertTrue(apiB.account().coreReady)
     }
 }

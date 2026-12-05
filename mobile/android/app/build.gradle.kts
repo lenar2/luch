@@ -14,8 +14,8 @@ android {
         applicationId = "com.luch.mobile.fixture"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "M2-fixture"
+        versionCode = 3
+        versionName = "M3-fixture"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
@@ -29,6 +29,8 @@ android {
         unitTests.all {
             it.testLogging { events("passed", "failed", "skipped") }
             it.timeout.set(Duration.ofMinutes(4))
+            // Separate native Activity suites: Compose/Robolectric can otherwise retain a prior process root/looper.
+            it.forkEvery = 1
             it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
             // Optional exact Home source integration, always loopback on the test host.
             System.getenv("LUCH_TEST_HOME_URL")?.let { url -> it.environment("LUCH_TEST_HOME_URL", url) }
@@ -41,7 +43,7 @@ android {
     }
 }
 
-// The only executable target in M2 is a clearly marked, offline fixture.
+// The only executable target is a clearly marked fixture, with no production native login endpoint.
 androidComponents.beforeVariants { variant ->
     if (variant.buildType != "debug") variant.enable = false
 }

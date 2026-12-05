@@ -21,11 +21,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-private enum class Page { CHAT, TASKS, ACCOUNT }
+private val LocalExplicitLocale = compositionLocalOf<HomeLocale?> { null }
+
+internal data class SessionControls(
+    val state: NativeSessionState, val onChoose: (HomeSelection) -> Unit, val onStart: () -> Unit,
+    val onCancel: () -> Unit, val onRetry: () -> Unit, val onSignOut: () -> Unit, val onReset: () -> Unit,
+    val onOpenWeb: () -> Unit, val webUnavailable: Boolean,
+)
 
 @Composable
 private fun t(en: String, ru: String): String =
-    if (LocalConfiguration.current.locales[0].language == "ru") ru else en
+    if ((LocalExplicitLocale.current?.wire ?: LocalConfiguration.current.locales[0].language) == "ru") ru else en
 
 @Composable
 private fun notice(value: Notice): String = when (value) {
@@ -55,6 +61,7 @@ internal fun MobileScreen(
     onPhotos: () -> Unit, onFiles: () -> Unit, onCamera: (MediaOrigin) -> Unit,
     onRemoveMedia: (String) -> Unit, onCancelMedia: () -> Unit, onRetryMedia: () -> Unit, onDismissMediaFailure: () -> Unit,
     onDictate: () -> Unit, onSave: () -> Unit, onShare: () -> Unit,
+    session: SessionControls? = null,
 ) {
     val selectedMedia = if (media.epoch == state.epoch && state.account != null) media else MediaDraftState()
     val context = LocalContext.current
@@ -63,8 +70,11 @@ internal fun MobileScreen(
     val colors = if (Build.VERSION.SDK_INT >= 31) {
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else if (dark) darkColorScheme() else lightColorScheme()
+    CompositionLocalProvider(LocalExplicitLocale provides session?.state?.selection?.locale) {
     MaterialTheme(colorScheme = colors) {
-        var page by rememberSaveable { mutableStateOf(Page.CHAT) }
+        var legacyPage by rememberSaveable { mutableStateOf(MobileDestination.CHAT) }
+        val page = session?.state?.selection?.section ?: legacyPage
+        val signedIn = session == null || session.state.stage == SessionStage.SIGNED_IN
         val scope = rememberCoroutineScope()
         Scaffold(topBar = {
             Column {
@@ -75,15 +85,20 @@ internal fun MobileScreen(
                             style = MaterialTheme.typography.labelSmall)
                     }
                 }, actions = {
-                    TextButton(onClick = { scope.launch { workspace.refresh() } },
-                        enabled = !state.busy && state.account != null) { Text(t("Refresh", "Обновить")) }
+                    if (session != null) TextButton(onClick = {
+                        session.onChoose(session.state.selection.copy(locale = if (session.state.selection.locale == HomeLocale.RU) HomeLocale.EN else HomeLocale.RU))
+                    }) { Text(t("РУ", "EN")) }
+                    TextButton(onClick = { if (session == null) scope.launch { workspace.refresh() } else session.onRetry() },
+                        enabled = signedIn && !state.busy && state.account != null) { Text(t("Refresh", "Обновить")) }
                 })
                 TabRow(selectedTabIndex = page.ordinal) {
-                    Page.entries.forEach { p ->
-                        Tab(selected = p == page, onClick = { page = p }, text = { Text(when (p) {
-                            Page.CHAT -> t("Chat", "Чат")
-                            Page.TASKS -> t("Tasks", "Задачи")
-                            Page.ACCOUNT -> t("Account", "Аккаунт")
+                    MobileDestination.entries.forEach { p ->
+                        Tab(selected = p == page, onClick = {
+                            if (session == null) legacyPage = p else session.onChoose(session.state.selection.copy(section = p))
+                        }, text = { Text(when (p) {
+                            MobileDestination.CHAT -> t("Chat", "Чат")
+                            MobileDestination.TASKS -> t("Tasks", "Задачи")
+                            MobileDestination.ACCOUNT -> t("Account", "Аккаунт")
                         }) })
                     }
                 }
@@ -97,8 +112,8 @@ internal fun MobileScreen(
                     else if (deviceNotice == DeviceNotice.CAPTURE_UNAVAILABLE)
                         t("System camera is unavailable. Choose an existing file instead.", "Системная камера недоступна. Выберите готовый файл.")
                     else notice(state.notice)
-                    if (n.isNotBlank()) Text(n, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
-                    if (offered != null) {
+                    if (signedIn && n.isNotBlank()) Text(n, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
+                    if (signedIn && offered != null) {
                         Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                             Column(Modifier.padding(12.dp)) {
                                 Text(t("Add shared content?", "Добавить то, чем поделились?"), style = MaterialTheme.typography.titleMedium)
@@ -112,15 +127,69 @@ internal fun MobileScreen(
                             }
                         }
                     }
-                    when (page) {
-                        Page.CHAT -> ChatPage(state, workspace, selectedMedia, onPhotos, onFiles, onCamera,
+                    if (session != null && !signedIn) SessionSignInPage(session)
+                    else when (page) {
+                        MobileDestination.CHAT -> ChatPage(state, workspace, selectedMedia, onPhotos, onFiles, onCamera,
                             onRemoveMedia, onCancelMedia, onRetryMedia, onDismissMediaFailure, onDictate)
-                        Page.TASKS -> TasksPage(state, workspace, onSave, onShare, deviceNotice)
-                        Page.ACCOUNT -> AccountPage(state, onAccount, deviceNotice)
+                        MobileDestination.TASKS -> TasksPage(state, workspace, onSave, onShare, deviceNotice)
+                        MobileDestination.ACCOUNT -> AccountPage(state, onAccount, deviceNotice, session)
                     }
                 }
             }
         }
+    }
+    }
+}
+
+@Composable private fun sessionNotice(value: SessionNotice) = when (value) {
+    SessionNotice.NONE -> ""
+    SessionNotice.CANCELLED -> t("Sign-in cancelled.", "Вход отменён.")
+    SessionNotice.EXPIRED -> t("Session or sign-in has expired. Sign in again.", "Срок сессии или входа истёк. Войдите снова.")
+    SessionNotice.REVOKED -> t("Access was revoked. Sign in again.", "Доступ отозван. Войдите снова.")
+    SessionNotice.WRONG_ACCOUNT -> t("This is not the previous verified account. No workspace was opened.", "Это не прежний проверенный аккаунт. Пространство не открыто.")
+    SessionNotice.BINDING_CHANGED -> t("Core connection changed. Reconnect before using it.", "Привязка Core изменилась. Подключитесь снова.")
+    SessionNotice.RETURN_UNCONFIRMED -> t("Sign-in could not be confirmed. Start a new sign-in.", "Вход не подтверждён. Начните новый вход.")
+    SessionNotice.VERIFY_UNAVAILABLE -> t("Session could not be verified. Your workspace is hidden until verified.", "Сессию не удалось подтвердить. Пространство скрыто до проверки.")
+    SessionNotice.LOGOUT_UNCONFIRMED -> t("Signed out locally. The server confirmation was unavailable.", "Локальный выход выполнен. Подтверждение сервера недоступно.")
+    SessionNotice.STORAGE -> t("Private session storage is unavailable. Reset it before signing in.", "Защищённое хранилище сессии недоступно. Сбросьте его перед входом.")
+}
+
+@Composable private fun SessionSignInPage(controls: SessionControls) {
+    val s = controls.state
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text(t("One Luch account", "Один аккаунт Luch"), style = MaterialTheme.typography.headlineMedium)
+        Text(t("Native Google return is not available yet. Test sign-in uses two synthetic accounts and no Internet.",
+            "Нативный возврат Google пока недоступен. Тестовый вход использует два синтетических аккаунта без Интернета."))
+        val notice = sessionNotice(s.notice)
+        if (notice.isNotBlank()) Text(notice, style = MaterialTheme.typography.bodyMedium)
+        when (s.stage) {
+            SessionStage.STARTING, SessionStage.CHECKING -> {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(t("Verifying session…", "Проверяем сессию…"))
+                if (s.stage == SessionStage.CHECKING) TextButton(onClick = controls.onSignOut) { Text(t("Cancel", "Отмена")) }
+            }
+            SessionStage.GUEST, SessionStage.SIGN_IN_REQUIRED -> {
+                Button(onClick = controls.onStart, modifier = Modifier.fillMaxWidth().testTag("fixture-sign-in")) { Text(t("Test sign-in", "Тестовый вход")) }
+                if (s.stage == SessionStage.SIGN_IN_REQUIRED) TextButton(onClick = controls.onSignOut) { Text(t("Use another account", "Использовать другой аккаунт")) }
+            }
+            SessionStage.BROWSER_PENDING -> {
+                Text(t("Return from the authorization fixture or cancel.", "Вернитесь из теста авторизации или отмените вход."))
+                OutlinedButton(onClick = controls.onCancel) { Text(t("Cancel sign-in", "Отменить вход")) }
+            }
+            SessionStage.UNAVAILABLE -> {
+                Button(onClick = controls.onRetry) { Text(t("Verify again", "Проверить снова")) }
+                TextButton(onClick = controls.onSignOut) { Text(t("Sign out", "Выйти")) }
+            }
+            SessionStage.STORE_ERROR -> OutlinedButton(onClick = controls.onReset) { Text(t("Reset local session", "Сбросить локальную сессию")) }
+            SessionStage.SIGNED_IN -> Unit
+        }
+        HorizontalDivider()
+        OutlinedButton(onClick = controls.onOpenWeb, modifier = Modifier.fillMaxWidth()) { Text(t("Open Home in browser", "Открыть Home в браузере")) }
+        Text(t("The existing Google sign-in entry is on the Home website. This only opens the website; a browser login does not sign in this native fixture.",
+            "Вход через Google находится на сайте Home. Откроется только сайт; вход в браузере не авторизует это нативное приложение."),
+            style = MaterialTheme.typography.bodySmall)
+        if (controls.webUnavailable) Text(t("No system browser is available.", "Системный браузер недоступен."))
     }
 }
 
@@ -370,17 +439,26 @@ private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () ->
 }
 
 @Composable
-private fun AccountPage(state: WorkspaceState, onAccount: (String?) -> Unit, deviceNotice: DeviceNotice) {
+private fun AccountPage(state: WorkspaceState, onAccount: (String?) -> Unit, deviceNotice: DeviceNotice, session: SessionControls?) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(t("One Luch account", "Один аккаунт Luch"), style = MaterialTheme.typography.headlineSmall)
-        Text(t("This offline fixture has two synthetic accounts. It is not signed into production.",
-            "В локальном тесте два синтетических аккаунта. Рабочий аккаунт не подключён."))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = state.account?.username == "fixture-a", onClick = { onAccount("fixture-a") }, label = { Text("Fixture A") })
-            FilterChip(selected = state.account?.username == "fixture-b", onClick = { onAccount("fixture-b") }, label = { Text("Fixture B") })
+        if (session == null) {
+            Text(t("This offline fixture has two synthetic accounts. It is not signed into production.",
+                "В локальном тесте два синтетических аккаунта. Рабочий аккаунт не подключён."))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = state.account?.username == "fixture-a", onClick = { onAccount("fixture-a") }, label = { Text("Fixture A") })
+                FilterChip(selected = state.account?.username == "fixture-b", onClick = { onAccount("fixture-b") }, label = { Text("Fixture B") })
+            }
+            OutlinedButton(onClick = { onAccount(null) }) { Text(t("Disconnect", "Отключить")) }
+        } else {
+            Text(session.state.proof?.username.orEmpty(), style = MaterialTheme.typography.titleLarge)
+            Text(t("Verified synthetic session. No production account is connected.", "Проверена тестовая сессия. Рабочий аккаунт не подключён."))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = session.onSignOut) { Text(t("Sign out", "Выйти")) }
+                TextButton(onClick = session.onSignOut) { Text(t("Use another account", "Другой аккаунт")) }
+            }
         }
-        OutlinedButton(onClick = { onAccount(null) }) { Text(t("Disconnect", "Отключить")) }
         HorizontalDivider()
         Text(t("Permissions & capabilities", "Разрешения и возможности"), style = MaterialTheme.typography.titleLarge)
         val account = state.account
@@ -390,8 +468,8 @@ private fun AccountPage(state: WorkspaceState, onAccount: (String?) -> Unit, dev
             "Фото, видео и файлы: системный выбор, камера или «Поделиться»; выбранные байты хранятся локально. Удаление или отключение очищает копии."))
         Text(t("Dictation: system recognizer when installed; text is reviewed before Send.",
             "Диктовка: системное распознавание при наличии; текст проверяется перед отправкой."))
-        Text(t("Live AI, true streaming, media upload and common sign-in are not connected in M2.",
-            "Живой ИИ, настоящий поток, загрузка медиа и общий вход пока не подключены в M2."))
+        Text(t("Live AI, token streaming, media upload and native production sign-in are not connected.",
+            "Живой ИИ, поток токенов, загрузка медиа и рабочий нативный вход пока не подключены."))
         if (deviceNotice == DeviceNotice.DICTATION_UNAVAILABLE) Text(t("System dictation is unavailable.", "Системная диктовка недоступна."))
     }
 }

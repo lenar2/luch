@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -42,7 +43,7 @@ private data class ExportTicket(val epoch: Long, val artifact: Artifact)
 private data class PickerTicket(val epoch: Long, val origin: MediaOrigin)
 private data class CaptureTicket(val epoch: Long, val capture: NativeCapture)
 
-internal class FixtureViewModel(application: Application) : AndroidViewModel(application) {
+internal open class FixtureWorkspaceModel(application: Application, private val legacy: Boolean) : AndroidViewModel(application) {
     val workspace = Workspace(AndroidJournal(application))
     private val fixture = FixtureHome()
     private val stageStore = MediaStageStore(File(application.noBackupFilesDir, "mobile-media-m2"))
@@ -58,7 +59,7 @@ internal class FixtureViewModel(application: Application) : AndroidViewModel(app
 
     init {
         cleanInterruptedCaptures(application)
-        switchAccount("fixture-a")
+        if (legacy) switchAccount("fixture-a")
         viewModelScope.launch {
             workspace.state.collect { current ->
                 val local = media.state.value
@@ -69,14 +70,9 @@ internal class FixtureViewModel(application: Application) : AndroidViewModel(app
     }
 
     fun switchAccount(name: String?) {
+        if (!legacy) return
         media.detach(purge = name == null)
-        capture?.capture?.let { old -> viewModelScope.launch(Dispatchers.IO) { old.clean(getApplication()) } }
-        workspace.disconnect()
-        voiceEpoch = null
-        export = null
-        import.value = null
-        deviceNotice.value = DeviceNotice.NONE
-        clearLocalExports(getApplication())
+        resetWorkspace()
         if (name != null) viewModelScope.launch {
             workspace.connect(fixture.gateway(name))
             val account = workspace.state.value.account
@@ -84,6 +80,40 @@ internal class FixtureViewModel(application: Application) : AndroidViewModel(app
             if (account?.username == name && account.coreReady)
                 media.bind(MediaScope.fixture(name), workspace.currentEpoch())
         }
+    }
+
+    private fun resetWorkspace() {
+        capture?.capture?.let { old -> viewModelScope.launch(Dispatchers.IO) { old.clean(getApplication()) } }
+        workspace.disconnect()
+        voiceEpoch = null
+        export = null
+        import.value = null
+        deviceNotice.value = DeviceNotice.NONE
+        clearLocalExports(getApplication())
+    }
+
+    fun hideSession(purge: MediaScope?) {
+        val active = media.state.value.scope
+        media.detach(purge = purge != null && purge == active)
+        // Even a cold-start revocation must remove the previous verified binding's bytes.
+        if (purge != null && purge != active) {
+            runCatching { stageStore.markPurge(purge) }
+            viewModelScope.launch(Dispatchers.IO) { runCatching { stageStore.purge(purge) } }
+        }
+        resetWorkspace()
+    }
+
+    suspend fun attachSession(proof: SessionProof, gateway: MobileGateway): Boolean {
+        hideSession(null)
+        val before = workspace.currentEpoch()
+        workspace.connect(gateway)
+        val account = workspace.state.value.account ?: return false
+        val e = workspace.currentEpoch()
+        // Workspace invalidates one extra epoch when the verified Home account is not Core-bound.
+        if (e != before + (if (proof.generation == null) 2L else 1L) || account.journalScope != proof.scopeKey ||
+            account.coreReady != (proof.generation != null)) return false
+        proof.mediaScope?.let { media.bind(it, e) }
+        return true
     }
 
     fun offer(intent: Intent) {
@@ -206,6 +236,44 @@ internal class FixtureViewModel(application: Application) : AndroidViewModel(app
     }
 }
 
+/** Original M1/M2 acceptance Activity, still compiled and regression-tested, no longer the launcher. */
+internal class FixtureViewModel(application: Application) : FixtureWorkspaceModel(application, true)
+
+internal class SessionViewModel(application: Application) : FixtureWorkspaceModel(application, false) {
+    private val environment = sessionFixture(application)
+    val session = NativeSessionController(environment.vault, environment.authority, object : SessionHost {
+        override fun hide(purge: MediaScope?) = hideSession(purge)
+        override suspend fun attach(proof: SessionProof, gateway: MobileGateway) = attachSession(proof, gateway)
+    }, ReturnPolicy(FIXTURE_RETURN))
+    init {
+        viewModelScope.launch { session.restore() }
+        viewModelScope.launch {
+            workspace.state.collect { if (it.notice == Notice.SIGN_IN_REQUIRED) session.workspaceLost() }
+        }
+    }
+    fun returned(intent: Intent?) {
+        // ActivityResult may be redelivered on process recreation before the vault read finishes.
+        viewModelScope.launch {
+            session.state.first { it.stage != SessionStage.STARTING }
+            session.receive(intent?.dataString)
+        }
+    }
+    fun foreground() { viewModelScope.launch { session.check() } }
+    fun refreshSession() { viewModelScope.launch {
+        session.check()
+        if (session.state.value.stage == SessionStage.SIGNED_IN) workspace.refresh()
+    } }
+    fun signOut() { viewModelScope.launch { session.signOut() } }
+    fun receiveShare(intent: Intent, cold: Boolean) {
+        viewModelScope.launch {
+            val current = if (cold) session.state.first { it.stage !in setOf(SessionStage.STARTING, SessionStage.CHECKING) }
+                else session.state.value
+            // Never retain an incoming URI/text across a fresh or different-account sign-in.
+            if (current.stage == SessionStage.SIGNED_IN) offer(intent)
+        }
+    }
+}
+
 class FixtureActivity : ComponentActivity() {
     private val model by viewModels<FixtureViewModel>()
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -225,8 +293,25 @@ class FixtureActivity : ComponentActivity() {
     }
 }
 
+/** M3 debug launcher. Native auth is an explicitly labelled fixture; no production redirect filter. */
+class SessionActivity : ComponentActivity() {
+    private val model by viewModels<SessionViewModel>()
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        if (savedInstanceState == null) consumeShare(intent, true)
+        setContent { FixtureSurface(model, model) }
+    }
+    override fun onResume() { super.onResume(); model.foreground() }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); consumeShare(intent, false) }
+    private fun consumeShare(intent: Intent, cold: Boolean) {
+        if (intent.action in setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) model.receiveShare(intent, cold)
+        setIntent(Intent(this, SessionActivity::class.java))
+    }
+}
+
 @Composable
-private fun FixtureSurface(model: FixtureViewModel) {
+private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewModel? = null) {
     val workspace = model.workspace
     val state by workspace.state.collectAsStateWithLifecycle()
     val media by model.media.state.collectAsStateWithLifecycle()
@@ -234,6 +319,21 @@ private fun FixtureSurface(model: FixtureViewModel) {
     val deviceNotice by model.deviceNotice.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val sessionState = native?.session?.state?.collectAsStateWithLifecycle()?.value
+    val approval = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        // A missing/unrelated cancellation never clears a newer attempt.
+        native?.returned(result.data)
+    }
+    var webUnavailable by remember { mutableStateOf(false) }
+    val sessionControls = if (native != null && sessionState != null) SessionControls(
+        sessionState, onChoose = native.session::choose,
+        onStart = { native.session.start()?.let { start ->
+            if (runCatching { approval.launch(fixtureBrowserIntent(context, start)) }.isFailure) native.session.cancel()
+        } }, onCancel = native.session::cancel, onRetry = native::refreshSession,
+        onSignOut = native::signOut, onReset = native.session::resetLocal,
+        onOpenWeb = { webUnavailable = runCatching { context.startActivity(existingHomeBrowserIntent(sessionState.selection)) }.isFailure },
+        webUnavailable = webUnavailable,
+    ) else null
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(6)) { uris ->
         model.picked(MediaOrigin.PHOTO_PICKER, uris)
     }
@@ -249,8 +349,16 @@ private fun FixtureSurface(model: FixtureViewModel) {
     }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { model.saved(it) }
     val pendingIds = state.history.filter { it.phase == ChatPhase.PENDING && it.canReadResult }.map { it.id }
-    LaunchedEffect(lifecycle, workspace, state.epoch, pendingIds) {
-        if (pendingIds.isEmpty()) return@LaunchedEffect
+    val admitted = sessionState == null || sessionState.stage == SessionStage.SIGNED_IN
+    val expiresAt = sessionState?.proof?.expiresAt
+    LaunchedEffect(expiresAt) {
+        if (expiresAt != null) {
+            delay((expiresAt - System.currentTimeMillis() / 1000).coerceIn(0L, 14L * 86400) * 1000L)
+            native?.foreground()
+        }
+    }
+    LaunchedEffect(lifecycle, workspace, state.epoch, pendingIds, admitted) {
+        if (pendingIds.isEmpty() || !admitted) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var index = 0
             while (true) {
@@ -298,5 +406,6 @@ private fun FixtureSurface(model: FixtureViewModel) {
             }
         },
         onSave = { model.prepareSave()?.let { save.launch(it) } }, onShare = { model.share(context) },
+        session = sessionControls,
     )
 }

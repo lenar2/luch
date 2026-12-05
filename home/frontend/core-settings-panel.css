@@ -25,3 +25,8 @@
 .integration-detail{min-height:180px;padding:8px 0 20px}.integration-detail h3{font-size:1.45rem;margin:20px 0 8px}.integration-detail p{line-height:1.5}.integration-back{padding:8px 0;text-decoration:underline}
 .integrations-dialog [hidden]{display:none!important}.integrations-dialog button:focus-visible,.integrations-dialog input:focus-visible,.integrations-dialog select:focus-visible{outline:2px solid currentColor;outline-offset:3px}
 @media(max-width:520px){.integrations-hub{align-items:flex-start;flex-direction:column}.integrations-dialog{width:calc(100% - 16px);max-height:90dvh;border-radius:20px}.integrations-shell{padding:18px}.integration-controls{grid-template-columns:minmax(0,1fr) auto}.integration-controls input{grid-column:1/-1}.integration-tabs button{padding:9px 13px}.integration-row{gap:10px;padding:14px 0}}
+
+.integration-accounts{display:grid;gap:12px;margin:12px 0 24px}
+.integration-account{display:grid;gap:7px;padding:14px;border:1px solid var(--line,#d6e5e3);border-radius:14px;min-width:0;overflow-wrap:anywhere}
+.integration-account h4,.integration-account strong{margin:0}.integration-account small{line-height:1.55}.integration-account-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.integration-disconnect{white-space:normal;text-align:left;color:var(--red,#a2524b)}

@@ -142,3 +142,19 @@ def catalog(core, db, session):
     if not isinstance(response.get("services"), list):
         raise ConnectError(502, "inbox_connection_unavailable")
     return {"ok": True, "services": response["services"]}
+
+
+def disconnect(core,db,session,data):
+    if (not isinstance(data,dict) or set(data)!={"connection_id"}
+            or not isinstance(data["connection_id"],str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",data["connection_id"])):
+        raise ConnectError(400,"invalid_connection_selection")
+    binding=_binding(core,db,session)
+    response=_rpc(core,db,session,binding,{"action":"disconnect","connection_id":data["connection_id"]})
+    if _binding(core,db,session) is not binding:
+        raise ConnectError(409,"home_core_changed")
+    status,pending=response.get("status"),response.get("pending")
+    if (status not in ("disconnected","disconnecting") or type(pending) is not int or pending<0
+            or (status=="disconnected")!=(pending==0)):
+        raise ConnectError(502,"inbox_connection_unavailable")
+    return {"ok":True,"status":status,"pending":pending}

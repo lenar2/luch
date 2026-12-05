@@ -31,21 +31,31 @@ window.createCoreSettingsPanel = function(root, request) {
     ru:{title:"Интеграции",hint:"Подключайте сервисы и управляйте доступом в одном месте.",browse:"Открыть каталог",close:"Закрыть",all:"Все",connected:"Подключения",search:"Найти сервис",categories:"Все категории",category:"Категория",refresh:"Обновить",loading:"Загрузка интеграций…",error:"Каталог временно недоступен. Обновите список.",link:"Сначала войдите в свой аккаунт CORE.",empty:"Ничего не найдено.",emptyConnected:"Пока нет подтверждённых подключений.",ready:"Доступно для настройки",unconfigured:"Настройка не завершена",authorized:"Вход подтверждён · доступ ещё не активирован",active:"Доступ к чтению разрешён",partial:"Доступ разрешён частично",unavailable:"Статус недоступен",connect:"Подключить",reconnect:"Подключить заново",back:"Назад к каталогу",waiting:"Открываем страницу сервиса…",cancelled:"Подключение отменено.",failed:"Подключение не завершено.",social:"Социальные сети",marketplace:"Маркетплейсы",communication:"Коммуникации",productivity:"Работа и документы",business:"Бизнес",finance:"Финансы",previous:"Назад",next:"Далее",activeNote:"Подключение проверено для текущего аккаунта CORE. Это не подтверждение получения сообщений.",authorizedNote:"Сервис подтвердил вход. Доступ через CORE ещё не подтверждён.",partialNote:"Часть функций доступна. Полный доступ ещё не подтверждён.",readyNote:"Подключите свой аккаунт на сайте сервиса.",unconfiguredNote:"Настройка приложения LUCH у провайдера ещё не завершена.",unavailableNote:"Состояние подключения пока не подтверждено."},
     en:{title:"Integrations",hint:"Connect your services and manage access in one place.",browse:"Browse integrations",close:"Close",all:"All",connected:"Connections",search:"Find a service",categories:"All categories",category:"Category",refresh:"Refresh",loading:"Loading integrations…",error:"Directory is unavailable. Refresh to try again.",link:"Connect your CORE account first.",empty:"No matches.",emptyConnected:"No confirmed connections yet.",ready:"Available to configure",unconfigured:"Setup incomplete",authorized:"Signed in · access not yet active",active:"Read access authorized",partial:"Partial access",unavailable:"Status unavailable",connect:"Connect",reconnect:"Reconnect",back:"Back to directory",waiting:"Opening provider…",cancelled:"Connection cancelled.",failed:"Connection could not be completed.",social:"Social",marketplace:"Marketplaces",communication:"Communication",productivity:"Productivity",business:"Business",finance:"Finance",previous:"Previous",next:"Next",activeNote:"Access is authorized for this CORE account. No message read has been verified.",authorizedNote:"The provider confirmed sign-in. CORE access is not yet confirmed.",partialNote:"Some operations are authorized. Full access is not confirmed.",readyNote:"Connect your account on the provider website.",unconfiguredNote:"The LUCH provider application is not configured yet.",unavailableNote:"Connection status has not been verified."}
   };
+  Object.assign(iw.ru,{expired:"Нужно подключить заново",expiredNote:"Доступ истёк. Подключение можно восстановить без изменения настроек приложений.",account:"Аккаунт",accounts:"Подключённые аккаунты",automatic:"Автоматическое продление",manual:"Продление при повторном входе",pending:"Результат продления не подтверждён",expires:"Действует до",addAccount:"Добавить аккаунт",disconnectAll:"Отключить во всех приложениях",disconnecting:"Новые операции отключены. Завершаются текущие.",disconnected:"Аккаунт отключён от LUCH.",disconnectFailed:"Не удалось подтвердить отключение. Обновите список.",accountHint:"Подключение общее для приложений LUCH."});
+  Object.assign(iw.en,{expired:"Reconnect required",expiredNote:"Access has expired. Reconnect without changing application settings.",account:"Account",accounts:"Connected accounts",automatic:"Automatic renewal",manual:"Renew by signing in again",pending:"Renewal not confirmed",expires:"Expires",addAccount:"Add account",disconnectAll:"Disconnect from all apps",disconnecting:"New operations disabled. Finishing admitted work.",disconnected:"Account disconnected from LUCH.",disconnectFailed:"Disconnect was not confirmed. Refresh the directory.",accountHint:"This connection is shared across LUCH apps."});
   let directory=[], dirLoaded=false, dirBusy=false, dirError="", dirEpoch=0, tab="all", pageNo=0, selected=null, callbackNote="";
   const tr=k=>iw[lang][k]||k;
-  const linked=s=>["active","authorized","partial"].includes(s);
+  const linked=x=>Boolean(x.connections?.length)||["active","authorized","partial","expired"].includes(x.status);
+  const connectable=x=>typeof x.can_connect==="boolean"?x.can_connect:["ready","partial","expired"].includes(x.status);
+  function validAccounts(x){
+    if(x.connections===undefined)return true;
+    return Array.isArray(x.connections)&&new Set(x.connections.map(c=>c.id)).size===x.connections.length
+      && x.connections.every(c=>typeof c.id==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(c.id)
+        &&typeof c.account==="string"&&["active","authorized","partial","expired"].includes(c.status)
+        &&["automatic","manual","pending"].includes(c.renewal)&&Number.isSafeInteger(c.expires_at)&&c.expires_at>0);
+  }
   function directoryValid(d) {
-    return d?.ok===true&&Array.isArray(d.services)&&new Set(d.services.map(x=>x.id)).size===d.services.length&&d.services.every(x=>typeof x.id==="string"&&/^[a-z][a-z0-9_-]{0,63}$/.test(x.id)&&typeof x.name==="string"&&typeof x.category==="string"&&typeof x.description?.ru==="string"&&typeof x.description?.en==="string"&&["ready","unconfigured","authorized","active","partial","unavailable"].includes(x.status)&&typeof x.origin==="string"&&typeof x.path==="string");
+    return d?.ok===true&&Array.isArray(d.services)&&new Set(d.services.map(x=>x.id)).size===d.services.length&&d.services.every(x=>typeof x.id==="string"&&/^[a-z][a-z0-9_-]{0,63}$/.test(x.id)&&typeof x.name==="string"&&typeof x.category==="string"&&typeof x.description?.ru==="string"&&typeof x.description?.en==="string"&&["ready","unconfigured","authorized","active","partial","unavailable","expired"].includes(x.status)&&validAccounts(x)&&(x.can_connect===undefined||typeof x.can_connect==="boolean")&&typeof x.origin==="string"&&typeof x.path==="string");
   }
   function filtered(){
     const q=query.value.trim().toLocaleLowerCase();
-    return directory.filter(x=>(tab==="all"||linked(x.status))&&(!category.value||x.category===category.value)&&(!q||(x.name+" "+x.id+" "+x.description[lang]+" "+tr(x.category)).toLocaleLowerCase().includes(q)));
+    return directory.filter(x=>(tab==="all"||linked(x))&&(!category.value||x.category===category.value)&&(!q||(x.name+" "+x.id+" "+x.description[lang]+" "+tr(x.category)).toLocaleLowerCase().includes(q)));
   }
   function button(label,fn,cls="button secondary"){const b=el("button",cls);b.type="button";b.textContent=label;b.addEventListener("click",fn);return b}
   function renderDirectory(){
     hubTitle.textContent=dialogTitle.textContent=tr("title");hubHint.textContent=dialogHint.textContent=tr("hint");
     openHub.textContent=tr("browse");openHub.disabled=!signed;close.setAttribute("aria-label",tr("close"));
-    all.textContent=tr("all");connected.textContent=tr("connected")+(dirLoaded?" · "+directory.filter(x=>linked(x.status)).length:"");
+    all.textContent=tr("all");connected.textContent=tr("connected")+(dirLoaded?" · "+directory.filter(x=>linked(x)).length:"");
     all.setAttribute("aria-pressed",String(tab==="all"));connected.setAttribute("aria-pressed",String(tab==="connected"));
     query.placeholder=tr("search");query.setAttribute("aria-label",tr("search"));category.setAttribute("aria-label",tr("category"));reloadDirectory.textContent=tr("refresh");reloadDirectory.disabled=dirBusy;
     const oldCategory=category.value, cats=[...new Set(directory.map(x=>x.category))].sort();
@@ -60,8 +70,24 @@ window.createCoreSettingsPanel = function(root, request) {
       const h=el("h3"), desc=el("p"), state=el("p","integration-state"), info=el("p","field-note");
       h.textContent=current.name;desc.textContent=current.description[lang];state.textContent=tr(current.status);info.textContent=tr(current.status+"Note");
       detail.append(back,h,desc,state,info);
-      if(current.status==="ready"||current.status==="partial"){
-        const action=button(tr(current.status==="partial"?"reconnect":"connect"),()=>connectService(current.id),"button primary");
+      const accounts=current.connections||[];
+      if(accounts.length){
+        const title=el("h4"), hint=el("p","field-note"), list=el("div","integration-accounts");
+        title.textContent=tr("accounts");hint.textContent=tr("accountHint");detail.append(title,hint,list);
+        for(const connection of accounts){
+          const item=el("section","integration-account"), name=el("strong"), badge=el("span","integration-state"), timing=el("small","field-note"), actions=el("div","integration-account-actions");
+          name.textContent=tr("account")+" "+connection.account;
+          badge.textContent=tr(connection.status);
+          const date=new Intl.DateTimeFormat(lang==="ru"?"ru-RU":"en-US",{dateStyle:"medium"}).format(new Date(connection.expires_at*1000));
+          timing.textContent=tr(connection.renewal)+" · "+tr("expires")+" "+date;
+          const off=button(tr("disconnectAll"),()=>disconnectService(current.id,connection.id),"button secondary integration-disconnect");
+          off.disabled=dirBusy;actions.append(off);
+          item.append(name,badge,timing,actions);list.append(item);
+        }
+      }
+      if(connectable(current)){
+        const key=accounts.length?(accounts.some(c=>c.status==="expired"||c.renewal==="pending")?"reconnect":"addAccount"):"connect";
+        const action=button(tr(key),()=>connectService(current.id),"button primary");
         action.disabled=dirBusy;detail.append(action);
       }
       return;
@@ -88,7 +114,7 @@ window.createCoreSettingsPanel = function(root, request) {
   }
   async function connectService(id){
     const row=directory.find(x=>x.id===id);
-    if(!signed||dirBusy||!row||!["ready","partial"].includes(row.status))return;
+    if(!signed||dirBusy||!row||!connectable(row))return;
     const run=++dirEpoch,key=sessionKey;dirBusy=true;callbackNote="waiting";renderDirectory();
     try{
       const d=await request("inbox/"+id+"/start",{lang});
@@ -98,6 +124,19 @@ window.createCoreSettingsPanel = function(root, request) {
       location.assign(u.href);
     }catch(e){if(run===dirEpoch)callbackNote=e?.message==="home_core_unlinked"?"link":e?.message==="provider_enrollment_unconfigured"?"unconfigured":"failed"}
     finally{if(run===dirEpoch){dirBusy=false;renderDirectory()}}
+  }
+  async function disconnectService(serviceId,connectionId){
+    const row=directory.find(x=>x.id===serviceId);
+    if(!signed||dirBusy||!row?.connections?.some(c=>c.id===connectionId))return;
+    const run=++dirEpoch,key=sessionKey;dirBusy=true;callbackNote="";renderDirectory();
+    let refresh=false;
+    try{
+      const data=await request("integrations/disconnect",{connection_id:connectionId});
+      if(run!==dirEpoch||key!==sessionKey||!signed)return;
+      if(data?.ok!==true||!["disconnected","disconnecting"].includes(data.status))throw Error();
+      callbackNote=data.status;refresh=true;
+    }catch{if(run===dirEpoch){callbackNote="disconnectFailed";refresh=true}}
+    finally{if(run===dirEpoch){dirBusy=false;renderDirectory();if(refresh)await loadDirectory()}}
   }
   function showDirectory(){if(!signed)return;if(!dialog.open)dialog.showModal();loadDirectory()}
   openHub.addEventListener("click",showDirectory);close.addEventListener("click",()=>dialog.close());

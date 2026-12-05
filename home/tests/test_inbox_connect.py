@@ -57,6 +57,8 @@ class TestInboxHome(unittest.TestCase):
         if params == {"action":"catalog"}:
             return {"ok": True, "services":[{"id":"avito", "name":"Avito","category":"marketplace",
                 "description":{"ru":"Чаты","en":"Chats"},"origin":"https://avito.ru","path":"/oauth","status":"authorized"}]}
+        if params.get("action")=="disconnect":
+            return {"ok":True,"status":"disconnected","pending":0,"token":"private-upstream-value"}
         provider = params["provider"]
         if params["action"] == "finish":
             return {"ok": True, "token": "private-upstream-value"}
@@ -121,6 +123,18 @@ class TestInboxHome(unittest.TestCase):
         self.assertEqual(data[2]["services"][0]["status"],"authorized")
         self.assertEqual(self.rpc_calls,[{"action":"catalog"}])
         self.assertNotIn("private-",json.dumps(data))
+
+    def test_disconnect_current_session_and_csrf(self):
+        path="/api/integrations/disconnect"
+        data={"connection_id":"fixture-connection"}
+        self.assertEqual(self.request(path,body=data)[0],401)
+        self.assertEqual(self.request(path,body=data,account=self.account,csrf="wrong")[0],403)
+        self.assertEqual(self.request(path,body=data,account=self.account,origin="https://other.test")[0],403)
+        self.assertEqual(self.request(path,body={**data,"subject":"other"},account=self.account)[0],400)
+        self.client.assert_not_called()
+        status,_,result=self.request(path,body=data,account=self.account)
+        self.assertEqual((status,result),(200,{"ok":True,"status":"disconnected","pending":0}))
+        self.assertEqual(self.rpc_calls,[{"action":"disconnect",**data}])
 
     def test_explicit_denial_and_malformed_callback(self):
         start = self.start("avito")

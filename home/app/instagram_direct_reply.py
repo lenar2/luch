@@ -61,7 +61,7 @@ def reply(subject, client, operation_id, args, *, resolve, dispatch_once,
     _id(operation_id)
     required = {"thread_id", "inbound_message_id", "message"}
     if (not isinstance(args, dict) or not required <= set(args) or
-            set(args) - required - {"limit", "after", "parent_after"}):
+            set(args) - required - {"limit", "after", "parent_after", "parent_limit"}):
         raise ProviderError("instagram_invalid_arguments")
     thread_id, anchor_id = _id(args["thread_id"]), _id(args["inbound_message_id"])
     body = args["message"]
@@ -97,7 +97,7 @@ def reply(subject, client, operation_id, args, *, resolve, dispatch_once,
         if (s, c, op) != (subject, client, "instagram_messages"):
             raise ProviderError("instagram_not_authorized")
         return unchanged()
-    query = {k: args[k] for k in ("limit", "after", "parent_after") if k in args}
+    query = {k: args[k] for k in ("limit", "after", "parent_after", "parent_limit") if k in args}
     query["id"] = thread_id
     intent = hashlib.sha256(json.dumps([OP, subject, client, initial.connection_id,
         initial.generation, initial.ig_user_id, version, thread_id, anchor_id, body],

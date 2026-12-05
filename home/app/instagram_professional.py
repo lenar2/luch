@@ -106,7 +106,7 @@ def execute(subject, client, operation, args, *, resolve, version, get=_get):
         raise ProviderError("instagram_version_unconfigured")
     insights = operation == "instagram_media_insights"
     nested = operation in ("instagram_messages", "instagram_comments") or insights
-    allowed = {"limit", "after", "parent_after", "id"} if nested else (
+    allowed = {"limit", "after", "parent_after", "parent_limit", "id"} if nested else (
         set() if operation == "instagram_profile" else {"limit", "after"})
     if insights:
         allowed = {"limit", "parent_after", "id", "metrics"}
@@ -119,6 +119,9 @@ def execute(subject, client, operation, args, *, resolve, version, get=_get):
         raise ProviderError("instagram_invalid_arguments")
     limit = args.get("limit", 20)
     if type(limit) is not int or not 1 <= limit <= 50:
+        raise ProviderError("instagram_invalid_limit")
+    parent_limit = args.get("parent_limit", limit)
+    if type(parent_limit) is not int or not 1 <= parent_limit <= 50:
         raise ProviderError("instagram_invalid_limit")
     for key in ("after", "parent_after"):
         if key in args and (not isinstance(args[key], str) or
@@ -166,7 +169,7 @@ def execute(subject, client, operation, args, *, resolve, version, get=_get):
     extra = {"platform": "instagram"} if messaging else None
     if not nested:
         return page(path, fields, args.get("after"), extra)
-    parent = page(path, fields, args.get("parent_after"), extra, page_limit=limit)
+    parent = page(path, fields, args.get("parent_after"), extra, page_limit=parent_limit)
     if not any(row.get("id") == target for row in parent["data"]):
         raise ProviderError("instagram_target_not_in_owned_page")
     if insights:

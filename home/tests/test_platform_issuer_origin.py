@@ -36,7 +36,8 @@ class Contract(unittest.TestCase):
         self.assertEqual(params,(S,U,C,G,B.granted_at,"openid email","openid email",A,R,"openid email"))
         self.assertEqual(stmt.count("%s"),len(params))
         for term in ("o.session_id=s.id","o.subject=s.user_id","o.client_id=s.oauth_client_id",
-                     "o.authorization_id=%s","o.resource=%s","string_to_array(o.scope",
+                     "o.authorization_id=%s","o.resource=%s","o.consent_id=c.id",
+                     "o.consent_granted_at=c.granted_at","string_to_array(o.scope",
                      "c.granted_at=%s","c.revoked_at is null"):
             self.assertIn(term,stmt)
     def test_missing_origin_denies(self):

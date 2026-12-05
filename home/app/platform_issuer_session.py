@@ -39,6 +39,7 @@ EXCHANGE_SQL = _SESSION_SQL + """
    select 1 from p029_oauth_witness.session_origin o
    where o.session_id=s.id and o.subject=s.user_id and o.client_id=s.oauth_client_id
    and o.authorization_id=%s and o.resource=%s
+   and o.consent_id=c.id and o.consent_granted_at=c.granted_at
    and string_to_array(%s,' ') <@ string_to_array(o.scope,' ')
  )
 )

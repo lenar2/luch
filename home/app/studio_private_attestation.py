@@ -82,6 +82,51 @@ def bind_installed_grant(handoff, authority_scope):
         raise UnverifiedPrivateResult("PRIVATE_RESULT_NOT_VERIFIED") from None
 
 
+def scope_from_authority(c, issuer, *, handoff, recipient_subject, verified_claims,
+                         operation, authorize_native, grant_check,
+                         expected_generation=None):
+    """Build the private-app scope from the existing native grant origin.
+
+    Only the trusted writer may call this, inside its Authority fence. The
+    handoff is an exact server-side lookup for the mapped Home recipient;
+    recipient_subject comes from that same server-side identity mapping.
+    The claims are already verified by Core, and operation is the exact
+    normalized native request. This helper neither acquires the fence nor
+    proves that it is held: in_transaction only rejects obvious misuse.
+    """
+    require(c.in_transaction)
+    try:
+        require(type(verified_claims) is dict and type(operation) is dict)
+        subject = verified_claims["sub"]
+        client = verified_claims["client_id"]
+        require(type(recipient_subject) is str and subject == recipient_subject)
+        require(type(handoff) is dict and handoff["oauth_config"]["client_id"] == client)
+        require(set(operation) == {"tool", "deviceId", "path", "operation"})
+        require(operation["tool"] == "files_read" and operation["operation"] == "read")
+        ok, _, generation = authorize_native(c, issuer, verified_claims, operation,
+                                            grant_check, expected_generation=expected_generation)
+        require(ok is True and type(generation) is int and generation > 0)
+        require(expected_generation is None or generation == expected_generation)
+        # Reuse the immutable original grant/regrant request as the grant
+        # identity. A native session ID and client metadata are not a grant.
+        row = c.execute("""select o.request_id from native_grant_origins o
+          join grants g on g.subject=o.subject and g.client=o.client
+                       and g.epoch=o.generation
+          where o.subject=? and o.client=? and o.generation=? and g.revoked=0
+          and not exists(select 1 from pending_revocations p
+            where p.subject=g.subject and p.client=g.client)""",
+                        (subject, client, generation)).fetchone()
+        require(row is not None)
+        scope = Scope(subject=subject, client_id=client, grant_id=row[0],
+                      generation=generation, install_id=handoff["install_id"],
+                      app_id=handoff["oauth_config"]["app_id"],
+                      configuration_revision=handoff["configuration_revision"],
+                      device_id=operation["deviceId"], path=operation["path"])
+        return bind_installed_grant(handoff, scope)
+    except (AttributeError, KeyError, TypeError, ValueError, RecursionError):
+        raise UnverifiedPrivateResult("PRIVATE_RESULT_NOT_VERIFIED") from None
+
+
 def verify_for_fenced_write(admitted, current, job_id, reply):
     """Return bounded result metadata, never file bytes, path, subject or bearer.
 

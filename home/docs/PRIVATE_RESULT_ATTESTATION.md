@@ -47,3 +47,32 @@ the writer, fencing across real stores and live revocation are not proven.
     cd home
     PYTHONPATH=app python tests/test_studio_private_attestation.py
     PYTHONPATH=app python tests/test_studio_private_attestation_home.py
+
+## Deriving scope from the existing Authority
+
+`scope_from_authority` uses Core's existing `authorize_native` and the
+immutable original grant operation recorded in `native_grant_origins`.
+It matches the server-resolved Home recipient to the verified issuer subject
+and the server-generated install handoff to the verified client. Reinvoke
+inside the existing final fence with the admitted generation. The function
+does not create tables, mint grants, verify a JWT, expose a route, or enforce
+locks across databases. The caller must pass the server-owned handoff and
+verified identity and prevent a concurrent install replacement from winning
+between its final lookup and commit. Do not enable the producer if the
+existing writer cannot provide that ordering or distinguish its version.
+An issuer/storage failure is not an authoritative revocation; it is an
+unconfirmed outcome and the writer must not persist a success.
+
+The source-only integration test imports the pinned PR35 Authority module
+and exercises its original SQLite grant/issuer checks together with the
+private app receipt verifier. It uses synthetic issuer records and bytes,
+not a real account or consent.
+
+    PYTHONPATH="<PR38>/home/app:<PR35>/home/app" python3 -m unittest discover \
+        -s "<PR38>/home/tests" -p test_studio_private_authority_scope.py -v
+
+PR35 fixture inputs are the unchanged files from
+`89311119b179cd9971516970d9ac27c050259bfd`: `platform_authority_binding.py`
+SHA-256 `d60b82ec2884a3f97e802037de4105a40207aa0aaf1ad022e710b9a39de21f37`;
+`platform_issuer_session.py` SHA-256
+`c5a4e15990603f34f32580a02bf4550897429ddc25fab6a4367308e50222df96`.

@@ -151,6 +151,28 @@ final class HomeLanguageBridge: NSObject, WKScriptMessageHandler {
     }
 }
 
+// A cold Home load can navigate to canonical consent before its finish callback.
+// This stores only the latest explicit destination, never a task or auth action.
+private struct NativeHomeLoadIntent {
+    private var pending: RoutePolicy.HomeDestination?
+    private(set) var consentTarget: URL?
+    mutating func select(_ destination: RoutePolicy.HomeDestination) { pending = destination }
+    mutating func discardChoice() { pending = nil }
+    mutating func clearConsentTarget() { consentTarget = nil }
+    mutating func discard() { discardChoice(); clearConsentTarget() }
+    mutating func carryToConsent(at url: URL?) -> RoutePolicy.HomeDestination? {
+        guard let url, RoutePolicy.isHomeLanguageConsent(url) else { return nil }
+        consentTarget = url
+        defer { discardChoice() }
+        return pending
+    }
+    mutating func take(at url: URL?) -> RoutePolicy.HomeDestination? {
+        defer { discardChoice() }
+        guard let url, RoutePolicy.isHomeWorkspace(url) else { return nil }
+        return pending
+    }
+}
+
 @MainActor
 final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     @Published var status: (en: String, ru: String)? = nil
@@ -212,11 +234,16 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     private var revealMediaAfterLoad = false
     private var sectionRequest = 0
     private var homeLoad: WKNavigation?
-    private var initialHomeSelection = RoutePolicy.InitialHomeSelection()
+    private var initialHomeSelection = NativeHomeLoadIntent()
     private var postLoginSelection = RoutePolicy.InitialHomeSelection()
+    private var activeNavigation: WKNavigation?
+    private var consentPredecessor: WKNavigation?
+    private var waitingForInitialWorkspace = false
     func discardPendingHomeSelection() {
         initialHomeSelection.discard()
         postLoginSelection.discard()
+        consentPredecessor = nil
+        waitingForInitialWorkspace = false
         sectionRequest += 1
     }
     private func probeHomeReady() {
@@ -225,8 +252,10 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     }
     func resumePostLoginSelection() {
         clearGuestOffer()
-        guard !loading, let current = web.url, RoutePolicy.isHomeWorkspace(current),
+        guard !loading, initialHomeSelection.consentTarget == nil,
+              let current = web.url, RoutePolicy.isHomeWorkspace(current),
               let destination = postLoginSelection.take(at: current) else { return }
+        waitingForInitialWorkspace = false
         switch destination {
         case .section(let section, let focus): openSection(section, focus: focus)
         case .account: openAccountOverview()
@@ -235,20 +264,31 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     // The canonical first sign-in screen is already the user's current work.
     // Choosing another section there must not reload Home or restart sign-in.
     private func retainConsentSelection(_ destination: RoutePolicy.HomeDestination) -> Bool {
-        guard postLoginSelection.selectDuringHomeConsent(destination, at: web.url) else { return false }
-        initialHomeSelection.discard()
+        guard postLoginSelection.selectDuringHomeConsent(destination, at: initialHomeSelection.consentTarget ?? web.url) else { return false }
+        initialHomeSelection.discardChoice()
         sectionRequest += 1
         status = (en: "Continue signing in to open the selected section.", ru: "Продолжите вход, чтобы открыть выбранный раздел.")
         return true
     }
     private func retainHomeSelection(_ destination: RoutePolicy.HomeDestination) -> Bool {
+        if waitingForInitialWorkspace, let current = web.url,
+           current.host?.lowercased() == RoutePolicy.homeHost, RoutePolicy.isHomeWorkspace(current) {
+            postLoginSelection.select(destination)
+            probeHomeReady()
+            return true
+        }
         guard homeLoad != nil else { return false }
         initialHomeSelection.select(destination)
         return true
     }
     private func clearHomeLoad() {
         homeLoad = nil
-        initialHomeSelection.discard()
+        initialHomeSelection.discardChoice()
+    }
+    private func carryInitialSelectionToConsent(at url: URL?) {
+        if let destination = initialHomeSelection.carryToConsent(at: url) {
+            postLoginSelection.select(destination)
+        }
     }
     let web: WKWebView
     let voice: VoiceBridge
@@ -284,6 +324,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         discardPendingHomeSelection()
         clearHomeLoad()
         let navigation = web.load(URLRequest(url: url))
+        activeNavigation = navigation
         if RoutePolicy.isHomeWorkspace(url), let navigation {
             homeLoad = navigation
             loading = true
@@ -442,6 +483,19 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
             decisionHandler(.download); return
         }
         if RoutePolicy.trusted(url) {
+            if action.targetFrame?.isMainFrame == true {
+                if action.navigationType == .backForward {
+                    discardPendingHomeSelection()
+                } else if RoutePolicy.isHomeLanguageConsent(url) {
+                    // Carry the latest destination before a distinct provisional navigation
+                    // clears the predecessor's native Home load.
+                    if initialHomeSelection.consentTarget == nil { consentPredecessor = activeNavigation }
+                    carryInitialSelectionToConsent(at: url)
+                } else {
+                    initialHomeSelection.clearConsentTarget()
+                    consentPredecessor = nil
+                }
+            }
             decisionHandler(.allow); return
         }
         // Embedded documents have no native bridge. Main-frame external links are explicit only.
@@ -492,20 +546,36 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        activeNavigation = navigation
         if let homeLoad, homeLoad !== navigation { clearHomeLoad() }
         clearGuestOffer()
         voice.cancel(); sectionRequest += 1; loading = true; status = nil
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        // The canceled predecessor's callback must not consume the latest choice.
+        // A superseded callback must not consume the latest choice.
+        if let activeNavigation, activeNavigation !== navigation { return }
         if let homeLoad, homeLoad !== navigation { return }
         loading = false
         homeLoad = nil
+        if let current = web.url, RoutePolicy.isHomeLanguageConsent(current) {
+            // Covers a same-navigation redirect as well as a distinct document load.
+            carryInitialSelectionToConsent(at: current)
+            initialHomeSelection.clearConsentTarget()
+            consentPredecessor = nil
+        }
         let selection = initialHomeSelection.take(at: web.url)
-        switch selection {
-        case .section(let section, let focus): openSection(section, focus: focus)
-        case .account: openAccountOverview()
-        case nil: break
+        if let selection, let current = web.url, RoutePolicy.isHomeWorkspace(current),
+           current.host?.lowercased() == RoutePolicy.homeHost {
+            // Canonical Home can finish before its login.js redirects. Wait for
+            // the existing workspace-ready signal rather than clicking a hidden page.
+            postLoginSelection.select(selection)
+            waitingForInitialWorkspace = true
+        } else {
+            switch selection {
+            case .section(let section, let focus): openSection(section, focus: focus)
+            case .account: openAccountOverview()
+            case nil: break
+            }
         }
         refreshGuestOffer()
         probeHomeReady()
@@ -524,7 +594,17 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         loading = false; status = (en: "The web process stopped. Open Home again; tasks are not automatically resubmitted.", ru: "Веб-процесс остановился. Снова откройте главную. Задачи не отправляются повторно автоматически.")
     }
     private func failed(_ error: Error, navigation: WKNavigation?) {
+        if let activeNavigation, activeNavigation !== navigation { return }
         if let homeLoad, homeLoad !== navigation { return }
+        if (error as NSError).code == NSURLErrorCancelled,
+           let consentPredecessor, consentPredecessor === navigation,
+           initialHomeSelection.consentTarget != nil {
+            // location.replace may cancel the old navigation before didStart
+            // for the approved ordinary consent page. Its intent was carried already.
+            clearHomeLoad()
+            loading = false
+            return
+        }
         clearHomeLoad()
         discardPendingHomeSelection()
         revealMediaAfterLoad = false

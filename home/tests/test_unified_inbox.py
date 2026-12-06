@@ -110,6 +110,55 @@ class Test(unittest.TestCase):
         self.assertEqual(r["messages"][0]["text"],"hello")
         self.assertIsNone(r["messages"][0]["sender_id"])
 
+    def test_quote_reopens_exact_provider_message_on_its_original_page(self):
+        for provider, mid, position in (("instagram", "in1", "child-page"), ("avito", "av-in1", 12)):
+            with self.subTest(provider=provider):
+                thread = self.thread(provider)
+                args = {"thread": thread, "limit": 3, "cursor": {"connection": thread["connection"], "position": position},
+                        "source": {"message_id": mid}}
+                result = self.execute(u.HISTORY, args)
+                self.assertEqual([row["id"] for row in result["messages"]], [mid])
+                self.assertEqual(result["messages"][0]["text"], "hello")
+                call = result["source_call"]
+                self.assertEqual(call["name"], u.HISTORY)
+                self.assertEqual(call["arguments"]["cursor"], args["cursor"])
+                self.assertEqual(call["arguments"]["limit"], 3)
+                self.assertEqual(self.execute(call["name"], call["arguments"]), result)
+                key = "after" if provider == "instagram" else "offset"
+                self.assertEqual(self.calls[-1][2][key], position)
+                self.assertEqual(self.posts, [])
+
+    def test_reopening_edited_quote_returns_current_original_and_marks_change(self):
+        args = {"thread": self.thread(), "source": {"message_id": "in1"}}
+        initial = self.execute(u.HISTORY, args)
+        def edited(*params):
+            page = self.ig_get(*params)
+            if params[1].endswith("/messages"):
+                page["data"][0]["message"] = "Исправлено\nвручную"
+            return page
+        call = initial["source_call"]
+        revised = self.execute(call["name"], call["arguments"], ig_get=edited)
+        self.assertEqual(revised["source_state"], "changed")
+        self.assertEqual(revised["messages"][0]["text"], "Исправлено\nвручную")
+        self.assertNotEqual(revised["source_call"], call)
+        self.assertEqual(self.execute(u.HISTORY, revised["source_call"]["arguments"], ig_get=edited)["source_state"], "current")
+
+    def test_missing_message_cannot_quote_another_row_and_media_has_no_invented_text(self):
+        thread = self.thread()
+        with self.assertRaisesRegex(u.InboxError, "inbox_source_not_on_page"):
+            self.execute(u.HISTORY, {"thread": thread, "source": {"message_id": "removed"}})
+        result = self.execute(u.HISTORY, {"thread": thread, "source": {"message_id": "media1"}})
+        self.assertIsNone(result["messages"][0]["text"])
+
+    def test_bad_source_fails_before_provider_read(self):
+        thread = self.thread()
+        self.calls.clear()
+        for source in (None, {}, {"message_id": " "}, {"message_id": "in1", "revision": "broken"},
+                       {"message_id": "in1", "text": "unverified quote"}):
+            with self.subTest(source=source), self.assertRaisesRegex(u.InboxError, "inbox_invalid_source"):
+                self.execute(u.HISTORY, {"thread": thread, "source": source})
+        self.assertEqual(self.calls, [])
+
     def test_partial(self):
         self.revoked.add(("founder","owner-port","instagram"))
         r=self.execute(u.LIST,{"providers":["instagram","avito"]})

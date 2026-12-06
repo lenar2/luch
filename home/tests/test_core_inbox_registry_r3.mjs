@@ -20,7 +20,8 @@ for(let i=0;i<2;i++){
   const req={};api.inboxVerifiedPrincipal(req,{sub:'a',client_id:i?'public':'owner',session_id:'s'});
   const principal=api.inboxPrincipals.get(req);assert.equal(principal.subject,'a');count++;
   const handlers=new Map(),calls=[];
-  const register={registerTool:(n,o,fn)=>handlers.set(n,fn)};
+  const registered=new Map();
+  const register={registerTool:(n,o,fn)=>{registered.set(n,o);handlers.set(n,fn)}};
   const invoke=async x=>{calls.push(x);return {ok:true,result:{status:'synthetic'}}};
   api.inboxRegisterPort(register,'a',principal,{'luch/operation_id':'op1'},invoke);
   assert.deepEqual([...handlers.keys()],names);count++;
@@ -29,6 +30,13 @@ for(let i=0;i<2;i++){
   assert.equal(calls[0].principal.client,i?'public':'owner');assert.equal(calls[0].operation_id,null);count++;
   await handlers.get('inbox_reply')({message:'x',inbound_message_id:'m',thread:{}});
   assert.equal(calls[1].operation_id,'op1');count++;
+  const history=api.INBOX_PORT_DESCRIPTORS.find(d=>d.name==='inbox_history');
+  assert.deepEqual([...history.inputSchema.properties.source.required],['message_id']);
+  assert.equal(history.inputSchema.properties.source.additionalProperties,false);
+  assert.ok(registered.get('inbox_history').inputSchema.source);
+  const citation={thread:{id:'t'},source:{message_id:'m',revision:'a'.repeat(64)}};
+  await handlers.get('inbox_history')(citation);
+  assert.deepEqual(calls[2].args,citation);assert.equal(calls[2].operation_id,null);count++;
   const no=new Map();api.inboxRegisterPort({registerTool:(n,o,f)=>no.set(n,f)},'b',principal,{},invoke);
   assert.equal(JSON.parse((await no.get('inbox_list')({providers:['instagram']})).content[0].text).error,'provider_authenticated_client_required');count++;
   const noKey=new Map();api.inboxRegisterPort({registerTool:(n,o,f)=>noKey.set(n,f)},'a',principal,{},invoke);

@@ -3,12 +3,10 @@ package com.luch.mobile
 import android.app.Application
 import android.Manifest
 import android.content.Context
-import android.content.ClipData
-import android.content.ClipboardManager
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.os.PersistableBundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -33,6 +31,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 private class AndroidJournal(context: Context) : PendingJournal {
@@ -82,6 +81,9 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
     private var legacySelection = HomeSelection(locale = if (application.resources.configuration.locales[0].language == "ru") HomeLocale.RU else HomeLocale.EN)
     private val playback = AnswerPlayback(::answerCurrent) { voiceEnvironment?.speechOutput() ?: AndroidSpeechOutput(application) }
     val playbackState = playback.state
+    private val answerExports = AnswerExportGate(::answerCurrent)
+    val answerExportState = answerExports.state
+    private var answerExportJob: Job? = null
     private var export: ArtifactTicket? = null
     private var savePending = false
 
@@ -257,6 +259,7 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
         // The parent also pauses when the user explicitly opens the external recognition dialog.
         // Stop playback, but keep the one outstanding dictation ticket for its tagged result.
         stopSpeech()
+        stopAnswerExport()
     }
     fun prepareDictation(context: Context): Intent? {
         val anchor = currentDictationAnchor() ?: return null
@@ -300,6 +303,30 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
         val prior = playback.state.value
         playback.reconcile()
         if (prior.active && !playback.state.value.active) { voiceJob?.cancel(); voiceJob = null }
+        if (answerExports.reconcile()) { answerExportJob?.cancel(); answerExportJob = null }
+    }
+
+    /** The tap was on this exact rendered ticket, not merely an ID that might be reused after a
+     * session/route change. Home's existing savedChat then post-body account reads verify it using
+     * the admitted session; no separate login, send or task execution. */
+    fun exportAnswer(context: Context, ticket: VoiceAnswerTicket, action: AnswerExportAction, selection: String?) {
+        val host = context.answerHost() ?: return
+        fun foreground() = !host.isDestroyed && !host.isFinishing &&
+            host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        if (!foreground() || workspace.state.value.busy) return
+        val request = answerExports.begin(ticket, action, selection) ?: return
+        answerExportJob = viewModelScope.launch {
+            try {
+                // This only bounds the user's readback, not any server task execution.
+                val text = withTimeoutOrNull(30_000) { workspace.readVerifiedAnswer(ticket) }
+                if (!foreground() || !answerCurrent(ticket)) return@launch
+                answerExports.finish(request, text) { kind, body -> deliverSavedAnswer(host, kind, body) }
+            } finally { answerExports.abandon(request) }
+        }
+    }
+    fun stopAnswerExport() {
+        answerExports.clear()
+        answerExportJob?.cancel(); answerExportJob = null
     }
     fun readAloud(id: String, surface: AnswerSurface) {
         val ticket = workspace.answerTicket(id, surface, voiceSelection().locale) ?: return
@@ -325,6 +352,7 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
         cancelDictation(DictationPhase.INTERRUPTED)
         if (hide) dictation.reset()
         stopSpeech(hide)
+        stopAnswerExport()
     }
 
     protected open fun artifactSessionCurrent(ticket: ArtifactTicket) = workspace.matchesArtifact(ticket)
@@ -469,7 +497,7 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
             session.state.collect { s ->
                 when (s.stage) {
                     SessionStage.SIGNED_IN -> { reconcileVoice(); syncNotices() }
-                    SessionStage.STARTING, SessionStage.CHECKING -> stopSpeech(hide = true)
+                    SessionStage.STARTING, SessionStage.CHECKING -> { stopSpeech(hide = true); stopAnswerExport() }
                     // A temporarily unverified session cannot open or create notices. Retain its opaque
                     // targets for a verified restart; contrast a definitive logout/revoke below.
                     SessionStage.UNAVAILABLE -> { stopVoice(hide = true); deferred = null }
@@ -707,11 +735,14 @@ internal fun ComponentActivity.enablePearlEdgeToEdge() {
 }
 internal fun publicEntryIntent(uri: java.net.URI) = Intent(Intent.ACTION_VIEW, Uri.parse(uri.toString()))
     .addCategory(Intent.CATEGORY_BROWSABLE)
+private tailrec fun Context.answerHost(): ComponentActivity? = when (this) {
+    is ComponentActivity -> this
+    is ContextWrapper -> if (baseContext !== this) baseContext.answerHost() else null
+    else -> null
+}
 internal fun copyFirstIntent(context: Context, text: String) {
     if (text.isBlank()) return
-    val clip = ClipData.newPlainText("LUCH", text)
-    clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
-    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+    writeSensitiveText(context, text)
 }
 
 @Composable
@@ -725,6 +756,7 @@ private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewMode
     val artifactExportBusy by model.artifactExportBusy.collectAsStateWithLifecycle()
     val dictationPhase by model.dictationPhase.collectAsStateWithLifecycle()
     val playbackState by model.playbackState.collectAsStateWithLifecycle()
+    val answerExportState by model.answerExportState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val sessionState = native?.session?.state?.collectAsStateWithLifecycle()?.value
@@ -832,6 +864,8 @@ private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewMode
         },
         voice = VoiceControls(dictationPhase, playbackState, { model.cancelDictation() }, model::readAloud,
             { model.stopSpeech() }, model::moveLegacyPage),
+        reply = ReplyControls(answerExportState, workspace::answerTicket,
+            { ticket, action, selection -> model.exportAnswer(context, ticket, action, selection) }),
         artifactPreview = artifactPreview, artifactExportBusy = artifactExportBusy, onPreviewPage = model::previewPage,
         onSave = { model.prepareSave()?.let { intent -> if (runCatching { save.launch(intent) }.isFailure) model.saved(null) } },
         onShare = { model.handoff(context, ArtifactHandoff.SHARE) }, onOpen = { model.handoff(context, ArtifactHandoff.OPEN) },

@@ -94,7 +94,7 @@ abstract class BrandVisualHarness {
                 assertTrue("native screen must actually render, colors=$distinct", distinct > 150)
                 val paper = android.graphics.Color.rgb(243, 247, 245)
                 assertTrue("actual Pearl R6 pixels", pixels.count { it == paper } > width * height / 30)
-                System.getenv("LUCH_M8_VISUAL_DIR")?.let { dir ->
+                (System.getenv("LUCH_M9_VISUAL_DIR") ?: System.getenv("LUCH_M8_VISUAL_DIR"))?.let { dir ->
                     val folder = File(dir); check(folder.isDirectory || folder.mkdirs())
                     File(folder, "$name.png").outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
                 }

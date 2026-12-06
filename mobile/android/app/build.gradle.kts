@@ -14,8 +14,8 @@ android {
         applicationId = "com.luch.mobile.fixture"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "M8-fixture"
+        versionCode = 9
+        versionName = "M9-fixture"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
@@ -40,6 +40,7 @@ android {
             // Optional exact Home source integration, always loopback on the test host.
             System.getenv("LUCH_TEST_HOME_URL")?.let { url -> it.environment("LUCH_TEST_HOME_URL", url) }
             System.getenv("LUCH_M8_VISUAL_DIR")?.let { path -> it.environment("LUCH_M8_VISUAL_DIR", path) }
+            System.getenv("LUCH_M9_VISUAL_DIR")?.let { path -> it.environment("LUCH_M9_VISUAL_DIR", path) }
         }
     }
     sourceSets {
@@ -76,6 +77,7 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation("androidx.test:core:1.6.1")
     testImplementation("androidx.test.ext:junit:1.2.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
     testImplementation("org.robolectric:robolectric:4.14.1")
     androidTestImplementation(composeBom)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

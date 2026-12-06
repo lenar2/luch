@@ -36,6 +36,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -43,12 +45,15 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -72,6 +77,21 @@ internal data class VoiceControls(
     val onCancelDictation: () -> Unit, val onRead: (String, AnswerSurface) -> Unit,
     val onStopSpeech: () -> Unit, val onLegacyPage: (MobileDestination) -> Unit,
 )
+internal data class ReplyControls(
+    val export: AnswerExportState,
+    val ticket: (String, AnswerSurface, HomeLocale) -> VoiceAnswerTicket?,
+    val onExport: (VoiceAnswerTicket, AnswerExportAction, String?) -> Unit,
+)
+
+/** Compose 1.7.8 SelectionContainer routes both its toolbar and keyboard copy through
+ * LocalClipboardManager.setText. Do not let a cached selection bypass the owned-reply readback. */
+@Suppress("DEPRECATION")
+internal class SavedReplySelectionClipboard(private val requestCopy: (String) -> Unit) : ClipboardManager {
+    private var attached = true
+    override fun setText(annotatedString: AnnotatedString) { if (attached) requestCopy(annotatedString.text) }
+    override fun getText(): AnnotatedString? = null
+    fun detach() { attached = false }
+}
 
 @Composable
 private fun t(en: String, ru: String): String =
@@ -96,10 +116,15 @@ private fun t(en: String, ru: String): String =
                                     onRefresh: () -> Unit) {
     val enlarged = LocalDensity.current.fontScale > 1.2f
     val compact = LocalConfiguration.current.screenWidthDp < 400 || enlarged
+    val fullWidthTitle = signedIn && enlarged && LocalConfiguration.current.screenWidthDp < 400 && page != MobileDestination.CHAT
     Surface(color = LuchBrand.paper) {
         Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp)) {
+            // The longer History/Account titles at large system text need a real full-width line,
+            // not a broken word squeezed between the locale and toolbar actions.
+            if (fullWidthTitle) Text(destinationLabel(page), style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.fillMaxWidth().testTag("page-title"))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (signedIn) Column(Modifier.weight(1f)) {
+                if (signedIn && !fullWidthTitle) Column(Modifier.weight(1f)) {
                     Text(destinationLabel(page), style = MaterialTheme.typography.titleLarge, maxLines = 2,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("page-title"))
                     if (!enlarged) Text(t("Offline fixture • synthetic data", "Локальный тест • синтетические данные"),
@@ -224,6 +249,7 @@ internal fun MobileScreen(
     onDictate: () -> Unit, onSave: () -> Unit, onShare: () -> Unit, onOpen: () -> Unit,
     artifactPreview: ArtifactPreviewState, artifactExportBusy: Boolean, onPreviewPage: (Int) -> Unit,
     voice: VoiceControls,
+    reply: ReplyControls,
     session: SessionControls? = null,
 ) {
     val selectedMedia = if (media.epoch == state.epoch && state.account != null) media else MediaDraftState()
@@ -304,12 +330,12 @@ internal fun MobileScreen(
                     else if (session != null && state.openedResult != null)
                         holder.SaveableStateProvider("${identity ?: "hidden"}:${page.name}:detail") {
                             SavedResultPage(state, workspace::closeSavedResult, session.onRetry, onSave, onShare, onOpen,
-                                artifactPreview, artifactExportBusy, onPreviewPage, deviceNotice, voice)
+                                artifactPreview, artifactExportBusy, onPreviewPage, deviceNotice, voice, reply)
                         }
                     else holder.SaveableStateProvider("${identity ?: "hidden"}:${page.name}:list") {
                         when (page) {
                             MobileDestination.CHAT -> ChatPage(state, workspace, selectedMedia, onPhotos, onFiles, onCamera,
-                                onRemoveMedia, onCancelMedia, onRetryMedia, onDismissMediaFailure, onDictate, voice, !wide)
+                                onRemoveMedia, onCancelMedia, onRetryMedia, onDismissMediaFailure, onDictate, voice, reply, !wide)
                             MobileDestination.TASKS -> TasksPage(state, workspace, onSave, onShare, onOpen,
                                 artifactPreview, artifactExportBusy, onPreviewPage, deviceNotice, session != null)
                             MobileDestination.ACCOUNT -> AccountPage(state, onAccount, deviceNotice, session, !wide)
@@ -328,7 +354,7 @@ internal fun MobileScreen(
 @Composable private fun SavedResultPage(state: WorkspaceState, onClose: () -> Unit, onRetry: () -> Unit,
                                         onSave: () -> Unit, onShare: () -> Unit, onOpen: () -> Unit,
                                         preview: ArtifactPreviewState, exportBusy: Boolean, onPage: (Int) -> Unit,
-                                        deviceNotice: DeviceNotice, voice: VoiceControls) {
+                                        deviceNotice: DeviceNotice, voice: VoiceControls, reply: ReplyControls) {
     val result = state.openedResult ?: return
     BackHandler(onBack = onClose)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp).testTag("saved-result-detail"),
@@ -347,8 +373,7 @@ internal fun MobileScreen(
             ResultViewPhase.CHAT -> result.chat?.let { row ->
                 Text(row.message, style = MaterialTheme.typography.titleMedium)
                 formattedDate(row.createdSeconds)?.let { Text(it, color = LuchBrand.muted, style = MaterialTheme.typography.bodySmall) }
-                Text(row.reply.orEmpty(), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("saved-chat-reply"))
-                ReadAloudControl(row, AnswerSurface.DETAIL, state, voice)
+                SavedAnswerContent(row, AnswerSurface.DETAIL, state, voice, reply)
                 Text(t("Read from saved Home history. No new message was sent.",
                     "Прочитано из истории Home. Новое сообщение не отправлялось."), style = MaterialTheme.typography.bodySmall)
             }
@@ -370,7 +395,11 @@ internal fun MobileScreen(
             result.target.receipt?.let { Text("SHA-256 $it", style = MaterialTheme.typography.bodySmall) }
             result.chat?.let { Text("${providerLabel(it.conversation.provider)} · ${it.conversation.thread}", style = MaterialTheme.typography.bodySmall) }
         } }
-        if (result.phase != ResultViewPhase.READING)
+        if (result.phase == ResultViewPhase.CHAT)
+            TextButton(onClick = onRetry, enabled = !state.busy, modifier = Modifier.testTag("saved-result-read-again")) {
+                Text(t("Read saved result again", "Прочитать сохранённый результат снова"))
+            }
+        else if (result.phase != ResultViewPhase.READING)
             OutlinedButton(onClick = onRetry, enabled = !state.busy, modifier = Modifier.testTag("saved-result-read-again")) {
                 Text(t("Read saved result again", "Прочитать сохранённый результат снова"))
             }
@@ -569,7 +598,7 @@ internal fun MobileScreen(
 private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDraftState,
                      onPhotos: () -> Unit, onFiles: () -> Unit, onCamera: (MediaOrigin) -> Unit,
                      onRemoveMedia: (String) -> Unit, onCancelMedia: () -> Unit, onRetryMedia: () -> Unit,
-                     onDismissMediaFailure: () -> Unit, onDictate: () -> Unit, voice: VoiceControls, showWordmark: Boolean) {
+                     onDismissMediaFailure: () -> Unit, onDictate: () -> Unit, voice: VoiceControls, reply: ReplyControls, showWordmark: Boolean) {
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
     val focus = LocalFocusManager.current
@@ -619,10 +648,7 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
                     }
                     formattedDate(row.createdSeconds)?.let { Text(it, color = LuchBrand.muted, style = MaterialTheme.typography.labelSmall) }
                     if (row.isProven) {
-                        Text(row.reply.orEmpty(), style = MaterialTheme.typography.bodyLarge)
-                        Text(t("Saved answer", "Сохранённый ответ"),
-                            style = MaterialTheme.typography.labelSmall)
-                        ReadAloudControl(row, AnswerSurface.HISTORY, state, voice)
+                        SavedAnswerContent(row, AnswerSurface.HISTORY, state, voice, reply)
                     } else {
                         Text(when (row.phase) {
                             ChatPhase.ADMITTING, ChatPhase.PENDING -> t("Awaiting response…", "Ожидается ответ…")
@@ -828,27 +854,71 @@ internal fun shouldFollowHistory(previousTail: String?, nextTail: String, routeC
     if (recovery.isNotBlank()) Text(recovery, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("voice-draft-recovery"))
 }
 
-@Composable private fun ReadAloudControl(row: ChatRun, surface: AnswerSurface, state: WorkspaceState, voice: VoiceControls) {
-    if (!row.isProven || state.account?.capabilities?.resultRead != true || row.taskObservation()?.terminal != true) return
+@OptIn(ExperimentalLayoutApi::class)
+@Suppress("DEPRECATION")
+@Composable private fun SavedAnswerContent(row: ChatRun, surface: AnswerSurface, state: WorkspaceState,
+                                          voice: VoiceControls, reply: ReplyControls) {
+    val body = row.reply.orEmpty()
+    val locale = displayedLocale()
+    val ticket = reply.ticket(row.id, surface, locale)?.takeIf {
+        it.epoch == state.epoch && it.replyHash == sha256(body.encodeToByteArray()) && it.target == row.taskObservation()
+    }
+    val textModifier = Modifier.testTag(if (surface == AnswerSurface.DETAIL) "saved-chat-reply" else "saved-reply-${row.id}")
+    if (ticket == null) {
+        Text(body, style = MaterialTheme.typography.bodyLarge, modifier = textModifier)
+    } else SelectableSavedReplyText(ticket, body, textModifier, reply.onExport)
+    if (surface == AnswerSurface.HISTORY)
+        Text(t("Saved answer", "Сохранённый ответ"), style = MaterialTheme.typography.labelSmall)
+    if (ticket == null) return
+    val export = reply.export.takeIf { it.ticket == ticket }
+    val enabled = !state.busy && !reply.export.busy
     val current = voice.playback.takeIf { it.ticket?.target?.id == row.id && it.ticket.surface == surface }
     val active = current?.active == true
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    val suffix = "${surface.name.lowercase()}-${row.id}"
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        TextButton(onClick = { reply.onExport(ticket, AnswerExportAction.COPY, null) }, enabled = enabled,
+            modifier = Modifier.testTag("reply-copy-$suffix")) { Text(t("Copy", "Копировать")) }
+        TextButton(onClick = { reply.onExport(ticket, AnswerExportAction.SHARE, null) }, enabled = enabled,
+            modifier = Modifier.testTag("reply-share-$suffix")) { Text(t("Share", "Поделиться")) }
         TextButton(onClick = if (active) voice.onStopSpeech else ({ voice.onRead(row.id, surface) }),
-            enabled = active || !state.busy, modifier = Modifier.testTag("voice-read-${surface.name.lowercase()}-${row.id}")) {
+            enabled = active || enabled, modifier = Modifier.testTag("voice-read-$suffix")) {
             Text(if (active) t("Stop reading", "Остановить") else t("Read aloud", "Озвучить"))
         }
-        val label = when (current?.phase) {
-            PlaybackPhase.PREPARING -> t("Preparing saved answer…", "Готовим сохранённый ответ…")
-            PlaybackPhase.SPEAKING -> t("Reading…", "Читаем…")
-            PlaybackPhase.FINISHED -> t("Finished", "Прочитано")
-            PlaybackPhase.STOPPED -> t("Stopped", "Остановлено")
-            PlaybackPhase.UNAVAILABLE -> t("Local system voice unavailable.", "Локальный системный голос недоступен.")
-            PlaybackPhase.READ_UNAVAILABLE -> t("Saved answer could not be verified.", "Сохранённый ответ не подтверждён.")
-            PlaybackPhase.FAILED -> t("System speech stopped or failed.", "Системная речь прервана или недоступна.")
-            else -> ""
+    }
+    val exportLabel = when (export?.phase) {
+        AnswerExportPhase.VERIFYING -> t("Checking saved answer…", "Проверяем сохранённый ответ…")
+        AnswerExportPhase.COPIED -> t("Copied", "Скопировано")
+        AnswerExportPhase.SHARE_OPENED -> t("Share menu opened", "Открыто меню отправки")
+        AnswerExportPhase.UNAVAILABLE -> t("Could not verify or export the saved answer. Try again.",
+            "Не удалось подтвердить или передать сохранённый ответ. Попробуйте снова.")
+        else -> ""
+    }
+    if (exportLabel.isNotBlank()) Text(exportLabel, style = MaterialTheme.typography.bodySmall, color = LuchBrand.muted,
+        modifier = Modifier.testTag("reply-export-status").semantics { liveRegion = LiveRegionMode.Polite })
+    val label = when (current?.phase) {
+        PlaybackPhase.PREPARING -> t("Preparing saved answer…", "Готовим сохранённый ответ…")
+        PlaybackPhase.SPEAKING -> t("Reading…", "Читаем…")
+        PlaybackPhase.FINISHED -> t("Finished", "Прочитано")
+        PlaybackPhase.STOPPED -> t("Stopped", "Остановлено")
+        PlaybackPhase.UNAVAILABLE -> t("Local system voice unavailable.", "Локальный системный голос недоступен.")
+        PlaybackPhase.READ_UNAVAILABLE -> t("Saved answer could not be verified.", "Сохранённый ответ не подтверждён.")
+        PlaybackPhase.FAILED -> t("System speech stopped or failed.", "Системная речь прервана или недоступна.")
+        else -> ""
+    }
+    if (label.isNotBlank()) Text(label, style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.testTag("voice-read-status"))
+}
+
+@Suppress("DEPRECATION")
+@Composable internal fun SelectableSavedReplyText(ticket: VoiceAnswerTicket, body: String, modifier: Modifier,
+                                               onExport: (VoiceAnswerTicket, AnswerExportAction, String?) -> Unit) {
+    key(ticket) {
+        val request by rememberUpdatedState(onExport)
+        val clipboard = remember { SavedReplySelectionClipboard { selected -> request(ticket, AnswerExportAction.COPY, selected) } }
+        DisposableEffect(clipboard) { onDispose { clipboard.detach() } }
+        CompositionLocalProvider(LocalClipboardManager provides clipboard) {
+            SelectionContainer { Text(body, style = MaterialTheme.typography.bodyLarge, modifier = modifier) }
         }
-        if (label.isNotBlank()) Text(label, style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.weight(1f).testTag("voice-read-status"))
     }
 }
 

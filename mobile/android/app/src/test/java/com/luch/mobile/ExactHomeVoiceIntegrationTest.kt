@@ -52,13 +52,20 @@ class ExactHomeVoiceIntegrationTest {
         engine.events.ready(20)
         while (playback.state.value.active) engine.events.done(engine.utterances.last().first)
         assertEquals(saved, engine.utterances.joinToString("") { it.second })
+        val exported = mutableListOf<Pair<AnswerExportAction, String>>()
+        val exports = AnswerExportGate(w::matchesAnswer)
+        for (action in AnswerExportAction.entries) {
+            exports.finish(exports.begin(ticket, action)!!, w.readVerifiedAnswer(ticket)) { kind, body -> exported += kind to body }
+        }
+        assertEquals(listOf(AnswerExportAction.COPY to saved, AnswerExportAction.SHARE to saved), exported)
         val other = api('0'); other.account()
         try { other.savedChat(target); fail("another owner's saved reply") }
         catch (x: HttpFailure) { assertEquals(404, x.status) }
         val revoker = api('9'); revoker.account(); revoker.logout()
-        assertNull(w.readAnswerForSpeech(ticket)); assertNull(w.state.value.account); assertFalse(w.matchesAnswer(ticket))
+        exports.finish(exports.begin(ticket, AnswerExportAction.SHARE)!!, w.readVerifiedAnswer(ticket)) { _, _ -> fail("revoked export") }
+        assertNull(w.state.value.account); assertFalse(w.matchesAnswer(ticket)); assertEquals(AnswerExportState(), exports.state.value)
         assertTrue(other.account().coreReady)
         assertTrue(paths.none { it.endsWith("/send") || it.endsWith("/cancel") })
-        assertEquals(4, paths.count { it == "9:home/api/core/chats/result" })
+        assertEquals(6, paths.count { it == "9:home/api/core/chats/result" })
     }
 }

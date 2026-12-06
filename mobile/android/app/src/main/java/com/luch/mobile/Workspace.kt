@@ -606,8 +606,8 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
     fun matchesAnswer(ticket: VoiceAnswerTicket) =
         answerTicket(ticket.target.id, ticket.surface, ticket.locale) == ticket
     /** Same exact saved answer, including its body, re-read via admitted chat_result. A missing,
-     * changed or unauthorized receipt never reaches TTS. No call to send or task replay. */
-    suspend fun readAnswerForSpeech(ticket: VoiceAnswerTicket): String? {
+     * changed or unauthorized receipt never reaches TTS or an explicit OS export. No send/replay. */
+    suspend fun readVerifiedAnswer(ticket: VoiceAnswerTicket): String? {
         if (state.value.busy || !matchesAnswer(ticket)) return null
         var verified: String? = null
         operate(Notice.READ_UNAVAILABLE) { g, e ->
@@ -624,6 +624,8 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
         }
         return verified?.takeIf { matchesAnswer(ticket) }
     }
+
+    suspend fun readAnswerForSpeech(ticket: VoiceAnswerTicket) = readVerifiedAnswer(ticket)
 
     fun currentArtifact(e: Long): Artifact? = state.value.takeIf { e == epoch && it.account?.coreReady == true }?.artifact
     fun artifactTicket(): ArtifactTicket? {

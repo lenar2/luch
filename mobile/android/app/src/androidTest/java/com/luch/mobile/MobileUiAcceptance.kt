@@ -1,10 +1,12 @@
 package com.luch.mobile
 
+import android.content.ClipboardManager
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
+import org.junit.Assert.assertEquals
 import org.junit.runner.RunWith
 
 /** Native instrumented user flow, run on an Android device/emulator, not required by JVM tests. */
@@ -32,6 +34,12 @@ class MobileUiAcceptance {
         }
         waitForText("Fixture result for: Native acceptance")
         compose.onNodeWithText("Saved answer").assertIsDisplayed()
+        compose.onNodeWithText("Copy").assertIsEnabled().performClick()
+        waitForText("Copied")
+        compose.runOnIdle {
+            assertEquals("Fixture result for: Native acceptance", compose.activity.getSystemService(ClipboardManager::class.java)
+                .primaryClip!!.getItemAt(0).text.toString())
+        }
         compose.onNodeWithTag("nav-tasks").performClick()
         waitForEnabled("Read saved file")
         compose.onNodeWithText("Read saved file").performClick()

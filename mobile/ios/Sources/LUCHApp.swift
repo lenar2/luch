@@ -178,6 +178,15 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         case .account: openAccountOverview()
         }
     }
+    // The canonical first sign-in screen is already the user's current work.
+    // Choosing another section there must not reload Home or restart sign-in.
+    private func retainConsentSelection(_ destination: RoutePolicy.HomeDestination) -> Bool {
+        guard postLoginSelection.selectDuringHomeConsent(destination, at: web.url) else { return false }
+        initialHomeSelection.discard()
+        sectionRequest += 1
+        status = (en: "Continue signing in to open the selected section.", ru: "Продолжите вход, чтобы открыть выбранный раздел.")
+        return true
+    }
     private func retainHomeSelection(_ destination: RoutePolicy.HomeDestination) -> Bool {
         guard homeLoad != nil else { return false }
         initialHomeSelection.select(destination)
@@ -227,6 +236,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
 
     func openSection(_ section: RoutePolicy.HomeSection, focus: RoutePolicy.HomeFocus? = nil) {
         let destination = RoutePolicy.HomeDestination.section(section, focus)
+        if retainConsentSelection(destination) { return }
         postLoginSelection.discard()
         if retainHomeSelection(destination) { return }
         let current = web.url
@@ -265,6 +275,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     }
 
     func openAccountOverview() {
+        if retainConsentSelection(.account) { return }
         postLoginSelection.discard()
         if retainHomeSelection(.account) { return }
         guard !loading, let current = web.url, RoutePolicy.isHomeWorkspace(current) else {

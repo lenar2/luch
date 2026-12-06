@@ -133,4 +133,33 @@ for invalid in [
     check(!RoutePolicy.acceptsHomeLanguage(candidate, current: candidate), "reject locale bridge for " + invalid)
 }
 
+// HEA A5: ordinary Home consent must retain the latest explicit destination,
+ // not navigate away from the sign-in form or execute a task.
+var consentSelection = RoutePolicy.InitialHomeSelection()
+check(consentSelection.selectDuringHomeConsent(.section(.browser, nil), at: consentRU), "ordinary RU consent retains Browser")
+check(consentSelection.selectDuringHomeConsent(.section(.assistants, .accountChat), at: consentEN), "latest explicit AI choice after language change")
+check(consentSelection.take(at: RoutePolicy.home) == .section(.assistants, .accountChat), "return Home consumes latest selection only")
+check(consentSelection.take(at: RoutePolicy.home) == nil, "no second execution")
+check(consentSelection.selectDuringHomeConsent(.account, at: consentRU), "account while consent retains intent")
+for invalid in [
+    "https://luchone.com/browser-bridge-v1/oauth/consent?entry=home&authorization_id=x",
+    "https://luchone.com/browser-bridge-v1/oauth/consent?entry=other",
+    "https://luchone.com/browser-bridge-v1/oauth/consent?entry=home&entry=home",
+    "https://evil.example/browser-bridge-v1/oauth/consent?entry=home",
+    "https://luch.lenarsalimov.ru/browser-bridge-v1/oauth/consent?entry=home",
+    "https://luchone.com/home/api/state",
+    "https://luchone.com/home/",
+    "https://luchone.com:444/browser-bridge-v1/oauth/consent?entry=home",
+    "http://luchone.com/browser-bridge-v1/oauth/consent?entry=home"
+] {
+    check(!consentSelection.selectDuringHomeConsent(.section(.check, nil), at: url(invalid)), "reject navigation staging on " + invalid)
+}
+check(!consentSelection.selectDuringHomeConsent(.section(.check, nil), at: nil), "reject nil")
+check(consentSelection.take(at: RoutePolicy.home) == .account, "rejected routes cannot replace prior intent")
+check(consentSelection.selectDuringHomeConsent(.section(.activity, nil), at: consentRU), "retain History")
+consentSelection.discard()
+check(consentSelection.take(at: RoutePolicy.home) == nil, "departure/failure clears pending intent")
+check(consentSelection.selectDuringHomeConsent(.section(.activity, nil), at: consentRU), "retain new History")
+check(consentSelection.take(at: consentRU) == nil, "consent cannot execute workspace action")
+check(consentSelection.take(at: RoutePolicy.home) == nil, "invalid direct consumption never replays")
 print("\(count)/\(count) passed")

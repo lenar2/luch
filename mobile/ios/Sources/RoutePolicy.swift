@@ -100,6 +100,11 @@ enum RoutePolicy {
         private var pending: HomeDestination?
         mutating func select(_ destination: HomeDestination) { pending = destination }
         mutating func discard() { pending = nil }
+        mutating func selectDuringHomeConsent(_ destination: HomeDestination, at url: URL?) -> Bool {
+            guard let url, RoutePolicy.isHomeLanguageConsent(url) else { return false }
+            select(destination)
+            return true
+        }
         mutating func take(at url: URL?) -> HomeDestination? {
             defer { discard() }
             guard let url, RoutePolicy.isHomeWorkspace(url) else { return nil }

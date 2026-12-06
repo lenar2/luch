@@ -18,7 +18,7 @@ If your browser is already connected and authorized, start with a read-only requ
 
 LUCH uses the authorized connections available to it. New users may need an invitation and account setup. Automatic incoming-message alerts, sending replies, and the separate customer cloud-browser experience are still undergoing end-to-end testing. [Current availability](https://luchone.com/en/status/) · [Connection support](https://luchone.com/support/).
 
-**Want to try LUCH without a GitHub account?** [Open a public website check in LUCH Home](https://luchone.com/home/?lang=en). Enter a public HTTPS website, create or sign in to a LUCH workspace, approve the read-only check, then review and save the observed result. No email, credit card or AI API is required for this workspace. This is a separate first task, not admission to the Telegram pilot.
+**Want to try LUCH without a GitHub account?** [Try your first public-information task free, without signing in](https://luchone.com/). Choose a suggested task or enter your own question about public information. This is separate from admission to the Telegram pilot. For the separate read-only website check in your workspace, [sign in to LUCH Home](https://luchone.com/home/?lang=en).
 
 ## How LUCH works
 

@@ -45,6 +45,34 @@ M24_CARRIER = {owner: {kind: f"{owner}{digit}68b9b6-bb07-4d58-ae8a-5e378c7cc2e6"
 M24_NATIVE = {owner: {"waiting": f"{owner}968b9b6-bb07-4d58-ae8a-5e378c7cc2e6",
                      "done": f"{owner}868b9b6-bb07-4d58-ae8a-5e378c7cc2e6"}
               for owner in ("a", "b")}
+# M25: a stable set larger than the recent-20 window, with independently
+# owned original requests. Nothing here submits a message or creates a job.
+M25_COUNT = 26
+
+
+def m25_id(owner, index):
+    return f"{owner}{index:031x}"
+
+
+def m25_carrier(owner, index):
+    return f"{owner}5f00000-bb07-4d58-ae8a-{index:012x}"
+
+
+class M25RateClock:
+    """Only this loopback test models user refreshes separated by 61 seconds.
+    Preserve the actual Home limiter's counters, keys, 24/60 thresholds and
+    POST handlers. No production clock, headers, session expiry or limit changes."""
+    offset = 0
+
+    def monotonic(self):
+        return time.monotonic() + self.offset
+
+    def advance_refresh(self):
+        self.offset += 61
+        print(f"FIXTURE_M25_ELAPSED simulated user refresh interval; monotonic offset={self.offset}", flush=True)
+
+    def __getattr__(self, name):
+        return getattr(time, name)
 
 
 def digest(value):
@@ -109,6 +137,10 @@ class FixtureCore:
                 return {"ok": False}
             message, reads = self.runs[(owner, job)]
             self.runs[(owner, job)] = (message, reads + 1)
+            if self.m24_mode == "fairness":
+                # Previously admitted, still unfinished. Repeated reads must not
+                # accidentally remove the prefix and hide rotation starvation.
+                return {"ok": True, "jobId": job, "done": False}
             if reads == 0:
                 return {"ok": True, "jobId": job, "done": False}
             reply = "Exact Home fixture answer: " + message
@@ -207,6 +239,12 @@ def run(repo, m24_mode=None):
     home = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(home)
     core = home.account_core
+    m25_clock = M25RateClock() if m24_mode == "fairness" else None
+    if m25_clock is not None:
+        # Rate windows still expire through existing limited(), not by clearing
+        # buckets or substituting another API. Native hard timeout is separately
+        # driven by the actual Android looper in the host test.
+        home.time = m25_clock
     with tempfile.TemporaryDirectory(prefix="luch-mobile-home-fixture-") as tmp:
         home.DB = pathlib.Path(tmp) / "fixture.sqlite"
         core.CLIENT_ID = "11111111-2222-4333-8444-555555555555"
@@ -248,7 +286,7 @@ def run(repo, m24_mode=None):
                 db.execute("""INSERT INTO home_core_chat(user_id,id,subject,device,provider,thread,message,state,created,job_id,reply,receipt)
                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""", ("fixture-user-9", rid, "fixture-subject-9", "device-9", "chatgpt",
                     "thread-9", "Previously saved synthetic message", "done", now + idx, carrier, reply, digest(reply.encode())))
-            if m24_mode:
+            if m24_mode in ("callbacks", "identity"):
                 for owner in "ab":
                     kinds = ("first", "second") + (("pending", "admitting") if m24_mode == "identity" and owner == "a" else ())
                     for idx, kind in enumerate(kinds):
@@ -264,11 +302,36 @@ def run(repo, m24_mode=None):
                              digest(reply.encode()) if reply else None))
                         if kind == "pending":
                             FixtureCore.runs[(owner, carrier)] = (message, 0)
+            if m24_mode == "fairness":
+                for owner in "ab":
+                    uid, subject = f"fixture-user-{owner}", f"fixture-subject-{owner}"
+                    for idx in range(1, M25_COUNT + 1):
+                        rid = m25_id(owner, idx)
+                        state = "done" if idx in (22, 26) else "admitting" if idx % 2 else "pending"
+                        carrier = None if state == "admitting" else m25_carrier(owner, idx)
+                        message = f"M25 {owner} original {idx}"
+                        reply = f"M25 {owner} verified original {idx}" if state == "done" else None
+                        db.execute("""INSERT INTO home_core_chat(user_id,id,subject,device,provider,thread,message,state,created,job_id,reply,receipt)
+                            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            (uid, rid, subject, f"device-{owner}", "chatgpt", f"thread-{owner}",
+                             message, state, now - 1000 + idx, carrier, reply, digest(reply.encode()) if reply else None))
+                        if state == "pending":
+                            FixtureCore.runs[(owner, carrier)] = (message, 0)
+                    for idx in range(1, 21):
+                        reply = f"M25 {owner} recent saved row {idx}"
+                        db.execute("""INSERT INTO home_core_chat(user_id,id,subject,device,provider,thread,message,state,created,job_id,reply,receipt)
+                            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            (uid, m25_id(owner, 100 + idx), subject, f"device-{owner}", "chatgpt", f"thread-{owner}",
+                             f"M25 {owner} newer {idx}", "done", now + idx, m25_carrier(owner,100 + idx),
+                             reply, digest(reply.encode())))
+                print("FIXTURE_M25_SEEDED 26 prior owned rows and 20 newer per A/B; no submit", flush=True)
 
         class EdgePrefix(home.Handler):
             def do_GET(self):
                 if not self.path.startswith("/home/api/"):
                     return self.problem(404, "Fixture only")
+                if m25_clock is not None and self.path == "/home/api/core/chats":
+                    m25_clock.advance_refresh()
                 self.path = self.path.removeprefix("/home")
                 return super().do_GET()
 
@@ -286,6 +349,6 @@ def run(repo, m24_mode=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--home-checkout", type=pathlib.Path, required=True)
-    parser.add_argument("--m24-mode", choices=("callbacks", "identity"))
+    parser.add_argument("--m24-mode", choices=("callbacks", "identity", "fairness"))
     args = parser.parse_args()
     run(args.home_checkout.resolve(), args.m24_mode)

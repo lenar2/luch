@@ -1,0 +1,40 @@
+HOME_FIXTURE_URL=http://127.0.0.1:40327/
+{"at": 1796574345, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574370, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574370, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574370, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "job_list"}
+{"at": 1796574370, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "job_list"}
+{"at": 1796574370, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574371, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574371, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574371, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "job_list"}
+{"at": 1796574371, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "job_list"}
+{"at": 1796574371, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574371, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574371, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574381, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574381, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574381, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "job_list"}
+{"at": 1796574381, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574382, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574382, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574382, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "job_list"}
+{"at": 1796574382, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574382, "method": "POST", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "device_list"}
+{"at": 1796574383, "method": "POST", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_status"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_threads"}
+{"at": 1796574383, "method": "POST", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "job_list"}
+{"at": 1796574383, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574383, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574383, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574383, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574383, "method": "GET", "code": "200", "event": "http"}

@@ -1,0 +1,344 @@
+FIXTURE_M25_SEEDED 26 prior owned rows and 20 newer per A/B; no submit
+HOME_FIXTURE_URL=http://127.0.0.1:40395/
+{"at": 1796574219, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574285, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574285, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_M25_ELAPSED simulated user refresh interval; monotonic offset=61
+{"at": 1796574285, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574285, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574285, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574285, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "chat_bridge_result"}
+{"at": 1796574285, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574285, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574285, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574285, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574285, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574285, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "chat_bridge_result"}
+{"at": 1796574285, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574286, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574286, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574286, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574286, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574286, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "chat_bridge_result"}
+{"at": 1796574286, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574286, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574286, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574286, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574286, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574286, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "chat_bridge_result"}
+{"at": 1796574286, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574286, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574286, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574286, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574286, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574286, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "chat_bridge_result"}
+{"at": 1796574286, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574286, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574286, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574286, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574287, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574287, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "chat_bridge_result"}
+{"at": 1796574287, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574287, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574287, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574287, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574287, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574287, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "chat_bridge_result"}
+{"at": 1796574287, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574287, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574287, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574287, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574287, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574287, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "chat_bridge_result"}
+{"at": 1796574287, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574287, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574287, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574287, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574287, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574287, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "chat_bridge_result"}
+{"at": 1796574288, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574288, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574288, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574288, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574288, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574288, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "chat_bridge_result"}
+{"at": 1796574288, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574288, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574288, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "job_list"}
+{"at": 1796574288, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574288, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574288, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574288, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574300, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574300, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_M25_ELAPSED simulated user refresh interval; monotonic offset=122
+{"at": 1796574300, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574300, "method": "POST", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_result"}
+{"at": 1796574300, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574300, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574300, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574300, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574300, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574300, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_result"}
+{"at": 1796574300, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574300, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574300, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574300, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574300, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574300, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_result"}
+{"at": 1796574300, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574300, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574300, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574301, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574301, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574301, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_result"}
+{"at": 1796574301, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574301, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574301, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574301, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574301, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574301, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_result"}
+{"at": 1796574301, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574301, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574301, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574301, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574301, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574301, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_result"}
+{"at": 1796574301, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574301, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574301, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574301, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574302, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574302, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_result"}
+{"at": 1796574302, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574302, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574302, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574302, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574302, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574302, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_result"}
+{"at": 1796574302, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574302, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574302, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574302, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574302, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574302, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_result"}
+{"at": 1796574302, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574302, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574302, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574302, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574302, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574302, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_result"}
+{"at": 1796574302, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574303, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574303, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "job_list"}
+{"at": 1796574303, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "device_list"}
+{"at": 1796574303, "method": "POST", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_status"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_threads"}
+{"at": 1796574303, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574303, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574303, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_M25_ELAPSED simulated user refresh interval; monotonic offset=183
+{"at": 1796574303, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574303, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574304, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574304, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574304, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574304, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574304, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574304, "method": "POST", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "job_list"}
+{"at": 1796574304, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574304, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574304, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_M25_ELAPSED simulated user refresh interval; monotonic offset=244
+{"at": 1796574304, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_result"}
+{"at": 1796574304, "method": "POST", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "job_list"}
+{"at": 1796574304, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574305, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574305, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_M25_ELAPSED simulated user refresh interval; monotonic offset=305
+{"at": 1796574305, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574305, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574305, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574305, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_result"}
+{"at": 1796574305, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574305, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574305, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574305, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574305, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574305, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574305, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574305, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574305, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_result"}
+{"at": 1796574305, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574305, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574305, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574305, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574306, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574306, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574306, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574306, "method": "POST", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_result"}
+{"at": 1796574306, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574306, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574306, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574306, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574306, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574306, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_result"}
+{"at": 1796574306, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574306, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574306, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574306, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574306, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574306, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_result"}
+{"at": 1796574306, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574306, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574306, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574306, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574307, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574307, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_result"}
+{"at": 1796574307, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574307, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574307, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574307, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574307, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574307, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_result"}
+{"at": 1796574307, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574307, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574307, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574307, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574307, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574307, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_result"}
+{"at": 1796574307, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574307, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574307, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574307, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574307, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574307, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "job_list"}
+{"at": 1796574308, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "device_list"}
+{"at": 1796574308, "method": "POST", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_status"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "chat_bridge_threads"}
+{"at": 1796574308, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574308, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574308, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "a", "tool": "job_list"}
+{"at": 1796574308, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574308, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574308, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574308, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574308, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574308, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574308, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574308, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574309, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574309, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_M25_ELAPSED simulated user refresh interval; monotonic offset=366
+{"at": 1796574309, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574309, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574309, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574309, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "chat_bridge_result"}
+{"at": 1796574309, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574309, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574309, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574309, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574309, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574309, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "chat_bridge_result"}
+{"at": 1796574309, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574309, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574309, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574310, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574310, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574310, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "chat_bridge_result"}
+{"at": 1796574310, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574310, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574310, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574310, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574310, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574310, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "chat_bridge_result"}
+{"at": 1796574310, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574310, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574310, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574310, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574310, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574310, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "chat_bridge_result"}
+{"at": 1796574310, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574310, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574310, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574310, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574310, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574310, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "chat_bridge_result"}
+{"at": 1796574311, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574311, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574311, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574311, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574311, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574311, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "chat_bridge_result"}
+{"at": 1796574311, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574311, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574311, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574311, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574311, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574311, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "chat_bridge_result"}
+{"at": 1796574311, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574311, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574311, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574311, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574311, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574311, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "chat_bridge_result"}
+{"at": 1796574311, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574312, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574312, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574312, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574312, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574312, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "chat_bridge_result"}
+{"at": 1796574312, "method": "POST", "code": "200", "event": "http"}
+{"at": 1796574312, "method": "GET", "code": "200", "event": "http"}
+{"at": 1796574312, "method": "GET", "code": "200", "event": "http"}
+FIXTURE_CORE_CALL {"owner": "b", "tool": "job_list"}
+{"at": 1796574312, "method": "GET", "code": "200", "event": "http"}

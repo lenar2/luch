@@ -1,6 +1,8 @@
 package com.luch.mobile
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -77,11 +79,16 @@ internal interface PendingJournal {
     fun add(scope: String, id: String): Boolean
     fun admit(scope: String, id: String, carrier: String): Boolean
     fun remove(scope: String, id: String): Boolean
+    // Scheduling hint only. Unlike a carrier or terminal receipt, a cursor
+    // neither acknowledges admission nor removes an original request.
+    fun recoveryCursor(scope: String): String?
+    fun markRecoveryAttempt(scope: String, id: String): Boolean
 }
 
 internal class MemoryJournal : PendingJournal {
     private val values = mutableMapOf<String, Set<String>>()
     private val carriers = mutableMapOf<String, Map<String, String>>()
+    private val recoveryCursors = mutableMapOf<String, String>()
     override fun ids(scope: String) = values[scope].orEmpty()
     override fun admitted(scope: String) = carriers[scope].orEmpty()
     override fun add(scope: String, id: String): Boolean {
@@ -98,6 +105,12 @@ internal class MemoryJournal : PendingJournal {
     override fun remove(scope: String, id: String): Boolean {
         values[scope] = ids(scope) - id
         carriers[scope] = admitted(scope) - id
+        return true
+    }
+    override fun recoveryCursor(scope: String) = recoveryCursors[scope]
+    override fun markRecoveryAttempt(scope: String, id: String): Boolean {
+        require(REQUEST_ID.matches(id))
+        recoveryCursors[scope] = id
         return true
     }
 }
@@ -121,6 +134,9 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
     private val voiceDraft = VoiceDraft(voiceDraftStore)
     private var composerRevision = 0L
     private var editorContextRevision = 0L
+    // A failed cursor write must not pin subsequent refreshes in this process.
+    // The durable journal remains the only source of retained IDs/carriers.
+    private val attemptedRecovery = mutableMapOf<String, String>()
     // Synchronous UI fence: even two rapid route/editor changes cannot revive an old callback.
     var onVoiceContextChanged: (() -> Unit)? = null
     /** Synchronous fresh-read observation only. The session host owns admission and notification policy. */
@@ -229,37 +245,53 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
         val scope = account.journalScope
         val ids = (journal.ids(scope) - recent.map(ChatRun::id).toSet()).sorted()
         if (ids.isEmpty()) return emptyList()
+        val last = attemptedRecovery[scope] ?: runCatching { journal.recoveryCursor(scope) }.getOrNull()
+        val start = last?.let { cursor -> ids.indexOfFirst { it > cursor }.takeIf { it >= 0 } } ?: 0
+        val batch = (ids.drop(start) + ids.take(start)).take(20)
         // A recovery batch must not multiply the existing 85s wire timeout by
         // the number of retained IDs. Unread IDs remain offered individually.
-        return withTimeoutOrNull(HOME_CALL_TIMEOUT_MILLIS) {
-            recoverMissingBatch(g, e, scope, ids)
-        }.orEmpty()
+        val verified = mutableListOf<ChatRun>()
+        val accepted = withTimeoutOrNull(HOME_CALL_TIMEOUT_MILLIS) {
+            recoverMissingBatch(g, e, scope, batch, verified)
+        }
+        // The outer deadline may interrupt a later wire call. Keep only the
+        // prefix that already passed its own existing post-body account check.
+        // A definitive loss, wrong scope, or unavailable verification still
+        // withholds the batch; no old account data is committed on a timeout.
+        return if (accepted != false && isCurrent(g,e)) verified.toList() else emptyList()
     }
 
     private suspend fun recoverMissingBatch(g: MobileGateway, e: Long, scope: String,
-                                            ids: List<String>): List<ChatRun> {
-        val rows = mutableListOf<ChatRun>()
-        // Same per-refresh bound as Home's existing recent-history window. Other IDs
-        // remain individually offered for explicit readback; none are evicted.
-        for (id in ids.take(20)) {
-            if (!isCurrent(g, e)) return emptyList()
+                                            ids: List<String>, verified: MutableList<ChatRun>): Boolean {
+        for (id in ids) {
+            currentCoroutineContext().ensureActive()
+            if (!isCurrent(g, e)) return false
+            // Persist the opaque circular position before the attempted read:
+            // even cancellation or process death during a slow response cannot
+            // make the same head monopolize every later refresh.
+            if (runCatching { journal.markRecoveryAttempt(scope,id) }.getOrDefault(false))
+                attemptedRecovery.remove(scope)
+            else attemptedRecovery[scope] = id
             val row = try { g.recoverChat(id) }
             catch (x: CancellationException) { throw x }
             catch (x: AccessLost) { throw x }
             catch (_: Exception) { continue }
-            if (!isCurrent(g, e)) return emptyList()
+            if (!isCurrent(g, e)) return false
             val prior = state.value.takeIf { it.account?.journalScope == scope }?.history?.singleOrNull { it.id == id }
-            if (row.id == id && matchesCarrier(scope, row) &&
-                (prior == null || prior.conversation == row.conversation && prior.message == row.message)) rows += row
+            if (row.id != id || !matchesCarrier(scope,row) ||
+                (prior != null && (prior.conversation != row.conversation || prior.message != row.message))) continue
+            // Check the existing verified account after this body, before
+            // moving on to another possibly budget-consuming exact read.
+            val latest = try { g.account() }
+            catch (x: CancellationException) { throw x }
+            catch (x: AccessLost) { throw x }
+            catch (_: Exception) { return false }
+            if (!isCurrent(g, e)) return false
+            if (!latest.coreReady || latest.differentCoreAccount || latest.journalScope != scope) throw AccessLost()
+            if (!latest.capabilities.resultRead) return false
+            verified += row
         }
-        if (rows.isEmpty()) return rows
-        val latest = try { g.account() }
-        catch (x: CancellationException) { throw x }
-        catch (x: AccessLost) { throw x }
-        catch (_: Exception) { return emptyList() }
-        if (!isCurrent(g, e)) return emptyList()
-        if (!latest.coreReady || latest.differentCoreAccount || latest.journalScope != scope) throw AccessLost()
-        return if (latest.capabilities.resultRead) rows else emptyList()
+        return true
     }
 
     private suspend fun load(g: MobileGateway, e: Long) {

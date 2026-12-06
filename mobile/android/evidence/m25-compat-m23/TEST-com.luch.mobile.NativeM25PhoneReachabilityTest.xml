@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeM25PhoneReachabilityTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-06T16:27:54" hostname="2c8495a54780" time="14.684">
+  <properties/>
+  <testcase name="exactLastOriginalIsIndividuallyReadableAtRussianPhoneTwoHundredPercent" classname="com.luch.mobile.NativeM25PhoneReachabilityTest" time="14.684"/>
+  <system-out><![CDATA[M24_NATIVE wait verified fixture-b workspace
+M24_NATIVE ok verified fixture-b workspace
+M24_NATIVE wait existing Home attachment
+M24_NATIVE ok existing Home attachment
+M24_NATIVE wait verified fixture-b workspace
+M24_NATIVE ok verified fixture-b workspace
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait phone visible recover-chat-details-b000000000000000000000000000001a
+M24_NATIVE ok phone visible recover-chat-details-b000000000000000000000000000001a
+M24_NATIVE wait enabled recover-chat-details-b000000000000000000000000000001a
+M24_NATIVE ok enabled recover-chat-details-b000000000000000000000000000001a
+M24_NATIVE wait phone original identity
+M24_NATIVE ok phone original identity
+M24_NATIVE wait phone visible recover-chat-b000000000000000000000000000001a
+M24_NATIVE ok phone visible recover-chat-b000000000000000000000000000001a
+M24_NATIVE wait enabled recover-chat-b000000000000000000000000000001a
+M24_NATIVE ok enabled recover-chat-b000000000000000000000000000001a
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M25_PHONE exact=b000000000000000000000000000001a carrier=b5f00000-bb07-4d58-ae8a-00000000001a originalMarkers=25 readDelta=1 reachable=true
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

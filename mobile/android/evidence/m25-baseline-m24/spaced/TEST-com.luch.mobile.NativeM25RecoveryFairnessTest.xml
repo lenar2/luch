@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeM25RecoveryFairnessTest" tests="1" skipped="0" failures="1" errors="0" timestamp="2026-12-06T16:17:51" hostname="2c8495a54780" time="18.106">
+  <properties/>
+  <testcase name="actualNativeRefreshColdAndManualTailReadNeverStarveOwnedOriginal" classname="com.luch.mobile.NativeM25RecoveryFairnessTest" time="18.106">
+    <failure message="java.lang.AssertionError: M25: later verified terminal must be reached beyond the persistent first 20 and survive the later budget timeout" type="java.lang.AssertionError">java.lang.AssertionError: M25: later verified terminal must be reached beyond the persistent first 20 and survive the later budget timeout
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at com.luch.mobile.NativeM25RecoveryFairnessTest.actualNativeRefreshColdAndManualTailReadNeverStarveOwnedOriginal(NativeM25RecoveryFairnessTest.kt:265)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.internal.runners.statements.RunBefores.evaluate(RunBefores.java:26)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:502)
+	at org.robolectric.internal.SandboxTestRunner$2.lambda$evaluate$2(SandboxTestRunner.java:285)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThread$0(Sandbox.java:104)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+	Suppressed: org.robolectric.android.internal.AndroidTestEnvironment$UnExecutedRunnablesException: Main looper has queued unexecuted runnables. This might be the cause of the test failure. You might need a shadowOf(Looper.getMainLooper()).idle() call.
+</failure>
+  </testcase>
+  <system-out><![CDATA[M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait M25 actual Home attachment
+M24_NATIVE ok M25 actual Home attachment
+M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait enabled conversation-chooser
+M24_NATIVE ok enabled conversation-chooser
+M24_NATIVE wait chooser read
+M24_NATIVE ok chooser read
+M24_NATIVE wait enabled choose-conversation-chatgpt-0
+M24_NATIVE ok enabled choose-conversation-chatgpt-0
+M24_NATIVE wait exact route
+M24_NATIVE ok exact route
+M24_NATIVE wait enabled refresh-workspace
+M24_NATIVE ok enabled refresh-workspace
+M24_NATIVE wait M25 native refresh dispatched
+M24_NATIVE ok M25 native refresh dispatched
+M24_NATIVE wait M25 refresh finished or actual body held
+M24_NATIVE ok M25 refresh finished or actual body held
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M25_NATIVE_PREFIX first=[a0000000000000000000000000000001, a0000000000000000000000000000002, a0000000000000000000000000000003, a0000000000000000000000000000004, a0000000000000000000000000000005, a0000000000000000000000000000006, a0000000000000000000000000000007, a0000000000000000000000000000008, a0000000000000000000000000000009, a000000000000000000000000000000a, a000000000000000000000000000000b, a000000000000000000000000000000c, a000000000000000000000000000000d, a000000000000000000000000000000e, a000000000000000000000000000000f, a0000000000000000000000000000010, a0000000000000000000000000000011, a0000000000000000000000000000012, a0000000000000000000000000000013, a0000000000000000000000000000014] second=[a0000000000000000000000000000001, a0000000000000000000000000000002, a0000000000000000000000000000003, a0000000000000000000000000000004, a0000000000000000000000000000005, a0000000000000000000000000000006, a0000000000000000000000000000007, a0000000000000000000000000000008, a0000000000000000000000000000009, a000000000000000000000000000000a, a000000000000000000000000000000b, a000000000000000000000000000000c, a000000000000000000000000000000d, a000000000000000000000000000000e, a000000000000000000000000000000f, a0000000000000000000000000000010, a0000000000000000000000000000011, a0000000000000000000000000000012, a0000000000000000000000000000013, a0000000000000000000000000000014] lateRead=false lateProven=false held=null heldCancelled=false
+M24_NATIVE wait enabled refresh-workspace
+M24_NATIVE ok enabled refresh-workspace
+M24_NATIVE wait M25 native refresh dispatched
+M24_NATIVE ok M25 native refresh dispatched
+M24_NATIVE wait M25 refresh finished or actual body held
+M24_NATIVE ok M25 refresh finished or actual body held
+M24_NATIVE wait M25 shared budget cancels held body
+M24_NATIVE ok M25 shared budget cancels held body
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait M25 actual Home attachment
+M24_NATIVE ok M25 actual Home attachment
+M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M25_NATIVE_COLD timeoutId=a0000000000000000000000000000001 savedCursor=null restoredCursor=null expected=null read=[a0000000000000000000000000000001, a0000000000000000000000000000002, a0000000000000000000000000000003, a0000000000000000000000000000004, a0000000000000000000000000000005, a0000000000000000000000000000006, a0000000000000000000000000000007, a0000000000000000000000000000008, a0000000000000000000000000000009, a000000000000000000000000000000a, a000000000000000000000000000000b, a000000000000000000000000000000c, a000000000000000000000000000000d, a000000000000000000000000000000e, a000000000000000000000000000000f, a0000000000000000000000000000010, a0000000000000000000000000000011, a0000000000000000000000000000012, a0000000000000000000000000000013, a0000000000000000000000000000014] ids=[a0000000000000000000000000000010, a0000000000000000000000000000011, a0000000000000000000000000000012, a0000000000000000000000000000013, a0000000000000000000000000000014, a0000000000000000000000000000015, a0000000000000000000000000000016, a0000000000000000000000000000017, a0000000000000000000000000000018, a0000000000000000000000000000019, a000000000000000000000000000000a, a000000000000000000000000000000b, a000000000000000000000000000000c, a000000000000000000000000000000d, a000000000000000000000000000000e, a000000000000000000000000000000f, a0000000000000000000000000000009, a000000000000000000000000000001a, a0000000000000000000000000000001, a0000000000000000000000000000002, a0000000000000000000000000000003, a0000000000000000000000000000004, a0000000000000000000000000000005, a0000000000000000000000000000006, a0000000000000000000000000000007, a0000000000000000000000000000008] exactDraft=true exchanges=1
+M24_NATIVE wait enabled nav-tasks
+M24_NATIVE ok enabled nav-tasks
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait native recovery control recover-chat-a000000000000000000000000000001a
+M24_NATIVE ok native recovery control recover-chat-a000000000000000000000000000001a
+M24_NATIVE wait native recovery control recover-chat-details-a000000000000000000000000000001a
+M24_NATIVE ok native recovery control recover-chat-details-a000000000000000000000000000001a
+M24_NATIVE wait enabled recover-chat-details-a000000000000000000000000000001a
+M24_NATIVE ok enabled recover-chat-details-a000000000000000000000000000001a
+M24_NATIVE wait actual visible original ID in Details
+M24_NATIVE ok actual visible original ID in Details
+M24_NATIVE wait enabled recover-chat-a000000000000000000000000000001a
+M24_NATIVE ok enabled recover-chat-a000000000000000000000000000001a
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait native recovery control recover-chat-a000000000000000000000000000001a
+M24_NATIVE ok native recovery control recover-chat-a000000000000000000000000000001a
+M24_NATIVE wait enabled recover-chat-a000000000000000000000000000001a
+M24_NATIVE ok enabled recover-chat-a000000000000000000000000000001a
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait native recovery control history-open-answer-a000000000000000000000000000001a
+M24_NATIVE ok native recovery control history-open-answer-a000000000000000000000000000001a
+M24_NATIVE wait enabled history-open-answer-a000000000000000000000000000001a
+M24_NATIVE ok enabled history-open-answer-a000000000000000000000000000001a
+M24_NATIVE wait manual same-ID saved answer
+M24_NATIVE ok manual same-ID saved answer
+M25_NATIVE_MANUAL exactId=a000000000000000000000000000001a returnedCarrier=a5f00000-bb07-4d58-ae8a-00000000001a readDelta=3 reachable=true sends=0
+M24_NATIVE wait M25 synthetic signed-out surface
+M24_NATIVE ok M25 synthetic signed-out surface
+M24_NATIVE wait verified fixture-b workspace
+M24_NATIVE ok verified fixture-b workspace
+M24_NATIVE wait M25 actual Home attachment
+M24_NATIVE ok M25 actual Home attachment
+M24_NATIVE wait verified fixture-b workspace
+M24_NATIVE ok verified fixture-b workspace
+M25_NATIVE_ACCOUNT A=73a6a77f4fc42dffababa74633516b21a8d4b162f13f265ca9c8a22a27da7299 B=b578c46758e18050b58312e6d56174d0b4734c7d556de5c6e81002d8e0cdf7b6 Bfirst=b0000000000000000000000000000001 Aunchanged=true
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

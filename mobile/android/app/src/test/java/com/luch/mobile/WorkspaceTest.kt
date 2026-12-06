@@ -200,6 +200,8 @@ class WorkspaceTest {
             override fun add(scope: String, id: String) = false
             override fun admit(scope: String, id: String, carrier: String) = false
             override fun remove(scope: String, id: String) = false
+            override fun recoveryCursor(scope: String): String? = null
+            override fun markRecoveryAttempt(scope: String, id: String) = false
         })
         w.connect(FixtureHome().gateway("fixture-a")); select(w); w.editDraft("keep me"); w.send()
         assertEquals(Notice.JOURNAL_UNAVAILABLE, w.state.value.notice)

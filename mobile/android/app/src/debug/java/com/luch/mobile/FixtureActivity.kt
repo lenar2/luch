@@ -57,6 +57,12 @@ private class AndroidJournal(context: Context) : PendingJournal {
     }
     override fun remove(scope: String, id: String) = preferences.edit().putStringSet(scope, ids(scope) - id)
         .putStringSet("admitted:$scope", encoded(admitted(scope) - id)).commit()
+    override fun recoveryCursor(scope: String): String? =
+        runCatching { preferences.getString("recovery-cursor:$scope",null)?.takeIf(REQUEST_ID::matches) }.getOrNull()
+    override fun markRecoveryAttempt(scope: String, id: String): Boolean {
+        require(REQUEST_ID.matches(id))
+        return preferences.edit().putString("recovery-cursor:$scope",id).commit()
+    }
 }
 
 internal enum class DeviceNotice { NONE, SAVED, SAVE_UNAVAILABLE, SHARE_UNAVAILABLE, OPEN_UNAVAILABLE, DICTATION_UNAVAILABLE, CAPTURE_UNAVAILABLE }

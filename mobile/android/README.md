@@ -1,5 +1,11 @@
 # Luch Mobile M1–M18 — native Android source and acceptance fixture
 
+## M25 — fair retained original readback (independent source candidate)
+
+[Local fairness contract](../contracts/CHAT_RECOVERY_FAIRNESS_V25.md) · [M25 evidence](evidence/M25_SOURCE_CANDIDATE.md). On exact M24, repeated eligible refreshes of 26 retained owned request IDs revisit the same first 20, and a timed-out head pins recovery after cold reopen. A later timeout also drops a returned prefix. M25 retains an account-scoped opaque last-attempt position, rotates the existing read-only batch, and preserves only rows that already passed the existing post-body binding check. The existing individual exact-ID History/Details controls remain unchanged; no original unresolved marker is removed or replayed. M24/M23 stay separate.
+
+Use the existing exact Home loopback fixture with `--m24-mode fairness` and matching `LUCH_M24_FIXTURE_MODE=fairness` / `LUCH_TEST_HOME_URL`. This isolated test mode preserves the Home limiter and models elapsed user refresh windows; the host drives the existing actual 85-second aggregate timeout with the Android main looper. Run source-only `:app:testDebugUnitTest` for `ChatRecoveryFairnessTest`, `ChatRecoveryCursorFenceTest`, `NativeM25RecoveryFairnessTest` and `NativeM25PhoneReachabilityTest`; no assemble/sign/install or live auth. The fixture rejects Send/cancel.
+
 ## M24 — native chat/task identity and selected result (independent source candidate)
 
 [Shared existing read/recovery contract](../contracts/CHAT_TASK_IDENTITY_V24.md) · [M24 acceptance receipt](evidence/M24_SOURCE_CANDIDATE.md). On exact accepted M22, an interrupted admitting request and an accepted pending request were forgotten when the recent 20-row Home window rolled over; the original server rows still existed and the composer incorrectly became sendable. A delayed saved result also became unavailable when its own History list disappeared to show the detail. M24 retains opaque original request/carrier IDs, distinguishes actual admission from uncertainty, performs existing exact owned status reads, and lets the existing SessionViewModel own only the explicit selected-result read. M23 attachment layout stays a separate source candidate.

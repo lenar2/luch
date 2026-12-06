@@ -1,4 +1,10 @@
-# Luch Mobile M1–M13 — native Android source and acceptance fixture
+# Luch Mobile M1–M14 — native Android source and acceptance fixture
+
+## M14 — a confirmed example starts at its first line
+
+[M14 inner editor contract](../contracts/FIRST_INTENT_EDITOR_V14.md): only a successful current M12 Replace draft advances the retained inner-editor generation. Recreate that one inactive pre-sign-in `BasicTextField` at the new identity, leaving the M13 outer review card/viewport and every signed-in editor intact. The first line is visible with selection at the start; focus remains nonediting, with no keyboard opening or send. Ordinary edits, blank fill, review-only identical sample, Keep/Back/outside, stale/different-owner choices and acknowledgement never reset the editor. Each accepted replacement can do this once, including a retained pending confirmation across configuration change. Outgoing editor callbacks cannot overwrite a newer generation or owner.
+
+API35 native host acceptance checks RU/EN 320dp / 200% editor raster against fresh fill, actual caret/selection and focused ordinary insertion with a scrolled editor, 720×320 rotation, tablet, exact cancellation and M1–M13. `LUCH_M14_VISUAL_DIR` captures the actual native rasters. The existing separately tapped canonical browser handoff remains the honest guest route; no live auth/guest, physical Android/IME/TalkBack or in-place installation inferred from host build/tests.
 
 ## M13 — reveal the actual filled editor and primary action
 

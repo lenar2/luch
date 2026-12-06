@@ -92,6 +92,7 @@ internal data class SessionControls(
     val noticeAccess: NoticeAccess = NoticeAccess(), val staleNotice: Boolean = false,
     val onDismissNotice: () -> Unit = {}, val onEnableNotices: () -> Unit = {}, val onNoticeSettings: () -> Unit = {},
     val firstDraft: String = "", val onFirstDraft: (String) -> Unit = {}, val onOpenGuest: (Boolean) -> Unit = {},
+    val firstEditorGeneration: Long = 0L,
     val onOpenGuestBrowser: () -> Unit = {},
     val exampleRequest: FirstIntentExampleRequest? = null, val onChooseExample: () -> Unit = {},
     val onReplaceExample: (FirstIntentExampleRequest) -> Boolean = { false },
@@ -681,6 +682,7 @@ private data class FirstReviewGeometry(val viewport: FirstReviewRange, val edito
     val reviewFocus = remember { FocusRequester() }
     var viewportRange by remember { mutableStateOf<FirstReviewRange?>(null) }
     var editorRange by remember { mutableStateOf<FirstReviewRange?>(null) }
+    var placedEditorGeneration by remember { mutableStateOf<Long?>(null) }
     var actionRange by remember { mutableStateOf<FirstReviewRange?>(null) }
     fun geometry(): FirstReviewGeometry? {
         val viewport = viewportRange ?: return null
@@ -694,9 +696,11 @@ private data class FirstReviewGeometry(val viewport: FirstReviewRange, val edito
     val review = controls.exampleReview
     // The sample and request are distinct model flows; wait for the exact filled editor
     // and enabled layout (including actual dialog detachment) before presenting anything.
-    LaunchedEffect(review, enabled, controls.firstDraft) {
-        if (review == null || !enabled || controls.firstDraft != review.example) return@LaunchedEffect
-        snapshotFlow { geometry() }.filterNotNull().first()
+    LaunchedEffect(review, enabled, controls.firstDraft, controls.firstEditorGeneration) {
+        if (review == null || !enabled || controls.firstDraft != review.example ||
+            controls.firstEditorGeneration != review.editorGeneration) return@LaunchedEffect
+        // Do not acknowledge M13's reveal using the previous inner editor's layout.
+        snapshotFlow { geometry().takeIf { placedEditorGeneration == review.editorGeneration } }.filterNotNull().first()
         withFrameNanos { }
         if (!latestControls.exampleReviewCurrent(review)) return@LaunchedEffect
         // A non-editing review anchor is the safe focus destination. Never request the
@@ -751,9 +755,18 @@ private data class FirstReviewGeometry(val viewport: FirstReviewRange, val edito
                         .testTag("first-intent-review")) {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = if (compactLargeEntry) 10.dp else 14.dp),
                         verticalArrangement = Arrangement.spacedBy(if (compactLargeEntry) 6.dp else 10.dp)) {
-                        IntentEditor(controls.firstDraft, controls.onFirstDraft, t("Describe your task…", "Опишите задачу…"),
-                            enabled, "first-intent-editor", 3, Modifier.onFocusChanged { editorFocused = it.hasFocus }
-                                .onGloballyPositioned { editorRange = it.firstReviewRange() })
+                        // Compose's String BasicTextField owns its selection and internal
+                        // scroll. Replace just that instance once, only for an accepted
+                        // explicit replacement; the review card, outer viewport and
+                        // every ordinary edit keep their existing state and focus.
+                        key(controls.firstEditorGeneration) {
+                            IntentEditor(controls.firstDraft, controls.onFirstDraft, t("Describe your task…", "Опишите задачу…"),
+                                enabled, "first-intent-editor", 3, Modifier.onFocusChanged { editorFocused = it.hasFocus }
+                                    .onGloballyPositioned {
+                                        editorRange = it.firstReviewRange()
+                                        placedEditorGeneration = controls.firstEditorGeneration
+                                    })
+                        }
                         Button(onClick = { controls.onOpenGuest(controls.firstDraft.isNotBlank()) }, enabled = enabled,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                 .onGloballyPositioned { actionRange = it.firstReviewRange() }.testTag("guest-web-entry")) {

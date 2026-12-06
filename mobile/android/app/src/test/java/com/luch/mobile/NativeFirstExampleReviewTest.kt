@@ -4,11 +4,15 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.util.DisplayMetrics
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
 import org.junit.Assert.*
 import org.junit.Test
@@ -18,8 +22,33 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import kotlin.math.roundToInt
 
 abstract class FirstReviewHarness : FirstExampleHarness() {
+    protected fun selection(ui: Ui): TextRange = ui.tag("first-intent-editor")!!.config[SemanticsProperties.TextSelectionRange]
+
+    /** Sample the actual Android canvas within the native editable node, not its stored text.
+     * The optional upper band excludes the caret/edited last line in ordinary-edit checks. */
+    protected fun editorPixels(ui: Ui, upperBand: Int? = null): IntArray {
+        ui.advance()
+        val node = ui.tag("first-intent-editor")!!
+        val b = node.boundsInRoot
+        assertEquals(node.size.height.toFloat(), b.height, .5f)
+        assertEquals(node.size.width.toFloat(), b.width, .5f)
+        val width = node.size.width; val height = upperBand ?: node.size.height
+        check(height in 1..node.size.height)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(bitmap)
+            canvas.translate(-b.left.roundToInt().toFloat(), -b.top.roundToInt().toFloat())
+            ui.decor.draw(canvas)
+            return IntArray(width * height).also { pixels ->
+                bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+                assertTrue("actual editor text must render", pixels.toSet().size > 10)
+            }
+        } finally { bitmap.recycle() }
+    }
+
     protected fun scrollPosition(ui: Ui): Float =
         ui.nodes().first { it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null }
             .config[SemanticsProperties.VerticalScrollAxisRange].value()
@@ -104,6 +133,10 @@ class NativeCompactFirstReviewTest : FirstReviewHarness() {
                 ui.clickTag("first-intent-example")
                 waitReview(ui, sample, "blank-" + locale.wire)
                 assertEquals(priorIme, ime.isSoftInputVisible); assertTrue(keyboardChanges.isEmpty())
+                val initialPixels = editorPixels(ui)
+                val beforeGeneration = model.firstIntent.editorGeneration.value
+                val originalNode = ui.tag("first-intent-editor")!!.id
+                assertEquals(TextRange.Zero, selection(ui))
                 ui.raster("m13-blank-review-" + locale.wire + "-320x720-font200")
                 noDispatch(activity, clipboard)
                 showExample(ui); val away = scrollPosition(ui)
@@ -114,6 +147,8 @@ class NativeCompactFirstReviewTest : FirstReviewHarness() {
                 waitReview(ui, sample, "identical-" + locale.wire)
                 val original = "  My own draft\nПроверь условия 🌿\n\n"
                 ui.edit("first-intent-editor", original)
+                assertNotEquals(TextRange.Zero, selection(ui))
+                val retiredEdit = ui.tag("first-intent-editor")!!.config[SemanticsActions.SetText].action!!
                 for (dismissal in listOf("keep", "back", "outside")) {
                     showExample(ui); val position = scrollPosition(ui)
                     ui.clickTag("first-intent-example")
@@ -129,6 +164,8 @@ class NativeCompactFirstReviewTest : FirstReviewHarness() {
                         ui.tag("first-intent-example")?.config?.getOrNull(SemanticsProperties.Focused) == true }
                     assertEquals(position, scrollPosition(ui), 1f)
                     assertNull(model.firstIntent.exampleReview.value)
+                    assertEquals(beforeGeneration, model.firstIntent.editorGeneration.value)
+                    assertEquals(originalNode, ui.tag("first-intent-editor")!!.id)
                     assertFalse(fullyRevealed(ui))
                 }
                 showExample(ui)
@@ -139,7 +176,17 @@ class NativeCompactFirstReviewTest : FirstReviewHarness() {
                 ui.clickTag("replace-first-draft")
                 waitReview(ui, sample, "replace-" + locale.wire)
                 assertTrue("replacement must not reopen keyboard", keyboardChanges.none { it })
+                assertEquals(beforeGeneration + 1, model.firstIntent.editorGeneration.value)
+                assertNotEquals(originalNode, ui.tag("first-intent-editor")!!.id)
+                assertEquals(TextRange.Zero, selection(ui))
+                assertArrayEquals("confirmed replacement renders the same first lines as fresh blank fill",
+                    initialPixels, editorPixels(ui))
+                retiredEdit(AnnotatedString("late outgoing editor")); ui.advance()
+                assertEquals(sample, ui.editable("first-intent-editor"))
+                assertEquals(TextRange.Zero, selection(ui))
+                println("M14_EDITOR " + locale.wire + " 320dp/200% selection=0 renderMatchesFreshFill=true generation=" + model.firstIntent.editorGeneration.value)
                 ui.raster("m13-replace-review-" + locale.wire + "-320x720-font200")
+                ui.raster("m14-replacement-first-line-" + locale.wire + "-320x720-font200")
                 noDispatch(activity, clipboard)
             }
         } finally { parent.pause().stop().destroy(); app.vault.erase() }
@@ -175,6 +222,7 @@ class NativeRotatedFirstReviewTest : FirstReviewHarness() {
             assertEquals(2f, rotated.resources.configuration.fontScale)
             wide.waitFor("retained current confirmation") { wide.tag("replace-first-draft") != null }
             assertSame(request, model.firstIntent.exampleRequest.value); assertEquals(original, model.firstIntent.text.value)
+            val beforeGeneration = model.firstIntent.editorGeneration.value
             oldReplace.invoke(); wide.advance()
             assertSame(request, model.firstIntent.exampleRequest.value); assertNull(model.firstIntent.exampleReview.value)
             wide.clickTag("replace-first-draft")
@@ -189,6 +237,9 @@ class NativeRotatedFirstReviewTest : FirstReviewHarness() {
                 " actionH=" + action.size.height + " actionVisible=" + action.boundsInRoot.height +
                 " pending=" + (model.firstIntent.exampleReview.value != null))
             waitReview(wide, firstUseCopy(HomeLocale.RU).example, "rotated-ru")
+            assertEquals(beforeGeneration + 1, model.firstIntent.editorGeneration.value)
+            assertEquals(TextRange.Zero, selection(wide))
+            wide.raster("m14-replacement-first-line-ru-720x320-font200")
             wide.raster("m13-rotated-review-ru-720x320-font200")
             assertNull(shadowOf(rotated).nextStartedActivity); assertEquals(0, app.home.sends); assertEquals(0, app.authority.exchangeCount)
             val portrait = Configuration(rotated.resources.configuration).apply {
@@ -199,6 +250,7 @@ class NativeRotatedFirstReviewTest : FirstReviewHarness() {
             val back = Ui(parent.get(), 320, 720)
             back.waitFor("filled draft after subsequent rotation") { back.editable("first-intent-editor") == firstUseCopy(HomeLocale.RU).example }
             assertNull(model.firstIntent.exampleReview.value)
+            assertEquals(beforeGeneration + 1, model.firstIntent.editorGeneration.value)
             // Deliberate identical-example tap, then actual configuration replacement
             // before advancing the composition/layout: the pending presentation is
             // retained, not consumed by the old Activity and not recreated as another task.
@@ -216,8 +268,36 @@ class NativeRotatedFirstReviewTest : FirstReviewHarness() {
             assertNotSame(portraitActivity, again); assertSame(model, ViewModelProvider(again)[SessionViewModel::class.java])
             assertSame(pending, model.firstIntent.exampleReview.value)
             waitReview(interrupted, firstUseCopy(HomeLocale.RU).example, "interrupted-rotation-ru")
+            assertEquals(beforeGeneration + 1, model.firstIntent.editorGeneration.value)
             interrupted.raster("m13-interrupted-review-ru-720x320-font200")
             assertNull(model.firstIntent.exampleReview.value); assertEquals(0, app.home.sends); assertEquals(0, app.authority.exchangeCount)
+            // Confirm a different multiline draft, but rotate before the old Activity
+            // can compose/place the new inner editor. The retained generation is already
+            // committed exactly once and must start at zero in the recreated field.
+            interrupted.edit("first-intent-editor", original)
+            open(interrupted)
+            assertEquals(original, model.firstIntent.text.value)
+            val replaceNow = interrupted.tag("replace-first-draft")!!.config[SemanticsActions.OnClick].action!!
+            assertTrue(replaceNow.invoke())
+            val pendingReplace = model.firstIntent.exampleReview.value!!
+            assertEquals(beforeGeneration + 2, pendingReplace.editorGeneration)
+            val shortActivity = parent.get()
+            val portraitAgain = Configuration(shortActivity.resources.configuration).apply {
+                orientation = Configuration.ORIENTATION_PORTRAIT; screenWidthDp = 320; screenHeightDp = 720
+            }
+            parent.configurationChange(portraitAgain, portraitMetrics, shortActivity.resources.configuration.diff(portraitAgain))
+                .visible().windowFocusChanged(true)
+            val finalActivity = parent.get(); val resumed = Ui(finalActivity, 320, 720)
+            assertNotSame(shortActivity, finalActivity); assertSame(model, ViewModelProvider(finalActivity)[SessionViewModel::class.java])
+            assertSame(pendingReplace, model.firstIntent.exampleReview.value)
+            waitReview(resumed, firstUseCopy(HomeLocale.RU).example, "interrupted-confirmed-replace-ru")
+            assertEquals(TextRange.Zero, selection(resumed))
+            replaceNow.invoke(); resumed.advance()
+            assertEquals(beforeGeneration + 2, model.firstIntent.editorGeneration.value)
+            assertNull(model.firstIntent.exampleReview.value)
+            assertEquals(firstUseCopy(HomeLocale.RU).example, resumed.editable("first-intent-editor"))
+            resumed.raster("m14-interrupted-replacement-ru-320x720-font200")
+            assertNull(shadowOf(finalActivity).nextStartedActivity); assertEquals(0, app.home.sends); assertEquals(0, app.authority.exchangeCount)
         } finally { parent.pause().stop().destroy(); app.vault.erase() }
     }
 }
@@ -264,12 +344,71 @@ class NativeTabletFirstReviewTest : FirstReviewHarness() {
             val position = scrollPosition(ui)
             ui.clickTag("first-intent-example")
             waitReview(ui, firstUseCopy(HomeLocale.RU).example, "tablet-blank")
+            val initialPixels = editorPixels(ui)
+            val beforeGeneration = model.firstIntent.editorGeneration.value
             assertEquals(position, scrollPosition(ui), .5f)
             ui.edit("first-intent-editor", "Моё собственное задание")
             open(ui); ui.clickTag("replace-first-draft")
             waitReview(ui, firstUseCopy(HomeLocale.RU).example, "tablet-replace")
+            assertEquals(beforeGeneration + 1, model.firstIntent.editorGeneration.value)
+            assertEquals(TextRange.Zero, selection(ui))
+            assertArrayEquals(initialPixels, editorPixels(ui))
             ui.raster("m13-review-ru-tablet-900x1000")
+            ui.raster("m14-replacement-first-line-ru-tablet-900x1000")
             assertNull(shadowOf(activity).nextStartedActivity); assertEquals(0, app.home.sends); assertEquals(0, app.authority.exchangeCount)
+        } finally { parent.pause().stop().destroy(); app.vault.erase() }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = NativeVoiceTestApplication::class, qualifiers = "w390dp-h844dp-port-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class NativeFirstEditorContinuityTest : FirstReviewHarness() {
+    @Test fun ordinaryTypingKeepsTheFocusedScrolledEditorAndCaretWithoutResetOrDispatch() {
+        val parent = Robolectric.buildActivity(SessionActivity::class.java).setup()
+        try {
+            val activity = parent.get(); val ui = Ui(activity, 390, 844)
+            val model = ViewModelProvider(activity)[SessionViewModel::class.java]
+            val clipboard = activity.getSystemService(ClipboardManager::class.java)
+            clipboard.setPrimaryClip(ClipData.newPlainText("sentinel", "keep exact clipboard"))
+            ui.waitFor("first editor") { ui.tag("first-intent-editor") != null }
+            ui.edit("first-intent-editor", "First draft\nDo not dispatch")
+            open(ui); ui.clickTag("replace-first-draft")
+            waitReview(ui, firstUseCopy(HomeLocale.EN).example, "before-ordinary-typing")
+            assertEquals(1L, model.firstIntent.editorGeneration.value)
+            val draft = (1..12).joinToString("\n") { "My line $it: уточнение" }
+            ui.edit("first-intent-editor", draft)
+            val node = ui.tag("first-intent-editor")!!
+            val generation = model.firstIntent.editorGeneration.value
+            assertTrue(node.config[SemanticsActions.RequestFocus].action!!.invoke())
+            ui.waitFor("editable focus") { ui.tag("first-intent-editor")?.config?.getOrNull(SemanticsProperties.Focused) == true }
+            fun select(offset: Int) {
+                assertTrue(ui.tag("first-intent-editor")!!.config[SemanticsActions.SetSelection].action!!.invoke(offset, offset, false))
+                ui.waitFor("caret $offset") { selection(ui) == TextRange(offset) }
+            }
+            select(0)
+            val beginning = editorPixels(ui, 24)
+            val end = draft.length - 2
+            select(end)
+            val later = editorPixels(ui, 24)
+            assertFalse("actual internal viewport moved away from first line", beginning.contentEquals(later))
+            ui.raster("m14-ordinary-edit-before-en-390x844")
+            val ime = shadowOf(activity.getSystemService(InputMethodManager::class.java))
+            val keyboardChanges = mutableListOf<Boolean>()
+            ime.setSoftInputVisibilityHandler { keyboardChanges += it }
+            val oldIme = ime.isSoftInputVisible
+            assertTrue(ui.tag("first-intent-editor")!!.config[SemanticsActions.InsertTextAtCursor].action!!.invoke(AnnotatedString("!")))
+            val expected = draft.substring(0, end) + "!" + draft.substring(end)
+            ui.waitFor("ordinary in-place insertion") { ui.editable("first-intent-editor") == expected && selection(ui) == TextRange(end + 1) }
+            assertEquals(node.id, ui.tag("first-intent-editor")!!.id)
+            assertEquals(true, ui.tag("first-intent-editor")!!.config.getOrNull(SemanticsProperties.Focused))
+            assertEquals(generation, model.firstIntent.editorGeneration.value)
+            assertArrayEquals("ordinary edit preserves the already-scrolled upper editor lines", later, editorPixels(ui, 24))
+            assertEquals(oldIme, ime.isSoftInputVisible); assertTrue(keyboardChanges.isEmpty())
+            assertNull(model.firstIntent.exampleReview.value)
+            ui.raster("m14-ordinary-edit-after-en-390x844")
+            println("M14_ORDINARY_EDIT caretBefore=$end caretAfter=${end + 1} sameNode=true sameScrolledUpperBand=true focus=true")
+            noDispatch(activity, clipboard)
         } finally { parent.pause().stop().destroy(); app.vault.erase() }
     }
 }

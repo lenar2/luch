@@ -84,7 +84,8 @@ internal class FirstIntentExampleRequest(val owner: FirstIntentEntryOwner, val r
 
 /** A one-shot presentation of a deliberately selected example, not a send or auth action.
  * The retained ViewModel can finish an interrupted reveal in the new Activity after rotation. */
-internal class FirstIntentExampleReview(val owner: FirstIntentEntryOwner, val revision: Long, val example: String)
+internal class FirstIntentExampleReview(val owner: FirstIntentEntryOwner, val revision: Long, val example: String,
+                                        val editorGeneration: Long)
 
 /** A pre-sign-in editor is volatile in the retained Activity ViewModel, separate from any
  * owned workspace. Only the exact successful fixture return may move it to a verified editor.
@@ -96,6 +97,11 @@ internal class FirstIntentDraft {
     val exampleRequest = mutableExample.asStateFlow()
     private val mutableReview = MutableStateFlow<FirstIntentExampleReview?>(null)
     val exampleReview = mutableReview.asStateFlow()
+    // A confirmed replacement starts a fresh, unfocused inner editor at the first line.
+    // Unlike the text revision or review identity, this key never changes on ordinary edits,
+    // blank fills, identical-example review, dismissals or presentation acknowledgement.
+    private val mutableEditorGeneration = MutableStateFlow(0L)
+    val editorGeneration = mutableEditorGeneration.asStateFlow()
     private var revision = 0L
     private var attempt: Pair<String, String>? = null
     fun edit(value: String) {
@@ -122,6 +128,7 @@ internal class FirstIntentDraft {
         invalidateExample()
         if (request.owner != currentOwner || request.revision != revision) return false
         edit(request.example)
+        mutableEditorGeneration.value++
         presentExample(request.owner, request.example)
         return true
     }
@@ -133,11 +140,11 @@ internal class FirstIntentDraft {
         if (mutableReview.value?.let { it.owner != owner } == true) mutableReview.value = null
     }
     private fun presentExample(owner: FirstIntentEntryOwner, example: String) {
-        mutableReview.value = FirstIntentExampleReview(owner, revision, example)
+        mutableReview.value = FirstIntentExampleReview(owner, revision, example, editorGeneration.value)
     }
     fun reviewCurrent(review: FirstIntentExampleReview, currentOwner: FirstIntentEntryOwner?): Boolean =
         mutableReview.value === review && review.owner == currentOwner && review.revision == revision &&
-            text.value == review.example && mutableExample.value == null
+            review.editorGeneration == editorGeneration.value && text.value == review.example && mutableExample.value == null
     fun finishReview(review: FirstIntentExampleReview, currentOwner: FirstIntentEntryOwner?): Boolean {
         if (!reviewCurrent(review, currentOwner)) return false
         mutableReview.value = null

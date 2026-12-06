@@ -548,8 +548,10 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
         }
         session.choose(choice)
     }
-    fun editFirstIntent(value: String) {
-        if (session.state.value.stage in setOf(SessionStage.GUEST, SessionStage.SIGN_IN_REQUIRED))
+    fun editFirstIntent(owner: FirstIntentEntryOwner?, generation: Long, value: String) {
+        // An outgoing text-field callback must not write over the accepted replacement,
+        // or into another pre-sign-in owner. Ordinary edits use the unchanged generation.
+        if (owner != null && owner == currentFirstIntentOwner() && generation == firstIntent.editorGeneration.value && !firstExamplePending())
             firstIntent.edit(value)
     }
     private fun currentFirstIntentOwner() = firstIntentEntryOwner(session.state.value, workspace.state.value)
@@ -774,6 +776,7 @@ private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewMode
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val sessionState = native?.session?.state?.collectAsStateWithLifecycle()?.value
     val firstDraft = native?.firstIntent?.text?.collectAsStateWithLifecycle()?.value.orEmpty()
+    val firstEditorGeneration = native?.firstIntent?.editorGeneration?.collectAsStateWithLifecycle()?.value ?: 0L
     val firstExampleRequest = native?.firstIntent?.exampleRequest?.collectAsStateWithLifecycle()?.value
     val firstExampleReview = native?.firstIntent?.exampleReview?.collectAsStateWithLifecycle()?.value
     val noticeAccess = native?.noticeAccess?.collectAsStateWithLifecycle()?.value ?: NoticeAccess()
@@ -794,7 +797,8 @@ private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewMode
         onSignOut = native::signOut, onReset = native.session::resetLocal,
         onOpenWeb = { webUnavailable = runCatching { context.startActivity(publicEntryIntent(existingWebSignIn(sessionState.selection.locale))) }.isFailure },
         webUnavailable = webUnavailable,
-        firstDraft = firstDraft, onFirstDraft = native::editFirstIntent,
+        firstDraft = firstDraft, firstEditorGeneration = firstEditorGeneration,
+        onFirstDraft = { text -> native.editFirstIntent(firstIntentEntryOwner(sessionState, state), firstEditorGeneration, text) },
         exampleRequest = firstExampleRequest, onChooseExample = {
             native.chooseFirstExample(firstIntentEntryOwner(sessionState, state), firstDraft)
         }, onReplaceExample = native::replaceFirstExample, onDismissExample = native::dismissFirstExample,

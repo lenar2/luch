@@ -1,0 +1,55 @@
+{
+  "environment": "read-only Chromium; no provider/session activity",
+  "witnesses": [
+    {
+      "lang": "ru",
+      "documents": [
+        [
+          200,
+          "https://luchone.com/home/?lang=ru"
+        ],
+        [
+          200,
+          "https://luch.lenarsalimov.ru/home/?lang=ru&signin=google"
+        ]
+      ],
+      "intercepted_and_aborted": [
+        [
+          "luch.lenarsalimov.ru",
+          "/home/api/login/google",
+          {
+            "accepted_terms": true,
+            "lang": "ru"
+          }
+        ]
+      ],
+      "return_section": "#permissions",
+      "continuation_removed": true
+    },
+    {
+      "lang": "en",
+      "documents": [
+        [
+          200,
+          "https://luchone.com/home/?lang=en"
+        ],
+        [
+          200,
+          "https://luch.lenarsalimov.ru/home/?lang=en&signin=google"
+        ]
+      ],
+      "intercepted_and_aborted": [
+        [
+          "luch.lenarsalimov.ru",
+          "/home/api/login/google",
+          {
+            "accepted_terms": true,
+            "lang": "en"
+          }
+        ]
+      ],
+      "return_section": "#permissions",
+      "continuation_removed": true
+    }
+  ]
+}

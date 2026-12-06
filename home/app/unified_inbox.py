@@ -51,7 +51,7 @@ DESCRIPTORS = {
         "annotations":{"readOnlyHint":True}},
     HISTORY: {
         "title":"Read Inbox conversation",
-        "description":"Read an authorized conversation page. To quote or reopen an original message on this page, pass source.message_id. The result includes a replayable source_call and identifies changed revisions.",
+        "description":"Read an authorized conversation page. To quote or reopen an original message on this page, pass source.message_id. The result includes a replayable source_call and identifies changed revisions. On the first page, suggested_action may propose checking an order, payment or access, or arranging a meeting based on the latest incoming message. Its source_call reopens the evidence.",
         "inputSchema":{"type":"object","additionalProperties":False,
             "properties":{"thread":_THREAD_SCHEMA,"cursor":_CURSOR_SCHEMA,"source":_SOURCE_SCHEMA,
                           "limit":{"type":"integer","minimum":1,"maximum":50}},
@@ -212,6 +212,57 @@ def _list_one(subject,client,provider,limit,cursor,resolve,version,ig_get,avito_
         page["after"] if provider=="instagram" else page["next_offset"],ref)},current
 
 
+# Signals describe an operator's possible next step. They never assert a payment,
+# order or entitlement state, and they never initiate provider actions.
+_ACTION_SIGNALS = {
+    "check_order": re.compile(
+        r"\b(?:где (?:мой |наш )?заказ|когда (?:прид[её]т|доставят) (?:мой )?заказ|"
+        r"where(?:'s| is) (?:my |our )?order|track my order)\b"),
+    "check_payment": re.compile(
+        r"\b(?:оплата не прошла|плат[её]ж (?:не прош[её]л|отклон[её]н)|"
+        r"не проходит (?:оплата|плат[её]ж)|(?:payment|card) (?:was |is )?(?:declined|failed)|"
+        r"payment (?:didn't|did not) go through)\b"),
+    "check_access": re.compile(
+        r"\b(?:нет доступа к|не могу открыть курс|не получил[аи]? доступ|"
+        r"курс не открывается|(?:cannot|can't|unable to) access (?:the |my )?(?:course|membership)|"
+        r"(?:course|membership) access (?:is )?(?:missing|denied))\b"),
+    "propose_meeting": re.compile(
+        r"\b(?:когда (?:можно|можем) (?:созвониться|встретиться)|давайте (?:созвонимся|встретимся)|"
+        r"(?:can|could) we (?:schedule|book) (?:a |an )?(?:meeting|call)|when can we meet)\b"),
+}
+_RESOLVED = re.compile(
+    r"\b(?:вопрос (?:уже )?(?:закрыт|реш[её]н)|уже (?:работает|получил[аи]? заказ)|"
+    r"вс[её] (?:уже )?заработало|issue (?:is |was )?resolved|never mind|works now|order (?:has )?arrived)\b"
+)
+
+
+def _message_source(args, message, limit):
+    data = json.dumps(message, sort_keys=True, separators=(",", ":")).encode()
+    source = {"message_id": message["id"], "revision": hashlib.sha256(data).hexdigest()}
+    return {"name": HISTORY, "arguments": {**args, "limit": limit, "source": source}}
+
+
+def _suggested_action(args, messages, limit):
+    # A historical page, an unknown timestamp or a tied latest message cannot
+    # establish which request is still current. Never choose by array order.
+    if args.get("cursor") or not messages or any(m["created_at"] is None for m in messages):
+        return None
+    latest_time = max(m["created_at"] for m in messages)
+    latest = [m for m in messages if m["created_at"] == latest_time]
+    if len(latest) != 1:
+        return None
+    message = latest[0]
+    if message["direction"] != "incoming" or message["type"] != "text" or not message["text"]:
+        return None
+    text = " ".join(message["text"].casefold().replace("’", "'").split())
+    if _RESOLVED.search(text):
+        return None
+    matches = [action for action, signal in _ACTION_SIGNALS.items() if signal.search(text)]
+    if len(matches) == 1:
+        return {"action": matches[0], "source_call": _message_source(args, message, limit)}
+    return None
+
+
 def execute(subject,client,operation,args,*,resolve,version=None,
             operation_id=None,dispatch_once=None,ig_get=ig._get,avito_get=avito._get,
             ig_post=direct._post,clock=None):
@@ -316,10 +367,14 @@ def execute(subject,client,operation,args,*,resolve,version=None,
         message = next((row for row in out if row["id"] == source["message_id"]), None)
         if message is None:
             raise InboxError("inbox_source_not_on_page")
-        revision = hashlib.sha256(json.dumps(message, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        source_args = {**args, "limit": limit, "source": {"message_id": message["id"], "revision": revision}}
+        call = _message_source(args, message, limit)
+        revision = call["arguments"]["source"]["revision"]
         return {"thread": args["thread"], "messages": [message],
                 "source_state": "changed" if "revision" in source and source["revision"] != revision else "current",
-                "source_call": {"name": HISTORY, "arguments": source_args}}
-    return {"thread":args["thread"],"messages":out,
-            "next_cursor":_next_cursor(page["after"] if provider=="instagram" else page["next_offset"],ref)}
+                "source_call": call}
+    result = {"thread": args["thread"], "messages": out,
+              "next_cursor": _next_cursor(page["after"] if provider == "instagram" else page["next_offset"], ref)}
+    suggestion = _suggested_action(args, out, limit)
+    if suggestion is not None:
+        result["suggested_action"] = suggestion
+    return result

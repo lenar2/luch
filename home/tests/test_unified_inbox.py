@@ -159,6 +159,55 @@ class Test(unittest.TestCase):
                 self.execute(u.HISTORY, {"thread": thread, "source": source})
         self.assertEqual(self.calls, [])
 
+    def test_avito_suggestion_uses_verified_latest_inbound_message(self):
+        thread = self.thread("avito")
+        for phrase, expected in (("Оплата не прошла", "check_payment"),
+                                 ("Can we book a call?", "propose_meeting"),
+                                 ("Спасибо, заказ получил", None),
+                                 ("Оплата не прошла, но вопрос уже решён.", None),
+                                 ("Где мой заказ и когда можно созвониться?", None)):
+            with self.subTest(phrase=phrase):
+                def messages(*args):
+                    base = self.av_get(*args)
+                    if not isinstance(base, list):
+                        return base
+                    newest = {**base[0], "id": "active", "created": base[0]["created"] + 5,
+                              "content": {"text": phrase}}
+                    return [base[0], newest]  # deliberately oldest first
+                result = self.execute(u.HISTORY, {"thread": thread}, avito_get=messages)
+                if expected is None:
+                    self.assertNotIn("suggested_action", result)
+                    continue
+                action = result["suggested_action"]
+                self.assertEqual(action["action"], expected)
+                quoted = self.execute(u.HISTORY, action["source_call"]["arguments"], avito_get=messages)
+                self.assertEqual(quoted["messages"][0]["id"], "active")
+                self.assertEqual(quoted["messages"][0]["text"], phrase)
+        self.assertEqual(self.posts, [])
+
+    def test_suggestion_skips_past_or_unresolved_latest_contexts(self):
+        thread = self.thread()
+        for case in ("paged", "outgoing", "media", "unknown_time", "tied_time", "empty"):
+            with self.subTest(case=case):
+                def messages(*args):
+                    page = self.ig_get(*args)
+                    if args[1].endswith("/messages"):
+                        incoming, outgoing, media = page["data"]
+                        incoming["message"] = "Где мой заказ?"
+                        later = media if case == "media" else outgoing
+                        later["created_time"] = "2026-12-05T08:31:00Z"
+                        if case == "unknown_time":
+                            later.pop("created_time")
+                        if case == "tied_time":
+                            later["created_time"] = incoming["created_time"]
+                        page["data"] = [] if case == "empty" else [incoming] if case == "paged" else [incoming, later]
+                    return page
+                args = {"thread": thread}
+                if case == "paged":
+                    args["cursor"] = {"position": "older", "connection": thread["connection"]}
+                result = self.execute(u.HISTORY, args, ig_get=messages)
+                self.assertNotIn("suggested_action", result)
+
     def test_partial(self):
         self.revoked.add(("founder","owner-port","instagram"))
         r=self.execute(u.LIST,{"providers":["instagram","avito"]})

@@ -87,6 +87,31 @@ class Test(unittest.TestCase):
                 self.assertEqual(self.call(principal, call["name"], call["arguments"])["error"], "provider_not_authorized")
                 self.a.revoked.remove(grant)
         self.assertEqual(self.posts, [])
+    def test_suggestion_reopens_current_request_with_same_resource_and_grant(self):
+        for principal, kind, phrase in ((P, "check_access", "Оплатил, но нет доступа к курсу"),
+                                        (R, "check_order", "Where’s my order?")):
+            with self.subTest(resource=principal["resource"]):
+                def messages(*args):
+                    page = self.ig_get(*args)
+                    if args[1].endswith("/messages"):
+                        page["data"][0]["message"] = phrase
+                    return page
+
+                args = {"thread": self.thread(principal)}
+                result = self.call(principal, u.HISTORY, args, ig_get=messages)["result"]
+                suggestion = result["suggested_action"]
+                self.assertEqual(suggestion["action"], kind)
+                call = suggestion["source_call"]
+                reopened = self.call(principal, call["name"], call["arguments"], ig_get=messages)["result"]
+                self.assertEqual(reopened["messages"][0]["text"], phrase)
+                self.assertEqual(reopened["source_state"], "current")
+                self.assertNotIn("suggested_action", reopened)
+                self.assertEqual(self.call(Q, call["name"], call["arguments"])["error"], "inbox_stale_thread")
+                self.a.revoked.add((self.a.k(principal), u.HISTORY))
+                self.assertEqual(self.call(principal, call["name"], call["arguments"])["error"], "provider_not_authorized")
+        self.assertEqual(self.posts, [])
+        self.assertEqual(self.a.journal, {})
+
     def test_other_subject_ref_denied(self):
         r=self.call(R,u.HISTORY,{"thread":self.thread(P)})
         self.assertEqual(r["error"],"inbox_stale_thread")

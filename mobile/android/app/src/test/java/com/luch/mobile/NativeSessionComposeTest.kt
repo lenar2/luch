@@ -51,9 +51,10 @@ class NativeSessionComposeTest {
             decor.measure(View.MeasureSpec.makeMeasureSpec(411, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(891, View.MeasureSpec.EXACTLY))
             decor.layout(0, 0, 411, 891)
             root(decor)?.measureAndLayoutForTest()
+            NativeTestWindows.layoutDialog(411, 891)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(120))
         }
-        fun nodes() = root(decor)?.let { tree(it.semanticsOwner.rootSemanticsNode) }.orEmpty()
+        fun nodes() = NativeTestWindows.activeRoot(decor)?.let { tree(it.semanticsOwner.rootSemanticsNode) }.orEmpty()
         fun shown(value: String) = nodes().any { shows(it, value) }
         fun waitFor(label: String = "visible state", predicate: () -> Boolean) {
             val until = System.nanoTime() + 6_000_000_000L

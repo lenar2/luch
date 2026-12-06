@@ -43,7 +43,8 @@ internal class FixtureNativeTasks(private val preferences: SharedPreferences? = 
 
 /** Offline fixture of the existing Home responses, compiled only into the debug application. */
 internal class FixtureHome(private val nativeTasks: FixtureNativeTasks? = null,
-                           private val sampleArtifacts: List<FixtureArtifactSample> = emptyList()) {
+                           private val sampleArtifacts: List<FixtureArtifactSample> = emptyList(),
+                           private val conversationOptions: ((String) -> Map<Device, List<Conversation>>)? = null) {
     private data class Row(
         val id: String, val device: String, val provider: String, val thread: String, val message: String,
         val carrier: String, var phase: String = "pending", var reads: Int = 0,
@@ -62,6 +63,10 @@ internal class FixtureHome(private val nativeTasks: FixtureNativeTasks? = null,
         require(account in files)
         val device = "device-$account"
         val thread = "conversation-$account"
+        // Optional synthetic multi-device/route data for native acceptance only. The installed
+        // debug fixture keeps its original single route; no real provider or new endpoint.
+        fun options() = conversationOptions?.invoke(account) ?: mapOf(Device(device, "Fixture device") to
+            listOf(Conversation(device, "chatgpt", thread)))
         val csrfToken = "fixture-csrf-$account"
         val history = rows.getOrPut(account) { mutableListOf() }
         fun obj(fields: JsonObjectBuilder.() -> Unit) = buildJsonObject(fields)
@@ -101,25 +106,26 @@ internal class FixtureHome(private val nativeTasks: FixtureNativeTasks? = null,
                     "home/api/core/chats/options" -> if (body?.isEmpty() == true) {
                         response(obj {
                             put("ok", true); put("devices", buildJsonArray {
-                                add(obj { put("id", device); put("name", "Fixture device") })
+                                options().keys.forEach { choice -> add(obj { put("id", choice.id); put("name", choice.label) }) }
                             })
                         })
-                    } else if (get("deviceId") == device) {
-                        response(obj {
+                    } else {
+                        val routes = options().entries.singleOrNull { it.key.id == get("deviceId") }?.value
+                        if (routes == null) error(403) else response(obj {
                             put("ok", true); put("ready", true); put("threads", buildJsonArray {
-                                add(obj { put("provider", "chatgpt"); put("thread", thread) })
+                                routes.forEach { route -> add(obj { put("provider", route.provider); put("thread", route.thread) }) }
                             })
                         })
-                    } else error(403)
+                    }
                     "home/api/core/chats/send" -> {
                         val id = get("id"); val text = get("message")
-                        if (id == null || text.isNullOrBlank() || get("deviceId") != device ||
-                            get("provider") != "chatgpt" || get("thread") != thread ||
-                            !REQUEST_ID.matches(id)) return error(400)
+                        val route = options().values.flatten().singleOrNull { it.deviceId == get("deviceId") &&
+                            it.provider == get("provider") && it.thread == get("thread") }
+                        if (id == null || text.isNullOrBlank() || route == null || !REQUEST_ID.matches(id)) return error(400)
                         val old = history.firstOrNull { it.id == id }
                         if (old != null && old.message != text) return error(409)
                         sends++
-                        val admitted = old ?: Row(id, device, "chatgpt", thread, text, UUID.randomUUID().toString()).also { history.add(it) }
+                        val admitted = old ?: Row(id, route.deviceId, route.provider, route.thread, text, UUID.randomUUID().toString()).also { history.add(it) }
                         response(obj { put("ok", true); put("job", row(admitted)) })
                     }
                     "home/api/core/chats/result" -> {

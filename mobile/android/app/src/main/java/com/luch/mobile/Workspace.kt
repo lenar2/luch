@@ -289,24 +289,24 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
 
     suspend fun refresh() = operate(Notice.READ_UNAVAILABLE) { g, e -> load(g, e) }
 
-    suspend fun loadConversations() = operate(Notice.READ_UNAVAILABLE) { g, e ->
-        if (state.value.account?.capabilities?.chat != true) return@operate
+    suspend fun loadConversations(accept: () -> Boolean = { true }) = operate(Notice.READ_UNAVAILABLE) { g, e ->
+        if (!accept() || state.value.account?.capabilities?.chat != true) return@operate
         // Opening the chooser is an explicit new editor context (old dictation results must
         // not reach it), but browsing choices doesn't silently discard the committed route.
         composerRevision++; onVoiceContextChanged?.invoke()
         update { it.copy(devices = emptyList(), selectedDevice = null, conversations = emptyList()) }
         val devices = g.devices()
-        if (isCurrent(g, e)) update { it.copy(devices = devices,
+        if (isCurrent(g, e) && accept()) update { it.copy(devices = devices,
             selectedConversation = it.selectedConversation?.takeIf { route -> devices.any { d -> d.id == route.deviceId } },
             notice = if (devices.isEmpty()) Notice.NO_CONVERSATIONS else Notice.CHOOSE_CONVERSATION) }
     }
 
-    suspend fun selectDevice(device: Device) = operate(Notice.READ_UNAVAILABLE) { g, e ->
-        if (device !in state.value.devices) return@operate
+    suspend fun selectDevice(device: Device, accept: () -> Boolean = { true }) = operate(Notice.READ_UNAVAILABLE) { g, e ->
+        if (!accept() || device !in state.value.devices) return@operate
         composerRevision++; onVoiceContextChanged?.invoke()
         update { it.copy(selectedDevice = device, conversations = emptyList()) }
         val routes = g.conversations(device.id)
-        if (isCurrent(g, e)) update { it.copy(conversations = routes,
+        if (isCurrent(g, e) && accept()) update { it.copy(conversations = routes,
             selectedConversation = it.selectedConversation?.takeIf { route -> route.deviceId != device.id || route in routes },
             notice = if (routes.isEmpty()) Notice.NO_CONVERSATIONS else Notice.CHOOSE_CONVERSATION) }
     }

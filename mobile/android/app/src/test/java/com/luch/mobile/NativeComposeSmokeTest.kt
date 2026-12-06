@@ -40,11 +40,12 @@ class NativeComposeSmokeTest {
                     View.MeasureSpec.makeMeasureSpec(891, View.MeasureSpec.EXACTLY))
                 decor.layout(0, 0, 411, 891)
                 root(decor)?.measureAndLayoutForTest()
+                NativeTestWindows.layoutDialog(411, 891)
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(120))
             }
             fun tree(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::tree)
             fun nodes(): List<SemanticsNode> {
-                val compose = root(decor) ?: error("Compose native view not created")
+                val compose = NativeTestWindows.activeRoot(decor) ?: error("Compose native view not created")
                 return tree(compose.semanticsOwner.rootSemanticsNode)
             }
             fun has(node: SemanticsNode, text: String) =

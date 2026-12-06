@@ -70,9 +70,10 @@ abstract class NativeNoticeComposeHarness {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(120))
             decor.measure(View.MeasureSpec.makeMeasureSpec(411, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY))
             decor.layout(0, 0, 411, 1000); root(decor)?.measureAndLayoutForTest()
+            NativeTestWindows.layoutDialog(411, 1000)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(120))
         }
-        fun nodes() = root(decor)?.let { tree(it.semanticsOwner.rootSemanticsNode) }.orEmpty()
+        fun nodes() = NativeTestWindows.activeRoot(decor)?.let { tree(it.semanticsOwner.rootSemanticsNode) }.orEmpty()
         fun shown(value: String) = nodes().any { shows(it, value) }
         fun waitFor(label: String, predicate: () -> Boolean) {
             val until = System.nanoTime() + 8_000_000_000L

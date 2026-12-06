@@ -48,10 +48,11 @@ class NativeMediaComposeTest {
                     View.MeasureSpec.makeMeasureSpec(891, View.MeasureSpec.EXACTLY))
                 decor.layout(0, 0, 411, 891)
                 root(decor)?.measureAndLayoutForTest()
+                NativeTestWindows.layoutDialog(411, 891)
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(120))
             }
             fun tree(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::tree)
-            fun nodes() = tree(root(decor)!!.semanticsOwner.rootSemanticsNode)
+            fun nodes() = tree(NativeTestWindows.activeRoot(decor)!!.semanticsOwner.rootSemanticsNode)
             fun text(node: SemanticsNode, value: String, contains: Boolean = false) =
                 node.config.getOrNull(SemanticsProperties.Text)?.any { if (contains) it.text.contains(value) else it.text == value } == true
             fun shown(value: String, contains: Boolean = false) = nodes().any { text(it, value, contains) }

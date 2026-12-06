@@ -1,10 +1,11 @@
 package com.luch.mobile
 
+import android.view.Gravity
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Refresh
@@ -32,6 +34,9 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -42,19 +47,27 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.invisibleToUser
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -82,6 +95,14 @@ internal data class ReplyControls(
     val ticket: (String, AnswerSurface, HomeLocale) -> VoiceAnswerTicket?,
     val onExport: (VoiceAnswerTicket, AnswerExportAction, String?) -> Unit,
 )
+
+/** Local, non-persisted modal ownership. Each opening is a distinct request, even on the same
+ * route; a disposed dialog's callbacks cannot choose a conversation in a later opening. */
+internal data class ConversationChooserOwner(val epoch: Long, val scope: String, val session: String, val locale: HomeLocale) {
+    fun matches(state: WorkspaceState) = state.epoch == epoch && state.openedResult == null &&
+        state.account?.let { it.journalScope == scope && it.coreReady && it.capabilities.chat } == true
+}
+internal class ConversationChooserRequest(val owner: ConversationChooserOwner)
 
 /** Compose 1.7.8 SelectionContainer routes both its toolbar and keyboard copy through
  * LocalClipboardManager.setText. Do not let a cached selection bypass the owned-reply readback. */
@@ -113,7 +134,7 @@ private fun t(en: String, ru: String): String =
 
 @Composable private fun ShellHeader(signedIn: Boolean, page: MobileDestination, session: SessionControls?,
                                     busy: Boolean, enabled: Boolean, onChoose: (MobileDestination) -> Unit,
-                                    onRefresh: () -> Unit) {
+                                    onRefresh: () -> Unit, backgroundEnabled: Boolean = true) {
     val enlarged = LocalDensity.current.fontScale > 1.2f
     val compact = LocalConfiguration.current.screenWidthDp < 400 || enlarged
     val fullWidthTitle = signedIn && enlarged && LocalConfiguration.current.screenWidthDp < 400 && page != MobileDestination.CHAT
@@ -132,6 +153,7 @@ private fun t(en: String, ru: String): String =
                 } else Spacer(Modifier.weight(1f))
                 if (session != null) TextButton(
                     onClick = { session.onChoose(session.state.selection.copy(locale = if (session.state.selection.locale == HomeLocale.RU) HomeLocale.EN else HomeLocale.RU)) },
+                    enabled = backgroundEnabled,
                     modifier = Modifier.heightIn(min = 48.dp).semantics {
                         contentDescription = if (session.state.selection.locale == HomeLocale.RU) "English" else "Русский"
                     }.testTag("locale-switch")) { Text(t("РУ", "EN")) }
@@ -141,13 +163,13 @@ private fun t(en: String, ru: String): String =
                     }
                 }
                 if (signedIn) {
-                    IconButton(onClick = onRefresh, enabled = enabled, modifier = Modifier.testTag("refresh-workspace")) {
+                    IconButton(onClick = onRefresh, enabled = enabled && backgroundEnabled, modifier = Modifier.testTag("refresh-workspace")) {
                         Icon(Icons.Default.Refresh, contentDescription = t("Refresh", "Обновить"))
                     }
                     if (page != MobileDestination.ACCOUNT) {
-                        if (compact) IconButton(onClick = { onChoose(MobileDestination.ACCOUNT) }, modifier = Modifier.testTag("profile")) {
+                        if (compact) IconButton(onClick = { onChoose(MobileDestination.ACCOUNT) }, enabled = backgroundEnabled, modifier = Modifier.testTag("profile")) {
                             Icon(Icons.Default.AccountCircle, contentDescription = t("Account", "Аккаунт"))
-                        } else TextButton(onClick = { onChoose(MobileDestination.ACCOUNT) }, modifier = Modifier.heightIn(min = 48.dp).testTag("profile")) {
+                        } else TextButton(onClick = { onChoose(MobileDestination.ACCOUNT) }, enabled = backgroundEnabled, modifier = Modifier.heightIn(min = 48.dp).testTag("profile")) {
                             Text(t("Account", "Аккаунт"))
                         }
                     }
@@ -162,12 +184,12 @@ private fun t(en: String, ru: String): String =
 }
 
 @Composable private fun MainDestination(page: MobileDestination, target: MobileDestination, onChoose: (MobileDestination) -> Unit,
-                                       modifier: Modifier = Modifier) {
+                                       modifier: Modifier = Modifier, enabled: Boolean = true) {
     val selected = page == target
     val color = if (selected) LuchBrand.primary else LuchBrand.muted
     Column(modifier.heightIn(min = 60.dp).clip(RoundedCornerShape(18.dp))
         .background(if (selected) LuchBrand.glow else LuchBrand.paper)
-        .selectable(selected, onClick = { onChoose(target) }, role = Role.Tab)
+        .selectable(selected, enabled = enabled, onClick = { onChoose(target) }, role = Role.Tab)
         .testTag("nav-${target.name.lowercase()}").padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Icon(if (target == MobileDestination.CHAT) Icons.Default.Edit else Icons.Default.List, null,
@@ -175,25 +197,27 @@ private fun t(en: String, ru: String): String =
         Text(destinationLabel(target), style = MaterialTheme.typography.labelLarge, color = color)
     }
 }
-@Composable private fun MainDestinations(page: MobileDestination, onChoose: (MobileDestination) -> Unit, wide: Boolean) {
+@Composable private fun MainDestinations(page: MobileDestination, onChoose: (MobileDestination) -> Unit, wide: Boolean, enabled: Boolean = true) {
     Surface(color = LuchBrand.paper) {
         if (wide) Column(Modifier.width(126.dp).fillMaxHeight().navigationBarsPadding().selectableGroup().padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             LuchWordmark(100.dp)
-            MainDestination(page, MobileDestination.CHAT, onChoose, Modifier.fillMaxWidth())
-            MainDestination(page, MobileDestination.TASKS, onChoose, Modifier.fillMaxWidth())
+            MainDestination(page, MobileDestination.CHAT, onChoose, Modifier.fillMaxWidth(), enabled)
+            MainDestination(page, MobileDestination.TASKS, onChoose, Modifier.fillMaxWidth(), enabled)
         } else Row(Modifier.fillMaxWidth().navigationBarsPadding().selectableGroup().padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MainDestination(page, MobileDestination.CHAT, onChoose, Modifier.weight(1f))
-            MainDestination(page, MobileDestination.TASKS, onChoose, Modifier.weight(1f))
+            MainDestination(page, MobileDestination.CHAT, onChoose, Modifier.weight(1f), enabled)
+            MainDestination(page, MobileDestination.TASKS, onChoose, Modifier.weight(1f), enabled)
         }
     }
 }
 
-@Composable private fun Details(tag: String, content: @Composable ColumnScope.() -> Unit) {
+@Composable private fun Details(tag: String, allowed: () -> Boolean = { true }, enabled: Boolean = true,
+                                content: @Composable ColumnScope.() -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     Column {
-        TextButton(onClick = { expanded = !expanded }, modifier = Modifier.heightIn(min = 48.dp).testTag(tag)) {
+        TextButton(onClick = { if (allowed()) expanded = !expanded }, enabled = enabled,
+            modifier = Modifier.heightIn(min = 48.dp).testTag(tag)) {
             Text(if (expanded) t("Hide details", "Скрыть детали") else t("Details", "Детали"))
         }
         if (expanded) Column(Modifier.fillMaxWidth().background(LuchBrand.soft, MaterialTheme.shapes.medium).padding(10.dp),
@@ -259,13 +283,64 @@ internal fun MobileScreen(
         val page = session?.state?.selection?.section ?: legacyPage
         val signedIn = session == null || session.state.stage == SessionStage.SIGNED_IN
         val scope = rememberCoroutineScope()
-        val choose: (MobileDestination) -> Unit = { p ->
-            if (session == null) { voice.onLegacyPage(p); legacyPage = p }
-            else session.onChoose(session.state.selection.copy(section = p))
-        }
         val identity = session?.state?.proof?.let {
             sha256((it.scopeKey + "\u0000" + it.sessionId).encodeToByteArray())
         } ?: if (session == null) "legacy-${state.epoch}" else null
+        val locale = displayedLocale()
+        val chooserOwner = state.account?.takeIf { signedIn && page == MobileDestination.CHAT &&
+            state.openedResult == null && identity != null && it.coreReady && it.capabilities.chat }?.let {
+            ConversationChooserOwner(state.epoch, it.journalScope, identity!!, locale)
+        }
+        val latestOwner by rememberUpdatedState(chooserOwner)
+        var chooserRequest by remember { mutableStateOf<ConversationChooserRequest?>(null) }
+        var restoreFocus by remember { mutableStateOf<ConversationChooserRequest?>(null) }
+        val triggerFocus = remember { FocusRequester() }
+        val activeChooser = chooserRequest?.takeIf { it.owner == chooserOwner && it.owner.matches(state) }
+        // Live state, not the composition's old enabled boolean: a cached accessibility action
+        // or already scheduled click cannot mutate the underlying shell while this dialog owns input.
+        val backgroundAllowed: () -> Boolean = { chooserRequest == null }
+        val backgroundEnabled = chooserRequest == null
+        fun current(request: ConversationChooserRequest) = chooserRequest === request &&
+            latestOwner == request.owner && request.owner.matches(workspace.state.value)
+        fun dismiss(request: ConversationChooserRequest) {
+            if (chooserRequest !== request) return
+            val restore = current(request)
+            chooserRequest = null
+            if (restore) restoreFocus = request
+        }
+        LaunchedEffect(chooserOwner) {
+            if (chooserRequest?.owner != chooserOwner) chooserRequest = null
+            if (restoreFocus?.owner != chooserOwner) restoreFocus = null
+        }
+        LaunchedEffect(restoreFocus, chooserOwner, state.busy, backgroundEnabled) {
+            val returning = restoreFocus ?: return@LaunchedEffect
+            if (backgroundEnabled && !state.busy && returning.owner == chooserOwner && returning.owner.matches(workspace.state.value)) {
+                // Allow the platform Dialog window to detach and return window focus first.
+                delay(16)
+                if (restoreFocus === returning && backgroundAllowed() && latestOwner == returning.owner) {
+                    triggerFocus.requestFocus() // non-editor focus; do not reopen the IME
+                    restoreFocus = null
+                }
+            }
+        }
+        val openChooser: () -> Unit = {
+            val owner = latestOwner
+            if (backgroundAllowed() && owner != null && owner.matches(workspace.state.value) && !workspace.state.value.busy) {
+                restoreFocus = null
+                chooserRequest = ConversationChooserRequest(owner)
+            }
+        }
+        val shellSession = session?.copy(onChoose = { selection -> if (backgroundAllowed()) session.onChoose(selection) })
+        val choose: (MobileDestination) -> Unit = { p ->
+            if (backgroundAllowed()) {
+                if (session == null) { voice.onLegacyPage(p); legacyPage = p }
+                else session.onChoose(session.state.selection.copy(section = p))
+            }
+        }
+        val guardedReply = reply.copy(onExport = { ticket, action, selected ->
+            if (backgroundAllowed()) reply.onExport(ticket, action, selected)
+        })
+        val guardedVoice = voice.copy(onRead = { id, surface -> if (backgroundAllowed()) voice.onRead(id, surface) })
         val holder = rememberSaveableStateHolder()
         var previousIdentity by rememberSaveable { mutableStateOf<String?>(null) }
         LaunchedEffect(identity, signedIn, state.epoch) {
@@ -277,21 +352,24 @@ internal fun MobileScreen(
                 previousIdentity = null
             }
         }
-        BackHandler(enabled = signedIn && page != MobileDestination.CHAT && state.openedResult == null) {
+        BackHandler(enabled = backgroundEnabled && signedIn && page != MobileDestination.CHAT && state.openedResult == null) {
             choose(MobileDestination.CHAT)
         }
         BoxWithConstraints(Modifier.fillMaxSize().background(LuchBrand.paper)) {
         val wide = maxWidth >= 720.dp && maxHeight >= 480.dp
         val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-        Scaffold(containerColor = LuchBrand.paper, contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        Scaffold(modifier = if (backgroundEnabled) Modifier else Modifier.clearAndSetSemantics { invisibleToUser() },
+            containerColor = LuchBrand.paper, contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
-                ShellHeader(signedIn, page, session, state.busy, signedIn && !state.busy && state.account != null,
-                    choose, { if (session == null) scope.launch { workspace.refresh() } else session.onRetry() })
+                ShellHeader(signedIn, page, shellSession, state.busy, signedIn && !state.busy && state.account != null,
+                    choose, { if (backgroundAllowed()) {
+                        if (session == null) scope.launch { if (backgroundAllowed()) workspace.refresh() } else session.onRetry()
+                    } }, backgroundEnabled)
             }, bottomBar = {
-                if (signedIn && !wide && !keyboard) MainDestinations(page, choose, false)
+                if (signedIn && !wide && !keyboard) MainDestinations(page, choose, false, backgroundEnabled)
             }) { contentPadding ->
             Row(Modifier.fillMaxSize().padding(contentPadding)) {
-            if (signedIn && wide) MainDestinations(page, choose, true)
+            if (signedIn && wide) MainDestinations(page, choose, true, backgroundEnabled)
             Box(Modifier.weight(1f).fillMaxHeight().imePadding()
                 .then(if (!signedIn || wide || keyboard) Modifier.navigationBarsPadding() else Modifier)
                 .then(if (!signedIn) Modifier.background(Brush.verticalGradient(listOf(LuchBrand.glow, LuchBrand.paper, LuchBrand.paper))) else Modifier),
@@ -311,9 +389,9 @@ internal fun MobileScreen(
                                 Text(t("Review ${offered.uris.size} selected files and text before sending.",
                                     "Проверьте выбранные файлы (${offered.uris.size}) и текст перед отправкой."))
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = onAcceptShare, enabled = state.account != null && selectedMedia.scope != null &&
+                                    Button(onClick = { if (backgroundAllowed()) onAcceptShare() }, enabled = backgroundEnabled && state.account != null && selectedMedia.scope != null &&
                                         !selectedMedia.busy && !selectedMedia.unavailable) { Text(t("Add to draft", "В черновик")) }
-                                    TextButton(onClick = onDiscardShare) { Text(t("Discard", "Отменить")) }
+                                    TextButton(onClick = { if (backgroundAllowed()) onDiscardShare() }, enabled = backgroundEnabled) { Text(t("Discard", "Отменить")) }
                                 }
                             }
                         }
@@ -323,7 +401,7 @@ internal fun MobileScreen(
                             Text(t("This notification is no longer available for the verified session.",
                                 "Это уведомление недоступно для подтверждённой сессии."), Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodySmall)
-                            TextButton(onClick = session.onDismissNotice) { Text(t("Dismiss", "Закрыть")) }
+                            TextButton(onClick = { if (backgroundAllowed()) session.onDismissNotice() }, enabled = backgroundEnabled) { Text(t("Dismiss", "Закрыть")) }
                         }
                     }
                     if (session != null && !signedIn) SessionSignInPage(session)
@@ -335,7 +413,8 @@ internal fun MobileScreen(
                     else holder.SaveableStateProvider("${identity ?: "hidden"}:${page.name}:list") {
                         when (page) {
                             MobileDestination.CHAT -> ChatPage(state, workspace, selectedMedia, onPhotos, onFiles, onCamera,
-                                onRemoveMedia, onCancelMedia, onRetryMedia, onDismissMediaFailure, onDictate, voice, reply, !wide)
+                                onRemoveMedia, onCancelMedia, onRetryMedia, onDismissMediaFailure, onDictate, guardedVoice, guardedReply, !wide,
+                                openChooser, triggerFocus, backgroundEnabled, backgroundAllowed)
                             MobileDestination.TASKS -> TasksPage(state, workspace, onSave, onShare, onOpen,
                                 artifactPreview, artifactExportBusy, onPreviewPage, deviceNotice, session != null)
                             MobileDestination.ACCOUNT -> AccountPage(state, onAccount, deviceNotice, session, !wide)
@@ -345,6 +424,11 @@ internal fun MobileScreen(
             }
             }
         }
+        }
+        activeChooser?.let { request ->
+            key(request) {
+                ConversationChooserDialog(state, workspace, request, { current(request) }, { dismiss(request) })
+            }
         }
     }
     }
@@ -598,28 +682,29 @@ internal fun MobileScreen(
 private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDraftState,
                      onPhotos: () -> Unit, onFiles: () -> Unit, onCamera: (MediaOrigin) -> Unit,
                      onRemoveMedia: (String) -> Unit, onCancelMedia: () -> Unit, onRetryMedia: () -> Unit,
-                     onDismissMediaFailure: () -> Unit, onDictate: () -> Unit, voice: VoiceControls, reply: ReplyControls, showWordmark: Boolean) {
+                     onDismissMediaFailure: () -> Unit, onDictate: () -> Unit, voice: VoiceControls, reply: ReplyControls, showWordmark: Boolean,
+                     openChooser: () -> Unit, triggerFocus: FocusRequester, backgroundEnabled: Boolean, backgroundAllowed: () -> Boolean) {
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
     val focus = LocalFocusManager.current
-    var chooser by remember { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
     val history = state.visibleHistory
     val copy = firstUseCopy(displayedLocale())
     val enlarged = LocalDensity.current.fontScale > 1.2f
-    Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().then(if (chooser) Modifier.clearAndSetSemantics { } else Modifier)) {
+    Column(Modifier.fillMaxSize()) {
         if (state.unresolved.isNotEmpty()) {
             Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium) {
                 Column(Modifier.padding(12.dp)) {
                     Text(t("A previous send has no confirmation. Refresh history first.",
                         "Предыдущая отправка не подтверждена. Сначала обновите историю."))
-                    TextButton(onClick = workspace::startNewDraft, enabled = !state.busy) {
+                    TextButton(onClick = { if (backgroundAllowed()) workspace.startNewDraft() }, enabled = backgroundEnabled && !state.busy) {
                         Text(t("Start a new message", "Начать новое сообщение"))
                     }
                 }
             }
         }
         LazyColumn(state = list, modifier = Modifier.weight(1f).fillMaxWidth().testTag("history"),
+            userScrollEnabled = backgroundEnabled,
             verticalArrangement = if (history.isEmpty()) Arrangement.Center else Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(vertical = 12.dp)) {
             if (history.isEmpty()) item {
@@ -633,7 +718,7 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
                         Text(if (enlarged) t("Choose a conversation, then send.", "Выберите чат и отправьте.")
                             else t("Describe a task. Review your text and choose where LUCH should respond.", "Опишите задачу. Проверьте текст и выберите, куда LUCH отправит ответ."),
                             color = LuchBrand.muted, textAlign = TextAlign.Center)
-                        if (state.draft.isBlank()) OutlinedButton(onClick = { workspace.editDraft(copy.example) },
+                        if (state.draft.isBlank()) OutlinedButton(onClick = { if (backgroundAllowed()) workspace.editDraft(copy.example) }, enabled = backgroundEnabled,
                             modifier = Modifier.testTag("signed-in-example")) { Text(copy.exampleTitle) }
                     } else Text(t("No connected conversation is available. You can prepare a draft or browse your saved results.",
                         "Нет доступного чата. Можно подготовить текст или посмотреть сохранённые результаты."),
@@ -655,12 +740,12 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
                             else -> t("Outcome not confirmed", "Результат не подтверждён")
                         }, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (row.canReadResult && state.account?.capabilities?.resultRead == true) {
-                            TextButton(onClick = { scope.launch { workspace.readResult(row.id) } }, enabled = !state.busy) {
+                            TextButton(onClick = { if (backgroundAllowed()) scope.launch { if (backgroundAllowed()) workspace.readResult(row.id) } }, enabled = backgroundEnabled && !state.busy) {
                                 Text(t("Read result", "Получить ответ"))
                             }
                         }
                     }
-                    Details("chat-details-${row.id}") {
+                    Details("chat-details-${row.id}", backgroundAllowed, backgroundEnabled) {
                         Text("${providerLabel(row.conversation.provider)} · ${row.conversation.thread}", style = MaterialTheme.typography.bodySmall)
                         Text(row.id, style = MaterialTheme.typography.bodySmall)
                         row.receipt?.let { Text("SHA-256 $it", style = MaterialTheme.typography.bodySmall) }
@@ -683,7 +768,7 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
         val showLatest by remember(tail, list) { derivedStateOf {
             tail != null && list.layoutInfo.totalItemsCount > 0 && list.layoutInfo.visibleItemsInfo.none { it.key == tail }
         } }
-        if (showLatest) TextButton(onClick = { scope.launch { if (history.isNotEmpty()) list.scrollToItem(history.lastIndex) } },
+        if (showLatest) TextButton(onClick = { if (backgroundAllowed()) scope.launch { if (backgroundAllowed() && history.isNotEmpty()) list.scrollToItem(history.lastIndex) } }, enabled = backgroundEnabled,
             modifier = Modifier.align(Alignment.End).testTag("jump-latest")) {
             Text(t("Jump to latest", "К последнему ответу"))
         }
@@ -695,21 +780,26 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
                             Text(file.name, style = MaterialTheme.typography.bodyMedium)
                             Text(file.mime + t(" · local only", " · только локально"), style = MaterialTheme.typography.labelSmall)
                         }
-                        TextButton(onClick = { workspace.removeAttachment(file.uri) }) { Text(t("Remove", "Убрать")) }
+                        TextButton(onClick = { if (backgroundAllowed()) workspace.removeAttachment(file.uri) }, enabled = backgroundEnabled) { Text(t("Remove", "Убрать")) }
                     }
                 }
             }
         }
-        MediaDraftPanel(media, onRemoveMedia, onCancelMedia, onRetryMedia, onDismissMediaFailure)
+        MediaDraftPanel(media, { if (backgroundAllowed()) onRemoveMedia(it) }, { if (backgroundAllowed()) onCancelMedia() },
+            { if (backgroundAllowed()) onRetryMedia() }, { if (backgroundAllowed()) onDismissMediaFailure() })
         Surface(color = LuchBrand.white, shape = RoundedCornerShape(24.dp),
             modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
                 .border(1.dp, LuchBrand.line, RoundedCornerShape(24.dp)).testTag("unified-composer")) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
             TextButton(onClick = {
-                focus.clearFocus(); voice.onStopSpeech(); if (voice.dictation == DictationPhase.LISTENING) voice.onCancelDictation()
-                chooser = true
-            }, enabled = !state.busy && state.account?.capabilities?.chat == true,
-                modifier = Modifier.heightIn(min = 48.dp).testTag("conversation-chooser")) {
+                if (backgroundAllowed()) {
+                    keyboard?.hide(); focus.clearFocus(force = true)
+                    voice.onStopSpeech(); if (voice.dictation == DictationPhase.LISTENING) voice.onCancelDictation()
+                    openChooser()
+                }
+            }, enabled = backgroundEnabled && !state.busy && state.account?.capabilities?.chat == true,
+                modifier = Modifier.focusProperties { canFocus = backgroundEnabled && !state.busy && state.account?.capabilities?.chat == true }
+                    .focusRequester(triggerFocus).heightIn(min = 48.dp).testTag("conversation-chooser")) {
                 Text(state.selectedConversation?.let { route ->
                     val matching = state.conversations.filter { it.deviceId == route.deviceId && it.provider == route.provider }
                     val ordinal = matching.indexOf(route)
@@ -721,95 +811,154 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
             }
             if (!state.conversationRemembered && state.selectedConversation == null) Text(t("Reconnect or choose your conversation again.",
                 "Подключитесь или выберите чат снова."), style = MaterialTheme.typography.bodySmall, color = LuchBrand.muted)
-            IntentEditor(state.draft, workspace::editDraft, t("Describe your task…", "Опишите задачу…"),
-                state.account != null, "composer", 3)
+            IntentEditor(state.draft, { if (backgroundAllowed()) workspace.editDraft(it) }, t("Describe your task…", "Опишите задачу…"),
+                backgroundEnabled && state.account != null, "composer", 3)
             DictationMessage(voice.dictation, state.voiceDraftStatus)
         Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             var attach by remember { mutableStateOf(false) }
             Box {
-                IconButton(onClick = { attach = true }, enabled = state.account != null && media.scope != null &&
+                IconButton(onClick = { if (backgroundAllowed()) attach = true }, enabled = backgroundEnabled && state.account != null && media.scope != null &&
                     !media.busy && !media.unavailable && media.items.size < MediaLimits().files,
                     modifier = Modifier.testTag("attach-content")) { Icon(Icons.Default.Add, t("Attach", "Добавить")) }
-                DropdownMenu(expanded = attach, onDismissRequest = { attach = false }) {
-                    DropdownMenuItem(text = { Text(t("Photo or video", "Фото или видео")) }, onClick = { attach = false; onPhotos() })
-                    DropdownMenuItem(text = { Text(t("Files", "Файлы")) }, onClick = { attach = false; onFiles() })
-                    DropdownMenuItem(text = { Text(t("Take photo", "Сделать фото")) }, onClick = { attach = false; onCamera(MediaOrigin.CAMERA_PHOTO) })
-                    DropdownMenuItem(text = { Text(t("Record video", "Снять видео")) }, onClick = { attach = false; onCamera(MediaOrigin.CAMERA_VIDEO) })
+                DropdownMenu(expanded = attach && backgroundEnabled, onDismissRequest = { attach = false }) {
+                    DropdownMenuItem(text = { Text(t("Photo or video", "Фото или видео")) }, onClick = { attach = false; if (backgroundAllowed()) onPhotos() })
+                    DropdownMenuItem(text = { Text(t("Files", "Файлы")) }, onClick = { attach = false; if (backgroundAllowed()) onFiles() })
+                    DropdownMenuItem(text = { Text(t("Take photo", "Сделать фото")) }, onClick = { attach = false; if (backgroundAllowed()) onCamera(MediaOrigin.CAMERA_PHOTO) })
+                    DropdownMenuItem(text = { Text(t("Record video", "Снять видео")) }, onClick = { attach = false; if (backgroundAllowed()) onCamera(MediaOrigin.CAMERA_VIDEO) })
                 }
             }
             val listening = voice.dictation == DictationPhase.LISTENING
             Spacer(Modifier.weight(1f))
             val voiceLabel = if (listening) t("Cancel dictation", "Отменить диктовку") else t("Dictate", "Диктовать")
-            IconButton(onClick = if (listening) voice.onCancelDictation else onDictate,
-                enabled = state.account?.capabilities?.chat == true, modifier = Modifier.testTag("voice-dictate")) {
+            IconButton(onClick = { if (backgroundAllowed()) { if (listening) voice.onCancelDictation() else onDictate() } },
+                enabled = backgroundEnabled && state.account?.capabilities?.chat == true, modifier = Modifier.testTag("voice-dictate")) {
                 if (listening) Icon(Icons.Default.Close, voiceLabel)
                 else Icon(painterResource(R.drawable.ic_voice_mic), voiceLabel)
             }
             if (enlarged || LocalConfiguration.current.screenWidthDp < 340) {
-                FilledIconButton(onClick = { scope.launch { workspace.send() } }, enabled = state.canSend && !media.blocksSend,
+                FilledIconButton(onClick = { if (backgroundAllowed()) scope.launch { if (backgroundAllowed()) workspace.send() } }, enabled = backgroundEnabled && state.canSend && !media.blocksSend,
                     modifier = Modifier.size(56.dp).testTag("send")) {
                     Icon(Icons.AutoMirrored.Filled.Send, t("Send", "Отправить"))
                 }
-            } else Button(onClick = { scope.launch { workspace.send() } }, enabled = state.canSend && !media.blocksSend,
+            } else Button(onClick = { if (backgroundAllowed()) scope.launch { if (backgroundAllowed()) workspace.send() } }, enabled = backgroundEnabled && state.canSend && !media.blocksSend,
                 modifier = Modifier.heightIn(min = 48.dp).testTag("send")) { Text(t("Send", "Отправить")) }
         }
         }
         }
     }
-    if (chooser) {
-        BackHandler { chooser = false }
-        val loadChoices: suspend () -> Unit = {
-            workspace.loadConversations()
-            // Read the choices on the only available device automatically; never select a
-            // conversation or provider automatically for a new account/route.
-            val current = workspace.state.value
-            if (!current.busy && current.selectedDevice == null && current.devices.size == 1)
-                workspace.selectDevice(current.devices.single())
+}
+
+/** A separate, focusable Android window. The activity's entire scaffold (including tablet rail)
+ * is behind the system dim layer; Android owns Back and outside-window dismissal. */
+@Composable private fun ConversationChooserDialog(state: WorkspaceState, workspace: Workspace,
+    request: ConversationChooserRequest, current: () -> Boolean, dismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val stillCurrent by rememberUpdatedState(current)
+    val close by rememberUpdatedState(dismiss)
+    var devicesReady by remember { mutableStateOf(false) }
+    var routesReady by remember { mutableStateOf(false) }
+    var attempted by remember { mutableStateOf(false) }
+    fun active() = stillCurrent()
+    suspend fun readDevice(device: Device) {
+        if (!active() || !devicesReady || workspace.state.value.busy) return
+        routesReady = false
+        workspace.selectDevice(device, ::active)
+        if (active()) routesReady = workspace.state.value.let { !it.busy && it.selectedDevice == device && it.notice != Notice.READ_UNAVAILABLE }
+    }
+    suspend fun loadChoices() {
+        if (!active() || workspace.state.value.busy) return
+        devicesReady = false; routesReady = false; attempted = false
+        workspace.loadConversations(::active)
+        if (!active()) return
+        val refreshed = workspace.state.value
+        attempted = true
+        devicesReady = !refreshed.busy && refreshed.notice != Notice.READ_UNAVAILABLE
+        // Prefer showing the *already committed* route's available device; otherwise the sole
+        // device may be read. Neither path selects or changes a conversation automatically.
+        val device = refreshed.selectedConversation?.let { route -> refreshed.devices.singleOrNull { it.id == route.deviceId } }
+            ?: refreshed.devices.singleOrNull()
+        if (devicesReady && device != null) readDevice(device)
+    }
+    val config = LocalConfiguration.current
+    val panelWidth = minOf(560.dp, (config.screenWidthDp.dp - 32.dp).coerceAtLeast(128.dp))
+    val panelHeight = minOf(600.dp, (config.screenHeightDp.dp - 48.dp).coerceAtLeast(160.dp))
+    val title = t("Choose a conversation", "Выберите чат")
+    Dialog(onDismissRequest = { close() }, properties = DialogProperties(
+        dismissOnBackPress = true, dismissOnClickOutside = true, usePlatformDefaultWidth = false, decorFitsSystemWindows = true)) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            window?.setGravity(Gravity.CENTER)
+            window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            window?.setDimAmount(.30f)
         }
-        LaunchedEffect(Unit) { loadChoices() }
-        Box(Modifier.fillMaxSize().background(LuchBrand.primary.copy(alpha = .26f)).clickable(
-            role = Role.Button, onClickLabel = t("Close conversation chooser", "Закрыть выбор чата")) { chooser = false })
-        val chooserPaneTitle = t("Choose a conversation", "Выберите чат")
-        Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 520.dp)
-            .semantics { paneTitle = chooserPaneTitle }.testTag("conversation-sheet"),
-            color = LuchBrand.white, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), tonalElevation = 0.dp) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+        val closeFocus = remember { FocusRequester() }
+        LaunchedEffect(request) {
+            closeFocus.requestFocus()
+            loadChoices()
+        }
+        Surface(Modifier.width(panelWidth).heightIn(max = panelHeight)
+            .semantics { paneTitle = title }.testTag("conversation-sheet"), color = LuchBrand.white,
+            shape = RoundedCornerShape(28.dp), tonalElevation = 0.dp) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(t("Choose a conversation", "Выберите чат"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { chooser = false }, modifier = Modifier.testTag("close-conversation-sheet")) {
+                    Text(title, style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f).semantics { heading() }.testTag("conversation-chooser-heading"))
+                    IconButton(onClick = { close() }, modifier = Modifier.focusProperties { canFocus = true }
+                        .focusRequester(closeFocus).testTag("close-conversation-sheet")) {
                         Icon(Icons.Default.Close, t("Close", "Закрыть"))
                     }
                 }
-                if (state.draft.isNotBlank()) Text(state.draft, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    color = LuchBrand.muted, style = MaterialTheme.typography.bodySmall)
                 if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
-                LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (state.devices.size > 1 || state.selectedDevice == null) items(state.devices, key = { it.id }) { device ->
-                        OutlinedButton(onClick = { scope.launch { workspace.selectDevice(device) } }, enabled = !state.busy,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(device.label) }
+                LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).testTag("conversation-choices-list"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 6.dp)) {
+                    if (state.draft.isNotBlank()) item {
+                        Text(t("Your unsent draft stays here.", "Ваш черновик сохранится."), color = LuchBrand.muted,
+                            style = MaterialTheme.typography.bodySmall)
                     }
-                    state.selectedDevice?.let { device ->
-                        item { Text(device.label, style = MaterialTheme.typography.bodySmall, color = LuchBrand.muted) }
-                    }
-                    items(state.conversations, key = { it.deviceId + it.provider + it.thread }) { route ->
-                        val siblings = state.conversations.filter { it.provider == route.provider }
-                        val label = providerLabel(route.provider)
-                        val name = if (displayedLocale() == HomeLocale.RU) "Чат $label" else "$label conversation"
-                        Column {
-                            OutlinedButton(onClick = {
-                                workspace.selectConversation(route)
-                                if (workspace.state.value.selectedConversation == route) chooser = false
-                            }, enabled = !state.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                .testTag("choose-conversation-${route.provider}-${siblings.indexOf(route)}")) {
-                                Text(name + if (siblings.size > 1) " · ${siblings.indexOf(route) + 1}" else "")
+                    if (devicesReady) {
+                        if (state.devices.size > 1 || state.selectedDevice == null) items(state.devices, key = { "device:${it.id}" }) { device ->
+                            val inspected = state.selectedDevice == device
+                            OutlinedButton(onClick = { scope.launch { readDevice(device) } }, enabled = !state.busy,
+                                colors = ButtonDefaults.outlinedButtonColors(containerColor = if (inspected) LuchBrand.glow else LuchBrand.white),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { selected = inspected }
+                                    .testTag("choose-device-${device.id}")) { Text(device.label) }
+                        }
+                        state.selectedConversation?.takeIf { it.deviceId != state.selectedDevice?.id }?.let { committed ->
+                            item {
+                                val device = state.devices.singleOrNull { it.id == committed.deviceId }?.label
+                                Text(t("Current conversation: ", "Текущий чат: ") + providerLabel(committed.provider) +
+                                    (device?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodySmall, color = LuchBrand.muted)
                             }
-                            if (siblings.size > 1 || state.devices.size > 1) Details("route-details-${route.thread}") {
-                                Text(route.thread); Text(route.deviceId)
+                        }
+                        state.selectedDevice?.takeIf { state.devices.size == 1 }?.let { device ->
+                            item { Text(device.label, style = MaterialTheme.typography.bodySmall, color = LuchBrand.muted) }
+                        }
+                        if (routesReady) items(state.conversations, key = { "route:${it.deviceId}:${it.provider}:${it.thread}" }) { route ->
+                            val siblings = state.conversations.filter { it.provider == route.provider }
+                            val label = providerLabel(route.provider)
+                            val name = if (displayedLocale() == HomeLocale.RU) "Чат $label" else "$label conversation"
+                            val chosen = state.selectedConversation == route
+                            Column {
+                                OutlinedButton(onClick = {
+                                    if (active() && routesReady && !workspace.state.value.busy && route in workspace.state.value.conversations) {
+                                        workspace.selectConversation(route)
+                                        if (active() && workspace.state.value.selectedConversation == route) close()
+                                    }
+                                }, enabled = !state.busy, colors = ButtonDefaults.outlinedButtonColors(containerColor = if (chosen) LuchBrand.glow else LuchBrand.white),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { selected = chosen }
+                                        .testTag("choose-conversation-${route.provider}-${siblings.indexOf(route)}")) {
+                                    Text(name + if (siblings.size > 1) " · ${siblings.indexOf(route) + 1}" else "")
+                                    if (chosen) { Spacer(Modifier.width(6.dp)); Icon(Icons.Default.Check, null, modifier = Modifier.size(20.dp)) }
+                                }
+                                if (siblings.size > 1 || state.devices.size > 1) Details("route-details-${route.thread}") {
+                                    Text(route.thread); Text(route.deviceId)
+                                }
                             }
                         }
                     }
-                    if (!state.busy && state.conversations.isEmpty() && (state.devices.isEmpty() || state.selectedDevice != null)) item {
-                        Text(if (state.notice == Notice.READ_UNAVAILABLE) t("Could not read connections. Try again.", "Не удалось получить чаты. Повторите.")
+                    if (attempted && !state.busy && (!devicesReady || state.notice == Notice.READ_UNAVAILABLE ||
+                            (state.conversations.isEmpty() && (state.devices.isEmpty() || state.selectedDevice != null)))) item {
+                        Text(if (!devicesReady || state.notice == Notice.READ_UNAVAILABLE) t("Could not read connections. Try again.", "Не удалось получить чаты. Повторите.")
                             else t("No ready conversation. Connect your account in Home, or try again.", "Нет готовых чатов. Подключите аккаунт в Home или повторите."),
                             color = LuchBrand.muted)
                         TextButton(onClick = { scope.launch { loadChoices() } }) { Text(t("Try again", "Повторить")) }
@@ -817,7 +966,6 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
                 }
             }
         }
-    }
     }
 }
 

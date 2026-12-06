@@ -27,10 +27,11 @@ import org.robolectric.annotation.Config
 import java.io.File
 import java.time.Duration
 
-internal class NativeVoiceTestApplication : Application(), SessionFixtureEnvironment, VoiceFixtureEnvironment {
-    val home = FixtureHome()
+internal open class NativeVoiceTestApplication : Application(), SessionFixtureEnvironment, VoiceFixtureEnvironment {
+    protected open fun createHome() = FixtureHome()
+    val home by lazy { createHome() }
     val grants = MemoryFixtureGrants()
-    override val authority = FixtureAuthority(grants, home)
+    override val authority by lazy { FixtureAuthority(grants, home) }
     override val vault by lazy { EncryptedSessionVault(File(noBackupFilesDir, "m7-test-auth/session.bin"), JcaSessionKeys(), packageName) }
     override val voiceDraftStore by lazy { EncryptedVoiceDraft(File(noBackupFilesDir, "m7-test-voice/draft.bin"), JcaSessionKeys(), packageName) }
     val outputs = mutableListOf<RecordedSpeechOutput>()
@@ -62,9 +63,10 @@ abstract class VoiceComposeHarness {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(120))
             decor.measure(View.MeasureSpec.makeMeasureSpec(411, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY))
             decor.layout(0, 0, 411, 1000); root(decor)?.measureAndLayoutForTest()
+            NativeTestWindows.layoutDialog(411, 1000)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(120))
         }
-        fun nodes() = root(decor)?.let { tree(it.semanticsOwner.rootSemanticsNode) }.orEmpty()
+        fun nodes() = NativeTestWindows.activeRoot(decor)?.let { tree(it.semanticsOwner.rootSemanticsNode) }.orEmpty()
         fun shown(value: String) = nodes().any { shows(it, value) }
         fun edited() = nodes().firstOrNull { it.config.getOrNull(SemanticsActions.SetText)?.action != null }
             ?.config?.getOrNull(SemanticsProperties.EditableText)?.text

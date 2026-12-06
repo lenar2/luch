@@ -6,10 +6,12 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.net.Uri
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.ViewRootForTest
@@ -46,9 +48,11 @@ abstract class BrandVisualHarness {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(120))
             decor.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
             decor.layout(0, 0, width, height); root(decor)?.measureAndLayoutForTest()
+            NativeTestWindows.layoutDialog(width, height)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(120))
         }
-        fun nodes() = root(decor)?.let { tree(it.semanticsOwner.rootSemanticsNode) }.orEmpty()
+        fun nodes() = NativeTestWindows.activeRoot(decor)?.let { tree(it.semanticsOwner.rootSemanticsNode) }.orEmpty()
+        fun backgroundNodes() = root(decor)?.let { tree(it.semanticsOwner.rootSemanticsNode) }.orEmpty()
         fun tag(name: String) = nodes().firstOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == name }
         fun shown(value: String) = nodes().any { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == value } == true }
         fun editable(name: String) = tag(name)?.config?.getOrNull(SemanticsProperties.EditableText)?.text
@@ -87,14 +91,27 @@ abstract class BrandVisualHarness {
             advance()
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             try {
-                decor.draw(Canvas(bitmap))
+                val canvas = Canvas(bitmap)
+                decor.draw(canvas)
+                val dialog = NativeTestWindows.dialog()?.window
+                // Host render of the real two Android windows. The window manager's dim and
+                // centered positioning are composited using its actual flags/dimAmount, not a
+                // mock chooser, and are separate from physical display capture.
+                if (dialog != null) {
+                    assertTrue(dialog.attributes.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND != 0)
+                    canvas.drawColor(Color.argb((dialog.attributes.dimAmount * 255).toInt(), 0, 0, 0))
+                    val view = dialog.decorView
+                    canvas.save(); canvas.translate((width - view.width) / 2f, (height - view.height) / 2f)
+                    view.draw(canvas); canvas.restore()
+                }
                 val pixels = IntArray(width * height)
                 bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
                 val distinct = pixels.toSet().size
                 assertTrue("native screen must actually render, colors=$distinct", distinct > 150)
                 val paper = android.graphics.Color.rgb(243, 247, 245)
-                assertTrue("actual Pearl R6 pixels", pixels.count { it == paper } > width * height / 30)
-                (System.getenv("LUCH_M9_VISUAL_DIR") ?: System.getenv("LUCH_M8_VISUAL_DIR"))?.let { dir ->
+                if (dialog == null) assertTrue("actual Pearl R6 pixels", pixels.count { it == paper } > width * height / 30)
+                else assertTrue("real white modal panel pixels", pixels.count { it == Color.WHITE } > width * height / 30)
+                (System.getenv("LUCH_M10_VISUAL_DIR") ?: System.getenv("LUCH_M9_VISUAL_DIR") ?: System.getenv("LUCH_M8_VISUAL_DIR"))?.let { dir ->
                     val folder = File(dir); check(folder.isDirectory || folder.mkdirs())
                     File(folder, "$name.png").outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
                 }

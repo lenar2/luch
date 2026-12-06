@@ -5,10 +5,10 @@
   rows[1].connections=[{id:"avito-one",account:"789",status:"authorized",expires_at:1800000000,renewal:"pending"}];
   rows.splice(3,3);
   const calls=[];
-  let failure=null;
+  let failure=null, inboxState=null, coreClicks=0;
   const request=async(path,payload)=>{
     calls.push({path,payload});
-    if(path==="integrations"){if(failure)throw failure;return {ok:true,services:rows}}
+    if(path==="integrations"){if(failure)throw failure;return {ok:true,services:inboxState==="unlinked"?[]:rows,inbox_state:inboxState}}
     if(path==="core-settings-link")return {stage:"LINKED",account:"fixture"};
     if(path==="core-settings")return {ok:true,revision:1,total:3,tools:[
       {name:"getcourse_status",title:"GetCourse status",enabled:true},
@@ -21,7 +21,7 @@
     throw Error("unexpected "+path);
   };
   try{
-    const panel=createCoreSettingsPanel(document.querySelector("#panel"),request);panel.sync(true,"ru","test-session");
+    const panel=createCoreSettingsPanel(document.querySelector("#panel"),request,()=>{coreClicks++});panel.sync(true,"ru","test-session");
     const q=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],click=s=>q(s).click();
     assert(all(".integrations-hub button").length===1,"one workspace entry");
     assert(all(".integration-row").length===0,"no expanded list before opening");
@@ -83,6 +83,16 @@
       click(".integration-tabs button:last-child");
       assert(all(".integration-row").length===0,"external entries are not confirmed connections after "+status);
     }
+    failure=null;inboxState="unlinked";panel.sync(false,"en","none");panel.sync(true,"en","return-session");
+    click(".integrations-hub button");await wait();
+    assert(!q(".integration-core-connect").hidden&&coreClicks===0,"unlinked session offers one explicit Core link action");
+    click(".integration-core-connect");await wait();assert(coreClicks===1,"click starts existing Core link");
+    click(".integration-close");inboxState="available";
+    const before=calls.filter(x=>x.path==="integrations").length;
+    history.replaceState(null,"","?core=linked&directory=integrations&lang=en#permissions");
+    panel.sync(true,"en","return-session");await wait();panel.sync(true,"en","return-session");await wait();
+    assert(q("dialog").open&&q(".integration-core-connect").hidden,"callback reopens directory and reflects verified server state");
+    assert(calls.filter(x=>x.path==="integrations").length===before+1&&coreClicks===1,"callback rereads catalog once without starting another authorization");
     document.querySelector("#result").textContent=JSON.stringify({ok:true,checks:results,width:innerWidth,dialogWidth:q("dialog").getBoundingClientRect().width});
   }catch(e){document.querySelector("#result").textContent=JSON.stringify({ok:false,error:String(e),checks:results,width:innerWidth})}
   parent.postMessage(document.querySelector("#result").textContent,"*");

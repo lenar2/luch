@@ -1,5 +1,5 @@
 /* LUCH Home: settings presentation only. Authority remains in Core. */
-window.createCoreSettingsPanel = function(root, request) {
+window.createCoreSettingsPanel = function(root, request, connectInbox) {
   "use strict";
   const ru={title:"Функции LUCH",intro:"Выберите, какие функции может вызывать ваш ИИ. Включение не предоставляет новых прав и не гарантирует доступность сервиса.",load:"Загрузить настройки CORE",search:"Поиск по названию функции",connected:"Настройки аккаунта CORE",loading:"Загрузка…",saving:"Сохранение…",saved:"Сохранено в CORE",conflict:"Настройки изменились в другом сеансе. Загружено новое состояние; повторите нужное действие.",unknown:"Результат сохранения неизвестен. Обновите настройки перед повтором.",unavailable:"Настройки CORE недоступны. Подключение подтверждённого аккаунта требуется.",invalid:"CORE вернул неполный или неверный список. Изменения недоступны.",off:"Отключено",on:"Включено · доступность не проверена",refresh:"Обновить",count:"включено",empty:"Нет совпадений"};
   const en={title:"LUCH functions",intro:"Choose which functions your AI can invoke. Enabling a function does not grant new permissions or guarantee provider availability.",load:"Load CORE settings",search:"Find a function",connected:"CORE account settings",loading:"Loading…",saving:"Saving…",saved:"Saved in CORE",conflict:"Settings changed in another session. The latest state is loaded; repeat the intended change.",unknown:"Save outcome unknown. Refresh before trying again.",unavailable:"CORE settings unavailable. A verified account connection is required.",invalid:"CORE returned an incomplete or invalid list. Changes are unavailable.",off:"Disabled",on:"Enabled · availability unverified",refresh:"Refresh",count:"enabled",empty:"No matches"};
@@ -26,7 +26,8 @@ window.createCoreSettingsPanel = function(root, request) {
   query.type="search";tabs.append(all,connected);controls.append(tabs,query,category,reloadDirectory);
   const status=el("p","integration-notice"), cards=el("div","integration-list"), footer=el("div","integration-pagination"), prev=el("button","button secondary"), pages=el("span","field-note"), next=el("button","button secondary"), detail=el("section","integration-detail");
   status.setAttribute("role","status");status.setAttribute("aria-live","polite");prev.type=next.type="button";
-  footer.append(prev,pages,next);shell.append(header,controls,status,cards,footer,detail);dialog.append(shell);root.append(dialog);
+  const inboxLink=el("button","button secondary integration-core-connect");inboxLink.type="button";
+  footer.append(prev,pages,next);shell.append(header,controls,status,inboxLink,cards,footer,detail);dialog.append(shell);root.append(dialog);
   const iw={
     ru:{title:"Интеграции",hint:"Подключайте сервисы и управляйте доступом в одном месте.",browse:"Открыть каталог",close:"Закрыть",all:"Все",connected:"Подключения",search:"Найти сервис",categories:"Все категории",category:"Категория",refresh:"Обновить",loading:"Загрузка интеграций…",error:"Каталог временно недоступен. Обновите список.",link:"Сначала войдите в свой аккаунт CORE.",empty:"Ничего не найдено.",emptyConnected:"Пока нет подтверждённых подключений.",ready:"Доступно для настройки",unconfigured:"Настройка не завершена",authorized:"Вход подтверждён · доступ ещё не активирован",active:"Доступ к чтению разрешён",partial:"Доступ разрешён частично",unavailable:"Статус недоступен",connect:"Подключить",reconnect:"Подключить заново",back:"Назад к каталогу",waiting:"Открываем страницу сервиса…",cancelled:"Подключение отменено.",failed:"Подключение не завершено.",social:"Социальные сети",marketplace:"Маркетплейсы",communication:"Коммуникации",productivity:"Работа и документы",business:"Бизнес",finance:"Финансы",previous:"Назад",next:"Далее",activeNote:"Подключение проверено для текущего аккаунта CORE. Это не подтверждение получения сообщений.",authorizedNote:"Сервис подтвердил вход. Доступ через CORE ещё не подтверждён.",partialNote:"Часть функций доступна. Полный доступ ещё не подтверждён.",readyNote:"Подключите свой аккаунт на сайте сервиса.",unconfiguredNote:"Настройка приложения LUCH у провайдера ещё не завершена.",unavailableNote:"Состояние подключения пока не подтверждено."},
     en:{title:"Integrations",hint:"Connect your services and manage access in one place.",browse:"Browse integrations",close:"Close",all:"All",connected:"Connections",search:"Find a service",categories:"All categories",category:"Category",refresh:"Refresh",loading:"Loading integrations…",error:"Directory is unavailable. Refresh to try again.",link:"Connect your CORE account first.",empty:"No matches.",emptyConnected:"No confirmed connections yet.",ready:"Available to configure",unconfigured:"Setup incomplete",authorized:"Signed in · access not yet active",active:"Read access authorized",partial:"Partial access",unavailable:"Status unavailable",connect:"Connect",reconnect:"Reconnect",back:"Back to directory",waiting:"Opening provider…",cancelled:"Connection cancelled.",failed:"Connection could not be completed.",social:"Social",marketplace:"Marketplaces",communication:"Communication",productivity:"Productivity",business:"Business",finance:"Finance",previous:"Previous",next:"Next",activeNote:"Access is authorized for this CORE account. No message read has been verified.",authorizedNote:"The provider confirmed sign-in. CORE access is not yet confirmed.",partialNote:"Some operations are authorized. Full access is not confirmed.",readyNote:"Connect your account on the provider website.",unconfiguredNote:"The LUCH provider application is not configured yet.",unavailableNote:"Connection status has not been verified."}
@@ -112,6 +113,8 @@ window.createCoreSettingsPanel = function(root, request) {
     category.replaceChildren(...["",...cats].map(c=>{const o=el("option");o.value=c;o.textContent=tr(c||"categories");return o}));
     category.value=cats.includes(oldCategory)?oldCategory:"";
     status.textContent=dirBusy?tr("loading"):dirError?tr(dirError):callbackNote?tr(callbackNote):inboxNotice&&!selected?tr(inboxNotice):"";
+    inboxLink.textContent=t("connect");
+    inboxLink.hidden=!signed||dirBusy||dirError!==""||!!selected||inboxNotice!=="inboxUnlinked"||typeof connectInbox!=="function";
     const current=directory.find(x=>x.id===selected);
     controls.hidden=cards.hidden=footer.hidden=!!current;
     detail.hidden=!current;detail.replaceChildren();cards.replaceChildren();
@@ -198,6 +201,12 @@ window.createCoreSettingsPanel = function(root, request) {
   }
   function showDirectory(){if(!signed)return;if(!dialog.open)dialog.showModal();loadDirectory()}
   openHub.addEventListener("click",showDirectory);close.addEventListener("click",()=>dialog.close());
+  inboxLink.addEventListener("click",async()=>{
+    if(inboxLink.hidden||dirBusy||!signed)return;
+    const run=++dirEpoch;dirBusy=true;renderDirectory();
+    try{await connectInbox()}
+    finally{if(run===dirEpoch){dirBusy=false;renderDirectory()}}
+  });
   dialog.addEventListener("click",e=>{if(e.target===dialog)dialog.close()});
   all.addEventListener("click",()=>{tab="all";pageNo=0;renderDirectory()});
   connected.addEventListener("click",()=>{tab="connected";pageNo=0;renderDirectory()});
@@ -208,6 +217,11 @@ window.createCoreSettingsPanel = function(root, request) {
   function resetDirectory(){dirEpoch++;directory=[];dirLoaded=dirBusy=false;dirError=callbackNote=inboxNotice="";tab="all";pageNo=0;selected=null;query.value="";if(dialog.open)dialog.close()}
   async function inboxReturn(){
     const u=new URL(location.href),id=u.searchParams.get("inbox");
+    if(signed&&u.searchParams.get("directory")==="integrations"&&["linked","not-connected"].includes(u.searchParams.get("core"))){
+      u.searchParams.delete("directory");history.replaceState(null,"",u.pathname+u.search+u.hash);
+      callbackNote=u.searchParams.get("core")==="not-connected"?"failed":"";
+      showDirectory();return;
+    }
     if(!signed||!id)return;u.searchParams.delete("inbox");history.replaceState(null,"",u.pathname+u.search+u.hash);
     // The catalog is authoritative after callback, not a local success flag.
     callbackNote=id==="invalid"?"failed":"";selected=id==="invalid"?null:id;showDirectory();

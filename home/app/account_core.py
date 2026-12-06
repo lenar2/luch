@@ -135,8 +135,17 @@ def subject_compatible(c,uid,sub):
         (uid,now,now,sub)).fetchone()
     return other is None
 
+def integration_return_language(uid, sid, state):
+    if not isinstance(state, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", state):
+        return None
+    with lock:
+        flow = pending.get(_digest(state))
+        if flow and (flow["uid"], flow["sid"]) == (uid, sid) and flow["expires"] > time.time():
+            return flow.get("integration_lang")
+
 def start(c,uid,sid,data):
-    if data!={}:return 400,{"error":"Unexpected fields."}
+    if data not in ({}, {"return_to":"integrations","lang":"ru"}, {"return_to":"integrations","lang":"en"}):
+        return 400,{"error":"Unexpected fields."}
     if not configured():return 503,{"error":"Home Core OAuth client not configured."}
     with lock:
         _sweep()
@@ -145,6 +154,8 @@ def start(c,uid,sid,data):
         for k,v in list(pending.items()):
             if v["uid"]==uid:pending.pop(k,None)
         pending[_digest(state)]={"uid":uid,"sid":sid,"verifier":verifier,"expires":time.time()+TTL}
+        if data:
+            pending[_digest(state)]["integration_lang"] = data["lang"]
     url=ISSUER+"/oauth/authorize?"+urllib.parse.urlencode({
         "client_id":CLIENT_ID,"redirect_uri":REDIRECT,"response_type":"code",
         "scope":"openid email profile","state":state,

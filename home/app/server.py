@@ -531,9 +531,12 @@ class Handler(BaseHTTPRequestHandler):
                 session=self.session(c)
             query=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query,keep_blank_values=True)
             valid=session and len(query.get("state",[]))==1 and len(query.get("code",[]))==1 and "error" not in query
+            locale = (account_core.integration_return_language(session["uid"], session["digest"], query["state"][0])
+                      if session and len(query.get("state", [])) == 1 else None)
             ok=bool(valid and account_core.complete(connect_db,session["uid"],session["digest"],query["state"][0],query["code"][0]))
             self.send_response(303)
-            self.send_header("Location","/home/?core="+("linked" if ok else "not-connected")+"#assistants")
+            destination = "&directory=integrations&lang=" + locale + "#permissions" if locale else "#assistants"
+            self.send_header("Location","/home/?core="+("linked" if ok else "not-connected")+destination)
             self.send_header("Cache-Control","no-store")
             self.send_header("Referrer-Policy","no-referrer")
             self.send_header("Content-Length","0")

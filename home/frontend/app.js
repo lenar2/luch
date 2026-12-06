@@ -197,7 +197,8 @@ async function request(path,payload=null,needsCsrf=true){
  }
  return json;
 }
-const corePanel=window.createCoreSettingsPanel($('core-settings-panel'),request);
+const corePanel=window.createCoreSettingsPanel($('core-settings-panel'),request,
+ ()=>coreAction('link',{return_to:'integrations',lang}));
 function text(id,value){$(id).textContent=escapeText(value)}
 function showToast(message){
  const el=$('toast');el.textContent=message;el.hidden=false;

@@ -99,3 +99,13 @@ outdated configuration asks for a new invitation instead of an indefinite
 retry. The real Chromium test exercises the existing Home sign-out, a
 separate test account sign-in, same-tab preview and zero install POSTs.
 This snapshot also preserves the two updated, unmodified live Home scripts.
+
+## Keep a confirmed change visible when the app list is unavailable
+
+The private install page now separates its installation/version confirmation
+from the read of the app list. A failed list read does not conceal successful
+reconciliation after a lost response. The list shows a separate bilingual
+warning and a GET-only refresh, with no automatic resubmission. The browser
+fixture uses real Home and injects one failed list response after a committed
+install and another after a confirmed version switch. Only the two frontend
+overlay hashes changed; existing pilots, Core grants, and ingress are unchanged.

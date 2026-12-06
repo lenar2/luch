@@ -259,6 +259,17 @@ def main():
                 expect(buyer.locator("#message")).to_have_text("Проверьте частное приложение перед установкой.", timeout=400)
 
                 install_attempts=[]
+                list_fault={"armed":False,"failures":0}
+                list_route="**/home/api/studio/private/installs"
+                def fail_read_once(route):
+                    assert route.request.method=="GET"
+                    if list_fault["armed"]:
+                        list_fault["armed"]=False
+                        list_fault["failures"]+=1
+                        route.fulfill(status=503,content_type="application/json",body='{"ok":false}')
+                    else:
+                        route.continue_()
+                buyer.route(list_route,fail_read_once)
                 install_route="**/home/api/studio/private/install"
                 def lose_committed_response(route):
                     if not install_attempts:
@@ -266,6 +277,8 @@ def main():
                     else:
                         response=route.fetch()
                         install_attempts.append(response.status)
+                        if response.status==201:
+                            list_fault["armed"]=True
                     route.abort()
                 buyer.route(install_route,lose_committed_response)
                 install_button=buyer.get_by_role("button",name="Установить приложение без выдачи доступа")
@@ -278,6 +291,13 @@ def main():
                 install_button.click()
                 expect(buyer.locator("#message")).to_have_text(
                     "Установка подтверждена. Разрешения OAuth не выдавались.",timeout=2200)
+                assert install_attempts == ["not_sent",201]
+                expect(buyer.locator("#preview")).to_be_hidden()
+                expect(buyer.locator("#list-status")).to_contain_text("Список приложений не загрузился")
+                assert list_fault["failures"]==1
+                buyer.get_by_role("button",name="Обновить список приложений").click()
+                expect(buyer.locator("#list-status")).to_be_hidden()
+                expect(buyer.locator("#message")).to_have_text("Установка подтверждена. Разрешения OAuth не выдавались.")
                 assert install_attempts == ["not_sent",201]
                 buyer.unroute(install_route,lose_committed_response)
                 expect(buyer.locator("#apps")).to_contain_text("не подключено")
@@ -339,8 +359,25 @@ def main():
                     expect(owner.locator("#pilot-url")).to_be_visible()
                     buyer.goto(owner.locator("#pilot-url").input_value())
                     expect(buyer.locator("#detail")).to_have_text(description)
-                    buyer.get_by_role("button",name="Перейти на эту версию").click()
+                    if description=="Private v2":
+                        list_fault["armed"]=True
+                    with buyer.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/studio/private/install")) as switch:
+                        buyer.get_by_role("button",name="Перейти на эту версию").click()
+                    assert switch.value.status==201
                     expect(buyer.locator("#message")).to_contain_text("Версия изменена")
+                    if description=="Private v2":
+                        expect(buyer.locator("#list-status")).to_be_visible()
+                        assert list_fault["failures"]==2
+                        expect(buyer.locator("#preview")).to_be_hidden()
+                        revision_posts=[]
+                        def count_mutation(req):
+                            if req.method=="POST":revision_posts.append(req.url)
+                        buyer.on("request",count_mutation)
+                        buyer.get_by_role("button",name="Обновить список приложений").click()
+                        expect(buyer.locator("#list-status")).to_be_hidden()
+                        expect(buyer.locator("#message")).to_contain_text("Версия изменена")
+                        assert not revision_posts,revision_posts
+                        buyer.remove_listener("request",count_mutation)
                     expect(buyer.get_by_role("button",name="Скачать настройки согласия")).to_have_count(1)
                     expect(buyer.locator("#apps")).to_contain_text("предыдущая установка")
                     expect(buyer.locator("#apps")).to_contain_text(f"{nbytes} байт")
@@ -398,7 +435,7 @@ def main():
                 browser.close()
         finally:
             proc.terminate();proc.wait(timeout=10)
-    print("BROWSER_PASS owner Studio -> private link -> other-account denial and explicit account recovery -> signed-out buyer popup + refresh -> explicit install -> lost response readback without replay -> receipt reload and tenant isolation -> active version works during draft -> v2 and rollback -> remove -> old link denied -> stale preview/install responses leave current view intact")
+    print("BROWSER_PASS owner Studio -> private link -> other-account denial and explicit account recovery -> signed-out buyer popup + refresh -> explicit install -> confirmed install and version switch despite list outage, GET-only recovery -> lost response readback without replay -> receipt reload and tenant isolation -> active version works during draft -> v2 and rollback -> remove -> old link denied -> stale preview/install responses leave current view intact")
 
 
 if __name__=="__main__":

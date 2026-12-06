@@ -9,7 +9,10 @@
 <button id="code" type="button">Generate my recipient code</button>
 <input id="code-result" readonly hidden aria-label="Recipient code">
 <div id="preview" hidden><h2 id="name"></h2><p id="detail"></p><p id="scope"></p><button id="install" type="button">Install app</button></div>
-<h2 id="list-title">My private apps</h2><ul id="apps"></ul>
+<h2 id="list-title">My private apps</h2>
+<p id="list-status" role="status" hidden></p>
+<button id="list-retry" type="button" aria-describedby="list-status" hidden>Refresh app list</button>
+<ul id="apps"></ul>
 <section id="setup-steps" class="developer-docs" aria-labelledby="setup-title" hidden>
 <h2 id="setup-title">Check the downloaded setup</h2>
 <p id="setup-instructions">Save the two tools next to the setup file.</p>

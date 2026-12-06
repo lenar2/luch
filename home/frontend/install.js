@@ -10,6 +10,7 @@ $("reload").textContent=t("Check account again","Проверить вход с�
 $("code").textContent=t("Generate my recipient code","Получить мой код");
 $("install").textContent=t("Install app (no permissions granted)","Установить приложение без выдачи доступа");
 $("list-title").textContent=t("My private apps","Мои частные приложения");
+$("list-retry").textContent=t("Refresh app list","Обновить список приложений");
 $("setup-title").textContent=t("Check the downloaded setup","Проверьте скачанные настройки");
 $("setup-instructions").textContent=t("Save these tools next to the setup file. From that folder run this command with Python 3.",
     "Скачайте оба файла в папку с настройками. В этой папке выполните команду с Python 3.");
@@ -57,10 +58,29 @@ async function run(button,fn){
     try{await fn(id);}catch(e){if(isCurrent(id))tell("The request was not confirmed. Check the app list or try reopening the invitation.","Запрос не подтверждён. Проверьте список приложений или откройте приглашение снова.");}
     finally{busy=false;button.disabled=false;}
 }
+function listUnavailable(unavailable){
+    $("list-status").hidden=!unavailable;
+    $("list-retry").hidden=!unavailable;
+    $("list-status").textContent=unavailable
+        ?t("The app list could not load. Refresh the list without installing again.",
+           "Список приложений не загрузился. Обновите список без повторной установки.")
+        :"";
+}
 async function list(id,{hideSetup=true}={}){
     const sequence=++listRequest;
-    const x=await api("studio/private/installs");
+    let x;
+    try{x=await api("studio/private/installs");}
+    catch(e){
+        if(!isCurrent(id)||sequence!==listRequest)return;
+        // A failed read does not undo a confirmed install or version switch.
+        // Do not display stale account actions while the list is unavailable.
+        $("apps").replaceChildren();
+        $("setup-steps").hidden=true;
+        listUnavailable(true);
+        return;
+    }
     if(!isCurrent(id)||sequence!==listRequest)return;
+    listUnavailable(false);
     if(hideSetup)$("setup-steps").hidden=true;
     $("apps").replaceChildren();
     for(const a of x.installs.filter(y=>y.removed===null||y.issuer_permission_url||y.last_test_result)){
@@ -119,6 +139,7 @@ async function load(recovering=false){
     $("signin").textContent=t("Open Home to sign in","Войти в Home");
     $("reload").textContent=t("Check account again","Проверить вход снова");
     $("apps").replaceChildren();
+    listUnavailable(false);
     reviewedInvite=null;replacementId=null;$("preview").hidden=true;$("choices").hidden=true;$("setup-steps").hidden=true;$("code-result").value="";$("code-result").hidden=true;
     const s=await api("state");
     if(!isCurrent(id))return;
@@ -172,6 +193,7 @@ async function load(recovering=false){
         $("reload").hidden=false;
     }
 }
+$("list-retry").addEventListener("click",()=>run($("list-retry"),id=>list(id)));
 $("reload").addEventListener("click",()=>run($("reload"),()=>reloadState()));
 $("code").addEventListener("click",()=>run($("code"),async id=>{
     const r=await api("studio/private/recipient-code",{});

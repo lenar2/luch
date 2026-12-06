@@ -134,6 +134,11 @@ final class HomeLanguageBridge: NSObject, WKScriptMessageHandler {
               let source = message.frameInfo.request.url,
               let session, let current = session.web.url,
               let value = message.body as? String else { return }
+        if message.name == "luchGuestOffer", value == "changed", source == current,
+           RoutePolicy.isHomeWorkspace(current) || RoutePolicy.isHomeLanguageConsent(current) {
+            session.refreshGuestOffer()
+            return
+        }
         if message.name == "luchHomeReady", value == "ready",
            RoutePolicy.isHomeWorkspace(source), RoutePolicy.isHomeWorkspace(current) {
             session.resumePostLoginSelection()
@@ -165,10 +170,33 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         guestOfferGeneration += 1
         offersGuestTask = false
     }
-    private func refreshGuestOffer() {
-        clearGuestOffer()
+    private static let guestOfferObserver = """
+    (() => {
+      const probe = () => \(guestOfferProbe);
+      let previous, scheduled = false;
+      const inspect = () => {
+        scheduled = false;
+        const next = probe();
+        if (next === previous) return;
+        previous = next;
+        window.webkit?.messageHandlers?.luchGuestOffer?.postMessage('changed');
+      };
+      const schedule = () => {
+        if (!scheduled) { scheduled = true; requestAnimationFrame(inspect); }
+      };
+      const home = ['https://luchone.com','https://luch.lenarsalimov.ru'].includes(location.origin) && location.pathname === '/home/';
+      const q = new URLSearchParams(location.search);
+      const consent = location.origin === 'https://luchone.com' && location.pathname === '/browser-bridge-v1/oauth/consent' && q.getAll('entry').length === 1 && q.get('entry') === 'home' && !q.has('authorization_id');
+      if (!home && !consent) return;
+      new MutationObserver(schedule).observe(document.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter:['hidden','class','style']});
+      schedule();
+    })()
+    """
+
+    func refreshGuestOffer() {
         guard !loading, let current = web.url,
               RoutePolicy.isHomeWorkspace(current) || RoutePolicy.isHomeLanguageConsent(current) else { return }
+        guestOfferGeneration += 1
         let generation = guestOfferGeneration
         web.evaluateJavaScript(Self.guestOfferProbe) { [weak self] value, error in
             guard let self, self.guestOfferGeneration == generation, !self.loading,
@@ -235,6 +263,8 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         let languageBridge = HomeLanguageBridge()
         config.userContentController.add(languageBridge, name: "luchLanguage")
         config.userContentController.add(languageBridge, name: "luchHomeReady")
+        config.userContentController.add(languageBridge, name: "luchGuestOffer")
+        config.userContentController.addUserScript(WKUserScript(source: Self.guestOfferObserver, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         config.userContentController.addUserScript(WKUserScript(source: RoutePolicy.homeReadyScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         config.userContentController.addUserScript(WKUserScript(source: RoutePolicy.homeLanguageScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         web = WKWebView(frame: .zero, configuration: config)

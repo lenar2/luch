@@ -52,3 +52,18 @@ still byte-identical. Only Caddy needed a new pin. For the new ingress the
 same three-path preview passed Caddy adaptation with an exact data-structure
 comparison. R33, Guest Browser, Agent and issuer consent matchers are retained.
 Older edge digests are intentionally refused.
+
+## Check the active public release without accounts or a rollout
+
+    python3 public_probe.py --live
+    python3 test_public_probe.py COMPOSED_HOME
+
+The public verifier uses anonymous GET only and never follows redirects. It
+compares the two install entry URLs, JavaScript, checker and pinned SDK to
+this candidate, and requires the exact unauthenticated denial on the private
+list. It prints no response bodies, redirect URLs or cookies. A 200 on the
+checker alone is not success: older versions serve 200 as well. A passing
+public check is not an authenticated install, authoritative Core result, or
+revocation receipt. Validate those separately with the existing authorized
+operator and test accounts; don't turn the pilot on merely to make the probe
+pass.

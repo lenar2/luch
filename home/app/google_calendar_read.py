@@ -223,6 +223,10 @@ def _events_in_range(response, calendar_id, start, end, limit):
         if row.get("status") == "cancelled":
             continue
         event = _event(row)
+        # Google Events API: omitted transparency defaults to opaque.
+        transparency = row.get("transparency", "opaque")
+        event["transparency"] = transparency if transparency in ("opaque", "transparent") else None
+        event["end_time_unspecified"] = row.get("endTimeUnspecified", False)
         all_day = "date" in event["start"]
         if all_day != ("date" in event["end"]):
             raise ProviderError("calendar_invalid_event_time")
@@ -308,7 +312,7 @@ def execute(subject, client, operation, args, *, resolve, get=_get, now=_utc_now
         "fields": "accessRole,nextPageToken,items(id,summary,status,start,end)",
     })
     if ranged:
-        event_query["fields"] += ",timeZone"
+        event_query["fields"] = event_query["fields"].replace("start,end)", "start,end,transparency,endTimeUnspecified)") + ",timeZone"
         if page_token is not None:
             event_query["pageToken"] = page_token
     response, _ = request(f"/calendar/v3/calendars/{selected}/events", event_query, binding)

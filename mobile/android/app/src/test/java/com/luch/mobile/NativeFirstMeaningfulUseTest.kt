@@ -93,6 +93,12 @@ class NativeFirstMeaningfulUseTest : BrandVisualHarness() {
             val example = ui.tag("first-intent-example")!!
             ui.scrollBy(example.positionInRoot.y - ui.tag("first-use")!!.boundsInRoot.top)
             ui.clickTag("first-intent-example")
+            ui.waitFor("M12 explicit replace confirmation for the existing M11 draft") { ui.tag("replace-first-draft") != null }
+            ui.clickTag("keep-first-draft")
+            ui.waitFor("M11 draft still exact after cancellation") { ui.editable("first-intent-editor") == draft }
+            ui.clickTag("first-intent-example")
+            ui.clickTag("replace-first-draft")
+            ui.waitFor("only intentional example replacement") { ui.editable("first-intent-editor") == firstUseCopy(HomeLocale.EN).example }
             assertEquals(firstUseCopy(HomeLocale.EN).example, ui.editable("first-intent-editor"))
             assertNull(shadowOf(activity).nextStartedActivity); assertEquals(0, app.home.sends)
         } finally { parent.pause().stop().destroy(); app.vault.erase() }

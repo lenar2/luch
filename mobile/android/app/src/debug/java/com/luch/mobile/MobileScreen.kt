@@ -84,6 +84,9 @@ internal data class SessionControls(
     val onDismissNotice: () -> Unit = {}, val onEnableNotices: () -> Unit = {}, val onNoticeSettings: () -> Unit = {},
     val firstDraft: String = "", val onFirstDraft: (String) -> Unit = {}, val onOpenGuest: (Boolean) -> Unit = {},
     val onOpenGuestBrowser: () -> Unit = {},
+    val exampleRequest: FirstIntentExampleRequest? = null, val onChooseExample: () -> Unit = {},
+    val onReplaceExample: (FirstIntentExampleRequest) -> Boolean = { false },
+    val onDismissExample: (FirstIntentExampleRequest) -> Unit = {}, val examplePending: () -> Boolean = { false },
 )
 internal data class VoiceControls(
     val dictation: DictationPhase, val playback: PlaybackState,
@@ -158,7 +161,7 @@ private fun t(en: String, ru: String): String =
                         contentDescription = if (session.state.selection.locale == HomeLocale.RU) "English" else "Русский"
                     }.testTag("locale-switch")) { Text(t("РУ", "EN")) }
                 if (!signedIn && session != null && session.state.stage in setOf(SessionStage.GUEST, SessionStage.SIGN_IN_REQUIRED, SessionStage.STORE_ERROR)) {
-                    TextButton(onClick = session.onOpenWeb, modifier = Modifier.heightIn(min = 48.dp).testTag("web-sign-in")) {
+                    TextButton(onClick = session.onOpenWeb, enabled = backgroundEnabled, modifier = Modifier.heightIn(min = 48.dp).testTag("web-sign-in")) {
                         Text(t("Sign in on web", "Войти на сайте"))
                     }
                 }
@@ -296,12 +299,45 @@ internal fun MobileScreen(
         var restoreFocus by remember { mutableStateOf<ConversationChooserRequest?>(null) }
         val triggerFocus = remember { FocusRequester() }
         val activeChooser = chooserRequest?.takeIf { it.owner == chooserOwner && it.owner.matches(state) }
+        val exampleOwner = session?.let { firstIntentEntryOwner(it.state, state) }
+        val activeExample = session?.exampleRequest?.takeIf { it.owner == exampleOwner }
+        val latestExample by rememberUpdatedState(activeExample)
+        val latestSession by rememberUpdatedState(session)
+        val latestExampleOwner by rememberUpdatedState(exampleOwner)
+        var shellAlive by remember { mutableStateOf(true) }
+        DisposableEffect(Unit) { onDispose { shellAlive = false } }
+        val exampleFocus = remember { FocusRequester() }
+        var restoreExampleFocus by remember { mutableStateOf<FirstIntentExampleRequest?>(null) }
+        val keyboardController = LocalSoftwareKeyboardController.current
+        val focusManager = LocalFocusManager.current
         // Live state, not the composition's old enabled boolean: a cached accessibility action
         // or already scheduled click cannot mutate the underlying shell while this dialog owns input.
-        val backgroundAllowed: () -> Boolean = { chooserRequest == null }
-        val backgroundEnabled = chooserRequest == null
-        fun current(request: ConversationChooserRequest) = chooserRequest === request &&
+        val backgroundAllowed: () -> Boolean = { shellAlive && chooserRequest == null && latestSession?.examplePending?.invoke() != true }
+        val backgroundEnabled = chooserRequest == null && session?.exampleRequest == null
+        fun current(request: ConversationChooserRequest) = shellAlive && chooserRequest === request &&
             latestOwner == request.owner && request.owner.matches(workspace.state.value)
+        fun completeExample(request: FirstIntentExampleRequest, replace: Boolean) {
+            // A retained request can survive rotation, but callbacks from its destroyed Activity
+            // or any earlier opening cannot. The ViewModel rechecks live owner and draft revision.
+            if (!shellAlive || latestExample !== request) return
+            if (replace) latestSession?.onReplaceExample?.invoke(request)
+            else latestSession?.onDismissExample?.invoke(request)
+            restoreExampleFocus = request
+        }
+        LaunchedEffect(activeExample) {
+            if (activeExample != null) { keyboardController?.hide(); focusManager.clearFocus(force = true) }
+        }
+        LaunchedEffect(restoreExampleFocus, exampleOwner, backgroundEnabled) {
+            val returning = restoreExampleFocus ?: return@LaunchedEffect
+            if (returning.owner != exampleOwner) { restoreExampleFocus = null; return@LaunchedEffect }
+            if (backgroundEnabled) {
+                delay(16)
+                if (restoreExampleFocus === returning && backgroundAllowed() && latestExampleOwner == returning.owner) {
+                    exampleFocus.requestFocus()
+                    restoreExampleFocus = null
+                }
+            }
+        }
         fun dismiss(request: ConversationChooserRequest) {
             if (chooserRequest !== request) return
             val restore = current(request)
@@ -330,7 +366,15 @@ internal fun MobileScreen(
                 chooserRequest = ConversationChooserRequest(owner)
             }
         }
-        val shellSession = session?.copy(onChoose = { selection -> if (backgroundAllowed()) session.onChoose(selection) })
+        fun guarded(action: () -> Unit): () -> Unit = { if (backgroundAllowed()) action() }
+        val shellSession = session?.copy(
+            onChoose = { selection -> if (backgroundAllowed()) session.onChoose(selection) },
+            onStart = guarded(session.onStart), onCancel = guarded(session.onCancel), onRetry = guarded(session.onRetry),
+            onSignOut = guarded(session.onSignOut), onReset = guarded(session.onReset), onOpenWeb = guarded(session.onOpenWeb),
+            onFirstDraft = { text -> if (backgroundAllowed()) session.onFirstDraft(text) },
+            onOpenGuest = { copy -> if (backgroundAllowed()) session.onOpenGuest(copy) },
+            onOpenGuestBrowser = guarded(session.onOpenGuestBrowser), onChooseExample = guarded(session.onChooseExample),
+        )
         val choose: (MobileDestination) -> Unit = { p ->
             if (backgroundAllowed()) {
                 if (session == null) { voice.onLegacyPage(p); legacyPage = p }
@@ -404,7 +448,7 @@ internal fun MobileScreen(
                             TextButton(onClick = { if (backgroundAllowed()) session.onDismissNotice() }, enabled = backgroundEnabled) { Text(t("Dismiss", "Закрыть")) }
                         }
                     }
-                    if (session != null && !signedIn) SessionSignInPage(session)
+                    if (shellSession != null && !signedIn) SessionSignInPage(shellSession, backgroundEnabled, exampleFocus)
                     else if (session != null && state.openedResult != null)
                         holder.SaveableStateProvider("${identity ?: "hidden"}:${page.name}:detail") {
                             SavedResultPage(state, workspace::closeSavedResult, session.onRetry, onSave, onShare, onOpen,
@@ -429,6 +473,9 @@ internal fun MobileScreen(
             key(request) {
                 ConversationChooserDialog(state, workspace, request, { current(request) }, { dismiss(request) })
             }
+        }
+        activeExample?.let { request ->
+            key(request) { FirstIntentExampleDialog(request, { completeExample(request, false) }, { completeExample(request, true) }) }
         }
     }
     }
@@ -585,7 +632,7 @@ internal fun MobileScreen(
     SessionNotice.STORAGE -> t("Private session storage is unavailable. Reset it before signing in.", "Защищённое хранилище сессии недоступно. Сбросьте его перед входом.")
 }
 
-@Composable private fun SessionSignInPage(controls: SessionControls) {
+@Composable private fun SessionSignInPage(controls: SessionControls, enabled: Boolean, exampleFocus: FocusRequester) {
     val s = controls.state
     val copy = firstUseCopy(s.selection.locale)
     // At large system text on a narrow phone, the redundant introductory lines used to
@@ -616,8 +663,8 @@ internal fun MobileScreen(
                     Column(Modifier.padding(horizontal = 14.dp, vertical = if (compactLargeEntry) 10.dp else 14.dp),
                         verticalArrangement = Arrangement.spacedBy(if (compactLargeEntry) 6.dp else 10.dp)) {
                         IntentEditor(controls.firstDraft, controls.onFirstDraft, t("Describe your task…", "Опишите задачу…"),
-                            true, "first-intent-editor", 3)
-                        Button(onClick = { controls.onOpenGuest(controls.firstDraft.isNotBlank()) },
+                            enabled, "first-intent-editor", 3)
+                        Button(onClick = { controls.onOpenGuest(controls.firstDraft.isNotBlank()) }, enabled = enabled,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("guest-web-entry")) {
                             Text(if (controls.firstDraft.isNotBlank()) {
                                 if (compactLargeEntry) t("Copy draft & open site", "Скопировать и открыть сайт")
@@ -634,7 +681,9 @@ internal fun MobileScreen(
                 else t("Your draft is copied only by your tap. Paste and send it on the LUCH website when ready.",
                     "Текст копируется только по вашему нажатию. Вставьте его на сайте LUCH и отправьте, когда готовы."),
                     style = MaterialTheme.typography.bodySmall, color = LuchBrand.muted)
-                OutlinedButton(onClick = { controls.onFirstDraft(copy.example) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("first-intent-example")) {
+                OutlinedButton(onClick = controls.onChooseExample, enabled = enabled,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).focusProperties { canFocus = true }
+                        .focusRequester(exampleFocus).testTag("first-intent-example")) {
                     Text(copy.exampleTitle)
                 }
                 if (compactLargeEntry) {
@@ -643,7 +692,7 @@ internal fun MobileScreen(
                     Text(copy.descriptor, style = MaterialTheme.typography.titleMedium, color = LuchBrand.muted)
                     Text(introduction, style = MaterialTheme.typography.bodyMedium)
                 }
-                TextButton(onClick = controls.onOpenGuestBrowser, modifier = Modifier.testTag("guest-browser-web-entry")) {
+                TextButton(onClick = controls.onOpenGuestBrowser, enabled = enabled, modifier = Modifier.testTag("guest-browser-web-entry")) {
                     Text(t("Guest browser on web", "Гостевой браузер на сайте"))
                 }
                 HorizontalDivider(color = LuchBrand.line)
@@ -652,7 +701,7 @@ internal fun MobileScreen(
                     style = MaterialTheme.typography.bodySmall, color = LuchBrand.muted)
                 Text(t("Local test · two synthetic accounts", "Локальный тест · два тестовых аккаунта"),
                     style = MaterialTheme.typography.labelMedium, color = LuchBrand.muted)
-                OutlinedButton(onClick = controls.onStart, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("fixture-sign-in")) {
+                OutlinedButton(onClick = controls.onStart, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("fixture-sign-in")) {
                     Text(t("Test sign-in", "Тестовый вход"))
                 }
                 // A returning user can explicitly choose their intended section. No three
@@ -661,11 +710,11 @@ internal fun MobileScreen(
                     style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { controls.onChoose(s.selection.copy(section = MobileDestination.CHAT)) },
-                        enabled = s.selection.section != MobileDestination.CHAT) { Text(t("Chat", "Чат")) }
+                        enabled = enabled && s.selection.section != MobileDestination.CHAT) { Text(t("Chat", "Чат")) }
                     TextButton(onClick = { controls.onChoose(s.selection.copy(section = MobileDestination.TASKS)) },
-                        enabled = s.selection.section != MobileDestination.TASKS) { Text(t("History", "История")) }
+                        enabled = enabled && s.selection.section != MobileDestination.TASKS) { Text(t("History", "История")) }
                 }
-                if (s.stage == SessionStage.SIGN_IN_REQUIRED) TextButton(onClick = controls.onSignOut) { Text(t("Use another account", "Использовать другой аккаунт")) }
+                if (s.stage == SessionStage.SIGN_IN_REQUIRED) TextButton(onClick = controls.onSignOut, enabled = enabled) { Text(t("Use another account", "Использовать другой аккаунт")) }
             }
             SessionStage.BROWSER_PENDING -> {
                 Text(t("Return from the authorization fixture or cancel.", "Вернитесь из теста авторизации или отмените вход."))
@@ -679,6 +728,50 @@ internal fun MobileScreen(
             SessionStage.SIGNED_IN -> Unit
         }
         if (controls.webUnavailable && !compactLargeEntry) Text(t("No system browser is available.", "Системный браузер недоступен."))
+    }
+}
+
+/** Only meaningful existing text needs this native, whole-window confirmation. The safe
+ * choice is focused first; both actions wrap and remain reachable at enlarged text. */
+@Composable private fun FirstIntentExampleDialog(request: FirstIntentExampleRequest, keep: () -> Unit, replace: () -> Unit) {
+    val config = LocalConfiguration.current
+    val width = minOf(480.dp, (config.screenWidthDp.dp - 32.dp).coerceAtLeast(128.dp))
+    val height = minOf(600.dp, (config.screenHeightDp.dp - 48.dp).coerceAtLeast(160.dp))
+    val shortWindow = config.screenHeightDp < 480
+    val title = t("Replace draft?", "Заменить черновик?")
+    val latestKeep by rememberUpdatedState(keep)
+    val latestReplace by rememberUpdatedState(replace)
+    Dialog(onDismissRequest = { latestKeep() }, properties = DialogProperties(
+        dismissOnBackPress = true, dismissOnClickOutside = true, usePlatformDefaultWidth = false, decorFitsSystemWindows = true)) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            window?.setGravity(Gravity.CENTER)
+            window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            window?.setDimAmount(.30f)
+        }
+        val keepFocus = remember { FocusRequester() }
+        LaunchedEffect(request) { keepFocus.requestFocus() }
+        Surface(Modifier.width(width).heightIn(max = height)
+            .semantics { paneTitle = title }.testTag("example-replacement-dialog"),
+            color = LuchBrand.white, shape = RoundedCornerShape(28.dp), tonalElevation = 0.dp) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = if (shortWindow) 12.dp else 16.dp),
+                verticalArrangement = Arrangement.spacedBy(if (shortWindow) 8.dp else 12.dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.fillMaxWidth().semantics { heading() }.testTag("example-replacement-heading"))
+                Text(t("The example will replace your text. Nothing will be sent.",
+                    "Пример заменит ваш текст. Ничего не отправится."), style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.fillMaxWidth())
+                Button(onClick = { latestKeep() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .focusProperties { canFocus = true }.focusRequester(keepFocus).testTag("keep-first-draft")) {
+                    Text(t("Keep draft", "Оставить черновик"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                }
+                OutlinedButton(onClick = { latestReplace() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .testTag("replace-first-draft")) {
+                    Text(t("Replace draft", "Заменить черновик"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                }
+            }
+        }
     }
 }
 

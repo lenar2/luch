@@ -11,6 +11,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.net.URI
 
 /** Approved Pearl R6, byte/outline sources recorded in mobile/contracts/brand-tokens-v8.json.
@@ -70,21 +72,64 @@ internal fun firstUseCopy(locale: HomeLocale) = if (locale == HomeLocale.RU)
 else FirstUseCopy("What can LUCH do for you?", "Your AI for real work", "Compare PDF tools",
     "Compare five currently available free ways to merge, compress and edit PDF files. Verify official limits, local processing and sign-in requirements. Do not upload personal files.")
 
-/** A pre-sign-in editor is volatile, separate from any owned workspace. Only the exact
- * user-started, successful fixture return may move it into a verified editable draft. */
+/** An example belongs to the currently visible pre-sign-in editor, never a signed-in
+ * conversation. Include the workspace epoch and the exact selected locale/section. */
+internal data class FirstIntentEntryOwner(val epoch: Long, val session: NativeSessionState)
+internal fun firstIntentEntryOwner(session: NativeSessionState, workspace: WorkspaceState): FirstIntentEntryOwner? =
+    if (session.stage in setOf(SessionStage.GUEST, SessionStage.SIGN_IN_REQUIRED) && session.proof == null &&
+        workspace.account == null && workspace.selectedConversation == null) FirstIntentEntryOwner(workspace.epoch, session) else null
+
+/** Identity, not structural equality, distinguishes two openings for the same text. */
+internal class FirstIntentExampleRequest(val owner: FirstIntentEntryOwner, val revision: Long, val example: String)
+
+/** A pre-sign-in editor is volatile in the retained Activity ViewModel, separate from any
+ * owned workspace. Only the exact successful fixture return may move it to a verified editor.
+ * Example confirmation is retained on configuration change, not persisted to disk. */
 internal class FirstIntentDraft {
-    val text = kotlinx.coroutines.flow.MutableStateFlow("")
+    private val mutableText = MutableStateFlow("")
+    val text = mutableText.asStateFlow()
+    private val mutableExample = MutableStateFlow<FirstIntentExampleRequest?>(null)
+    val exampleRequest = mutableExample.asStateFlow()
+    private var revision = 0L
     private var attempt: Pair<String, String>? = null
-    fun edit(value: String) { text.value = value }
-    fun started(start: NativeStart) { attempt = start.state to text.value }
+    fun edit(value: String) {
+        if (value == text.value) return
+        invalidateExample(); revision++; mutableText.value = value
+    }
+    /** A blank editor can use the shortcut, identical text needs no change, and an
+     * existing meaningful draft is not overwritten by selecting the example. */
+    fun chooseExample(observedOwner: FirstIntentEntryOwner?, observedText: String, currentOwner: FirstIntentEntryOwner?) {
+        if (observedOwner == null || observedOwner != currentOwner || observedText != text.value || mutableExample.value != null) return
+        val example = firstUseCopy(observedOwner.session.selection.locale).example
+        when {
+            observedText == example -> Unit
+            observedText.isBlank() -> edit(example)
+            else -> mutableExample.value = FirstIntentExampleRequest(observedOwner, revision, example)
+        }
+    }
+    fun replaceExample(request: FirstIntentExampleRequest, currentOwner: FirstIntentEntryOwner?): Boolean {
+        if (mutableExample.value !== request) return false
+        invalidateExample()
+        if (request.owner != currentOwner || request.revision != revision) return false
+        edit(request.example)
+        return true
+    }
+    fun dismissExample(request: FirstIntentExampleRequest) {
+        if (mutableExample.value === request) invalidateExample()
+    }
+    fun reconcileExample(owner: FirstIntentEntryOwner?) {
+        if (mutableExample.value?.owner != owner) invalidateExample()
+    }
+    fun invalidateExample() { mutableExample.value = null }
+    fun started(start: NativeStart) { invalidateExample(); attempt = start.state to text.value }
     fun returned(state: String?, verified: Boolean): String? {
         val previous = attempt ?: return null
         if (state != previous.first) return null
         attempt = null
         if (!verified) return null
-        text.value = ""
+        edit("")
         return previous.second.takeIf(String::isNotBlank)
     }
-    fun cancel() { attempt = null }
-    fun clear() { attempt = null; text.value = "" }
+    fun cancel() { invalidateExample(); attempt = null }
+    fun clear() { cancel(); edit("") }
 }

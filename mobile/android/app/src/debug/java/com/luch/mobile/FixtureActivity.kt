@@ -495,6 +495,7 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
         workspace.onTaskObservation = ::observeTasks
         viewModelScope.launch {
             session.state.collect { s ->
+                firstIntent.reconcileExample(currentFirstIntentOwner())
                 when (s.stage) {
                     SessionStage.SIGNED_IN -> { reconcileVoice(); syncNotices() }
                     SessionStage.STARTING, SessionStage.CHECKING -> { stopSpeech(hide = true); stopAnswerExport() }
@@ -511,7 +512,10 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
         }
         viewModelScope.launch { session.restore() }
         viewModelScope.launch {
-            workspace.state.collect { if (it.notice == Notice.SIGN_IN_REQUIRED) session.workspaceLost() }
+            workspace.state.collect {
+                firstIntent.reconcileExample(currentFirstIntentOwner())
+                if (it.notice == Notice.SIGN_IN_REQUIRED) session.workspaceLost()
+            }
         }
     }
     private fun invalidateNotices() {
@@ -538,6 +542,7 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
     }
     fun chooseVoiceAware(choice: HomeSelection) {
         if (choice != session.state.value.selection) {
+            firstIntent.invalidateExample()
             stopVoice(hide = true)
             if (choice.section != session.state.value.selection.section) workspace.closeSavedResult()
         }
@@ -547,6 +552,12 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
         if (session.state.value.stage in setOf(SessionStage.GUEST, SessionStage.SIGN_IN_REQUIRED))
             firstIntent.edit(value)
     }
+    private fun currentFirstIntentOwner() = firstIntentEntryOwner(session.state.value, workspace.state.value)
+    fun chooseFirstExample(owner: FirstIntentEntryOwner?, observedText: String) =
+        firstIntent.chooseExample(owner, observedText, currentFirstIntentOwner())
+    fun replaceFirstExample(request: FirstIntentExampleRequest) = firstIntent.replaceExample(request, currentFirstIntentOwner())
+    fun dismissFirstExample(request: FirstIntentExampleRequest) = firstIntent.dismissExample(request)
+    fun firstExamplePending() = firstIntent.exampleRequest.value != null
     fun beginFixtureSignIn() = session.start()?.also(firstIntent::started)
     fun cancelFixtureSignIn() { firstIntent.cancel(); session.cancel() }
 
@@ -761,6 +772,7 @@ private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewMode
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val sessionState = native?.session?.state?.collectAsStateWithLifecycle()?.value
     val firstDraft = native?.firstIntent?.text?.collectAsStateWithLifecycle()?.value.orEmpty()
+    val firstExampleRequest = native?.firstIntent?.exampleRequest?.collectAsStateWithLifecycle()?.value
     val noticeAccess = native?.noticeAccess?.collectAsStateWithLifecycle()?.value ?: NoticeAccess()
     val staleNotice = native?.staleNotice?.collectAsStateWithLifecycle()?.value ?: false
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -780,6 +792,10 @@ private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewMode
         onOpenWeb = { webUnavailable = runCatching { context.startActivity(publicEntryIntent(existingWebSignIn(sessionState.selection.locale))) }.isFailure },
         webUnavailable = webUnavailable,
         firstDraft = firstDraft, onFirstDraft = native::editFirstIntent,
+        exampleRequest = firstExampleRequest, onChooseExample = {
+            native.chooseFirstExample(firstIntentEntryOwner(sessionState, state), firstDraft)
+        }, onReplaceExample = native::replaceFirstExample, onDismissExample = native::dismissFirstExample,
+        examplePending = native::firstExamplePending,
         onOpenGuest = { copy -> webUnavailable = runCatching {
             if (copy) copyFirstIntent(context, native.firstIntent.text.value)
             context.startActivity(publicEntryIntent(existingGuestEntry(sessionState.selection.locale)))

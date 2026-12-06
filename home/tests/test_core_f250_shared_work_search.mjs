@@ -26,6 +26,19 @@ async function fixtureTests(fn){
   let reads=0;
   r=await fn({query:"Acme",sources:["drive"]},{currentBinding:async()=>({state:++reads>=4?"denied":"authorized",epoch:"old"}),read:async()=>({files:[{file_id:"d3",name:"Acme private"}]})});
   assert(r.sources[0].status==="denied"&&!r.sources[0].matches.length,"final revalidation after read");
-  return 11;
+  const missingFixture=(rows,next=null)=>({currentBinding:async()=>({state:"authorized",epoch:"one"}),read:async()=>({threads:rows,next_page_token:next})});
+  const gmailInput={query:"Acme",sources:["gmail"],max_pages:1};
+  r=await fn(gmailInput,missingFixture([{thread_id:"g1",snippet:null}]));
+  assert(r.status==="partial"&&r.sources[0].status==="partial"&&r.sources[0].reason==="missing_search_fields"&&r.sources[0].examined===1&&r.sources[0].searchable_fields===0&&r.sources[0].unavailable_fields===1&&!r.sources[0].has_more,"all missing is not empty");
+  r=await fn(gmailInput,missingFixture([{thread_id:"g1"},{thread_id:"g2",snippet:"Acme price 100"}]));
+  assert(r.status==="partial"&&r.sources[0].matches[0].native_id==="g2"&&r.sources[0].searchable_fields===1&&r.sources[0].unavailable_fields===1,"mixed missing and match preserves evidence");
+  r=await fn(gmailInput,missingFixture([{thread_id:"g1",snippet:"Other"},{thread_id:"g2",snippet:""}]));
+  assert(r.status==="empty"&&r.sources[0].searchable_fields===2&&r.sources[0].unavailable_fields===0&&r.sources[0].reason===null,"known bounded nonmatch");
+  r=await fn(gmailInput,missingFixture([{thread_id:"g1",snippet:null}],"more"));
+  assert(r.status==="partial"&&r.sources[0].has_more&&r.sources[0].reason==="bounded_and_missing_search_fields","both gaps visible");
+  let readsMissing=0;
+  r=await fn(gmailInput,{currentBinding:async()=>({state:++readsMissing>=4?"denied":"authorized",epoch:"one"}),read:async()=>({threads:[{thread_id:"g1",snippet:null},{thread_id:"g2",snippet:"Acme"}]})});
+  assert(r.sources[0].status==="denied"&&r.sources[0].unavailable_fields===0&&r.sources[0].searchable_fields===0&&r.sources[0].matches.length===0,"revocation clears counters and evidence");
+  return 16;
 }
 console.log(await fixtureTests(sharedWorkSearch),"F250 assertions PASS");

@@ -1,0 +1,56 @@
+--- a/activate_app.py
++++ b/activate_app.py
+@@ -38,17 +38,20 @@
+            'worker/account_connections.py', 'worker/inbox_result_service.py',
+            *(f'worker/home/app/{name}.py' for name in R7_MODULES)}
+ # The administrator supplies the release owner's exact signed-off archive and manifest digests.
++F315_KEYS = {ORDINARY_KEY, CORE_KEY, "worker/home/app/unified_inbox.py"}
++F315 = False
+ R7_ARCHIVE = None
+ R7_CONTAINERS = {}
+ PROC = Path('/proc')
+ RUN = Path('/run')
+ 
+ 
+-def select_r7(archive, archive_pin, manifest_pin):
+-    global ARCHIVE, ARCHIVE_PIN, MANIFEST_PIN, JOURNAL, R7_ARCHIVE
++def select_r7(archive, archive_pin, manifest_pin, *, f315=False):
++    global ARCHIVE, ARCHIVE_PIN, MANIFEST_PIN, JOURNAL, R7_ARCHIVE, F315
+     path = Path(archive)
+     checked(path.is_absolute() and all(re.fullmatch('[0-9a-f]{64}', pin or '') for pin in
+                                       (archive_pin, manifest_pin)), 'Final R7 release is not pinned')
++    F315 = f315
+     R7_ARCHIVE = ARCHIVE = path
+     ARCHIVE_PIN, MANIFEST_PIN = archive_pin, manifest_pin
+     JOURNAL = COORDINATION / ('inbox-app-r7-' + ARCHIVE_PIN + '.pending')
+@@ -84,11 +87,14 @@
+         checked(sha(manifest) == MANIFEST_PIN, 'Manifest differs')
+         records = json.loads(manifest)['files']
+         if selected_r7():
+-            checked(set(records) == R7_KEYS, 'R7 requires both gateways and the exact worker closure')
++            if F315:
++                checked(set(records) == F315_KEYS, 'F315 requires the two gateways and shared Inbox only')
++            else:
++                checked(set(records) == R7_KEYS, 'R7 requires both gateways and the exact worker closure')
+             for name, record in records.items():
+                 checked(re.fullmatch('[0-9a-f]{64}', record['candidate'] or ''),
+                         f'R7 candidate missing: {name}')
+-                if name in (ORDINARY_KEY, CORE_KEY):
++                if F315 or name in (ORDINARY_KEY, CORE_KEY):
+                     checked(re.fullmatch('[0-9a-f]{64}', record['preimage'] or ''),
+                             f'R7 gateway preimage missing: {name}')
+         files = {}
+@@ -602,10 +608,10 @@
+ 
+ 
+ def main():
+-    if len(sys.argv) == 5 and sys.argv[1] == '--r7':
+-        select_r7(*sys.argv[2:])
++    if len(sys.argv) == 5 and sys.argv[1] in ('--r7', '--f315'):
++        select_r7(*sys.argv[2:], f315=sys.argv[1] == '--f315')
+     else:
+-        checked(not sys.argv[1:], 'Expected no argument for R6.4, or --r7 ARCHIVE ARCHIVE_SHA256 MANIFEST_SHA256')
++        checked(not sys.argv[1:], 'Expected no argument for R6.4, or --r7/--f315 ARCHIVE ARCHIVE_SHA256 MANIFEST_SHA256')
+     checked(os.geteuid() == 0, 'Existing AWS release administrator required')
+     directory = COORDINATION.lstat()
+     checked(stat.S_ISDIR(directory.st_mode) and directory.st_uid == 0 and not directory.st_mode & 0o022,

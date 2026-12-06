@@ -20,6 +20,12 @@ async function fixtureTests(fn){
   r=await fn({query:"Acme",sources:["gmail_text"],gmail_thread_ids:["g2"]},authority);assert(r.sources[0].matches[0].thread_id==="g2"&&r.sources[0].matches[0].native_id==="m1","selected text");
   r=await fn({query:"No match"},authority);assert(r.status==="empty","bounded empty");
   r=await fn({query:"Acme"},{});assert(r.status==="partial"&&r.sources.every(x=>x.status==="not_configured"),"no host authority no read");
-  return 9;
+  const mutable={state:"authorized",epoch:"before"};
+  r=await fn({query:"Acme",sources:["drive"]},{currentBinding:async()=>mutable,read:async()=>{mutable.epoch="after";return {files:[{file_id:"d2",name:"Acme private"}]}}});
+  assert(r.sources[0].status==="denied"&&!r.sources[0].matches.length,"in-place binding mutation denied");
+  let reads=0;
+  r=await fn({query:"Acme",sources:["drive"]},{currentBinding:async()=>({state:++reads>=4?"denied":"authorized",epoch:"old"}),read:async()=>({files:[{file_id:"d3",name:"Acme private"}]})});
+  assert(r.sources[0].status==="denied"&&!r.sources[0].matches.length,"final revalidation after read");
+  return 11;
 }
 console.log(await fixtureTests(sharedWorkSearch),"F250 assertions PASS");

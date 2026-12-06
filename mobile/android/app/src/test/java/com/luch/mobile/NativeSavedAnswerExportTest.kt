@@ -91,16 +91,18 @@ class NativeSavedReplyRevocationTest : BrandVisualHarness() {
             val tag = "reply-share-history-${row.id}"
             ui.waitFor("cached reply share action") { ui.shown(row.reply!!) && ui.tag(tag)?.config?.getOrNull(SemanticsActions.OnClick)?.action != null }
             val stale = ui.tag(tag)!!.config[SemanticsActions.OnClick].action!!
+            val staleSpeech = ui.tag("voice-read-history-${row.id}")!!.config[SemanticsActions.OnClick].action!!
             val clipboard = parent.get().getSystemService(ClipboardManager::class.java)
             writeSensitiveText(parent.get(), "keep existing clipboard")
             app.grants.remove(sha256(saved.credential.value.encodeToByteArray()))
             assertTrue(stale.invoke()); ui.advance()
             ui.waitFor("revoked session removed original answer") { ui.tag("first-intent-editor") != null }
             assertNull(ui.tag(tag)); assertFalse(ui.shown(row.reply!!))
-            stale.invoke(); ui.advance()
+            stale.invoke(); staleSpeech.invoke(); ui.advance()
             assertNull(shadowOf(parent.get()).nextStartedActivity)
             assertEquals("keep existing clipboard", clipboard.primaryClip!!.getItemAt(0).text.toString())
             assertEquals(1, app.home.sends); assertEquals(0, app.home.savedResultReads)
+            assertTrue(app.outputs.isEmpty())
         } finally { parent.pause().stop().destroy(); app.vault.erase() }
     }
 }

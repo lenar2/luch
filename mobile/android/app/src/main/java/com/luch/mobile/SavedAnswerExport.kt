@@ -10,7 +10,8 @@ import kotlinx.coroutines.flow.asStateFlow
 
 internal enum class AnswerExportAction { COPY, SHARE }
 internal enum class AnswerExportPhase { IDLE, VERIFYING, COPIED, SHARE_OPENED, UNAVAILABLE }
-internal data class AnswerExportState(val ticket: VoiceAnswerTicket? = null, val phase: AnswerExportPhase = AnswerExportPhase.IDLE) {
+internal data class AnswerExportState(val ticket: VoiceAnswerTicket? = null, val phase: AnswerExportPhase = AnswerExportPhase.IDLE,
+                                      val deliveryUnavailable: AnswerExportAction? = null) {
     val busy get() = phase == AnswerExportPhase.VERIFYING
 }
 internal class AnswerExportRequest internal constructor(val ticket: VoiceAnswerTicket, val action: AnswerExportAction,
@@ -43,13 +44,16 @@ internal class AnswerExportGate(private val current: (VoiceAnswerTicket) -> Bool
         } }
         // Continue to hold the one intent until the synchronous OS action returns; no late callback
         // or second tap can export again. Only the exact saved text (or its explicit selection).
+        // Distinguish an actual rejected OS action after verification from a failed
+        // readback. Never suggest the system share opened or auto-copy as a fallback.
+        var deliveryUnavailable: AnswerExportAction? = null
         val phase = if (text == null) AnswerExportPhase.UNAVAILABLE else try {
             deliver(request.action, text)
             if (request.action == AnswerExportAction.COPY) AnswerExportPhase.COPIED else AnswerExportPhase.SHARE_OPENED
-        } catch (_: Exception) { AnswerExportPhase.UNAVAILABLE }
+        } catch (_: Exception) { deliveryUnavailable = request.action; AnswerExportPhase.UNAVAILABLE }
         if (pending === request) {
             pending = null
-            mutable.value = AnswerExportState(request.ticket, phase)
+            mutable.value = AnswerExportState(request.ticket, phase, deliveryUnavailable)
         }
     }
 

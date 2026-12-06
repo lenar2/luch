@@ -103,8 +103,8 @@ internal data class SessionControls(
 )
 internal data class VoiceControls(
     val dictation: DictationPhase, val playback: PlaybackState,
-    val onCancelDictation: () -> Unit, val onRead: (String, AnswerSurface) -> Unit,
-    val onStopSpeech: () -> Unit, val onLegacyPage: (MobileDestination) -> Unit,
+    val onCancelDictation: () -> Unit, val onRead: (VoiceAnswerTicket) -> Unit,
+    val onStopAnswer: (VoiceAnswerTicket) -> Unit, val onStopSpeech: () -> Unit, val onLegacyPage: (MobileDestination) -> Unit,
 )
 internal data class ReplyControls(
     val export: AnswerExportState,
@@ -405,7 +405,8 @@ internal fun MobileScreen(
         val guardedReply = reply.copy(onExport = { ticket, action, selected ->
             if (backgroundAllowed()) reply.onExport(ticket, action, selected)
         })
-        val guardedVoice = voice.copy(onRead = { id, surface -> if (backgroundAllowed()) voice.onRead(id, surface) })
+        val guardedVoice = voice.copy(onRead = { ticket -> if (backgroundAllowed()) voice.onRead(ticket) },
+            onStopAnswer = { ticket -> if (backgroundAllowed()) voice.onStopAnswer(ticket) })
         val holder = rememberSaveableStateHolder()
         var previousIdentity by rememberSaveable { mutableStateOf<String?>(null) }
         LaunchedEffect(identity, signedIn, state.epoch) {
@@ -1218,8 +1219,6 @@ internal fun shouldFollowHistory(previousTail: String?, nextTail: String, routeC
     if (recovery.isNotBlank()) Text(recovery, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("voice-draft-recovery"))
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Suppress("DEPRECATION")
 @Composable private fun SavedAnswerContent(row: ChatRun, surface: AnswerSurface, state: WorkspaceState,
                                           voice: VoiceControls, reply: ReplyControls) {
     val body = row.reply.orEmpty()
@@ -1236,25 +1235,25 @@ internal fun shouldFollowHistory(previousTail: String?, nextTail: String, routeC
     if (ticket == null) return
     val export = reply.export.takeIf { it.ticket == ticket }
     val enabled = !state.busy && !reply.export.busy
-    val current = voice.playback.takeIf { it.ticket?.target?.id == row.id && it.ticket.surface == surface }
+    val current = voice.playback.takeIf { it.ticket == ticket }
     val active = current?.active == true
     val suffix = "${surface.name.lowercase()}-${row.id}"
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        TextButton(onClick = { reply.onExport(ticket, AnswerExportAction.COPY, null) }, enabled = enabled,
-            modifier = Modifier.testTag("reply-copy-$suffix")) { Text(t("Copy", "Копировать")) }
-        TextButton(onClick = { reply.onExport(ticket, AnswerExportAction.SHARE, null) }, enabled = enabled,
-            modifier = Modifier.testTag("reply-share-$suffix")) { Text(t("Share", "Поделиться")) }
-        TextButton(onClick = if (active) voice.onStopSpeech else ({ voice.onRead(row.id, surface) }),
-            enabled = active || enabled, modifier = Modifier.testTag("voice-read-$suffix")) {
-            Text(if (active) t("Stop reading", "Остановить") else t("Read aloud", "Озвучить"))
-        }
-    }
+    SavedAnswerActions(locale, suffix, enabled, active,
+        onCopy = { reply.onExport(ticket, AnswerExportAction.COPY, null) },
+        onShare = { reply.onExport(ticket, AnswerExportAction.SHARE, null) },
+        onSpeak = { if (active) voice.onStopAnswer(ticket) else voice.onRead(ticket) })
     val exportLabel = when (export?.phase) {
         AnswerExportPhase.VERIFYING -> t("Checking saved answer…", "Проверяем сохранённый ответ…")
         AnswerExportPhase.COPIED -> t("Copied", "Скопировано")
         AnswerExportPhase.SHARE_OPENED -> t("Share menu opened", "Открыто меню отправки")
-        AnswerExportPhase.UNAVAILABLE -> t("Could not verify or export the saved answer. Try again.",
-            "Не удалось подтвердить или передать сохранённый ответ. Попробуйте снова.")
+        AnswerExportPhase.UNAVAILABLE -> when (export.deliveryUnavailable) {
+            AnswerExportAction.SHARE -> t("System share is unavailable. You can copy the saved answer instead.",
+                "Системное меню «Поделиться» недоступно. Можно скопировать сохранённый ответ.")
+            AnswerExportAction.COPY -> t("System clipboard is unavailable. Try copying again.",
+                "Системный буфер обмена недоступен. Попробуйте скопировать снова.")
+            null -> t("Could not verify or export the saved answer. Try again.",
+                "Не удалось подтвердить или передать сохранённый ответ. Попробуйте снова.")
+        }
         else -> ""
     }
     if (exportLabel.isNotBlank()) Text(exportLabel, style = MaterialTheme.typography.bodySmall, color = LuchBrand.muted,
@@ -1269,8 +1268,8 @@ internal fun shouldFollowHistory(previousTail: String?, nextTail: String, routeC
         PlaybackPhase.FAILED -> t("System speech stopped or failed.", "Системная речь прервана или недоступна.")
         else -> ""
     }
-    if (label.isNotBlank()) Text(label, style = MaterialTheme.typography.bodySmall,
-        modifier = Modifier.testTag("voice-read-status"))
+    if (label.isNotBlank()) Text(label, style = MaterialTheme.typography.bodySmall, color = LuchBrand.muted,
+        modifier = Modifier.testTag("voice-read-status").semantics { liveRegion = LiveRegionMode.Polite })
 }
 
 @Suppress("DEPRECATION")

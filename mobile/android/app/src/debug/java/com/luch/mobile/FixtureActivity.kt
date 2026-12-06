@@ -328,9 +328,11 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
         answerExports.clear()
         answerExportJob?.cancel(); answerExportJob = null
     }
-    fun readAloud(id: String, surface: AnswerSurface) {
-        val ticket = workspace.answerTicket(id, surface, voiceSelection().locale) ?: return
+    fun readAloud(ticket: VoiceAnswerTicket) {
+        // Same rendered, verified identity as Copy/Share. Never rebuild a ticket from a
+        // cached button's ID after a different account, locale, receipt or surface arrives.
         if (workspace.state.value.busy || !answerCurrent(ticket)) return
+        if (playback.state.value.active && playback.state.value.ticket == ticket) return
         cancelDictation()
         stopSpeech(hide = true)
         val run = playback.request(ticket) ?: return
@@ -347,6 +349,9 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
     fun stopSpeech(hide: Boolean = false) {
         voiceJob?.cancel(); voiceJob = null
         playback.stop(hide)
+    }
+    fun stopAnswer(ticket: VoiceAnswerTicket) {
+        if (playback.state.value.ticket == ticket && playback.state.value.active && answerCurrent(ticket)) stopSpeech()
     }
     fun stopVoice(hide: Boolean = false) {
         cancelDictation(DictationPhase.INTERRUPTED)
@@ -888,7 +893,7 @@ private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewMode
             }
         },
         voice = VoiceControls(dictationPhase, playbackState, { model.cancelDictation() }, model::readAloud,
-            { model.stopSpeech() }, model::moveLegacyPage),
+            model::stopAnswer, { model.stopSpeech() }, model::moveLegacyPage),
         reply = ReplyControls(answerExportState, workspace::answerTicket,
             { ticket, action, selection -> model.exportAnswer(context, ticket, action, selection) }),
         artifactPreview = artifactPreview, artifactExportBusy = artifactExportBusy, onPreviewPage = model::previewPage,

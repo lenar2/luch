@@ -1,4 +1,10 @@
-# Luch Mobile M1–M14 — native Android source and acceptance fixture
+# Luch Mobile M1–M15 — native Android source and acceptance fixture
+
+## M15 — compact labeled native actions on the exact saved answer
+
+[M15 saved answer action contract](../contracts/SAVED_ANSWER_ACTIONS_V15.md): adopt the Founder-approved HEA Pearl R6 labeled Copy/Share treatment for the existing verified native result, plus matching Speak/Stop. Use the same outline icon geometry for Copy/Share, approved Inter 550 label token, quiet feedback, visible focus, native 48dp tap targets and full RU/EN labels even with system text enlarged. Measured responsive group uses inline chips or a two-tier labeled layout when the narrow text cannot fit inline; no icon-only at large text or truncated label. Actions remain against the exact currently rendered saved-answer ticket, with same Home readback, local sensitive clipboard, OS text-only chooser and installed local speech; no regeneration, automatic fallback, permission or new API. Actual OS action rejection is distinguished from unverified saved body. Physical Android, chooser recipient delivery, audible installed voice, TalkBack and live auth are separate from host verification.
+
+API35 native host tests check actual text bounds and tap targets, semantics/focus, row geometry, copy/share/speak/stop and unavailable feedback, stale locale/account ticket and exact original text. `LUCH_M15_VISUAL_DIR` captures the actual native rasters. All earlier M1–M14 contracts remain.
 
 ## M14 — a confirmed example starts at its first line
 

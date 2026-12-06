@@ -46,6 +46,28 @@ class SavedAnswerExportTest {
         assertNull(gate.begin(ticket, AnswerExportAction.SHARE, "first"))
         gate.finish(gate.begin(ticket, AnswerExportAction.SHARE)!!, answer) { _, _ -> throw SecurityException() }
         assertEquals(AnswerExportPhase.UNAVAILABLE, gate.state.value.phase)
+        assertEquals(AnswerExportAction.SHARE, gate.state.value.deliveryUnavailable)
+    }
+
+    @Test fun onlyActualOsRejectionNamesTheUnavailableActionAndNoFallbackRuns() {
+        val gate = AnswerExportGate { it == ticket }
+        val effects = mutableListOf<AnswerExportAction>()
+        gate.finish(gate.begin(ticket, AnswerExportAction.SHARE)!!, null) { action, _ -> effects += action }
+        assertEquals(AnswerExportPhase.UNAVAILABLE, gate.state.value.phase)
+        assertNull(gate.state.value.deliveryUnavailable); assertTrue(effects.isEmpty())
+        for (action in AnswerExportAction.entries) {
+            val request = gate.begin(ticket, action)!!
+            gate.finish(request, answer) { actual, text ->
+                assertEquals(action, actual); assertEquals(answer, text); effects += actual
+                throw IllegalStateException("synthetic OS unavailable")
+            }
+            gate.finish(request, answer) { actual, _ -> effects += actual }
+            assertEquals(AnswerExportPhase.UNAVAILABLE, gate.state.value.phase)
+            assertEquals(action, gate.state.value.deliveryUnavailable)
+        }
+        assertEquals(AnswerExportAction.entries.toList(), effects)
+        gate.finish(gate.begin(ticket, AnswerExportAction.COPY)!!, answer) { _, _ -> }
+        assertEquals(AnswerExportPhase.COPIED, gate.state.value.phase); assertNull(gate.state.value.deliveryUnavailable)
     }
 
     @Test fun switchedSessionOrNavigationAndBackNeverReanimatePriorUserIntent() {

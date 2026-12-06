@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Same outline geometry as the selected HEA Pearl R6 result action; no new brand mark. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18dp" android:height="18dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="@android:color/transparent" android:strokeColor="#FF143C43" android:strokeWidth="1.7"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M8,16H6a2,2 0,0 1,-2,-2V6a2,2 0,0 1,2,-2h8a2,2 0,0 1,2,2v2M10,8h8a2,2 0,0 1,2,2v8a2,2 0,0 1,-2,2h-8a2,2 0,0 1,-2,-2v-8a2,2 0,0 1,2,-2Z" />
+</vector>

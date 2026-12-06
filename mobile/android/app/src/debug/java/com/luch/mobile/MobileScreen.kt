@@ -62,6 +62,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -928,6 +929,7 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
     val history = state.visibleHistory
     val copy = firstUseCopy(displayedLocale())
     val enlarged = LocalDensity.current.fontScale > 1.2f
+    val emptyHistory = history.isEmpty()
     Column(Modifier.fillMaxSize()) {
         if (state.unresolved.isNotEmpty()) {
             Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium) {
@@ -942,23 +944,37 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
         }
         LazyColumn(state = list, modifier = Modifier.weight(1f).fillMaxWidth().testTag("history"),
             userScrollEnabled = backgroundEnabled,
-            verticalArrangement = if (history.isEmpty()) Arrangement.Center else Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(vertical = 12.dp)) {
-            if (history.isEmpty()) item {
-                Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = if (emptyHistory) Arrangement.Center else Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(vertical = if (emptyHistory && enlarged) 0.dp else 12.dp)) {
+            if (emptyHistory) item(key = "empty-conversation") {
+                // Empty-state guidance belongs to the available, scrollable history viewport,
+                // before the existing composer in reading order. Never resize/reset its editor.
+                Column(Modifier.fillMaxWidth().padding(vertical = if (enlarged) 4.dp else 16.dp)
+                    .testTag("empty-conversation").semantics { isTraversalGroup = true },
+                    verticalArrangement = Arrangement.spacedBy(if (enlarged) 8.dp else 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     if (state.account?.capabilities?.chat == true) {
                         if (showWordmark && !enlarged) LuchWordmark(100.dp)
-                        Text(if (enlarged && state.draft.isNotBlank()) t("Review your task", "Проверьте текст") else copy.question,
+                        if (state.draft.isBlank()) Text(copy.question,
                             style = if (enlarged) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                            modifier = Modifier.fillMaxWidth().testTag("empty-conversation-heading").semantics { heading() },
                             textAlign = TextAlign.Center)
-                        Text(if (enlarged) t("Choose a conversation, then send.", "Выберите чат и отправьте.")
-                            else t("Describe a task. Review your text and choose where LUCH should respond.", "Опишите задачу. Проверьте текст и выберите, куда LUCH отправит ответ."),
-                            color = LuchBrand.muted, textAlign = TextAlign.Center)
+                        // A filled editor needs just the relevant next step, not a second large
+                        // title or an instruction to select a route that is already committed.
+                        val hint = when {
+                            state.draft.isNotBlank() && state.selectedConversation != null ->
+                                t("Review your draft before sending.", "Проверьте текст перед отправкой.")
+                            state.draft.isNotBlank() -> t("Choose a conversation for your draft.", "Выберите чат для ответа.")
+                            state.selectedConversation != null -> t("Describe your task.", "Опишите задачу.")
+                            else -> t("Describe a task and choose a conversation.", "Опишите задачу и выберите чат.")
+                        }
+                        Text(hint, modifier = Modifier.fillMaxWidth().testTag("empty-conversation-hint"),
+                            style = MaterialTheme.typography.bodyLarge, color = LuchBrand.muted, textAlign = TextAlign.Center)
                         if (state.draft.isBlank()) OutlinedButton(onClick = { if (backgroundAllowed()) workspace.editDraft(copy.example) }, enabled = backgroundEnabled,
                             modifier = Modifier.testTag("signed-in-example")) { Text(copy.exampleTitle) }
                     } else Text(t("No connected conversation is available. You can prepare a draft or browse your saved results.",
                         "Нет доступного чата. Можно подготовить текст или посмотреть сохранённые результаты."),
+                        modifier = Modifier.fillMaxWidth().testTag("empty-conversation-hint"),
                         style = MaterialTheme.typography.bodyMedium, color = LuchBrand.muted)
                 }
             }

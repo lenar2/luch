@@ -1,4 +1,10 @@
-# Luch Mobile M1–M16 — native Android source and acceptance fixture
+# Luch Mobile M1–M17 — native Android source and acceptance fixture
+
+## M17 — accessible contextual empty-conversation guidance
+
+[M17 empty-conversation guidance contract](../contracts/EMPTY_CONVERSATION_HINT_V17.md): a filled draft in the empty Chat shows one localized, scaled instruction tailored to whether a conversation was committed. Blank draft retains the first-use question and scrollable explicit example; disconnected guidance remains truthful. Compact large-text spacing in the existing weighted, scrollable history viewport leaves all text accessible without changing the existing composer, editor focus/caret/internal scrolling, keyboard state, account, selected chat, draft, send or other runtime behavior. Preserve native heading/reading order, Pearl/Inter, M1–M16 and the existing canonical browser handoff.
+
+Actual API35 native host tests check full hint bounds at 320×720/200% and tablet 900×1000/720×480, RU/EN, native semantic order, blank/example reachability, focused ordinary insertion with already-scrolled editor pixels, actual resize, chooser Back, account revocation and changed owner. `LUCH_M17_VISUAL_DIR` captures actual native rasters. Physical Android, installed accessibility/IME and live authentication are separate.
 
 ## M16 — full localized tablet navigation labels at actual system scale
 

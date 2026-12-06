@@ -111,7 +111,7 @@ abstract class BrandVisualHarness {
                 val paper = android.graphics.Color.rgb(243, 247, 245)
                 if (dialog == null) assertTrue("actual Pearl R6 pixels", pixels.count { it == paper } > width * height / 30)
                 else assertTrue("real white modal panel pixels", pixels.count { it == Color.WHITE } > width * height / 30)
-                (System.getenv("LUCH_M16_VISUAL_DIR") ?: System.getenv("LUCH_M15_VISUAL_DIR") ?: System.getenv("LUCH_M14_VISUAL_DIR") ?: System.getenv("LUCH_M13_VISUAL_DIR") ?: System.getenv("LUCH_M12_VISUAL_DIR") ?: System.getenv("LUCH_M11_VISUAL_DIR") ?: System.getenv("LUCH_M10_VISUAL_DIR") ?: System.getenv("LUCH_M9_VISUAL_DIR") ?: System.getenv("LUCH_M8_VISUAL_DIR"))?.let { dir ->
+                (System.getenv("LUCH_M17_VISUAL_DIR") ?: System.getenv("LUCH_M16_VISUAL_DIR") ?: System.getenv("LUCH_M15_VISUAL_DIR") ?: System.getenv("LUCH_M14_VISUAL_DIR") ?: System.getenv("LUCH_M13_VISUAL_DIR") ?: System.getenv("LUCH_M12_VISUAL_DIR") ?: System.getenv("LUCH_M11_VISUAL_DIR") ?: System.getenv("LUCH_M10_VISUAL_DIR") ?: System.getenv("LUCH_M9_VISUAL_DIR") ?: System.getenv("LUCH_M8_VISUAL_DIR"))?.let { dir ->
                     val folder = File(dir); check(folder.isDirectory || folder.mkdirs())
                     File(folder, "$name.png").outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
                 }

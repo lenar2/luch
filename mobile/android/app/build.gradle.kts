@@ -14,8 +14,8 @@ android {
         applicationId = "com.luch.mobile.fixture"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "M16-fixture"
+        versionCode = 17
+        versionName = "M17-fixture"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
@@ -28,9 +28,9 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.testLogging { events("passed", "failed", "skipped") }
-            // M10's actual native-window suites and the slower resumed executor can exceed the
-            // former four-minute whole-run deadline. Keep the finite test-only watchdog.
-            it.timeout.set(Duration.ofMinutes(10))
+            // M16 full acceptance took 9m12s; M17 adds two real native Activity/geometry
+            // scenarios. Leave room for normal host variation in the test-only watchdog.
+            it.timeout.set(Duration.ofMinutes(12))
             // Separate native Activity suites: Compose/Robolectric can otherwise retain a prior process root/looper.
             it.forkEvery = 1
             it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
@@ -50,6 +50,7 @@ android {
             System.getenv("LUCH_M14_VISUAL_DIR")?.let { path -> it.environment("LUCH_M14_VISUAL_DIR", path) }
             System.getenv("LUCH_M15_VISUAL_DIR")?.let { path -> it.environment("LUCH_M15_VISUAL_DIR", path) }
             System.getenv("LUCH_M16_VISUAL_DIR")?.let { path -> it.environment("LUCH_M16_VISUAL_DIR", path) }
+            System.getenv("LUCH_M17_VISUAL_DIR")?.let { path -> it.environment("LUCH_M17_VISUAL_DIR", path) }
         }
     }
     sourceSets {

@@ -314,15 +314,23 @@ internal class NativePositiveCaptureContextTest : NativeCaptureContextHarness() 
             val rows = model.media.state.value.items; assertEquals(2, rows.size); assertEquals(first, rows.first())
             checkCaptured(scope, photo, rows[0], probe); checkCaptured(scope, video, rows[1], probe)
             assertEquals(rows, store().rows(scope)); verifyDraft(ui, model, scope, captureApp.first, text, HomeLocale.EN, bytes)
-            ui.waitFor("actual local capture panel") { ui.shown("photo.jpg") && ui.shown("video.mp4") }
+            ui.clickTag("review-local-files")
+            ui.waitFor("actual local capture review") { ui.shown("photo.jpg") && ui.shown("video.mp4") }
             ui.raster("m22-positive-captures-en-900x1000-font200")
+            ui.clickTag("close-local-files")
             val cancel = launchCapture(ui, model, probe, MediaOrigin.CAMERA_VIDEO, HomeLocale.EN)
             returnCapture(ui, model, cancel, Activity.RESULT_CANCELED)
             assertEquals(listOf(0,0,0,0), (probe.tally(cancel.uri)-cancel.beforeReturn).values())
             assertEquals(rows, model.media.state.value.items); assertEquals(rows, store().rows(scope)); assertTrue(model.workspace.state.value.mediaPending)
             assertFalse(model.workspace.state.value.canSend); verifyDraft(ui, model, scope, captureApp.first, text, HomeLocale.EN, bytes)
             println("M22_CAPTURE_POSITIVE sameContext=true lifecycleReturn=true samples=${rows.size} refs=${rows.map { it.ref!!.sha256 }} readDeltas=${listOf(photo,video).map { (probe.tally(it.uri)-it.beforeReturn).values() }} emptyCancelClean=true existingCancelClean=true draftJournalExact=true sends=${app.home.sends}")
-            repeat(2) { val count = model.media.state.value.items.size; ui.clickText("Remove"); ui.waitFor("explicit removal") { !model.media.state.value.busy && model.media.state.value.items.size == count - 1 } }
+            ui.clickTag("review-local-files")
+            repeat(2) {
+                val count = model.media.state.value.items.size
+                ui.clickTag("media-remove-${model.media.state.value.items.first().id}")
+                ui.waitFor("explicit removal") { !model.media.state.value.busy && model.media.state.value.items.size == count - 1 }
+            }
+            ui.waitFor("back to current editor") { NativeTestWindows.dialog() == null && ui.tag("composer") != null }
             assertTrue(store().rows(scope).isEmpty()); assertTrue(model.workspace.state.value.canSend)
             verifyDraft(ui, model, scope, captureApp.first, text, HomeLocale.EN, bytes); assertNoDispatch(ui)
         } finally { closeCaptureLaunchers(); parent.pause().stop().destroy(); app.vault.erase(); app.voiceDraftStore.erase() }

@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.invisibleToUser
@@ -65,6 +66,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextOverflow
@@ -124,6 +126,13 @@ internal data class ConversationChooserOwner(val epoch: Long, val scope: String,
         state.account?.let { it.journalScope == scope && it.coreReady && it.capabilities.chat } == true
 }
 internal class ConversationChooserRequest(val owner: ConversationChooserOwner)
+
+/** Reviewing local files is another presentation of the current Chat editor, not a
+ * transfer or a new draft. A closed window's retained actions cannot affect a later
+ * presentation, even for the same account/route. */
+private data class MediaReviewOwner(val editor: SignedInEditorAnchor, val scope: MediaScope?)
+private class MediaReviewRequest(val owner: MediaReviewOwner)
+private fun MediaDraftState.hasReview() = items.isNotEmpty() || busy || notice != MediaDraftNotice.NONE
 
 /** Compose 1.7.8 SelectionContainer routes both its toolbar and keyboard copy through
  * LocalClipboardManager.setText. Do not let a cached selection bypass the owned-reply readback. */
@@ -293,7 +302,7 @@ private fun notice(value: Notice): String = when (value) {
     Notice.CHOOSE_CONVERSATION -> t("Choose a device and conversation.", "Выберите устройство и чат.")
     Notice.NO_CONVERSATIONS -> t("No ready conversations.", "Нет готовых чатов.")
     Notice.MESSAGE_TOO_LARGE -> t("Text exceeds the current Home request size.", "Текст превышает текущий размер запроса Home.")
-    Notice.MEDIA_NOT_UPLOADED -> t("Selected locally. Home attachment upload is not available yet.", "Выбрано локально. Загрузка вложений в Home пока недоступна.")
+    Notice.MEDIA_NOT_UPLOADED -> t("Sending attachments isn’t available yet. Remove them to send text.", "Отправка вложений пока недоступна. Уберите их, чтобы отправить текст.")
     Notice.SEND_NOT_CONFIRMED -> t("Send not confirmed. Check history; do not resend.", "Отправка не подтверждена. Проверьте историю; повтор не выполнялся.")
     Notice.JOURNAL_UNAVAILABLE -> t("Could not save request identity. Nothing was sent.", "Не удалось сохранить ID запроса. Ничего не отправлено.")
     Notice.ACCEPTED -> t("Accepted by Core. Awaiting result.", "Принято Core. Ожидается результат.")
@@ -335,6 +344,13 @@ internal fun MobileScreen(
         var restoreFocus by remember { mutableStateOf<ConversationChooserRequest?>(null) }
         val triggerFocus = remember { FocusRequester() }
         val activeChooser = chooserRequest?.takeIf { it.owner == chooserOwner && it.owner.matches(state) }
+        val hasLocalFiles = selectedMedia.hasReview() || state.attachments.isNotEmpty()
+        val mediaOwner = state.signedInEditorAnchor(locale)?.takeIf {
+            signedIn && page == MobileDestination.CHAT
+        }?.let { MediaReviewOwner(it, selectedMedia.scope) }
+        val latestMediaOwner by rememberUpdatedState(mediaOwner)
+        var mediaRequest by remember { mutableStateOf<MediaReviewRequest?>(null) }
+        val activeMediaReview = mediaRequest?.takeIf { it.owner == mediaOwner && hasLocalFiles }
         val exampleOwner = session?.let { firstIntentEntryOwner(it.state, state) }
         val activeExample = session?.exampleRequest?.takeIf { it.owner == exampleOwner }
         val latestExample by rememberUpdatedState(activeExample)
@@ -348,8 +364,21 @@ internal fun MobileScreen(
         val focusManager = LocalFocusManager.current
         // Live state, not the composition's old enabled boolean: a cached accessibility action
         // or already scheduled click cannot mutate the underlying shell while this dialog owns input.
-        val backgroundAllowed: () -> Boolean = { shellAlive && chooserRequest == null && latestSession?.examplePending?.invoke() != true }
-        val backgroundEnabled = chooserRequest == null && session?.exampleRequest == null
+        val backgroundAllowed: () -> Boolean = { shellAlive && chooserRequest == null && mediaRequest == null && latestSession?.examplePending?.invoke() != true }
+        val backgroundEnabled = chooserRequest == null && mediaRequest == null && session?.exampleRequest == null
+        fun mediaCurrent(request: MediaReviewRequest) = shellAlive && mediaRequest === request &&
+            latestMediaOwner == request.owner &&
+            workspace.state.value.signedInEditorAnchor(request.owner.editor.locale) == request.owner.editor
+        LaunchedEffect(mediaOwner, hasLocalFiles) {
+            // Return to the still-mounted composer only after the actual local state is
+            // empty, not when a removal was requested. Invalid contexts never retain UI authority.
+            if (mediaRequest?.owner != mediaOwner || !hasLocalFiles) mediaRequest = null
+        }
+        val openMediaReview: () -> Unit = {
+            if (backgroundAllowed() && mediaOwner != null && latestMediaOwner == mediaOwner &&
+                workspace.state.value.signedInEditorAnchor(mediaOwner.editor.locale) == mediaOwner.editor &&
+                hasLocalFiles) mediaRequest = MediaReviewRequest(mediaOwner)
+        }
         fun current(request: ConversationChooserRequest) = shellAlive && chooserRequest === request &&
             latestOwner == request.owner && request.owner.matches(workspace.state.value)
         fun completeExample(request: FirstIntentExampleRequest, replace: Boolean) {
@@ -488,7 +517,8 @@ internal fun MobileScreen(
                     else if (deviceNotice == DeviceNotice.CAPTURE_UNAVAILABLE)
                         t("System camera is unavailable. Choose an existing file instead.", "Системная камера недоступна. Выберите готовый файл.")
                     else notice(state.notice)
-                    if (signedIn && n.isNotBlank() && state.notice !in setOf(Notice.CHOOSE_CONVERSATION, Notice.NO_CONVERSATIONS))
+                    if (signedIn && n.isNotBlank() && state.notice !in setOf(Notice.CHOOSE_CONVERSATION, Notice.NO_CONVERSATIONS) &&
+                        !(page == MobileDestination.CHAT && hasLocalFiles && state.notice == Notice.MEDIA_NOT_UPLOADED && deviceNotice == DeviceNotice.NONE))
                         Text(n, Modifier.padding(vertical = 5.dp), style = MaterialTheme.typography.bodySmall)
                     if (signedIn && offered != null) {
                         Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -521,7 +551,7 @@ internal fun MobileScreen(
                     else holder.SaveableStateProvider("${identity ?: "hidden"}:${page.name}:list") {
                         when (page) {
                             MobileDestination.CHAT -> ChatPage(state, workspace, selectedMedia, onPhotos, onFiles, onCamera,
-                                onRemoveMedia, onCancelMedia, onRetryMedia, onDismissMediaFailure, onDictate, guardedVoice, guardedReply, !wide,
+                                openMediaReview, onDictate, guardedVoice, guardedReply, !wide,
                                 openChooser, triggerFocus, backgroundEnabled, backgroundAllowed, fillSignedInExample, editSignedInDraft)
                             MobileDestination.TASKS -> TasksPage(state, workspace, onSave, onShare, onOpen,
                                 artifactPreview, artifactExportBusy, onPreviewPage, deviceNotice, session != null)
@@ -540,6 +570,17 @@ internal fun MobileScreen(
         }
         activeExample?.let { request ->
             key(request) { FirstIntentExampleDialog(request, { completeExample(request, false) }, { completeExample(request, true) }) }
+        }
+        activeMediaReview?.let { request ->
+            key(request) {
+                MediaReviewDialog(selectedMedia, state.attachments,
+                    close = { if (mediaRequest === request) mediaRequest = null },
+                    onRemove = { if (mediaCurrent(request)) onRemoveMedia(it) },
+                    onRemoveLegacy = { if (mediaCurrent(request)) workspace.removeAttachment(it) },
+                    onCancel = { if (mediaCurrent(request)) onCancelMedia() },
+                    onRetry = { if (mediaCurrent(request)) onRetryMedia() },
+                    onDismiss = { if (mediaCurrent(request)) onDismissMediaFailure() })
+            }
         }
     }
     }
@@ -940,8 +981,7 @@ private data class FirstReviewGeometry(val viewport: FirstReviewRange, val edito
 @Composable
 private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDraftState,
                      onPhotos: () -> Unit, onFiles: () -> Unit, onCamera: (MediaOrigin) -> Unit,
-                     onRemoveMedia: (String) -> Unit, onCancelMedia: () -> Unit, onRetryMedia: () -> Unit,
-                     onDismissMediaFailure: () -> Unit, onDictate: () -> Unit, voice: VoiceControls, reply: ReplyControls, showWordmark: Boolean,
+                     openMediaReview: () -> Unit, onDictate: () -> Unit, voice: VoiceControls, reply: ReplyControls, showWordmark: Boolean,
                      openChooser: () -> Unit, triggerFocus: FocusRequester, backgroundEnabled: Boolean, backgroundAllowed: () -> Boolean,
                      fillSignedInExample: (SignedInExampleAnchor) -> Unit,
                      editSignedInDraft: (SignedInEditorAnchor, String) -> Unit) {
@@ -996,8 +1036,11 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
                             state.selectedConversation != null -> t("Describe your task.", "Опишите задачу.")
                             else -> t("Describe a task and choose a conversation.", "Опишите задачу и выберите чат.")
                         }
-                        Text(hint, modifier = Modifier.fillMaxWidth().testTag("empty-conversation-hint"),
-                            style = MaterialTheme.typography.bodyLarge, color = LuchBrand.muted, textAlign = TextAlign.Center)
+                        // The file review control already explains the actionable blocker
+                        // for a filled draft. Do not crowd it with a second Send hint.
+                        if (state.draft.isBlank() || (!media.hasReview() && state.attachments.isEmpty()))
+                            Text(hint, modifier = Modifier.fillMaxWidth().testTag("empty-conversation-hint"),
+                                style = MaterialTheme.typography.bodyLarge, color = LuchBrand.muted, textAlign = TextAlign.Center)
                         if (exampleAnchor != null) key(exampleAnchor) {
                             // Only the example's action presentation gets a new identity.
                             // The editor node and its selection/scroll remain untouched.
@@ -1057,21 +1100,7 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
             modifier = Modifier.align(Alignment.End).testTag("jump-latest")) {
             Text(t("Jump to latest", "К последнему ответу"))
         }
-        if (state.attachments.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth().heightIn(max = 144.dp).verticalScroll(rememberScrollState())) {
-                for (file in state.attachments) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.weight(1f)) {
-                            Text(file.name, style = MaterialTheme.typography.bodyMedium)
-                            Text(file.mime + t(" · local only", " · только локально"), style = MaterialTheme.typography.labelSmall)
-                        }
-                        TextButton(onClick = { if (backgroundAllowed()) workspace.removeAttachment(file.uri) }, enabled = backgroundEnabled) { Text(t("Remove", "Убрать")) }
-                    }
-                }
-            }
-        }
-        MediaDraftPanel(media, { if (backgroundAllowed()) onRemoveMedia(it) }, { if (backgroundAllowed()) onCancelMedia() },
-            { if (backgroundAllowed()) onRetryMedia() }, { if (backgroundAllowed()) onDismissMediaFailure() })
+        MediaDraftSummary(media, state.attachments.size, openMediaReview, backgroundEnabled)
         Surface(color = LuchBrand.white, shape = RoundedCornerShape(24.dp),
             modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
                 .border(1.dp, LuchBrand.line, RoundedCornerShape(24.dp)).testTag("unified-composer")) {
@@ -1355,74 +1384,175 @@ internal fun shouldFollowHistory(previousTail: String?, nextTail: String, routeC
     }
 }
 
-@Composable
-private fun MediaDraftPanel(media: MediaDraftState, onRemove: (String) -> Unit, onCancel: () -> Unit,
-                            onRetry: () -> Unit, onDismiss: () -> Unit) {
-    if (media.items.isEmpty() && !media.busy && media.notice == MediaDraftNotice.NONE) return
-    Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = MaterialTheme.shapes.medium) {
-        Column(Modifier.fillMaxWidth().padding(10.dp)) {
-            val total = media.items.sumOf { it.ref?.bytes ?: 0L }
-            Text(t("Local attachments", "Локальные вложения") + " · ${media.items.size}/6 · ${total / 1024} KiB / 20 MiB",
-                style = MaterialTheme.typography.labelLarge)
-            if (media.copying) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(if (media.notice == MediaDraftNotice.CANCEL_REQUESTED) t("Cancelling…", "Отмена…")
-                            else t("Preparing selected bytes…", "Подготавливаем выбранные файлы…"),
-                            style = MaterialTheme.typography.bodySmall)
-                        val p = media.progress
-                        if (p?.expected != null && p.expected > 0) {
-                            LinearProgressIndicator(progress = { (p.read.toDouble() / p.expected).coerceIn(0.0, 1.0).toFloat() },
-                                modifier = Modifier.fillMaxWidth())
-                        } else LinearProgressIndicator(Modifier.fillMaxWidth())
-                        p?.let { Text("${it.read / 1024} KiB", style = MaterialTheme.typography.labelSmall) }
-                    }
-                    TextButton(onClick = onCancel, enabled = media.notice != MediaDraftNotice.CANCEL_REQUESTED) {
-                        Text(t("Cancel", "Отменить"))
-                    }
-                }
-            } else if (media.busy) Text(t("Restoring selected files…", "Восстанавливаем выбранные файлы…"),
-                style = MaterialTheme.typography.bodySmall)
-            if (media.items.isNotEmpty()) {
-                Column(Modifier.heightIn(max = 144.dp).verticalScroll(rememberScrollState())) {
-                    media.items.forEach { item ->
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(item.meta.name, style = MaterialTheme.typography.bodyMedium)
-                                Text(when (item.phase) {
-                                    StagePhase.READY -> t("Ready locally", "Готово локально") + " · ${item.bytes} B · SHA-256 ${item.sha256!!.take(10)}…"
-                                    StagePhase.COPYING -> t("Preparing…", "Подготовка…")
-                                    StagePhase.INTERRUPTED -> t("Interrupted — choose again", "Прервано — выберите снова")
-                                    StagePhase.CANCELLED -> t("Cancelled", "Отменено")
-                                    StagePhase.PERMISSION_DENIED -> t("File permission denied or revoked", "Доступ к файлу запрещён или отозван")
-                                    StagePhase.SIZE_LIMIT -> t("Selected bytes exceed the limit", "Превышен размер вложений")
-                                    StagePhase.SIZE_MISMATCH -> t("Incomplete or changed file", "Файл неполный или изменился")
-                                    StagePhase.CORRUPT -> t("Local snapshot changed — choose again", "Локальный файл изменился — выберите снова")
-                                    StagePhase.UNAVAILABLE -> t("Cannot read this file", "Не удалось прочитать файл")
-                                }, style = MaterialTheme.typography.labelSmall)
+@Composable private fun localFileCount(media: MediaDraftState, legacyCount: Int): String =
+    t("Files", "Файлы") + " · " + if (legacyCount == 0) "${media.items.size}/${MediaLimits().files}"
+    else (media.items.size + legacyCount).toString()
+
+@Composable private fun localCopyLabel(media: MediaDraftState): String = when {
+    media.notice == MediaDraftNotice.CANCEL_REQUESTED -> t("Cancelling…", "Отмена…")
+    media.copying -> t("Preparing files on this device…", "Сохраняем файлы на устройстве…")
+    media.busy -> t("Updating local files…", "Обновляем список файлов…")
+    media.notice == MediaDraftNotice.STORE_UNAVAILABLE -> t("Local files unavailable.", "Локальные файлы недоступны.")
+    media.notice == MediaDraftNotice.IMPORT_UNAVAILABLE -> t("Could not open selected files.", "Не удалось открыть выбранные файлы.")
+    media.notice == MediaDraftNotice.TOO_MANY && media.items.isEmpty() -> t("File limit reached.", "Достигнут предел файлов.")
+    else -> t("Remove to send text.", "Уберите, чтобы отправить текст.")
+}
+
+@Composable private fun LocalCopyProgress(media: MediaDraftState, modifier: Modifier = Modifier) {
+    val p = media.progress
+    if (p?.expected != null && p.expected > 0) {
+        LinearProgressIndicator(progress = { (p.read.toDouble() / p.expected).coerceIn(0.0, 1.0).toFloat() },
+            modifier = modifier.fillMaxWidth())
+    } else {
+        // An unknown length is not a percentage. Show the real number of selected
+        // bytes copied, including when a provider has not reported its size.
+        val label = when {
+            p == null -> t("Waiting for file…", "Ожидаем файл…")
+            p.expected == null -> humanSize(p.read) + " · " + t("size unknown", "размер неизвестен")
+            else -> humanSize(p.read) + " / " + humanSize(p.expected)
+        }
+        Text(label, style = MaterialTheme.typography.bodySmall, color = LuchBrand.muted,
+            modifier = modifier.fillMaxWidth().semantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate })
+    }
+}
+
+/** A bounded-height amount of content, irrespective of how many files or how long their
+ * names are. The editor and its Send control stay in the normal Chat layout. */
+@Composable private fun MediaDraftSummary(media: MediaDraftState, legacyCount: Int, open: () -> Unit, enabled: Boolean) {
+    if (!media.hasReview() && legacyCount == 0) return
+    OutlinedButton(onClick = open, enabled = enabled,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).heightIn(min = 48.dp).testTag("review-local-files"),
+        shape = MaterialTheme.shapes.medium,
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = LuchBrand.soft, contentColor = LuchBrand.ink),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(localFileCount(media, legacyCount), style = MaterialTheme.typography.labelLarge)
+                Text(localCopyLabel(media), style = MaterialTheme.typography.bodySmall, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                if (media.copying) LocalCopyProgress(media)
+            }
+            Icon(Icons.Default.List, t("Review files", "Просмотреть файлы"))
+        }
+    }
+}
+
+/** A single scroll region for explanations, all rows and expanded details. The count,
+ * scroll cue and return action stay outside it; no nested list or separate detail window. */
+@Composable private fun MediaReviewDialog(media: MediaDraftState, legacy: List<LocalAttachment>, close: () -> Unit,
+    onRemove: (String) -> Unit, onRemoveLegacy: (String) -> Unit, onCancel: () -> Unit, onRetry: () -> Unit, onDismiss: () -> Unit) {
+    val config = LocalConfiguration.current
+    val narrow = config.screenWidthDp < 360
+    val width = minOf(560.dp, (config.screenWidthDp.dp - if (narrow) 16.dp else 32.dp).coerceAtLeast(128.dp))
+    val height = minOf(760.dp, (config.screenHeightDp.dp - if (narrow) 24.dp else 48.dp).coerceAtLeast(160.dp))
+    val title = localFileCount(media, legacy.size)
+    val scroll = rememberScrollState()
+    Dialog(onDismissRequest = close, properties = DialogProperties(dismissOnBackPress = true,
+        dismissOnClickOutside = true, usePlatformDefaultWidth = false, decorFitsSystemWindows = true)) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            window?.setGravity(Gravity.CENTER)
+            window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            window?.setDimAmount(.30f)
+        }
+        Surface(Modifier.width(width).heightIn(max = height).testTag("local-files-dialog").semantics { paneTitle = title },
+            color = LuchBrand.white, shape = RoundedCornerShape(28.dp), tonalElevation = 0.dp) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = if (narrow) 12.dp else 16.dp, vertical = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.fillMaxWidth().semantics { heading() }.testTag("local-files-count"))
+                if (scroll.maxValue > 0 && scroll.maxValue != Int.MAX_VALUE)
+                    Text(t("Scroll to see all files.", "Прокрутите, чтобы увидеть все файлы."),
+                        color = LuchBrand.muted, style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("local-files-scroll-hint"))
+                Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(scroll).padding(vertical = 8.dp)
+                    .testTag("local-files-list"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (media.busy) {
+                        Text(localCopyLabel(media), style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.testTag("local-files-status").semantics { liveRegion = LiveRegionMode.Polite })
+                        if (media.copying) {
+                            LocalCopyProgress(media, Modifier.testTag("local-files-progress"))
+                            media.progress?.takeIf { it.expected != null && it.expected > 0 }?.let { p ->
+                                Text(humanSize(p.read) + " / " + humanSize(p.expected!!),
+                                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("local-files-progress-bytes"))
                             }
-                            TextButton(onClick = { onRemove(item.id) }, enabled = !media.busy) { Text(t("Remove", "Убрать")) }
+                            TextButton(onClick = onCancel, enabled = media.notice != MediaDraftNotice.CANCEL_REQUESTED,
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("cancel-local-copy")) { Text(t("Cancel", "Отменить")) }
                         }
                     }
+                    if (media.items.isNotEmpty() || legacy.isNotEmpty()) {
+                        val allSaved = legacy.isEmpty() && media.items.all { it.ref != null }
+                        Text(if (allSaved) t("Files are saved on this device. Sending attachments isn’t available yet. Remove them to send text.",
+                            "Файлы сохранены на устройстве. Отправка вложений пока недоступна. Уберите их, чтобы отправить текст.")
+                        else t("Sending attachments isn’t available yet. Remove the file entries to send text.",
+                            "Отправка вложений пока недоступна. Уберите файлы из списка, чтобы отправить текст."),
+                            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("local-files-explanation"))
+                        if (media.items.isNotEmpty()) Text(humanSize(media.items.sumOf { it.ref?.bytes ?: 0L }) + " / " + humanSize(MediaLimits().bytes),
+                            color = LuchBrand.muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    when (media.notice) {
+                        MediaDraftNotice.TOO_MANY -> Text(t("Up to six files. Extra selections were not saved.",
+                            "До шести файлов. Остальные не сохранены."), style = MaterialTheme.typography.bodyMedium)
+                        MediaDraftNotice.STORE_UNAVAILABLE -> {
+                            Text(localCopyLabel(media), style = MaterialTheme.typography.bodyMedium)
+                            TextButton(onClick = onRetry, enabled = !media.busy, modifier = Modifier.heightIn(min = 48.dp)) { Text(t("Retry", "Повторить")) }
+                        }
+                        MediaDraftNotice.IMPORT_UNAVAILABLE -> {
+                            Text(localCopyLabel(media), style = MaterialTheme.typography.bodyMedium)
+                            TextButton(onClick = onDismiss, enabled = !media.busy, modifier = Modifier.heightIn(min = 48.dp)
+                                .testTag("dismiss-local-import")) { Text(t("Dismiss", "Закрыть")) }
+                        }
+                        else -> Unit
+                    }
+                    media.items.forEach { item -> key(item.id) {
+                        HorizontalDivider(color = LuchBrand.line)
+                        val status = when (item.phase) {
+                            StagePhase.READY -> t("Saved on this device", "Сохранён на устройстве") + " · " + humanSize(item.bytes!!)
+                            StagePhase.COPYING -> t("Preparing…", "Подготовка…")
+                            StagePhase.INTERRUPTED -> t("Interrupted — choose again", "Прервано — выберите снова")
+                            StagePhase.CANCELLED -> t("Cancelled", "Отменено")
+                            StagePhase.PERMISSION_DENIED -> t("File permission denied or revoked", "Доступ к файлу запрещён или отозван")
+                            StagePhase.SIZE_LIMIT -> t("Selected bytes exceed the limit", "Превышен размер вложений")
+                            StagePhase.SIZE_MISMATCH -> t("Incomplete or changed file", "Файл неполный или изменился")
+                            StagePhase.CORRUPT -> t("Local snapshot changed — choose again", "Локальный файл изменился — выберите снова")
+                            StagePhase.UNAVAILABLE -> t("Cannot read this file", "Не удалось прочитать файл")
+                        }
+                        LocalFileRow(item.id, item.meta.name, status, item.meta.mime, item.ref?.sha256, !media.busy) { onRemove(item.id) }
+                    } }
+                    // Retain the original M1 local-only entry presentation if present;
+                    // it is not an M2 verified byte snapshot or a newly admitted route.
+                    legacy.forEach { item -> key(item.uri) {
+                        HorizontalDivider(color = LuchBrand.line)
+                        LocalFileRow("legacy-" + sha256(item.uri.encodeToByteArray()), item.name,
+                            t("Selected locally", "Выбран локально"), item.mime, null, !media.busy) { onRemoveLegacy(item.uri) }
+                    } }
+                }
+                HorizontalDivider(color = LuchBrand.line)
+                TextButton(onClick = close, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("close-local-files")) {
+                    Text(t("Back to draft", "К черновику"))
                 }
             }
-            when (media.notice) {
-                MediaDraftNotice.TOO_MANY -> Text(t("Up to six files in this fixture. Extra selections were not copied.",
-                    "В тесте до шести вложений. Остальные не скопированы."), style = MaterialTheme.typography.bodySmall)
-                MediaDraftNotice.STORE_UNAVAILABLE -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(t("Local draft unavailable.", "Локальный черновик недоступен."), Modifier.weight(1f))
-                    TextButton(onClick = onRetry, enabled = !media.busy) { Text(t("Retry", "Повторить")) }
-                }
-                MediaDraftNotice.IMPORT_UNAVAILABLE -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(t("Selection could not be opened.", "Выбранный файл недоступен."), Modifier.weight(1f))
-                    TextButton(onClick = onDismiss, enabled = !media.busy) { Text(t("Dismiss", "Убрать")) }
-                }
-                else -> Unit
-            }
-            if (media.items.isNotEmpty()) Text(t("Not uploaded. Core has no admitted attachment upload route yet.",
-                "Не загружено. У Core пока нет подключённого маршрута загрузки вложений."),
-                style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable private fun LocalFileRow(id: String, name: String, status: String, mime: String, hash: String?, canRemove: Boolean,
+                                     remove: () -> Unit) {
+    var details by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().semantics { isTraversalGroup = true },
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(name, Modifier.fillMaxWidth().testTag("media-name-$id"), style = MaterialTheme.typography.bodyMedium)
+        Text(status, style = MaterialTheme.typography.bodySmall, color = LuchBrand.muted, modifier = Modifier.testTag("media-status-$id"))
+        val detailLabel = if (details) t("Hide details", "Скрыть детали") else t("Details", "Детали")
+        val removeLabel = t("Remove", "Убрать")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = { details = !details }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                .testTag("media-details-$id").semantics { contentDescription = "$detailLabel: $name" }) { Text(detailLabel) }
+            TextButton(onClick = remove, enabled = canRemove, modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                .testTag("media-remove-$id").semantics { contentDescription = "$removeLabel: $name" }) { Text(removeLabel) }
+        }
+        if (details) Column(Modifier.fillMaxWidth().background(LuchBrand.soft, MaterialTheme.shapes.medium).padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(mime, style = MaterialTheme.typography.bodySmall)
+            hash?.let { Text("SHA-256 $it", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("media-hash-$id")) }
         }
     }
 }

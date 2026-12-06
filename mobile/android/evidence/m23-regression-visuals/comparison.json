@@ -1,0 +1,196 @@
+{
+  "priorVisuals": 27,
+  "identical": 23,
+  "intendedAttachmentUiChanges": 4,
+  "rows": [
+    {
+      "stage": "m18",
+      "name": "m18-phone-current-blank-example-ru-320x720-font200.png",
+      "prior": "ed1f726b59968cd8c7172e653f5e17bcb54457b24c54b785fbb01826a47f1c63",
+      "candidate": "ed1f726b59968cd8c7172e653f5e17bcb54457b24c54b785fbb01826a47f1c63",
+      "identical": true
+    },
+    {
+      "stage": "m18",
+      "name": "m18-phone-draft-after-retained-example-ru-320x720-font200.png",
+      "prior": "216d94c00f5e5174e8198a142a3a2078dd4f05cb7c2499119cf4240306f8e0ca",
+      "candidate": "216d94c00f5e5174e8198a142a3a2078dd4f05cb7c2499119cf4240306f8e0ca",
+      "identical": true
+    },
+    {
+      "stage": "m18",
+      "name": "m18-phone-draft-before-retained-example-ru-320x720-font200.png",
+      "prior": "216d94c00f5e5174e8198a142a3a2078dd4f05cb7c2499119cf4240306f8e0ca",
+      "candidate": "216d94c00f5e5174e8198a142a3a2078dd4f05cb7c2499119cf4240306f8e0ca",
+      "identical": true
+    },
+    {
+      "stage": "m18",
+      "name": "m18-phone-fresh-example-ru-320x720-font200.png",
+      "prior": "ab702b2c5c86f30b9d280d6bb26785b9fe2392f96900b70c566e7f949213f374",
+      "candidate": "ab702b2c5c86f30b9d280d6bb26785b9fe2392f96900b70c566e7f949213f374",
+      "identical": true
+    },
+    {
+      "stage": "m18",
+      "name": "m18-tablet-b-blank-ru-720x480-font200.png",
+      "prior": "faa4359fa456048f08ae0f6781093a95331541b878245b2978f232de8db93fd5",
+      "candidate": "faa4359fa456048f08ae0f6781093a95331541b878245b2978f232de8db93fd5",
+      "identical": true
+    },
+    {
+      "stage": "m18",
+      "name": "m18-tablet-b-draft-preserved-ru-900x1000-font200.png",
+      "prior": "febf5d0241e6b21b516634ece885d092f1288b7b6328e3fed46fdb8ec2df9e6b",
+      "candidate": "febf5d0241e6b21b516634ece885d092f1288b7b6328e3fed46fdb8ec2df9e6b",
+      "identical": true
+    },
+    {
+      "stage": "m18",
+      "name": "m18-tablet-b-fresh-example-ru-720x480-font200.png",
+      "prior": "cea6353b265df7e5aec7f4a13d7c3f0264b8bb3ac1fb4ecc294e96a1985d8a32",
+      "candidate": "cea6353b265df7e5aec7f4a13d7c3f0264b8bb3ac1fb4ecc294e96a1985d8a32",
+      "identical": true
+    },
+    {
+      "stage": "m18",
+      "name": "m18-tablet-current-example-en-900x1000-font200.png",
+      "prior": "6422b6e96105fda01b5c86621789e347f3c5d0a4ceccda093a96707dc6121a1b",
+      "candidate": "6422b6e96105fda01b5c86621789e347f3c5d0a4ceccda093a96707dc6121a1b",
+      "identical": true
+    },
+    {
+      "stage": "m18",
+      "name": "m18-tablet-fresh-example-en-900x1000-font200.png",
+      "prior": "e3a0f4d7ab6f54a74f31f6f9375a28b6e76b9018178cfd813883bd3946a21145",
+      "candidate": "e3a0f4d7ab6f54a74f31f6f9375a28b6e76b9018178cfd813883bd3946a21145",
+      "identical": true
+    },
+    {
+      "stage": "m20",
+      "name": "m19-current-editor-after-delayed-input-ru-320x720-font200.png",
+      "prior": "c008deceb6ee073f7664f1c428bc890b99f641ea1a63b1315b1b09cdcbb29103",
+      "candidate": "c008deceb6ee073f7664f1c428bc890b99f641ea1a63b1315b1b09cdcbb29103",
+      "identical": true
+    },
+    {
+      "stage": "m20",
+      "name": "m19-current-editor-before-delayed-input-ru-320x720-font200.png",
+      "prior": "c008deceb6ee073f7664f1c428bc890b99f641ea1a63b1315b1b09cdcbb29103",
+      "candidate": "c008deceb6ee073f7664f1c428bc890b99f641ea1a63b1315b1b09cdcbb29103",
+      "identical": true
+    },
+    {
+      "stage": "m20",
+      "name": "m19-outgoing-editor-ru-320x720-font200.png",
+      "prior": "5bc333fb25c658d369afab9821ddb9a0560269c5705a1cae8c17afcc2252d6b8",
+      "candidate": "5bc333fb25c658d369afab9821ddb9a0560269c5705a1cae8c17afcc2252d6b8",
+      "identical": true
+    },
+    {
+      "stage": "m20",
+      "name": "m20-phone-live-ime-ru-320x720-font200.png",
+      "prior": "5176a4903454261ccc2f7eab8fb1172137acc671d2e52f3b0c5e2b0c5accc0c7",
+      "candidate": "5176a4903454261ccc2f7eab8fb1172137acc671d2e52f3b0c5e2b0c5accc0c7",
+      "identical": true
+    },
+    {
+      "stage": "m20",
+      "name": "m20-rotated-b-live-en-720x480-font200.png",
+      "prior": "09913c9d2a205ff981b397eb617b69db8935419f2b8115b7add836cf6aa823a4",
+      "candidate": "09913c9d2a205ff981b397eb617b69db8935419f2b8115b7add836cf6aa823a4",
+      "identical": true
+    },
+    {
+      "stage": "m20",
+      "name": "m20-tablet-b-live-en-900x1000-font200.png",
+      "prior": "658779ad5c6057c5a120bf713abadc8a425072e4c3c9737a0913ed0e8cdef211",
+      "candidate": "658779ad5c6057c5a120bf713abadc8a425072e4c3c9737a0913ed0e8cdef211",
+      "identical": true
+    },
+    {
+      "stage": "m21",
+      "name": "m21-account-after-en-900x1000-font200.png",
+      "prior": "b23b0f070df31a8836a421e6fed1a1977ac7f7e967f3fca1e7f6444468bd68a9",
+      "candidate": "b23b0f070df31a8836a421e6fed1a1977ac7f7e967f3fca1e7f6444468bd68a9",
+      "identical": true
+    },
+    {
+      "stage": "m21",
+      "name": "m21-page-after-ru-320x720-font200.png",
+      "prior": "9080fba7f00c8aebe9f7af32e0f13f56f874add2b31fa0ccbe23cf7e3156cb05",
+      "candidate": "9080fba7f00c8aebe9f7af32e0f13f56f874add2b31fa0ccbe23cf7e3156cb05",
+      "identical": true
+    },
+    {
+      "stage": "m21",
+      "name": "m21-page-before-ru-320x720-font200.png",
+      "prior": "9ae7c890f23eacb7a485817a5b43528ca31676786190b832541c4300b210d6d9",
+      "candidate": "9ae7c890f23eacb7a485817a5b43528ca31676786190b832541c4300b210d6d9",
+      "identical": true
+    },
+    {
+      "stage": "m21",
+      "name": "m21-positive-selected-en-900x1000-font200.png",
+      "prior": "a55002a43049c22e41926016e6842f6b85afe8ab8a44473e790bc57981ba9fa4",
+      "candidate": "1c7666b92ed009f979da9b37fa5ddef3bdb9a1ba705343ae02a3f385c460952f",
+      "identical": false
+    },
+    {
+      "stage": "m21",
+      "name": "m21-route-after-en-900x1000-font200.png",
+      "prior": "abdef740efe716d845ae783c3182fa4ce6b74b55d0d638f70fbb4e198a046cd2",
+      "candidate": "abdef740efe716d845ae783c3182fa4ce6b74b55d0d638f70fbb4e198a046cd2",
+      "identical": true
+    },
+    {
+      "stage": "m21",
+      "name": "m21-route-before-en-900x1000-font200.png",
+      "prior": "6f9b8a637c2c81a0b7204f85e7c035ead94f85ef9e5b1d1f0b9e92d4f9d40280",
+      "candidate": "6f9b8a637c2c81a0b7204f85e7c035ead94f85ef9e5b1d1f0b9e92d4f9d40280",
+      "identical": true
+    },
+    {
+      "stage": "m22",
+      "name": "m22-account-after-en-900x1000-font200.png",
+      "prior": "b23b0f070df31a8836a421e6fed1a1977ac7f7e967f3fca1e7f6444468bd68a9",
+      "candidate": "b23b0f070df31a8836a421e6fed1a1977ac7f7e967f3fca1e7f6444468bd68a9",
+      "identical": true
+    },
+    {
+      "stage": "m22",
+      "name": "m22-page-after-ru-320x720-font200.png",
+      "prior": "9080fba7f00c8aebe9f7af32e0f13f56f874add2b31fa0ccbe23cf7e3156cb05",
+      "candidate": "9080fba7f00c8aebe9f7af32e0f13f56f874add2b31fa0ccbe23cf7e3156cb05",
+      "identical": true
+    },
+    {
+      "stage": "m22",
+      "name": "m22-page-before-ru-320x720-font200.png",
+      "prior": "9ae7c890f23eacb7a485817a5b43528ca31676786190b832541c4300b210d6d9",
+      "candidate": "9ae7c890f23eacb7a485817a5b43528ca31676786190b832541c4300b210d6d9",
+      "identical": true
+    },
+    {
+      "stage": "m22",
+      "name": "m22-positive-captures-en-900x1000-font200.png",
+      "prior": "6c8eddeae6eaaf4e86c0920d400cfb8fcbe5d65f720f8b22e6b5941bc14e1fa7",
+      "candidate": "784617e320973f4f59de807ef9103545472815794fefbfa59dff84de9be68227",
+      "identical": false
+    },
+    {
+      "stage": "m22",
+      "name": "m22-route-after-en-900x1000-font200.png",
+      "prior": "10522183954e2d4e6af836b637d0203a61d0684bc76c55f0a3b281935ab40d89",
+      "candidate": "c78691e2eb7a2debf931007a3560e994820d59866436c3b64c1df0c9d616ca2f",
+      "identical": false
+    },
+    {
+      "stage": "m22",
+      "name": "m22-route-before-en-900x1000-font200.png",
+      "prior": "10522183954e2d4e6af836b637d0203a61d0684bc76c55f0a3b281935ab40d89",
+      "candidate": "c78691e2eb7a2debf931007a3560e994820d59866436c3b64c1df0c9d616ca2f",
+      "identical": false
+    }
+  ]
+}

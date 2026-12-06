@@ -85,20 +85,26 @@ class NativeMediaComposeTest {
             prepared = prepareArtifactShare(context, Artifact("a348b9b6-bb07-4d58-ae8a-5e378c7cc2e6", "M2-selected.pdf", bytes))
             c.newIntent(prepared!!.intent)
             click("Add to draft")
-            waitFor { shown("M2-selected.pdf") && shown("Ready locally", true) }
-            assertTrue(shown("Not uploaded.", true))
+            waitFor { enabled("Review files") && !enabled("Send") &&
+                runCatching { MediaStageStore(localRoot).recover(MediaScope.fixture("fixture-a")).single().ref != null }.getOrDefault(false) }
             assertFalse(enabled("Send"))
+            click("Review files")
+            waitFor { shown("M2-selected.pdf") && shown("Saved on this device", true) }
+            assertTrue(shown("Files are saved on this device. Sending attachments isn’t available yet. Remove them to send text."))
+            click("Back to draft")
             val ref = MediaStageStore(localRoot).recover(MediaScope.fixture("fixture-a")).single().ref!!
             assertEquals(sha256(bytes), ref.sha256)
             click("Account"); click("Fixture B")
             waitFor { action("Fixture B")?.config?.getOrNull(SemanticsProperties.Selected) == true }
             click("Chat")
-            waitFor { !shown("M2-selected.pdf") }
+            waitFor { !shown("M2-selected.pdf") && !enabled("Review files") }
             assertTrue(MediaStageStore(localRoot).recover(MediaScope.fixture("fixture-b")).isEmpty())
             click("Account"); click("Fixture A"); click("Chat")
-            waitFor { shown("M2-selected.pdf") && shown("Ready locally", true) }
+            click("Review files")
+            waitFor { shown("M2-selected.pdf") && shown("Saved on this device", true) }
             click("Remove")
-            waitFor { !shown("M2-selected.pdf") && MediaStageStore(localRoot).recover(MediaScope.fixture("fixture-a")).isEmpty() }
+            waitFor { NativeTestWindows.dialog() == null && !enabled("Review files") &&
+                !shown("M2-selected.pdf") && MediaStageStore(localRoot).recover(MediaScope.fixture("fixture-a")).isEmpty() }
         } finally {
             prepared?.discard()
             c.pause().stop().destroy()

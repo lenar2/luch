@@ -311,8 +311,10 @@ internal class NativePositivePickerContextTest : NativePickerContextHarness() {
             val rows = model.media.state.value.items
             checkRows(scope, rows, samples, listOf(MediaOrigin.DOCUMENT_PICKER, MediaOrigin.PHOTO_PICKER, MediaOrigin.PHOTO_PICKER))
             verifyDraft(ui, model, scope, fixture.first, text, HomeLocale.EN, bytes)
-            ui.waitFor("actual local media panel") { ui.shown(doc.name) && ui.shown(provider["photo"].name) }
+            ui.clickTag("review-local-files")
+            ui.waitFor("actual local media review") { ui.shown(doc.name) && ui.shown(provider["photo"].name) }
             ui.raster("m21-positive-selected-en-900x1000-font200")
+            ui.clickTag("close-local-files")
             val accesses = samples.map { it.accesses() }
             val cancel = launchPicker(ui, MediaOrigin.DOCUMENT_PICKER, HomeLocale.EN)
             returned(ui, model, cancel, provider.result("document"), Activity.RESULT_CANCELED)
@@ -320,7 +322,13 @@ internal class NativePositivePickerContextTest : NativePickerContextHarness() {
             assertEquals(accesses, samples.map { it.accesses() }); verifyDraft(ui, model, scope, fixture.first, text, HomeLocale.EN, bytes)
             assertFalse(model.workspace.state.value.canSend)
             println("M21_PICKER_POSITIVE sameContext=true lifecycleReturn=true samples=${rows.size} refs=${rows.map { it.ref!!.sha256 }} opens=${samples.map { it.opens.get() }} cancelPreserved=true draftExact=true sends=${app.home.sends}")
-            repeat(3) { val count = model.media.state.value.items.size; ui.clickText("Remove"); ui.waitFor("explicit removal") { !model.media.state.value.busy && model.media.state.value.items.size == count - 1 } }
+            ui.clickTag("review-local-files")
+            repeat(3) {
+                val count = model.media.state.value.items.size
+                ui.clickTag("media-remove-${model.media.state.value.items.first().id}")
+                ui.waitFor("explicit removal") { !model.media.state.value.busy && model.media.state.value.items.size == count - 1 }
+            }
+            ui.waitFor("back to current editor") { NativeTestWindows.dialog() == null && ui.tag("composer") != null }
             assertTrue(store().rows(scope).isEmpty()); assertTrue(model.workspace.state.value.canSend)
             verifyDraft(ui, model, scope, fixture.first, text, HomeLocale.EN, bytes)
             assertNoDispatch(ui)

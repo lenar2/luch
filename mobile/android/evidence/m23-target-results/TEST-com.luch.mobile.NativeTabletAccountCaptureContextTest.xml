@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeTabletAccountCaptureContextTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-06T14:19:21" hostname="2c8495a54780" time="9.646">
+  <properties/>
+  <testcase name="delayedCaptureAfterActualSyntheticAccountChangeCannotReadIntoNewOwnerAndFreshCaptureWorks" classname="com.luch.mobile.NativeTabletAccountCaptureContextTest" time="9.646"/>
+  <system-out><![CDATA[M22_CAPTURE_LAUNCH origin=CAMERA_PHOTO action=android.media.action.IMAGE_CAPTURE requestCode=1392405098 grants=3 remaining=20971520 exactOutputBytes=6 hash=775f827a2fd46df9e10b01af0f2a538103cbc7864c186fda0ae722570d6cf122 registry=actual-host testRegistration=true
+M22_CAPTURE_RETURN case=account-change sameOwner=true currentRoute=true draftChars=40 exactDraft=true journalEqual=true expectedRows=0 rows=0 stored=0 preexistingPreserved=true providerDelta=[0, 0, 0, 0] newRefs=[] tempGone=true revokeFlags=[3, 3, 3] mediaPending=false canSend=true sends=0
+M22_CAPTURE_LAUNCH origin=CAMERA_VIDEO action=android.media.action.VIDEO_CAPTURE requestCode=1392405098 grants=3 remaining=20971520 exactOutputBytes=15 hash=0ffcba66a886c5951be49c12d811ca112c6b8a0c35b93ed29633f842e67932a0 registry=actual-host testRegistration=true
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

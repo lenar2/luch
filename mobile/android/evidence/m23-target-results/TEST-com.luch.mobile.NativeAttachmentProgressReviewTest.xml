@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeAttachmentProgressReviewTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-06T14:16:36" hostname="2c8495a54780" time="13.76">
+  <properties/>
+  <testcase name="actualProgressCancelOutsideAndFailedSelectionKeepExistingBytesAndDraft" classname="com.luch.mobile.NativeAttachmentProgressReviewTest" time="13.76"/>
+  <system-out><![CDATA[M23_PROGRESS_STARTED expected=8192
+M23_PROGRESS_STARTED expected=null
+M23_PROGRESS known=0.5 unknown=indeterminate copied=4096 outsidePreserved=true cancelledRowsExplicit=true deniedRefAbsent=true dismissKeptOriginal=true draftJournalExact=true sends=0
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

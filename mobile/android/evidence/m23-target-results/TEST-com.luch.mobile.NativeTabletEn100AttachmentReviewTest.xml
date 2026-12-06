@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeTabletEn100AttachmentReviewTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-06T14:19:45" hostname="2c8495a54780" time="11.655">
+  <properties/>
+  <testcase name="en100OneAndSixFiles" classname="com.luch.mobile.NativeTabletEn100AttachmentReviewTest" time="11.655"/>
+  <system-out><![CDATA[M23_MAIN count=1 editor=704 x 82/Rect.fromLTRB(161.0, 856.0, 865.0, 938.0) send=84 x 48/Rect.fromLTRB(781.0, 940.0, 865.0, 988.0) review=Rect.fromLTRB(149.0, 748.0, 877.0, 798.0) primaryHash=false otherScrollBounds=[] canSend=false
+M23_MAIN count=6 editor=704 x 82/Rect.fromLTRB(161.0, 856.0, 865.0, 938.0) send=84 x 48/Rect.fromLTRB(781.0, 940.0, 865.0, 988.0) review=Rect.fromLTRB(149.0, 748.0, 877.0, 798.0) primaryHash=false otherScrollBounds=[] canSend=false
+M23_PASS matrix=m23-en-900x1000-font100 sixLongNames=true singleScroll=true exactIndividualRemovals=6 nativeBackPreserved=true closePreserved=true draftCaret=TextRange(197, 197) journalExact=true sendEnabled=true sends=0
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

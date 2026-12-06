@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeMediaComposeTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-06T14:17:29" hostname="2c8495a54780" time="10.21">
+  <properties/>
+  <testcase name="incomingShareStagesActualBytesBlocksSendAndRestoresOnlySameAccount" classname="com.luch.mobile.NativeMediaComposeTest" time="10.21"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

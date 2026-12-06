@@ -112,7 +112,8 @@ class NativeSessionComposeTest {
             prepared = prepareArtifactShare(app, Artifact("a348b9b6-bb07-4d58-ae8a-5e378c7cc2e6", "M3-selected.pdf", bytes))
             parent.newIntent(prepared!!.intent); ui.click("В черновик")
             val mediaScope = saved.proof.mediaScope!!
-            ui.waitFor { ui.shown("M3-selected.pdf") && runCatching { MediaStageStore(localRoot).recover(mediaScope).single().ref?.sha256 == sha256(bytes) }.getOrDefault(false) }
+            ui.waitFor { ui.shown("Просмотреть файлы") && runCatching { MediaStageStore(localRoot).recover(mediaScope).single().ref?.sha256 == sha256(bytes) }.getOrDefault(false) }
+            ui.click("Просмотреть файлы"); ui.waitFor { ui.shown("M3-selected.pdf") }; ui.click("К черновику")
             ui.click("История")
             // Destroy the actual Activity/ViewModel; construct a new one against the encrypted record.
             parent.pause().stop().destroy()
@@ -121,7 +122,8 @@ class NativeSessionComposeTest {
             ui.waitFor { ui.shown("Получить файл") }
             assertEquals(saved.proof, app.vault.read().saved!!.proof)
             assertEquals(1, app.authority.exchangeCount)
-            ui.click("Чат"); ui.waitFor { ui.shown("M3-selected.pdf") && ui.shown("Fixture result for: M3 same account chat") }
+            ui.click("Чат"); ui.waitFor { ui.shown("Просмотреть файлы") && ui.shown("Fixture result for: M3 same account chat") }
+            ui.click("Просмотреть файлы"); ui.waitFor { ui.shown("M3-selected.pdf") }; ui.click("К черновику")
             ui.click("Аккаунт"); ui.waitFor { ui.shown("fixture-a") }; ui.click("Выйти")
             ui.waitFor { ui.shown("Тестовый вход") }
             assertNull(app.vault.read().saved); assertFalse(ui.shown("fixture-a")); assertEquals(1, app.authority.logoutCount)

@@ -145,7 +145,7 @@ class FixtureApprovalActivity : ComponentActivity() {
         fun complete(value: String) { setResult(Activity.RESULT_OK, Intent().setData(Uri.parse(value))); finish() }
         setContent {
             BackHandler { complete(auth.deny(start.state)) }
-            MaterialTheme {
+            LuchTheme {
                 ApprovalPage(start.selection.locale, onApprove = { complete(auth.approve(start, it)) }, onCancel = { complete(auth.deny(start.state)) })
             }
         }
@@ -154,7 +154,7 @@ class FixtureApprovalActivity : ComponentActivity() {
 @Composable private fun ApprovalPage(locale: HomeLocale, onApprove: (String) -> Unit, onCancel: () -> Unit) {
     val ru = locale == HomeLocale.RU
     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Luch", style = MaterialTheme.typography.headlineLarge)
+        LuchWordmark(100.dp)
         Text(if (ru) "Тест авторизации" else "Authorization fixture", style = MaterialTheme.typography.titleLarge)
         Text(if (ru) "Локальная имитация окна согласия. Google и рабочий аккаунт не подключаются." else
             "Local consent stand-in. No Google or production account is connected.")

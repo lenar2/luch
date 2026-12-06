@@ -65,7 +65,8 @@ class NativeMediaComposeTest {
                 assertTrue("native fixture semantics did not settle", condition())
             }
             fun action(value: String): SemanticsNode? = nodes().firstOrNull {
-                it.config.getOrNull(SemanticsActions.OnClick)?.action != null && tree(it).any { n -> text(n, value) }
+                it.config.getOrNull(SemanticsActions.OnClick)?.action != null &&
+                    tree(it).any { n -> text(n, value) || n.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(value) == true }
             }
             fun enabled(value: String) = action(value)?.let { it.config.getOrNull(SemanticsProperties.Disabled) == null } == true
             fun click(value: String) {
@@ -74,7 +75,7 @@ class NativeMediaComposeTest {
                 advance()
             }
             advance()
-            click("Load conversations"); click("Fixture device"); click("chatgpt · conversation-fixture-a")
+            click("Choose conversation"); click("ChatGPT conversation")
             val composer = nodes().first { it.config.getOrNull(SemanticsActions.SetText)?.action != null }
             composer.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("Use selected document"))
             waitFor { enabled("Send") }
@@ -88,8 +89,10 @@ class NativeMediaComposeTest {
             assertFalse(enabled("Send"))
             val ref = MediaStageStore(localRoot).recover(MediaScope.fixture("fixture-a")).single().ref!!
             assertEquals(sha256(bytes), ref.sha256)
-            click("Account"); click("Fixture B"); click("Chat")
-            waitFor { shown("fixture-b") && !shown("M2-selected.pdf") }
+            click("Account"); click("Fixture B")
+            waitFor { action("Fixture B")?.config?.getOrNull(SemanticsProperties.Selected) == true }
+            click("Chat")
+            waitFor { !shown("M2-selected.pdf") }
             assertTrue(MediaStageStore(localRoot).recover(MediaScope.fixture("fixture-b")).isEmpty())
             click("Account"); click("Fixture A"); click("Chat")
             waitFor { shown("M2-selected.pdf") && shown("Ready locally", true) }

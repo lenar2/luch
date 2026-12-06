@@ -34,6 +34,7 @@ internal data class WorkspaceState(
     val artifactSelection: ArtifactMemo? = null,
     val artifactJournalReady: Boolean = true,
     val voiceDraftStatus: VoiceDraftStatus = VoiceDraftStatus.NONE,
+    val conversationRemembered: Boolean = true,
 ) {
     val canSend get() = !busy && account?.capabilities?.chat == true &&
         selectedConversation != null && draft.isNotBlank() && attachments.isEmpty() && !mediaPending && unresolved.isEmpty()
@@ -65,7 +66,8 @@ internal class MemoryJournal : PendingJournal {
 internal class Workspace(private val journal: PendingJournal, private val newId: () -> String = ::requestId,
                          taskJournal: NativeTaskJournal = MemoryTaskJournal(),
                          private val artifactJournal: ArtifactJournal = MemoryArtifactJournal(),
-                         voiceDraftStore: VoiceDraftStore = MemoryVoiceDraftStore()) {
+                         voiceDraftStore: VoiceDraftStore = MemoryVoiceDraftStore(),
+                         private val conversationChoices: ConversationChoiceStore = MemoryConversationChoiceStore()) {
     private val mutable = MutableStateFlow(WorkspaceState())
     val state: StateFlow<WorkspaceState> = mutable.asStateFlow()
     private var gateway: MobileGateway? = null
@@ -199,6 +201,36 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
         if (account.capabilities.jobList) {
             loadNativeTasks(g, e, account.journalScope)
         }
+        if (account.capabilities.chat && isCurrent(g, e) && state.value.selectedConversation == null)
+            restoreConversation(g, e, account)
+    }
+
+    /** Re-select only a previously explicit exact conversation under this same verified session.
+     * A missing, different, or unavailable route stays unselected; no implicit provider switch. */
+    private suspend fun restoreConversation(g: MobileGateway, e: Long, account: AccountView) {
+        val binding = artifactBinding?.takeIf { it.scope == account.journalScope } ?: return
+        try {
+            val saved = conversationChoices.read() ?: return
+            if (saved.binding != binding) { conversationChoices.write(null); return }
+            val devices = g.devices()
+            if (!isCurrent(g, e)) return
+            val device = devices.singleOrNull { it.id == saved.route.deviceId }
+            val choices = device?.let { g.conversations(it.id) }.orEmpty()
+            if (!isCurrent(g, e)) return
+            val latest = g.account()
+            if (!isCurrent(g, e)) return
+            if (!latest.coreReady || latest.differentCoreAccount || latest.journalScope != account.journalScope) throw AccessLost()
+            val route = choices.singleOrNull { it == saved.route }.takeIf { latest.capabilities.chat }
+            update { it.copy(devices = devices, selectedDevice = device, conversations = choices,
+                selectedConversation = route, notice = if (route == null) Notice.CHOOSE_CONVERSATION else it.notice) }
+        } catch (x: CancellationException) { throw x }
+        catch (x: AccessLost) { throw x }
+        catch (_: Exception) {
+            if (isCurrent(g, e)) update { it.copy(selectedConversation = null, conversationRemembered = false) }
+        }
+    }
+    fun purgeConversationChoice(scope: String) {
+        runCatching { if (conversationChoices.read()?.binding?.scope == scope) conversationChoices.write(null) }
     }
 
     private suspend fun loadNativeTasks(g: MobileGateway, e: Long, scope: String): Boolean {
@@ -259,23 +291,31 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
 
     suspend fun loadConversations() = operate(Notice.READ_UNAVAILABLE) { g, e ->
         if (state.value.account?.capabilities?.chat != true) return@operate
-        update { it.copy(devices = emptyList(), selectedDevice = null, conversations = emptyList(), selectedConversation = null) }
+        // Opening the chooser is an explicit new editor context (old dictation results must
+        // not reach it), but browsing choices doesn't silently discard the committed route.
+        composerRevision++; onVoiceContextChanged?.invoke()
+        update { it.copy(devices = emptyList(), selectedDevice = null, conversations = emptyList()) }
         val devices = g.devices()
         if (isCurrent(g, e)) update { it.copy(devices = devices,
+            selectedConversation = it.selectedConversation?.takeIf { route -> devices.any { d -> d.id == route.deviceId } },
             notice = if (devices.isEmpty()) Notice.NO_CONVERSATIONS else Notice.CHOOSE_CONVERSATION) }
     }
 
     suspend fun selectDevice(device: Device) = operate(Notice.READ_UNAVAILABLE) { g, e ->
         if (device !in state.value.devices) return@operate
-        update { it.copy(selectedDevice = device, conversations = emptyList(), selectedConversation = null) }
+        composerRevision++; onVoiceContextChanged?.invoke()
+        update { it.copy(selectedDevice = device, conversations = emptyList()) }
         val routes = g.conversations(device.id)
         if (isCurrent(g, e)) update { it.copy(conversations = routes,
+            selectedConversation = it.selectedConversation?.takeIf { route -> route.deviceId != device.id || route in routes },
             notice = if (routes.isEmpty()) Notice.NO_CONVERSATIONS else Notice.CHOOSE_CONVERSATION) }
     }
 
     fun selectConversation(route: Conversation) {
         if (!state.value.busy && route in state.value.conversations) {
-            update { it.copy(selectedConversation = route, notice = Notice.NONE) }
+            val binding = artifactBinding?.takeIf { it.scope == state.value.account?.journalScope }
+            val remembered = binding == null || runCatching { conversationChoices.write(ConversationChoice(binding, route)); true }.getOrDefault(false)
+            update { it.copy(selectedConversation = route, notice = Notice.NONE, conversationRemembered = remembered) }
         }
     }
 

@@ -1,28 +1,54 @@
 package com.luch.mobile
 
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -38,6 +64,8 @@ internal data class SessionControls(
     val onOpenWeb: () -> Unit, val webUnavailable: Boolean,
     val noticeAccess: NoticeAccess = NoticeAccess(), val staleNotice: Boolean = false,
     val onDismissNotice: () -> Unit = {}, val onEnableNotices: () -> Unit = {}, val onNoticeSettings: () -> Unit = {},
+    val firstDraft: String = "", val onFirstDraft: (String) -> Unit = {}, val onOpenGuest: (Boolean) -> Unit = {},
+    val onOpenGuestBrowser: () -> Unit = {},
 )
 internal data class VoiceControls(
     val dictation: DictationPhase, val playback: PlaybackState,
@@ -48,6 +76,123 @@ internal data class VoiceControls(
 @Composable
 private fun t(en: String, ru: String): String =
     if ((LocalExplicitLocale.current?.wire ?: LocalConfiguration.current.locales[0].language) == "ru") ru else en
+@Composable private fun displayedLocale() = LocalExplicitLocale.current ?:
+    if (LocalConfiguration.current.locales[0].language == "ru") HomeLocale.RU else HomeLocale.EN
+
+@Composable internal fun LuchWordmark(size: androidx.compose.ui.unit.Dp) {
+    Image(painterResource(R.drawable.luch_wordmark), contentDescription = "LUCH",
+        modifier = Modifier.size(size).clip(RoundedCornerShape(size * .18f)).testTag("luch-full-wordmark"),
+        contentScale = ContentScale.Fit)
+}
+
+@Composable private fun destinationLabel(page: MobileDestination) = when (page) {
+    MobileDestination.CHAT -> t("Chat", "Чат")
+    MobileDestination.TASKS -> t("History", "История")
+    MobileDestination.ACCOUNT -> t("Account", "Аккаунт")
+}
+
+@Composable private fun ShellHeader(signedIn: Boolean, page: MobileDestination, session: SessionControls?,
+                                    busy: Boolean, enabled: Boolean, onChoose: (MobileDestination) -> Unit,
+                                    onRefresh: () -> Unit) {
+    val enlarged = LocalDensity.current.fontScale > 1.2f
+    val compact = LocalConfiguration.current.screenWidthDp < 400 || enlarged
+    Surface(color = LuchBrand.paper) {
+        Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (signedIn) Column(Modifier.weight(1f)) {
+                    Text(destinationLabel(page), style = MaterialTheme.typography.titleLarge, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("page-title"))
+                    if (!enlarged) Text(t("Offline fixture • synthetic data", "Локальный тест • синтетические данные"),
+                        style = MaterialTheme.typography.labelSmall, color = LuchBrand.muted)
+                } else Spacer(Modifier.weight(1f))
+                if (session != null) TextButton(
+                    onClick = { session.onChoose(session.state.selection.copy(locale = if (session.state.selection.locale == HomeLocale.RU) HomeLocale.EN else HomeLocale.RU)) },
+                    modifier = Modifier.heightIn(min = 48.dp).semantics {
+                        contentDescription = if (session.state.selection.locale == HomeLocale.RU) "English" else "Русский"
+                    }.testTag("locale-switch")) { Text(t("РУ", "EN")) }
+                if (!signedIn && session != null && session.state.stage in setOf(SessionStage.GUEST, SessionStage.SIGN_IN_REQUIRED, SessionStage.STORE_ERROR)) {
+                    TextButton(onClick = session.onOpenWeb, modifier = Modifier.heightIn(min = 48.dp).testTag("web-sign-in")) {
+                        Text(t("Sign in on web", "Войти на сайте"))
+                    }
+                }
+                if (signedIn) {
+                    IconButton(onClick = onRefresh, enabled = enabled, modifier = Modifier.testTag("refresh-workspace")) {
+                        Icon(Icons.Default.Refresh, contentDescription = t("Refresh", "Обновить"))
+                    }
+                    if (page != MobileDestination.ACCOUNT) {
+                        if (compact) IconButton(onClick = { onChoose(MobileDestination.ACCOUNT) }, modifier = Modifier.testTag("profile")) {
+                            Icon(Icons.Default.AccountCircle, contentDescription = t("Account", "Аккаунт"))
+                        } else TextButton(onClick = { onChoose(MobileDestination.ACCOUNT) }, modifier = Modifier.heightIn(min = 48.dp).testTag("profile")) {
+                            Text(t("Account", "Аккаунт"))
+                        }
+                    }
+                }
+            }
+            if (signedIn && enlarged) Text(t("Local test · synthetic data", "Локальный тест · тестовые данные"),
+                style = MaterialTheme.typography.labelSmall, color = LuchBrand.muted,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp))
+            if (signedIn && busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
+        }
+    }
+}
+
+@Composable private fun MainDestination(page: MobileDestination, target: MobileDestination, onChoose: (MobileDestination) -> Unit,
+                                       modifier: Modifier = Modifier) {
+    val selected = page == target
+    val color = if (selected) LuchBrand.primary else LuchBrand.muted
+    Column(modifier.heightIn(min = 60.dp).clip(RoundedCornerShape(18.dp))
+        .background(if (selected) LuchBrand.glow else LuchBrand.paper)
+        .selectable(selected, onClick = { onChoose(target) }, role = Role.Tab)
+        .testTag("nav-${target.name.lowercase()}").padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Icon(if (target == MobileDestination.CHAT) Icons.Default.Edit else Icons.Default.List, null,
+            tint = color, modifier = Modifier.size(22.dp))
+        Text(destinationLabel(target), style = MaterialTheme.typography.labelLarge, color = color)
+    }
+}
+@Composable private fun MainDestinations(page: MobileDestination, onChoose: (MobileDestination) -> Unit, wide: Boolean) {
+    Surface(color = LuchBrand.paper) {
+        if (wide) Column(Modifier.width(126.dp).fillMaxHeight().navigationBarsPadding().selectableGroup().padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LuchWordmark(100.dp)
+            MainDestination(page, MobileDestination.CHAT, onChoose, Modifier.fillMaxWidth())
+            MainDestination(page, MobileDestination.TASKS, onChoose, Modifier.fillMaxWidth())
+        } else Row(Modifier.fillMaxWidth().navigationBarsPadding().selectableGroup().padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MainDestination(page, MobileDestination.CHAT, onChoose, Modifier.weight(1f))
+            MainDestination(page, MobileDestination.TASKS, onChoose, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable private fun Details(tag: String, content: @Composable ColumnScope.() -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Column {
+        TextButton(onClick = { expanded = !expanded }, modifier = Modifier.heightIn(min = 48.dp).testTag(tag)) {
+            Text(if (expanded) t("Hide details", "Скрыть детали") else t("Details", "Детали"))
+        }
+        if (expanded) Column(Modifier.fillMaxWidth().background(LuchBrand.soft, MaterialTheme.shapes.medium).padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
+    }
+}
+private fun providerLabel(provider: String) = if (provider == "chatgpt") "ChatGPT" else "Claude"
+@Composable private fun humanSize(bytes: Long): String {
+    val locale = java.util.Locale.forLanguageTag(displayedLocale().wire)
+    return when {
+        bytes < 1024 -> "$bytes " + t("B", "Б")
+        bytes < 1024L * 1024 -> String.format(locale, "%.1f %s", bytes / 1024.0, t("KB", "КБ"))
+        else -> String.format(locale, "%.1f %s", bytes / (1024.0 * 1024), t("MB", "МБ"))
+    }
+}
+
+@Composable private fun formattedDate(seconds: Long?): String? {
+    val locale = java.util.Locale.forLanguageTag(displayedLocale().wire)
+    return seconds?.takeIf { it > 0 }?.let {
+    runCatching { java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
+        .withLocale(locale)
+        .withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.ofEpochSecond(it)) }.getOrNull()
+    }
+}
 
 @Composable
 private fun notice(value: Notice): String = when (value) {
@@ -82,56 +227,57 @@ internal fun MobileScreen(
     session: SessionControls? = null,
 ) {
     val selectedMedia = if (media.epoch == state.epoch && state.account != null) media else MediaDraftState()
-    val context = LocalContext.current
-    val dark = isSystemInDarkTheme()
-    // Platform defaults for the fixture; the Founder wordmark/tokens will be supplied by HEA.
-    val colors = if (Build.VERSION.SDK_INT >= 31) {
-        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else if (dark) darkColorScheme() else lightColorScheme()
     CompositionLocalProvider(LocalExplicitLocale provides session?.state?.selection?.locale) {
-    MaterialTheme(colorScheme = colors) {
+    LuchTheme {
         var legacyPage by rememberSaveable { mutableStateOf(MobileDestination.CHAT) }
         val page = session?.state?.selection?.section ?: legacyPage
         val signedIn = session == null || session.state.stage == SessionStage.SIGNED_IN
         val scope = rememberCoroutineScope()
-        Scaffold(topBar = {
-            Column {
-                TopAppBar(title = {
-                    Column {
-                        Text("Luch")
-                        Text(t("Offline fixture • synthetic data", "Локальный тест • синтетические данные"),
-                            style = MaterialTheme.typography.labelSmall)
-                    }
-                }, actions = {
-                    if (session != null) TextButton(onClick = {
-                        session.onChoose(session.state.selection.copy(locale = if (session.state.selection.locale == HomeLocale.RU) HomeLocale.EN else HomeLocale.RU))
-                    }) { Text(t("РУ", "EN")) }
-                    TextButton(onClick = { if (session == null) scope.launch { workspace.refresh() } else session.onRetry() },
-                        enabled = signedIn && !state.busy && state.account != null) { Text(t("Refresh", "Обновить")) }
-                })
-                TabRow(selectedTabIndex = page.ordinal) {
-                    MobileDestination.entries.forEach { p ->
-                        Tab(selected = p == page, onClick = {
-                            if (session == null) { voice.onLegacyPage(p); legacyPage = p }
-                            else session.onChoose(session.state.selection.copy(section = p))
-                        }, text = { Text(when (p) {
-                            MobileDestination.CHAT -> t("Chat", "Чат")
-                            MobileDestination.TASKS -> t("Tasks", "Задачи")
-                            MobileDestination.ACCOUNT -> t("Account", "Аккаунт")
-                        }) })
-                    }
-                }
-                if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        val choose: (MobileDestination) -> Unit = { p ->
+            if (session == null) { voice.onLegacyPage(p); legacyPage = p }
+            else session.onChoose(session.state.selection.copy(section = p))
+        }
+        val identity = session?.state?.proof?.let {
+            sha256((it.scopeKey + "\u0000" + it.sessionId).encodeToByteArray())
+        } ?: if (session == null) "legacy-${state.epoch}" else null
+        val holder = rememberSaveableStateHolder()
+        var previousIdentity by rememberSaveable { mutableStateOf<String?>(null) }
+        LaunchedEffect(identity, signedIn, state.epoch) {
+            if (identity != null && identity != previousIdentity) {
+                previousIdentity?.let { old -> MobileDestination.entries.forEach { holder.removeState("$old:${it.name}:list"); holder.removeState("$old:${it.name}:detail") } }
+                previousIdentity = identity
+            } else if (!signedIn && state.account == null && session?.state?.stage !in setOf(SessionStage.STARTING, SessionStage.CHECKING)) {
+                previousIdentity?.let { old -> MobileDestination.entries.forEach { holder.removeState("$old:${it.name}:list"); holder.removeState("$old:${it.name}:detail") } }
+                previousIdentity = null
             }
-        }) { contentPadding ->
-            Box(Modifier.fillMaxSize().padding(contentPadding).imePadding(), contentAlignment = Alignment.TopCenter) {
+        }
+        BackHandler(enabled = signedIn && page != MobileDestination.CHAT && state.openedResult == null) {
+            choose(MobileDestination.CHAT)
+        }
+        BoxWithConstraints(Modifier.fillMaxSize().background(LuchBrand.paper)) {
+        val wide = maxWidth >= 720.dp && maxHeight >= 480.dp
+        val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        Scaffold(containerColor = LuchBrand.paper, contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            topBar = {
+                ShellHeader(signedIn, page, session, state.busy, signedIn && !state.busy && state.account != null,
+                    choose, { if (session == null) scope.launch { workspace.refresh() } else session.onRetry() })
+            }, bottomBar = {
+                if (signedIn && !wide && !keyboard) MainDestinations(page, choose, false)
+            }) { contentPadding ->
+            Row(Modifier.fillMaxSize().padding(contentPadding)) {
+            if (signedIn && wide) MainDestinations(page, choose, true)
+            Box(Modifier.weight(1f).fillMaxHeight().imePadding()
+                .then(if (!signedIn || wide || keyboard) Modifier.navigationBarsPadding() else Modifier)
+                .then(if (!signedIn) Modifier.background(Brush.verticalGradient(listOf(LuchBrand.glow, LuchBrand.paper, LuchBrand.paper))) else Modifier),
+                contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = 760.dp).fillMaxWidth().fillMaxHeight().padding(horizontal = 16.dp)) {
                     val n = if (deviceNotice == DeviceNotice.DICTATION_UNAVAILABLE)
                         t("System dictation is unavailable. You can still type.", "Системная диктовка недоступна. Можно ввести текст.")
                     else if (deviceNotice == DeviceNotice.CAPTURE_UNAVAILABLE)
                         t("System camera is unavailable. Choose an existing file instead.", "Системная камера недоступна. Выберите готовый файл.")
                     else notice(state.notice)
-                    if (signedIn && n.isNotBlank()) Text(n, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
+                    if (signedIn && n.isNotBlank() && state.notice !in setOf(Notice.CHOOSE_CONVERSATION, Notice.NO_CONVERSATIONS))
+                        Text(n, Modifier.padding(vertical = 5.dp), style = MaterialTheme.typography.bodySmall)
                     if (signedIn && offered != null) {
                         Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                             Column(Modifier.padding(12.dp)) {
@@ -155,19 +301,24 @@ internal fun MobileScreen(
                         }
                     }
                     if (session != null && !signedIn) SessionSignInPage(session)
-                    else if (session != null && state.openedResult?.target?.destination == page) {
-                        SavedResultPage(state, workspace::closeSavedResult, session.onRetry, onSave, onShare, onOpen,
-                            artifactPreview, artifactExportBusy, onPreviewPage, deviceNotice, voice)
-                    }
-                    else when (page) {
-                        MobileDestination.CHAT -> ChatPage(state, workspace, selectedMedia, onPhotos, onFiles, onCamera,
-                            onRemoveMedia, onCancelMedia, onRetryMedia, onDismissMediaFailure, onDictate, voice)
-                        MobileDestination.TASKS -> TasksPage(state, workspace, onSave, onShare, onOpen,
-                            artifactPreview, artifactExportBusy, onPreviewPage, deviceNotice, session != null)
-                        MobileDestination.ACCOUNT -> AccountPage(state, onAccount, deviceNotice, session)
+                    else if (session != null && state.openedResult != null)
+                        holder.SaveableStateProvider("${identity ?: "hidden"}:${page.name}:detail") {
+                            SavedResultPage(state, workspace::closeSavedResult, session.onRetry, onSave, onShare, onOpen,
+                                artifactPreview, artifactExportBusy, onPreviewPage, deviceNotice, voice)
+                        }
+                    else holder.SaveableStateProvider("${identity ?: "hidden"}:${page.name}:list") {
+                        when (page) {
+                            MobileDestination.CHAT -> ChatPage(state, workspace, selectedMedia, onPhotos, onFiles, onCamera,
+                                onRemoveMedia, onCancelMedia, onRetryMedia, onDismissMediaFailure, onDictate, voice, !wide)
+                            MobileDestination.TASKS -> TasksPage(state, workspace, onSave, onShare, onOpen,
+                                artifactPreview, artifactExportBusy, onPreviewPage, deviceNotice, session != null)
+                            MobileDestination.ACCOUNT -> AccountPage(state, onAccount, deviceNotice, session, !wide)
+                        }
                     }
                 }
             }
+            }
+        }
         }
     }
     }
@@ -184,16 +335,18 @@ internal fun MobileScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(t("Saved result", "Сохранённый результат"), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
-            TextButton(onClick = onClose) { Text(t("Close", "Закрыть")) }
+            if (LocalDensity.current.fontScale > 1.2f)
+                IconButton(onClick = onClose) { Icon(Icons.Default.Close, t("Close", "Закрыть")) }
+            else TextButton(onClick = onClose) { Text(t("Close", "Закрыть")) }
         }
-        Text(result.target.id, style = MaterialTheme.typography.labelSmall)
         when (result.phase) {
             ResultViewPhase.READING -> {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(t("Reading the existing result…", "Получаем существующий результат…"))
             }
             ResultViewPhase.CHAT -> result.chat?.let { row ->
-                Text(row.conversation.provider + " · " + row.conversation.thread, style = MaterialTheme.typography.labelLarge)
+                Text(row.message, style = MaterialTheme.typography.titleMedium)
+                formattedDate(row.createdSeconds)?.let { Text(it, color = LuchBrand.muted, style = MaterialTheme.typography.bodySmall) }
                 Text(row.reply.orEmpty(), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("saved-chat-reply"))
                 ReadAloudControl(row, AnswerSurface.DETAIL, state, voice)
                 Text(t("Read from saved Home history. No new message was sent.",
@@ -211,6 +364,12 @@ internal fun MobileScreen(
                 "Сохранённый результат недоступен или больше не соответствует задаче. Повторного запуска не было."),
                 modifier = Modifier.testTag("saved-result-unavailable"))
         }
+        key(result.target.id) { Details("saved-result-identity") {
+            Text(result.target.id, style = MaterialTheme.typography.bodySmall)
+            result.target.carrier?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            result.target.receipt?.let { Text("SHA-256 $it", style = MaterialTheme.typography.bodySmall) }
+            result.chat?.let { Text("${providerLabel(it.conversation.provider)} · ${it.conversation.thread}", style = MaterialTheme.typography.bodySmall) }
+        } }
         if (result.phase != ResultViewPhase.READING)
             OutlinedButton(onClick = onRetry, enabled = !state.busy, modifier = Modifier.testTag("saved-result-read-again")) {
                 Text(t("Read saved result again", "Прочитать сохранённый результат снова"))
@@ -223,8 +382,17 @@ internal fun MobileScreen(
     val current = preview.takeIf { it.artifact === file }
     val view = current?.presentation
     Text(file.filename, style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("saved-file-name"))
-    Text("${file.size} B · SHA-256 ${file.localSha256.take(12)}…")
-    Text(t("Original saved bytes verified by Home. Preview is local.", "Исходные сохранённые байты проверены Home. Предпросмотр локальный."),
+    val type = when (view?.format) {
+        ArtifactFormat.PNG -> "PNG"
+        ArtifactFormat.PDF -> "PDF"
+        ArtifactFormat.DOCX -> "DOCX"
+        ArtifactFormat.XLSX -> "XLSX"
+        ArtifactFormat.PPTX -> "PPTX"
+        ArtifactFormat.TEXT -> t("Text", "Текст")
+        else -> t("File", "Файл")
+    }
+    Text("$type · ${humanSize(file.size.toLong())}", color = LuchBrand.muted)
+    Text(t("Original saved file. Preview is local.", "Исходный сохранённый файл. Предпросмотр локальный."),
         style = MaterialTheme.typography.bodySmall)
     if (current == null || current.loading) {
         LinearProgressIndicator(Modifier.fillMaxWidth().testTag("artifact-preview-loading"))
@@ -270,10 +438,18 @@ internal fun MobileScreen(
     Button(onClick = onOpen, enabled = enabled, modifier = Modifier.fillMaxWidth().testTag("artifact-open")) {
         Text(t("Open with an app", "Открыть в приложении"))
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (LocalDensity.current.fontScale > 1.2f) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onSave, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(t("Save", "Сохранить")) }
+        OutlinedButton(onClick = onShare, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(t("Share", "Поделиться")) }
+    } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = onSave, enabled = enabled, modifier = Modifier.weight(1f)) { Text(t("Save", "Сохранить")) }
         OutlinedButton(onClick = onShare, enabled = enabled, modifier = Modifier.weight(1f)) { Text(t("Share", "Поделиться")) }
     }
+    key(file.jobId) { Details("file-diagnostics") {
+        Text(file.jobId, style = MaterialTheme.typography.bodySmall)
+        Text("${file.size} B · SHA-256 ${file.localSha256}", style = MaterialTheme.typography.bodySmall)
+        Text(t("Original bytes verified by Home.", "Исходные байты проверены Home."), style = MaterialTheme.typography.bodySmall)
+    } }
     when (deviceNotice) {
         DeviceNotice.SAVED -> Text(t("File saved.", "Файл сохранён."))
         DeviceNotice.SAVE_UNAVAILABLE -> Text(t("Could not save the selected file.", "Не удалось сохранить файл."))
@@ -298,11 +474,12 @@ internal fun MobileScreen(
 
 @Composable private fun SessionSignInPage(controls: SessionControls) {
     val s = controls.state
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(t("One Luch account", "Один аккаунт Luch"), style = MaterialTheme.typography.headlineMedium)
-        Text(t("Native Google return is not available yet. Test sign-in uses two synthetic accounts and no Internet.",
-            "Нативный возврат Google пока недоступен. Тестовый вход использует два синтетических аккаунта без Интернета."))
+    val copy = firstUseCopy(s.selection.locale)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 12.dp).testTag("first-use"),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LuchWordmark(108.dp)
+        Text(copy.descriptor, style = MaterialTheme.typography.titleMedium, color = LuchBrand.muted)
+        Text(copy.question, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.testTag("first-intent-heading"))
         val notice = sessionNotice(s.notice)
         if (notice.isNotBlank()) Text(notice, style = MaterialTheme.typography.bodyMedium)
         when (s.stage) {
@@ -312,7 +489,50 @@ internal fun MobileScreen(
                 if (s.stage == SessionStage.CHECKING) TextButton(onClick = controls.onSignOut) { Text(t("Cancel", "Отмена")) }
             }
             SessionStage.GUEST, SessionStage.SIGN_IN_REQUIRED -> {
-                Button(onClick = controls.onStart, modifier = Modifier.fillMaxWidth().testTag("fixture-sign-in")) { Text(t("Test sign-in", "Тестовый вход")) }
+                Text(t("Describe what you need done. You choose where to continue.", "Опишите, что нужно сделать. Вы сами решите, где продолжить."),
+                    style = MaterialTheme.typography.bodyMedium)
+                Surface(color = LuchBrand.white, shape = RoundedCornerShape(24.dp),
+                    modifier = Modifier.fillMaxWidth().border(1.dp, LuchBrand.line, RoundedCornerShape(24.dp))) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        IntentEditor(controls.firstDraft, controls.onFirstDraft, t("Describe your task…", "Опишите задачу…"),
+                            true, "first-intent-editor", 3)
+                        Button(onClick = { controls.onOpenGuest(controls.firstDraft.isNotBlank()) },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("guest-web-entry")) {
+                            Text(if (controls.firstDraft.isNotBlank()) t("Copy draft & open guest", "Скопировать и открыть гостевой режим")
+                                else t("Try guest on web", "Попробовать без входа на сайте"))
+                        }
+                    }
+                }
+                Text(if (controls.firstDraft.isBlank()) t("Guest tasks run on the LUCH website. This local app does not submit them.",
+                    "Гостевые задания выполняются на сайте LUCH. Это локальное приложение их не отправляет.")
+                else t("Your draft is copied only by your tap. Paste and send it on the LUCH website when ready.",
+                    "Текст копируется только по вашему нажатию. Вставьте его на сайте LUCH и отправьте, когда готовы."),
+                    style = MaterialTheme.typography.bodySmall, color = LuchBrand.muted)
+                OutlinedButton(onClick = { controls.onFirstDraft(copy.example) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("first-intent-example")) {
+                    Text(copy.exampleTitle)
+                }
+                TextButton(onClick = controls.onOpenGuestBrowser, modifier = Modifier.testTag("guest-browser-web-entry")) {
+                    Text(t("Guest browser on web", "Гостевой браузер на сайте"))
+                }
+                HorizontalDivider(color = LuchBrand.line)
+                Text(t("Web sign-in does not connect this native fixture. Native production sign-in is not admitted yet.",
+                    "Вход на сайте не подключает локальное приложение. Рабочий нативный вход пока недоступен."),
+                    style = MaterialTheme.typography.bodySmall, color = LuchBrand.muted)
+                Text(t("Local test · two synthetic accounts", "Локальный тест · два тестовых аккаунта"),
+                    style = MaterialTheme.typography.labelMedium, color = LuchBrand.muted)
+                OutlinedButton(onClick = controls.onStart, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("fixture-sign-in")) {
+                    Text(t("Test sign-in", "Тестовый вход"))
+                }
+                // A returning user can explicitly choose their intended section. No three
+                // equivalent signed-out tabs, and never an account/dashboard prerequisite.
+                Text(t("After test sign-in: ", "После тестового входа: ") + destinationLabel(s.selection.section),
+                    style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { controls.onChoose(s.selection.copy(section = MobileDestination.CHAT)) },
+                        enabled = s.selection.section != MobileDestination.CHAT) { Text(t("Chat", "Чат")) }
+                    TextButton(onClick = { controls.onChoose(s.selection.copy(section = MobileDestination.TASKS)) },
+                        enabled = s.selection.section != MobileDestination.TASKS) { Text(t("History", "История")) }
+                }
                 if (s.stage == SessionStage.SIGN_IN_REQUIRED) TextButton(onClick = controls.onSignOut) { Text(t("Use another account", "Использовать другой аккаунт")) }
             }
             SessionStage.BROWSER_PENDING -> {
@@ -326,49 +546,39 @@ internal fun MobileScreen(
             SessionStage.STORE_ERROR -> OutlinedButton(onClick = controls.onReset) { Text(t("Reset local session", "Сбросить локальную сессию")) }
             SessionStage.SIGNED_IN -> Unit
         }
-        HorizontalDivider()
-        OutlinedButton(onClick = controls.onOpenWeb, modifier = Modifier.fillMaxWidth()) { Text(t("Open Home in browser", "Открыть Home в браузере")) }
-        Text(t("The existing Google sign-in entry is on the Home website. This only opens the website; a browser login does not sign in this native fixture.",
-            "Вход через Google находится на сайте Home. Откроется только сайт; вход в браузере не авторизует это нативное приложение."),
-            style = MaterialTheme.typography.bodySmall)
         if (controls.webUnavailable) Text(t("No system browser is available.", "Системный браузер недоступен."))
     }
+}
+
+@Composable private fun IntentEditor(value: String, edit: (String) -> Unit, placeholder: String, enabled: Boolean,
+                                    tag: String, maxLines: Int = 4) {
+    BasicTextField(value, edit, enabled = enabled, minLines = 1, maxLines = maxLines,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = LuchBrand.ink),
+        cursorBrush = SolidColor(LuchBrand.accent),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp).testTag(tag)
+            .semantics { contentDescription = placeholder },
+        decorationBox = { inner ->
+            Box(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = LuchBrand.muted)
+                inner()
+            }
+        })
 }
 
 @Composable
 private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDraftState,
                      onPhotos: () -> Unit, onFiles: () -> Unit, onCamera: (MediaOrigin) -> Unit,
                      onRemoveMedia: (String) -> Unit, onCancelMedia: () -> Unit, onRetryMedia: () -> Unit,
-                     onDismissMediaFailure: () -> Unit, onDictate: () -> Unit, voice: VoiceControls) {
+                     onDismissMediaFailure: () -> Unit, onDictate: () -> Unit, voice: VoiceControls, showWordmark: Boolean) {
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
-    Column(Modifier.fillMaxSize()) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text(state.selectedConversation?.thread ?: t("Your conversations", "Ваши чаты"),
-                    style = MaterialTheme.typography.titleMedium)
-                Text(state.account?.username ?: t("No account", "Нет аккаунта"), style = MaterialTheme.typography.bodySmall)
-            }
-            OutlinedButton(onClick = { scope.launch { workspace.loadConversations() } },
-                enabled = !state.busy && state.account?.capabilities?.chat == true) {
-                Text(t("Load conversations", "Загрузить чаты"))
-            }
-        }
-        if (state.devices.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            state.devices.forEach { d ->
-                FilterChip(selected = state.selectedDevice == d, onClick = { scope.launch { workspace.selectDevice(d) } },
-                    label = { Text(d.label) }, enabled = !state.busy)
-            }
-        }
-        if (state.conversations.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            state.conversations.forEach { route ->
-                FilterChip(selected = state.selectedConversation == route, onClick = { workspace.selectConversation(route) },
-                    label = { Text(route.provider + " · " + route.thread) }, enabled = !state.busy)
-            }
-        }
+    val focus = LocalFocusManager.current
+    var chooser by remember { mutableStateOf(false) }
+    val history = state.visibleHistory
+    val copy = firstUseCopy(displayedLocale())
+    val enlarged = LocalDensity.current.fontScale > 1.2f
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().then(if (chooser) Modifier.clearAndSetSemantics { } else Modifier)) {
         if (state.unresolved.isNotEmpty()) {
             Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium) {
                 Column(Modifier.padding(12.dp)) {
@@ -380,13 +590,26 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
                 }
             }
         }
-        val history = state.visibleHistory
         LazyColumn(state = list, modifier = Modifier.weight(1f).fillMaxWidth().testTag("history"),
-            verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+            verticalArrangement = if (history.isEmpty()) Arrangement.Center else Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(vertical = 12.dp)) {
             if (history.isEmpty()) item {
-                Text(t("No saved messages here yet. Select a connected conversation to begin.",
-                    "Здесь пока нет сохранённых сообщений. Выберите подключённый чат."),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (state.account?.capabilities?.chat == true) {
+                        if (showWordmark && !enlarged) LuchWordmark(100.dp)
+                        Text(if (enlarged && state.draft.isNotBlank()) t("Review your task", "Проверьте текст") else copy.question,
+                            style = if (enlarged) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                            textAlign = TextAlign.Center)
+                        Text(if (enlarged) t("Choose a conversation, then send.", "Выберите чат и отправьте.")
+                            else t("Describe a task. Review your text and choose where LUCH should respond.", "Опишите задачу. Проверьте текст и выберите, куда LUCH отправит ответ."),
+                            color = LuchBrand.muted, textAlign = TextAlign.Center)
+                        if (state.draft.isBlank()) OutlinedButton(onClick = { workspace.editDraft(copy.example) },
+                            modifier = Modifier.testTag("signed-in-example")) { Text(copy.exampleTitle) }
+                    } else Text(t("No connected conversation is available. You can prepare a draft or browse your saved results.",
+                        "Нет доступного чата. Можно подготовить текст или посмотреть сохранённые результаты."),
+                        style = MaterialTheme.typography.bodyMedium, color = LuchBrand.muted)
+                }
             }
             items(history, key = { it.id }) { row ->
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -394,11 +617,10 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
                         modifier = Modifier.align(Alignment.End).widthIn(max = 580.dp)) {
                         Text(row.message, Modifier.padding(12.dp))
                     }
-                    Text(row.conversation.provider + " · " + row.conversation.thread,
-                        style = MaterialTheme.typography.labelMedium)
+                    formattedDate(row.createdSeconds)?.let { Text(it, color = LuchBrand.muted, style = MaterialTheme.typography.labelSmall) }
                     if (row.isProven) {
                         Text(row.reply.orEmpty(), style = MaterialTheme.typography.bodyLarge)
-                        Text(t("Saved fixture receipt", "Сохранённая тестовая квитанция"),
+                        Text(t("Saved answer", "Сохранённый ответ"),
                             style = MaterialTheme.typography.labelSmall)
                         ReadAloudControl(row, AnswerSurface.HISTORY, state, voice)
                     } else {
@@ -412,11 +634,32 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
                             }
                         }
                     }
+                    Details("chat-details-${row.id}") {
+                        Text("${providerLabel(row.conversation.provider)} · ${row.conversation.thread}", style = MaterialTheme.typography.bodySmall)
+                        Text(row.id, style = MaterialTheme.typography.bodySmall)
+                        row.receipt?.let { Text("SHA-256 $it", style = MaterialTheme.typography.bodySmall) }
+                    }
                 }
             }
         }
-        LaunchedEffect(history.size, state.selectedConversation) {
-            if (history.isNotEmpty()) list.scrollToItem(history.lastIndex)
+        // A new tail follows only while the previous tail was actually visible (or on a
+        // deliberate route change/first visit). Do not pull a reader away from older content.
+        val tail = history.lastOrNull()?.id
+        val routeKey = state.selectedConversation?.let { sha256((it.deviceId + "\u0000" + it.provider + "\u0000" + it.thread).encodeToByteArray()) }.orEmpty()
+        var previousTail by rememberSaveable { mutableStateOf<String?>(null) }
+        var previousRoute by rememberSaveable { mutableStateOf<String?>(null) }
+        LaunchedEffect(tail, routeKey) {
+            val wasAtTail = list.layoutInfo.visibleItemsInfo.any { it.key == previousTail } && !list.isScrollInProgress
+            if (tail != null && shouldFollowHistory(previousTail, tail, previousRoute != routeKey, wasAtTail))
+                list.scrollToItem(history.lastIndex)
+            previousTail = tail; previousRoute = routeKey
+        }
+        val showLatest by remember(tail, list) { derivedStateOf {
+            tail != null && list.layoutInfo.totalItemsCount > 0 && list.layoutInfo.visibleItemsInfo.none { it.key == tail }
+        } }
+        if (showLatest) TextButton(onClick = { scope.launch { if (history.isNotEmpty()) list.scrollToItem(history.lastIndex) } },
+            modifier = Modifier.align(Alignment.End).testTag("jump-latest")) {
+            Text(t("Jump to latest", "К последнему ответу"))
         }
         if (state.attachments.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().heightIn(max = 144.dp).verticalScroll(rememberScrollState())) {
@@ -432,15 +675,35 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
             }
         }
         MediaDraftPanel(media, onRemoveMedia, onCancelMedia, onRetryMedia, onDismissMediaFailure)
-        OutlinedTextField(value = state.draft, onValueChange = workspace::editDraft, minLines = 1, maxLines = 4,
-            modifier = Modifier.fillMaxWidth().testTag("composer"), enabled = state.account != null,
-            placeholder = { Text(t("Message Luch", "Сообщение для Luch")) })
-        DictationMessage(voice.dictation, state.voiceDraftStatus)
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Surface(color = LuchBrand.white, shape = RoundedCornerShape(24.dp),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+                .border(1.dp, LuchBrand.line, RoundedCornerShape(24.dp)).testTag("unified-composer")) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+            TextButton(onClick = {
+                focus.clearFocus(); voice.onStopSpeech(); if (voice.dictation == DictationPhase.LISTENING) voice.onCancelDictation()
+                chooser = true
+            }, enabled = !state.busy && state.account?.capabilities?.chat == true,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("conversation-chooser")) {
+                Text(state.selectedConversation?.let { route ->
+                    val matching = state.conversations.filter { it.deviceId == route.deviceId && it.provider == route.provider }
+                    val ordinal = matching.indexOf(route)
+                    val device = state.devices.singleOrNull { it.id == route.deviceId }?.label
+                    providerLabel(route.provider) + (if (state.devices.size > 1 && device != null) " · $device" else "") +
+                        (if (matching.size > 1 && ordinal >= 0) " · ${ordinal + 1}" else "") + " · " + t("Change", "Изменить")
+                }
+                    ?: t("Choose conversation", "Выбрать чат"), style = MaterialTheme.typography.labelLarge)
+            }
+            if (!state.conversationRemembered && state.selectedConversation == null) Text(t("Reconnect or choose your conversation again.",
+                "Подключитесь или выберите чат снова."), style = MaterialTheme.typography.bodySmall, color = LuchBrand.muted)
+            IntentEditor(state.draft, workspace::editDraft, t("Describe your task…", "Опишите задачу…"),
+                state.account != null, "composer", 3)
+            DictationMessage(voice.dictation, state.voiceDraftStatus)
+        Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             var attach by remember { mutableStateOf(false) }
             Box {
-                OutlinedButton(onClick = { attach = true }, enabled = state.account != null && media.scope != null &&
-                    !media.busy && !media.unavailable && media.items.size < MediaLimits().files) { Text(t("Attach", "Добавить")) }
+                IconButton(onClick = { attach = true }, enabled = state.account != null && media.scope != null &&
+                    !media.busy && !media.unavailable && media.items.size < MediaLimits().files,
+                    modifier = Modifier.testTag("attach-content")) { Icon(Icons.Default.Add, t("Attach", "Добавить")) }
                 DropdownMenu(expanded = attach, onDismissRequest = { attach = false }) {
                     DropdownMenuItem(text = { Text(t("Photo or video", "Фото или видео")) }, onClick = { attach = false; onPhotos() })
                     DropdownMenuItem(text = { Text(t("Files", "Файлы")) }, onClick = { attach = false; onFiles() })
@@ -449,16 +712,91 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
                 }
             }
             val listening = voice.dictation == DictationPhase.LISTENING
-            TextButton(onClick = if (listening) voice.onCancelDictation else onDictate,
-                enabled = state.account?.capabilities?.chat == true, modifier = Modifier.testTag("voice-dictate")) {
-                Text(if (listening) t("Cancel", "Отменить") else t("Dictate", "Диктовать"))
-            }
             Spacer(Modifier.weight(1f))
-            Button(onClick = { scope.launch { workspace.send() } }, enabled = state.canSend && !media.blocksSend,
-                modifier = Modifier.testTag("send")) { Text(t("Send", "Отправить")) }
+            val voiceLabel = if (listening) t("Cancel dictation", "Отменить диктовку") else t("Dictate", "Диктовать")
+            IconButton(onClick = if (listening) voice.onCancelDictation else onDictate,
+                enabled = state.account?.capabilities?.chat == true, modifier = Modifier.testTag("voice-dictate")) {
+                if (listening) Icon(Icons.Default.Close, voiceLabel)
+                else Icon(painterResource(R.drawable.ic_voice_mic), voiceLabel)
+            }
+            if (enlarged || LocalConfiguration.current.screenWidthDp < 340) {
+                FilledIconButton(onClick = { scope.launch { workspace.send() } }, enabled = state.canSend && !media.blocksSend,
+                    modifier = Modifier.size(56.dp).testTag("send")) {
+                    Icon(Icons.AutoMirrored.Filled.Send, t("Send", "Отправить"))
+                }
+            } else Button(onClick = { scope.launch { workspace.send() } }, enabled = state.canSend && !media.blocksSend,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("send")) { Text(t("Send", "Отправить")) }
+        }
+        }
         }
     }
+    if (chooser) {
+        BackHandler { chooser = false }
+        val loadChoices: suspend () -> Unit = {
+            workspace.loadConversations()
+            // Read the choices on the only available device automatically; never select a
+            // conversation or provider automatically for a new account/route.
+            val current = workspace.state.value
+            if (!current.busy && current.selectedDevice == null && current.devices.size == 1)
+                workspace.selectDevice(current.devices.single())
+        }
+        LaunchedEffect(Unit) { loadChoices() }
+        Box(Modifier.fillMaxSize().background(LuchBrand.primary.copy(alpha = .26f)).clickable(
+            role = Role.Button, onClickLabel = t("Close conversation chooser", "Закрыть выбор чата")) { chooser = false })
+        val chooserPaneTitle = t("Choose a conversation", "Выберите чат")
+        Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 520.dp)
+            .semantics { paneTitle = chooserPaneTitle }.testTag("conversation-sheet"),
+            color = LuchBrand.white, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), tonalElevation = 0.dp) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(t("Choose a conversation", "Выберите чат"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { chooser = false }, modifier = Modifier.testTag("close-conversation-sheet")) {
+                        Icon(Icons.Default.Close, t("Close", "Закрыть"))
+                    }
+                }
+                if (state.draft.isNotBlank()) Text(state.draft, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    color = LuchBrand.muted, style = MaterialTheme.typography.bodySmall)
+                if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
+                LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (state.devices.size > 1 || state.selectedDevice == null) items(state.devices, key = { it.id }) { device ->
+                        OutlinedButton(onClick = { scope.launch { workspace.selectDevice(device) } }, enabled = !state.busy,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(device.label) }
+                    }
+                    state.selectedDevice?.let { device ->
+                        item { Text(device.label, style = MaterialTheme.typography.bodySmall, color = LuchBrand.muted) }
+                    }
+                    items(state.conversations, key = { it.deviceId + it.provider + it.thread }) { route ->
+                        val siblings = state.conversations.filter { it.provider == route.provider }
+                        val label = providerLabel(route.provider)
+                        val name = if (displayedLocale() == HomeLocale.RU) "Чат $label" else "$label conversation"
+                        Column {
+                            OutlinedButton(onClick = {
+                                workspace.selectConversation(route)
+                                if (workspace.state.value.selectedConversation == route) chooser = false
+                            }, enabled = !state.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .testTag("choose-conversation-${route.provider}-${siblings.indexOf(route)}")) {
+                                Text(name + if (siblings.size > 1) " · ${siblings.indexOf(route) + 1}" else "")
+                            }
+                            if (siblings.size > 1 || state.devices.size > 1) Details("route-details-${route.thread}") {
+                                Text(route.thread); Text(route.deviceId)
+                            }
+                        }
+                    }
+                    if (!state.busy && state.conversations.isEmpty() && (state.devices.isEmpty() || state.selectedDevice != null)) item {
+                        Text(if (state.notice == Notice.READ_UNAVAILABLE) t("Could not read connections. Try again.", "Не удалось получить чаты. Повторите.")
+                            else t("No ready conversation. Connect your account in Home, or try again.", "Нет готовых чатов. Подключите аккаунт в Home или повторите."),
+                            color = LuchBrand.muted)
+                        TextButton(onClick = { scope.launch { loadChoices() } }) { Text(t("Try again", "Повторить")) }
+                    }
+                }
+            }
+        }
+    }
+    }
 }
+
+internal fun shouldFollowHistory(previousTail: String?, nextTail: String, routeChanged: Boolean, wasAtTail: Boolean) =
+    routeChanged || previousTail == null || (previousTail != nextTail && wasAtTail)
 
 @Composable private fun DictationMessage(phase: DictationPhase, stored: VoiceDraftStatus) {
     val status = when (phase) {
@@ -606,16 +944,52 @@ private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () ->
     }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(vertical = 12.dp)) {
+        if (native && state.history.isNotEmpty()) {
+            item {
+                Text(t("Your conversations", "Ваши чаты"), style = MaterialTheme.typography.headlineSmall)
+                Text(t("Open a saved answer. Nothing will run again.", "Откройте сохранённый ответ. Повторного запуска не будет."),
+                    color = LuchBrand.muted, style = MaterialTheme.typography.bodyMedium)
+            }
+            items(state.history.sortedByDescending { it.createdSeconds }, key = { "chat-${it.id}" }) { row ->
+                Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = LuchBrand.white) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(row.message, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        formattedDate(row.createdSeconds)?.let { Text(it, color = LuchBrand.muted, style = MaterialTheme.typography.bodySmall) }
+                        if (row.isProven) {
+                            Text(row.reply.orEmpty(), maxLines = 2, overflow = TextOverflow.Ellipsis, color = LuchBrand.muted)
+                            val target = row.taskObservation()
+                            val owner = state.account
+                            if (target != null && owner != null && owner.capabilities.resultRead)
+                                Button(onClick = { scope.launch { workspace.openSavedResult(owner.journalScope, target) } },
+                                    enabled = !state.busy, modifier = Modifier.testTag("history-open-answer-${row.id}")) {
+                                    Text(t("Open saved answer", "Открыть сохранённый ответ"))
+                                }
+                        } else {
+                            Text(if (row.phase == ChatPhase.PENDING || row.phase == ChatPhase.ADMITTING) t("Awaiting response…", "Ожидается ответ…")
+                                else t("Outcome not confirmed", "Итог не подтверждён"), color = LuchBrand.muted)
+                            if (row.canReadResult && state.account?.capabilities?.resultRead == true)
+                                TextButton(onClick = { scope.launch { workspace.readResult(row.id) } }, enabled = !state.busy) {
+                                    Text(t("Read result", "Получить ответ"))
+                                }
+                        }
+                        Details("history-chat-details-${row.id}") {
+                            Text(row.id); Text("${providerLabel(row.conversation.provider)} · ${row.conversation.thread}")
+                            row.receipt?.let { Text("SHA-256 $it") }
+                        }
+                    }
+                }
+            }
+        }
         item {
             Text(t("Saved tasks & files", "Задачи и файлы"), style = MaterialTheme.typography.headlineSmall)
             if (state.nativeTasks.partial) Text(t("Some sources are unavailable or the list is partial.", "Часть источников недоступна или список неполный."))
-            if (!canRead) Text(t("Core job history is not available.", "История задач Core недоступна."))
+            if (!canRead) Text(t("Task history is not available.", "История задач недоступна."))
             else {
                 if (state.nativeTasks.readState == TaskReadState.UNAVAILABLE) Text(t("Current saved status is unavailable. Checking again will not repeat a task.",
                     "Текущий статус недоступен. Повторная проверка не запускает задачу заново."))
                 if (!state.nativeTasks.journalReady) Text(t("Local recovery journal is unavailable. Refresh status before cancelling.",
                     "Локальный журнал восстановления недоступен. Обновите статус перед отменой."))
-                if (state.nativeTasks.readState == TaskReadState.CURRENT && state.nativeTasks.entries.isEmpty()) Text(t("No recent native jobs.", "Недавних задач Core нет."))
+                if (state.nativeTasks.readState == TaskReadState.CURRENT && state.nativeTasks.entries.isEmpty()) Text(t("No recent tasks.", "Недавних задач нет."))
                 OutlinedButton(onClick = { scope.launch { workspace.refreshTasks() } }, enabled = !state.busy,
                     modifier = Modifier.testTag("native-task-refresh")) { Text(t("Check saved status", "Проверить статус")) }
             }
@@ -624,12 +998,12 @@ private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(t("Previously selected file", "Ранее выбранный файл"), style = MaterialTheme.typography.titleMedium)
-                    Text(state.artifactSelection.jobId, style = MaterialTheme.typography.labelSmall)
                     Text(t("Read this same saved file again; no task will be repeated.", "Прочитать тот же сохранённый файл; задача не запустится снова."))
                     Button(onClick = { scope.launch { workspace.resumeArtifact() } },
                         enabled = !state.busy && state.account?.capabilities?.artifactRead == true,
                         modifier = Modifier.testTag("artifact-reopen")) { Text(t("Reopen saved file", "Открыть сохранённый файл")) }
                     TextButton(onClick = workspace::forgetArtifact, enabled = !state.busy) { Text(t("Forget selection", "Забыть выбор")) }
+                    Details("remembered-file-details") { Text(state.artifactSelection.jobId) }
                 }
             }
         }
@@ -640,9 +1014,13 @@ private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () ->
         items(state.nativeTasks.entries, key = { it.id }) { entry ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (entry.row?.tool == "files_read") t("File result", "Результат: файл") else
-                        entry.row?.tool ?: t("Saved task identity", "Сохранённый ID задачи"), style = MaterialTheme.typography.titleMedium)
-                    Text(entry.id, style = MaterialTheme.typography.labelSmall)
+                    Text(when (entry.row?.tool) {
+                        "files_read" -> t("File result", "Результат: файл")
+                        "device_list" -> t("Connected device check", "Проверка устройств")
+                        "chat_bridge_send" -> t("Message task", "Задача в чате")
+                        else -> t("Saved task", "Сохранённая задача")
+                    }, style = MaterialTheme.typography.titleMedium)
+                    formattedDate(entry.row?.createdAt)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = LuchBrand.muted) }
                     Text(taskStatusLabel(entry), style = MaterialTheme.typography.bodyLarge)
                     taskCancelNote(entry)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     if (state.nativeTasks.mayCancel(entry)) {
@@ -657,6 +1035,17 @@ private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () ->
                             enabled = !state.busy, modifier = Modifier.testTag("read-artifact-${entry.id}")) {
                             Text(t("Read saved file", "Получить файл"))
                         }
+                    }
+                    val target = entry.taskObservation()
+                    val owner = state.account
+                    if (native && target?.terminal == true && !target.file && owner != null && owner.capabilities.jobList)
+                        TextButton(onClick = { scope.launch { workspace.openSavedResult(owner.journalScope, target) } },
+                            enabled = !state.busy, modifier = Modifier.testTag("open-saved-task-${entry.id}")) {
+                            Text(t("Open saved status", "Открыть сохранённый статус"))
+                        }
+                    Details("task-details-${entry.id}") {
+                        Text(entry.id, style = MaterialTheme.typography.bodySmall)
+                        entry.row?.let { Text(it.tool, style = MaterialTheme.typography.bodySmall) }
                     }
                 }
             }
@@ -712,15 +1101,17 @@ private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () ->
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AccountPage(state: WorkspaceState, onAccount: (String?) -> Unit, deviceNotice: DeviceNotice, session: SessionControls?) {
+private fun AccountPage(state: WorkspaceState, onAccount: (String?) -> Unit, deviceNotice: DeviceNotice, session: SessionControls?, showWordmark: Boolean) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(t("One Luch account", "Один аккаунт Luch"), style = MaterialTheme.typography.headlineSmall)
+        if (showWordmark) LuchWordmark(100.dp)
+        Text(t("Your account", "Ваш аккаунт"), style = MaterialTheme.typography.headlineSmall)
         if (session == null) {
             Text(t("This offline fixture has two synthetic accounts. It is not signed into production.",
                 "В локальном тесте два синтетических аккаунта. Рабочий аккаунт не подключён."))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = state.account?.username == "fixture-a", onClick = { onAccount("fixture-a") }, label = { Text("Fixture A") })
                 FilterChip(selected = state.account?.username == "fixture-b", onClick = { onAccount("fixture-b") }, label = { Text("Fixture B") })
             }
@@ -728,7 +1119,7 @@ private fun AccountPage(state: WorkspaceState, onAccount: (String?) -> Unit, dev
         } else {
             Text(session.state.proof?.username.orEmpty(), style = MaterialTheme.typography.titleLarge)
             Text(t("Verified synthetic session. No production account is connected.", "Проверена тестовая сессия. Рабочий аккаунт не подключён."))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = session.onSignOut) { Text(t("Sign out", "Выйти")) }
                 TextButton(onClick = session.onSignOut) { Text(t("Use another account", "Другой аккаунт")) }
             }
@@ -746,7 +1137,7 @@ private fun AccountPage(state: WorkspaceState, onAccount: (String?) -> Unit, dev
             if (!session.noticeAccess.journalReady)
                 Text(t("Notification recovery storage is unavailable. Saved tasks can still be read.",
                     "Хранилище восстановления уведомлений недоступно. Задачи по-прежнему можно читать."))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!session.noticeAccess.permitted) OutlinedButton(onClick = session.onEnableNotices,
                     modifier = Modifier.testTag("enable-task-notifications")) { Text(t("Enable", "Включить")) }
                 TextButton(onClick = session.onNoticeSettings) { Text(t("System settings", "Настройки системы")) }

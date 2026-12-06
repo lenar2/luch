@@ -1,0 +1,61 @@
+{
+  "schema": "luch.mobile.brand.v8",
+  "source": {
+    "founderHEA": "https://github.com/lenar2/ai-factory-evidence/issues/4104#issuecomment-7447486610",
+    "livePearlR6": "https://github.com/lenar2/ai-factory-evidence/issues/4113#issuecomment-7447824705",
+    "fontManifest": "https://github.com/lenar2/ai-factory-evidence/blob/25e784f050a351129435b1b17e8ec8f43eeff538/ops/p029/20261205-luch-brand-r3/manifest.json",
+    "publicOrigin": "https://luchone.com",
+    "wordmarkPath": "/assets/luch-ray.svg",
+    "repositoryWordmark": "home/frontend/brand-wordmark.svg",
+    "wordmarkSha256": "79c2e907ee5ccd4ca77740319d1027e2acf4fb002f17cb62d6aac8e831285676",
+    "androidRasterSha256": "ccc043fe3c083248c03299ec7a7de2584386588b31e63c73ad401b98614c3dda"
+  },
+  "colors": {
+    "paper": "#F3F7F5",
+    "glow": "#E0EEEA",
+    "surface": "#FFFFFF",
+    "content": "#0B2930",
+    "muted": "#46636A",
+    "primaryAction": "#143C43",
+    "interactive": "#286E70",
+    "line": "#CCDCD6",
+    "soft": "#EAF3F1",
+    "logoAccentDecorativeOnly": "#77A6AA"
+  },
+  "typography": {
+    "family": "Inter",
+    "version": "4.001;git-66647c0bb",
+    "bodyWeight": 400,
+    "headingAndActionWeight": 550,
+    "nativeScale": "OS font scale",
+    "scriptCoverage": 1202,
+    "publicInputsSha256": {
+      "luch-inter-r3-latin-3100e775e8.woff2": "3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62",
+      "luch-inter-r3-cyrillic-71d5ee93cc.woff2": "71d5ee93cc1e9f1d520a3a8b66456de18c7879d8df09d57fcd2eaff75fef0075",
+      "luch-inter-r3-latin-ext-34b9c504ca.woff2": "34b9c504cab7a73e37b746343a449132e56cf7b5481af2cb81dc74dcff25c956",
+      "luch-inter-r3-cyrillic-ext-ca15706333.woff2": "ca157063339ac4ad418f214f3abfed119b0798ab4d377386ce5c9e5a7a435ebd"
+    },
+    "license": "SIL OFL 1.1",
+    "licenseSha256": "5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57",
+    "androidStatic400Sha256": "0cd22d0b3c4275623aa4a3e989e8285b153c55813daf059f9b7b641366afbdea",
+    "androidStatic550Sha256": "853607d7173cd3e153e0e7e93a503d3f8817a01f910e6bcbb6ec15353246b6cd"
+  },
+  "appearance": "Approved light Pearl R6 only; no dynamic wallpaper palette or unapproved dark variant",
+  "wordmark": "Original full LUCH, unchanged source, no adjacent duplicate brand name or standalone L",
+  "guest": {
+    "nativeDirectAdmission": false,
+    "existingWebEntryEN": "https://luchone.com/",
+    "existingWebEntryRU": "https://luchone.com/ru/",
+    "existingWebSignIn": "https://luchone.com/browser-bridge-v1/oauth/consent?entry=home&lang={en|ru}",
+    "existingGuestBrowser": "https://luchone.com/home/guest-browser/?lang={en|ru}",
+    "webGuestLiveOwnerReceipt": "https://github.com/lenar2/ai-factory-evidence/issues/4104#issuecomment-7445414112",
+    "android": "User-explicit browser handoff; optional explicit copy and paste of local intent. No native guest dispatch, no guest account, simulated reply or network permission."
+  },
+  "navigation": {
+    "destinations": ["Chat", "History"],
+    "account": "Profile access; not another mandatory first-run step",
+    "wideLayout": "Side rail at available width >=720dp and height >=480dp",
+    "selection": "Last explicitly chosen exact device/provider/thread after fresh same-session options/account readback; never auto-send or alternate provider",
+    "results": "Existing saved Home chat/native status/artifact only; optional exact identity/receipt diagnostics"
+  }
+}

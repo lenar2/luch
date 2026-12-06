@@ -61,7 +61,9 @@ abstract class NativeNoticeComposeHarness {
         return null
     }
     private fun tree(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::tree)
-    private fun shows(node: SemanticsNode, value: String) = node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == value } == true
+    private fun shows(node: SemanticsNode, value: String) =
+        node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == value } == true ||
+            node.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(value) == true
     protected inner class Ui(activity: Activity) {
         val decor = activity.window.decorView
         fun advance() {
@@ -82,6 +84,11 @@ abstract class NativeNoticeComposeHarness {
             it.config.getOrNull(SemanticsProperties.Disabled) == null && tree(it).any { n -> shows(n, value) } }
         fun click(value: String) {
             waitFor(value) { action(value) != null }; assertTrue(action(value)!!.config[SemanticsActions.OnClick].action!!.invoke()); advance()
+        }
+        fun clickTag(tag: String) {
+            fun target() = nodes().firstOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == tag &&
+                it.config.getOrNull(SemanticsActions.OnClick)?.action != null }
+            waitFor(tag) { target() != null }; assertTrue(target()!!.config[SemanticsActions.OnClick].action!!.invoke()); advance()
         }
     }
     protected fun allow() { shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS); shadowOf(app.manager).setNotificationsEnabled(true) }
@@ -114,7 +121,9 @@ class NativeTaskNotificationComposeTest : NativeNoticeComposeHarness() {
             val tap = app.noticeIntent(); assertEquals(target.token, taskNoticeToken(tap))
             parent.pause().stop().destroy()
             parent = Robolectric.buildActivity(SessionActivity::class.java, tap).setup(); ui = Ui(parent.get())
-            ui.waitFor("direct verified file") { ui.shown("Сохранённый результат") && ui.shown("fixture-saved-task.txt") && ui.shown(TASK_ACTIVE) }
+            ui.waitFor("direct verified file") { ui.shown("Сохранённый результат") && ui.shown("fixture-saved-task.txt") }
+            assertFalse(ui.shown(TASK_ACTIVE))
+            ui.clickTag("saved-result-identity"); ui.waitFor("exact notification identity") { ui.shown(TASK_ACTIVE) }
             assertEquals(saved.proof, app.vault.read().saved!!.proof)
             assertEquals(HomeSelection(MobileDestination.TASKS, HomeLocale.RU), app.vault.read().selection)
             assertEquals(1, app.home.artifactReads); assertEquals(0, app.home.sends); assertEquals(1, app.authority.exchangeCount)
@@ -170,17 +179,18 @@ class NativeTaskNoticePermissionComposeTest : NativeNoticeComposeHarness() {
             val request = shadowOf(parent.get()).lastRequestedPermission
             assertArrayEquals(arrayOf(Manifest.permission.POST_NOTIFICATIONS), request.requestedPermissions)
             parent.get().onRequestPermissionsResult(request.requestCode, request.requestedPermissions, intArrayOf(PackageManager.PERMISSION_DENIED))
-            ui.click("Задачи"); ui.waitFor("observed running") { activeObserved() }
+            ui.click("История"); ui.waitFor("observed running") { activeObserved() }
             externalComplete()
             ui.waitFor("completion observed while denied") { app.journal.read().records.any { it.observation.id == TASK_ACTIVE && it.observation.terminal } }
             assertTrue(ownNotices().isEmpty())
             allow(); parent.pause().resume()
             ui.click("Аккаунт"); ui.waitFor("enabled system permission") { ui.shown("Системные уведомления включены") }
-            ui.click("Задачи"); ui.click("Проверить статус"); assertTrue(ownNotices().isEmpty()) // no old alert
+            ui.click("История"); ui.click("Проверить статус"); assertTrue(ownNotices().isEmpty()) // no old alert
             ui.click("Отменить задание в очереди")
             ui.waitFor("future confirmed cancellation notification") { ownNotices().size == 1 }
             parent.newIntent(app.noticeIntent())
-            ui.waitFor("cancelled status detail") { ui.shown("Сохранённый результат") && ui.shown("Отменено") && ui.shown(TASK_A) }
+            ui.waitFor("cancelled status detail") { ui.shown("Сохранённый результат") && ui.shown("Отменено") }
+            ui.clickTag("saved-result-identity"); ui.waitFor("exact cancellation identity") { ui.shown(TASK_A) }
             assertEquals(0, app.home.artifactReads); assertEquals(0, app.home.sends)
         } finally { parent.pause().stop().destroy(); app.vault.erase() }
     }
@@ -195,7 +205,7 @@ class NativeChatNoticeComposeTest : NativeNoticeComposeHarness() {
         app.signedIn("fixture-a", HomeSelection(MobileDestination.CHAT, HomeLocale.EN))
         val parent = Robolectric.buildActivity(SessionActivity::class.java).setup()
         try {
-            val ui = Ui(parent.get()); ui.click("Load conversations"); ui.click("Fixture device"); ui.click("chatgpt · conversation-fixture-a")
+            val ui = Ui(parent.get()); ui.click("Choose conversation"); ui.click("ChatGPT conversation")
             val composer = ui.nodes().first { it.config.getOrNull(SemanticsActions.SetText)?.action != null }
             assertTrue(composer.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("M5 saved chat")))
             ui.click("Send")
@@ -204,7 +214,8 @@ class NativeChatNoticeComposeTest : NativeNoticeComposeHarness() {
             val saved = app.journal.read().records.single { it.token != null }.observation
             assertEquals(ResultKind.CHAT, saved.kind); assertNotNull(saved.carrier); assertNotNull(saved.receipt)
             ui.click("Account"); parent.newIntent(app.noticeIntent())
-            ui.waitFor("saved reply detail") { ui.shown("Saved result") && ui.shown("Fixture result for: M5 saved chat") && ui.shown(saved.id) }
+            ui.waitFor("saved reply detail") { ui.shown("Saved result") && ui.shown("Fixture result for: M5 saved chat") }
+            ui.clickTag("saved-result-identity"); ui.waitFor("exact saved chat identity") { ui.shown(saved.id) }
             assertEquals(HomeSelection(MobileDestination.CHAT, HomeLocale.EN), app.vault.read().selection)
             assertEquals(1, app.home.sends); assertEquals(1, app.home.savedResultReads); assertTrue(ownNotices().isEmpty())
         } finally { parent.pause().stop().destroy(); app.vault.erase() }

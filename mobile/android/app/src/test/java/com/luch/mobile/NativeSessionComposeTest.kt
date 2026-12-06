@@ -41,7 +41,9 @@ class NativeSessionComposeTest {
         return null
     }
     private fun tree(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::tree)
-    private fun shows(node: SemanticsNode, value: String) = node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == value } == true
+    private fun shows(node: SemanticsNode, value: String) =
+        node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == value } == true ||
+            node.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(value) == true
     private inner class Ui(activity: Activity) {
         val decor = activity.window.decorView
         fun advance() {
@@ -73,7 +75,7 @@ class NativeSessionComposeTest {
         try {
             var ui = Ui(parent.get())
             ui.waitFor { ui.shown("Test sign-in") }
-            ui.click("Tasks"); ui.click("РУ"); ui.click("Тестовый вход")
+            ui.click("History"); ui.click("РУ"); ui.click("Тестовый вход")
             val launch = shadowOf(parent.get()).nextStartedActivityForResult ?: error("No native authorization ActivityResult launch")
             assertEquals(FixtureApprovalActivity::class.java.name, launch.intent.component!!.className)
             assertEquals(setOf("state", "challenge", "section", "locale"), launch.intent.extras!!.keySet())
@@ -99,7 +101,7 @@ class NativeSessionComposeTest {
             assertEquals(HomeLocale.RU, app.vault.read().selection.locale)
             assertEquals(MobileDestination.TASKS, app.vault.read().selection.section)
             // M1/M2 work is available on the actual M3 launcher, under the verified principal scope.
-            ui.click("Чат"); ui.click("Загрузить чаты"); ui.click("Fixture device"); ui.click("chatgpt · conversation-fixture-a")
+            ui.click("Чат"); ui.click("Выбрать чат"); ui.click("Чат ChatGPT")
             val composer = ui.nodes().first { it.config.getOrNull(SemanticsActions.SetText)?.action != null }
             assertTrue(composer.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("M3 same account chat")))
             ui.click("Отправить"); ui.click("Получить ответ"); ui.click("Получить ответ")
@@ -110,7 +112,7 @@ class NativeSessionComposeTest {
             parent.newIntent(prepared!!.intent); ui.click("В черновик")
             val mediaScope = saved.proof.mediaScope!!
             ui.waitFor { ui.shown("M3-selected.pdf") && runCatching { MediaStageStore(localRoot).recover(mediaScope).single().ref?.sha256 == sha256(bytes) }.getOrDefault(false) }
-            ui.click("Задачи")
+            ui.click("История")
             // Destroy the actual Activity/ViewModel; construct a new one against the encrypted record.
             parent.pause().stop().destroy()
             parent = Robolectric.buildActivity(SessionActivity::class.java).setup()

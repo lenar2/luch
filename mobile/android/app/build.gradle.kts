@@ -14,8 +14,8 @@ android {
         applicationId = "com.luch.mobile.fixture"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "M7-fixture"
+        versionCode = 8
+        versionName = "M8-fixture"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
@@ -32,8 +32,14 @@ android {
             // Separate native Activity suites: Compose/Robolectric can otherwise retain a prior process root/looper.
             it.forkEvery = 1
             it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+            // Reuse an explicitly provisioned framework cache after a workstation/session restart.
+            System.getenv("LUCH_ROBOLECTRIC_DIR")?.let { dir ->
+                it.systemProperty("robolectric.dependency.dir", dir)
+                it.systemProperty("robolectric.offline", "true")
+            }
             // Optional exact Home source integration, always loopback on the test host.
             System.getenv("LUCH_TEST_HOME_URL")?.let { url -> it.environment("LUCH_TEST_HOME_URL", url) }
+            System.getenv("LUCH_M8_VISUAL_DIR")?.let { path -> it.environment("LUCH_M8_VISUAL_DIR", path) }
         }
     }
     sourceSets {

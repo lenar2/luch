@@ -3,10 +3,14 @@ package com.luch.mobile
 import android.app.Application
 import android.Manifest
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.PersistableBundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
@@ -54,7 +58,8 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
     private val voiceEnvironment = application as? VoiceFixtureEnvironment
     val workspace = Workspace(AndroidJournal(application), taskJournal = FileTaskJournal(File(application.noBackupFilesDir, "native-tasks-v4")),
         artifactJournal = FileArtifactJournal(File(application.noBackupFilesDir, "saved-artifact-v6/selection.json")),
-        voiceDraftStore = voiceEnvironment?.voiceDraftStore ?: EncryptedVoiceDraft.forApp(application))
+        voiceDraftStore = voiceEnvironment?.voiceDraftStore ?: EncryptedVoiceDraft.forApp(application),
+        conversationChoices = PrivateConversationChoiceStore(File(application.noBackupFilesDir, "last-conversation-v8/choice.json")))
     private val fixture = FixtureHome()
     private val stageStore = MediaStageStore(File(application.noBackupFilesDir, "mobile-media-m2"))
     val media = MediaDraftController(stageStore, viewModelScope, workspace::setMediaPending)
@@ -138,6 +143,7 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
         stopVoice(hide = true)
         purge?.let { workspace.purgeArtifactSelection(it.key) }
         purge?.let { workspace.purgeVoiceDraft(it.key) }
+        purge?.let { workspace.purgeConversationChoice(it.key) }
         val active = media.state.value.scope
         media.detach(purge = purge != null && purge == active)
         // Even a cold-start revocation must remove the previous verified binding's bytes.
@@ -231,9 +237,13 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
     protected open suspend fun verifyDictationSession(anchor: DictationAnchor) = voiceSessionCurrent(anchor.binding)
     private fun currentDictationAnchor(): DictationAnchor? =
         voiceSelection().takeIf { it.section == MobileDestination.CHAT }?.let { workspace.dictationAnchor(it.locale) }
-    private fun answerCurrent(ticket: VoiceAnswerTicket): Boolean =
-        speechForeground && voiceSelection() == HomeSelection(MobileDestination.CHAT, ticket.locale) &&
+    private fun answerCurrent(ticket: VoiceAnswerTicket): Boolean {
+        val selected = voiceSelection()
+        val rightSurface = selected.section == MobileDestination.CHAT ||
+            selected.section == MobileDestination.TASKS && ticket.surface == AnswerSurface.DETAIL
+        return speechForeground && rightSurface && selected.locale == ticket.locale &&
             voiceSessionCurrent(ticket.binding) && workspace.matchesAnswer(ticket)
+    }
 
     fun moveLegacyPage(page: MobileDestination) {
         if (legacy && legacySelection.section != page) {
@@ -440,6 +450,7 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
         "task-notices-v5/observations.json"))), AndroidTaskNoticePlatform(application, SessionActivity::class.java))
     val noticeAccess = MutableStateFlow(NoticeAccess())
     val staleNotice = MutableStateFlow(false)
+    val firstIntent = FirstIntentDraft()
     private data class ObservationWindow(val epoch: Long, val scope: String, val values: LinkedHashSet<TaskObservation> = linkedSetOf())
     private var deferred: ObservationWindow? = null
     private var activeNoticeBinding: NoticeBinding? = null
@@ -504,6 +515,12 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
         }
         session.choose(choice)
     }
+    fun editFirstIntent(value: String) {
+        if (session.state.value.stage in setOf(SessionStage.GUEST, SessionStage.SIGN_IN_REQUIRED))
+            firstIntent.edit(value)
+    }
+    fun beginFixtureSignIn() = session.start()?.also(firstIntent::started)
+    fun cancelFixtureSignIn() { firstIntent.cancel(); session.cancel() }
 
     override fun artifactSessionCurrent(ticket: ArtifactTicket) =
         ticket.binding != null && verifiedBinding() == ticket.binding && workspace.matchesArtifact(ticket)
@@ -594,7 +611,23 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
         // ActivityResult may be redelivered on process recreation before the vault read finishes.
         viewModelScope.launch {
             session.state.first { it.stage != SessionStage.STARTING }
-            session.receive(intent?.dataString)
+            val raw = intent?.dataString
+            val previous = session.state.value.stage
+            val returned = ReturnPolicy(FIXTURE_RETURN).parse(raw)
+            session.receive(raw)
+            // Only the exact accepted attempt can transfer its local pre-auth text into the
+            // verified, empty editor. Duplicate/stale/rejected returns cannot touch a workspace.
+            if (previous == SessionStage.BROWSER_PENDING && returned != null &&
+                session.state.value.stage !in setOf(SessionStage.BROWSER_PENDING, SessionStage.CHECKING)) {
+                val current = session.state.value
+                val proof = current.proof
+                val verified = returned.code != null && current.stage == SessionStage.SIGNED_IN && proof != null &&
+                    proof.expiresAt > System.currentTimeMillis() / 1000 &&
+                    workspace.state.value.account?.journalScope == proof.scopeKey
+                firstIntent.returned(returned.state, verified)?.let { draft ->
+                    workspace.appendSharedText(workspace.currentEpoch(), draft)
+                }
+            }
         }
     }
     fun foreground() { viewModelScope.launch { session.check(); syncNotices() } }
@@ -609,6 +642,7 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
         }
     } }
     fun signOut() { viewModelScope.launch {
+        firstIntent.clear()
         stopVoice(hide = true)
         staleNotice.value = false
         invalidateNotices()
@@ -628,7 +662,7 @@ class FixtureActivity : ComponentActivity() {
     private val model by viewModels<FixtureViewModel>()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enablePearlEdgeToEdge()
         if (savedInstanceState == null) consumeShare(intent)
         setContent { FixtureSurface(model) }
     }
@@ -650,7 +684,7 @@ class SessionActivity : ComponentActivity() {
     private val model by viewModels<SessionViewModel>()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enablePearlEdgeToEdge()
         if (savedInstanceState == null || intent.action == TASK_NOTICE_ACTION) consumeShare(intent, true)
         setContent { FixtureSurface(model, model) }
     }
@@ -664,6 +698,20 @@ class SessionActivity : ComponentActivity() {
         }
         setIntent(Intent(this, SessionActivity::class.java))
     }
+}
+
+internal fun ComponentActivity.enablePearlEdgeToEdge() {
+    val paper = android.graphics.Color.rgb(243, 247, 245)
+    enableEdgeToEdge(statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, paper),
+        navigationBarStyle = SystemBarStyle.light(paper, paper))
+}
+internal fun publicEntryIntent(uri: java.net.URI) = Intent(Intent.ACTION_VIEW, Uri.parse(uri.toString()))
+    .addCategory(Intent.CATEGORY_BROWSABLE)
+internal fun copyFirstIntent(context: Context, text: String) {
+    if (text.isBlank()) return
+    val clip = ClipData.newPlainText("LUCH", text)
+    clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
 }
 
 @Composable
@@ -680,6 +728,7 @@ private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewMode
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val sessionState = native?.session?.state?.collectAsStateWithLifecycle()?.value
+    val firstDraft = native?.firstIntent?.text?.collectAsStateWithLifecycle()?.value.orEmpty()
     val noticeAccess = native?.noticeAccess?.collectAsStateWithLifecycle()?.value ?: NoticeAccess()
     val staleNotice = native?.staleNotice?.collectAsStateWithLifecycle()?.value ?: false
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -692,12 +741,20 @@ private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewMode
     var webUnavailable by remember { mutableStateOf(false) }
     val sessionControls = if (native != null && sessionState != null) SessionControls(
         sessionState, onChoose = native::chooseVoiceAware,
-        onStart = { native.session.start()?.let { start ->
-            if (runCatching { approval.launch(fixtureBrowserIntent(context, start)) }.isFailure) native.session.cancel()
-        } }, onCancel = native.session::cancel, onRetry = native::refreshSession,
+        onStart = { native.beginFixtureSignIn()?.let { start ->
+            if (runCatching { approval.launch(fixtureBrowserIntent(context, start)) }.isFailure) native.cancelFixtureSignIn()
+        } }, onCancel = native::cancelFixtureSignIn, onRetry = native::refreshSession,
         onSignOut = native::signOut, onReset = native.session::resetLocal,
-        onOpenWeb = { webUnavailable = runCatching { context.startActivity(existingHomeBrowserIntent(sessionState.selection)) }.isFailure },
+        onOpenWeb = { webUnavailable = runCatching { context.startActivity(publicEntryIntent(existingWebSignIn(sessionState.selection.locale))) }.isFailure },
         webUnavailable = webUnavailable,
+        firstDraft = firstDraft, onFirstDraft = native::editFirstIntent,
+        onOpenGuest = { copy -> webUnavailable = runCatching {
+            if (copy) copyFirstIntent(context, native.firstIntent.text.value)
+            context.startActivity(publicEntryIntent(existingGuestEntry(sessionState.selection.locale)))
+        }.isFailure },
+        onOpenGuestBrowser = { webUnavailable = runCatching {
+            context.startActivity(publicEntryIntent(existingGuestBrowser(sessionState.selection.locale)))
+        }.isFailure },
         noticeAccess = noticeAccess, staleNotice = staleNotice, onDismissNotice = native::dismissStaleNotice,
         onEnableNotices = {
             if (!notificationRuntimeGranted(context))

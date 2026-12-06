@@ -20,12 +20,10 @@ class MobileUiAcceptance {
     }
 
     @Test fun nativeChatToSavedResultThenAccountIsolation() {
-        waitForEnabled("Load conversations")
-        compose.onNodeWithText("Load conversations").performClick()
-        waitForEnabled("Fixture device")
-        compose.onNodeWithText("Fixture device").performClick()
-        waitForEnabled("chatgpt · conversation-fixture-a")
-        compose.onNodeWithText("chatgpt · conversation-fixture-a").performClick()
+        waitForEnabled("Choose conversation")
+        compose.onNodeWithText("Choose conversation").performClick()
+        waitForEnabled("ChatGPT conversation")
+        compose.onNodeWithText("ChatGPT conversation").performClick()
         compose.onNodeWithTag("composer").performTextInput("Native acceptance")
         compose.onNodeWithTag("send").assertIsEnabled().performClick()
         repeat(2) {
@@ -33,18 +31,18 @@ class MobileUiAcceptance {
                 compose.onNodeWithText("Read result").performClick()
         }
         waitForText("Fixture result for: Native acceptance")
-        compose.onNodeWithText("Saved fixture receipt").assertIsDisplayed()
-        compose.onNodeWithText("Tasks").performClick()
+        compose.onNodeWithText("Saved answer").assertIsDisplayed()
+        compose.onNodeWithTag("nav-tasks").performClick()
         waitForEnabled("Read saved file")
         compose.onNodeWithText("Read saved file").performClick()
         waitForText("fixture-result.txt")
         compose.onNodeWithText("Save").assertIsEnabled()
         compose.onNodeWithText("Share").assertIsEnabled()
-        compose.onNodeWithText("Account").performClick()
+        compose.onNodeWithTag("profile").performClick()
         compose.onNodeWithText("Fixture B").performClick()
-        compose.onNodeWithText("Chat").performClick()
-        waitForEnabled("Load conversations")
-        compose.onNodeWithText("fixture-b").assertIsDisplayed()
+        compose.onNodeWithText("Fixture B").assertIsSelected()
+        compose.onNodeWithTag("nav-chat").performClick()
+        waitForEnabled("Choose conversation")
         compose.onNodeWithText("Fixture result for: Native acceptance").assertDoesNotExist()
         compose.onNodeWithTag("send").assertIsNotEnabled()
     }

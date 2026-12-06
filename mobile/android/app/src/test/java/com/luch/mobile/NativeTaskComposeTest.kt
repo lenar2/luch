@@ -52,6 +52,11 @@ class NativeTaskComposeTest {
         fun action(value: String) = nodes().firstOrNull { it.config.getOrNull(SemanticsActions.OnClick)?.action != null &&
             it.config.getOrNull(SemanticsProperties.Disabled) == null && tree(it).any { n -> shows(n, value) } }
         fun click(value: String) { waitFor(value) { action(value) != null }; assertTrue(action(value)!!.config[SemanticsActions.OnClick].action!!.invoke()); advance() }
+        fun clickTag(tag: String) {
+            fun target() = nodes().firstOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == tag &&
+                it.config.getOrNull(SemanticsActions.OnClick)?.action != null }
+            waitFor(tag) { target() != null }; assertTrue(target()!!.config[SemanticsActions.OnClick].action!!.invoke()); advance()
+        }
     }
 
     @Test fun installedSessionLauncherCancelsWaitingNativeTaskAndRestoresSameIdAfterActivityRestart() {
@@ -67,9 +72,12 @@ class NativeTaskComposeTest {
         var parent = Robolectric.buildActivity(SessionActivity::class.java).setup()
         try {
             var ui = Ui(parent.get())
-            ui.waitFor(TASK_A) { ui.shown(TASK_A) && ui.shown("В очереди") }
+            ui.waitFor(TASK_A) { ui.shown("В очереди") && ui.action("Отменить задание в очереди") != null }
+            assertFalse(ui.shown(TASK_A))
+            ui.clickTag("task-details-$TASK_A"); ui.waitFor("exact task ID") { ui.shown(TASK_A) }
+            ui.clickTag("task-details-$TASK_A")
             ui.click("Отменить задание в очереди")
-            ui.waitFor("Отменено") { ui.shown(TASK_A) && ui.shown("Отменено") }
+            ui.waitFor("Отменено") { ui.shown("Отменено") }
             val memo = journal.read(saved.proof.scopeKey).single { it.id == TASK_A }
             assertEquals(CancelKind.CANCELLED, memo.cancel!!.receipt!!.kind)
             assertTrue(memo.terminal)
@@ -82,7 +90,8 @@ class NativeTaskComposeTest {
             }
             parent.pause().stop().destroy(); parent = Robolectric.buildActivity(SessionActivity::class.java).setup()
             ui = Ui(parent.get())
-            ui.waitFor("restored same task") { ui.shown(TASK_A) && ui.shown("Отменено") }
+            ui.waitFor("restored same task") { ui.shown("Отменено") }
+            ui.clickTag("task-details-$TASK_A"); ui.waitFor("restored exact ID") { ui.shown(TASK_A) }
             assertEquals(memo.cancel.intentId, journal.read(saved.proof.scopeKey).single { it.id == TASK_A }.cancel!!.intentId)
             assertEquals(HomeSelection(MobileDestination.TASKS, HomeLocale.RU), app.vault.read().selection)
             assertEquals(1, app.authority.exchangeCount); assertFalse(ui.shown(TASK_B)); assertNull(ui.action("Отменить задание в очереди"))

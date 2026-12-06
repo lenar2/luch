@@ -48,7 +48,8 @@ class NativeComposeSmokeTest {
                 return tree(compose.semanticsOwner.rootSemanticsNode)
             }
             fun has(node: SemanticsNode, text: String) =
-                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true ||
+                    node.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(text) == true
             fun click(text: String) {
                 fun available() = nodes().firstOrNull {
                     it.config.getOrNull(SemanticsActions.OnClick)?.action != null &&
@@ -61,11 +62,10 @@ class NativeComposeSmokeTest {
                 advance()
             }
             advance()
-            assertTrue(nodes().any { has(it, "Luch") })
+            assertTrue(nodes().any { it.config.getOrNull(SemanticsProperties.TestTag) == "luch-full-wordmark" })
             assertTrue(nodes().any { has(it, "Offline fixture • synthetic data") })
-            click("Load conversations")
-            click("Fixture device")
-            click("chatgpt · conversation-fixture-a")
+            click("Choose conversation")
+            click("ChatGPT conversation")
             val composer = nodes().first {
                 it.config.getOrNull(SemanticsActions.SetText)?.action != null
             }
@@ -78,7 +78,7 @@ class NativeComposeSmokeTest {
             click("Read result")
             click("Read result")
             assertTrue(nodes().any { has(it, "Fixture result for: Native model") })
-            click("Tasks")
+            click("History")
             click("Read saved file")
             assertTrue(nodes().any { has(it, "fixture-result.txt") })
             click("Account")

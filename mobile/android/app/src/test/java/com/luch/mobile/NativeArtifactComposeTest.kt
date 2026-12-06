@@ -132,7 +132,9 @@ class NativeArtifactComposeTest : NativeArtifactHarness() {
             assertEquals(png.id("fixture-a"), selected.memo.jobId); assertEquals(sha256(png.data), selected.memo.stamp!!.sha)
             parent.pause().stop().destroy()
             parent = Robolectric.buildActivity(SessionActivity::class.java).setup(); ui = Ui(parent.get())
-            ui.waitFor("recovery panel") { ui.shown("Ранее выбранный файл") && ui.shown(png.id("fixture-a")) }
+            ui.waitFor("recovery panel") { ui.shown("Ранее выбранный файл") }
+            assertFalse(ui.shown(png.id("fixture-a")))
+            ui.clickTag("remembered-file-details"); ui.waitFor("exact reopened identity") { ui.shown(png.id("fixture-a")) }
             assertTrue(runCatching { app.contentResolver.openInputStream(open)!!.use { it.readBytes() } }.isFailure)
             assertTrue(runCatching { app.contentResolver.openInputStream(share)!!.use { it.readBytes() } }.isFailure)
             assertEquals(1, app.home.artifactReads); assertNull(ui.nextIntent())
@@ -145,7 +147,9 @@ class NativeArtifactComposeTest : NativeArtifactHarness() {
             ui.scroll(7); ui.clickTag("read-artifact-${docx.id("fixture-a")}")
             ui.waitFor("document text preview") { ui.shown(docx.filename) && ui.shown("Verified synthetic document — Пример\nSecond paragraph") }
             assertEquals(3, app.home.artifactReads); assertEquals(0, app.home.sends); assertNull(ui.nextIntent())
-            ui.click("Закрыть"); ui.waitFor("recent list again") { ui.shown("Задачи и файлы") }
+            ui.click("Закрыть"); ui.waitFor("recent list retains the prior reading position") {
+                ui.tag("read-artifact-${docx.id("fixture-a")}")
+            }
             ui.scroll(6); ui.clickTag("read-artifact-${pdf.id("fixture-a")}")
             ui.waitFor("native PDF or honest platform fallback") {
                 ui.shown(pdf.filename) && (ui.tag("artifact-preview-image") || ui.tag("artifact-preview-unavailable"))

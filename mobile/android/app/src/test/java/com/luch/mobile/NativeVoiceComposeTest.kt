@@ -53,7 +53,9 @@ abstract class VoiceComposeHarness {
         return null
     }
     private fun tree(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::tree)
-    private fun shows(node: SemanticsNode, value: String) = node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == value } == true
+    private fun shows(node: SemanticsNode, value: String) =
+        node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == value } == true ||
+            node.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(value) == true
     protected inner class Ui(activity: Activity) {
         val decor = activity.window.decorView
         fun advance() {
@@ -84,7 +86,7 @@ abstract class VoiceComposeHarness {
             advance()
         }
         fun selectRu() {
-            click("Загрузить чаты"); click("Fixture device"); click("chatgpt · conversation-fixture-a")
+            click("Выбрать чат"); click("Чат ChatGPT")
         }
     }
 }
@@ -121,8 +123,10 @@ class NativeVoiceComposeTest : VoiceComposeHarness() {
             parent.pause().stop().destroy()
             parent = Robolectric.buildActivity(SessionActivity::class.java).setup(); ui = Ui(parent.get())
             ui.waitFor("cold unsent draft") { ui.edited() == "Исправленный черновик" }
-            assertNull(ui.action("Отправить")); assertEquals(0, app.home.sends)
-            ui.selectRu(); ui.click("Отправить"); assertEquals(1, app.home.sends); assertNull(app.voiceDraftStore.read())
+            // M8 restores only the explicitly chosen, freshly verified exact last conversation.
+            ui.waitFor("verified last route") { ui.shown("ChatGPT · Изменить") && ui.action("Отправить") != null }
+            assertEquals(0, app.home.sends)
+            ui.click("Отправить"); assertEquals(1, app.home.sends); assertNull(app.voiceDraftStore.read())
             ui.click("Получить ответ"); ui.click("Получить ответ")
             val saved = "Fixture result for: Исправленный черновик"
             ui.waitFor("saved proven reply") { ui.shown(saved) && ui.action("Озвучить") != null }
@@ -133,7 +137,7 @@ class NativeVoiceComposeTest : VoiceComposeHarness() {
             val utterance = engine.utterances.single()
             assertEquals(saved, utterance.second); engine.events.start(utterance.first)
             ui.waitFor("actual engine start") { ui.shown("Читаем…") }
-            ui.click("Задачи"); assertEquals(1, engine.closed)
+            ui.click("История"); assertEquals(1, engine.closed)
             engine.events.done(utterance.first); assertEquals(1, engine.utterances.size)
             ui.click("Чат"); ui.waitFor("no automatic playback") { ui.action("Озвучить") != null }
             assertEquals(1, app.outputs.size); ui.click("Озвучить")
@@ -169,7 +173,7 @@ class NativeVoiceRevocationComposeTest : VoiceComposeHarness() {
             parent.pause().stop().destroy()
             app.signedIn("fixture-b", HomeSelection(MobileDestination.CHAT, HomeLocale.EN))
             parent = Robolectric.buildActivity(SessionActivity::class.java).setup(); ui = Ui(parent.get())
-            ui.waitFor("other account") { ui.shown("fixture-b") && ui.edited() == "" }
+            ui.waitFor("other account") { app.vault.read().saved?.proof?.username == "fixture-b" && ui.edited() == "" }
             assertNull(app.voiceDraftStore.read()); assertFalse(ui.shown("late old account transcript")); assertEquals(0, app.home.sends)
         } finally { parent.pause().stop().destroy(); app.voiceDraftStore.erase(); app.vault.erase() }
     }

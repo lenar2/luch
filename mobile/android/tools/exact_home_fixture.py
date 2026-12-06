@@ -58,7 +58,7 @@ class FixtureCore:
     link_error = None
 
     def __init__(self, url, token):
-        assert token in tuple("fixture-core-" + owner for owner in "abcdef7890")
+        assert token in tuple("fixture-core-" + owner for owner in "abcdef789012")
         self.owner = token[-1]
         self.url = url
 
@@ -179,7 +179,7 @@ def run(repo):
         home.initialize()
         now = int(time.time())
         with home.connect_db() as db:
-            for owner in "abcdef7890":
+            for owner in "abcdef789012":
                 uid, username = f"fixture-user-{owner}", f"fixture-{owner}"
                 sid = digest((owner * 48).encode())
                 db.execute("INSERT INTO users(id,username,salt,password_hash,created) VALUES(?,?,?,?,?)",

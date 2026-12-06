@@ -66,6 +66,24 @@ class HomeApiTest {
         assertEquals(id, Json.parseToJsonElement(requests[5].body.readUtf8()).jsonObject["id"]!!.jsonPrimitive.content)
     }
 
+    @Test fun opaqueRecoveryReadsOnlyOriginalIdAndRejectsDifferentResponseId() = test { server, api ->
+        server.account(); api.account()
+        val admitting = row("admitting").replace("\"job_id\":\"$carrier\"", "\"job_id\":null")
+        server.enqueue(json("""{"ok":true,"job":$admitting}"""))
+        val saved = api.recoverChat(id)
+        assertEquals(id,saved.id); assertEquals(ChatPhase.ADMITTING,saved.phase); assertNull(saved.carrierId)
+        server.enqueue(json("""{"ok":true,"job":${row(request = "b".repeat(32))}}"""))
+        try { api.recoverChat(id); fail("another request identity accepted") } catch (_: ProtocolFailure) { }
+        server.enqueue(json("""{"ok":false}""",404))
+        try { api.recoverChat(id); fail("missing request fabricated") } catch (x: HttpFailure) { assertEquals(404,x.status) }
+        val calls=(1..5).map { server.takeRequest(1,TimeUnit.SECONDS)!! }
+        assertEquals(listOf("/home/api/state","/home/api/core") + List(3){"/home/api/core/chats/result"},calls.map{it.path})
+        calls.drop(2).forEach {
+            assertEquals("POST",it.method)
+            assertEquals(setOf("id"),Json.parseToJsonElement(it.body.readUtf8()).jsonObject.keys)
+        }
+    }
+
     @Test fun http503NeverReplaysThePostEvenWithRetryAfterZero() = test { server, api ->
         server.account(); api.account()
         server.enqueue(json("""{"ok":false}""", 503).setHeader("Retry-After", "0"))

@@ -1,0 +1,115 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.9/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:checkDebugAarMetadata UP-TO-DATE
+> Task :app:generateDebugResValues UP-TO-DATE
+> Task :app:mapDebugSourceSetPaths UP-TO-DATE
+> Task :app:generateDebugResources UP-TO-DATE
+> Task :app:mergeDebugResources UP-TO-DATE
+> Task :app:packageDebugResources UP-TO-DATE
+> Task :app:parseDebugLocalResources UP-TO-DATE
+> Task :app:createDebugCompatibleScreenManifests UP-TO-DATE
+> Task :app:extractDeepLinksDebug UP-TO-DATE
+> Task :app:processDebugMainManifest UP-TO-DATE
+> Task :app:processDebugManifest UP-TO-DATE
+> Task :app:processDebugManifestForPackage UP-TO-DATE
+> Task :app:processDebugResources UP-TO-DATE
+> Task :app:compileDebugKotlin UP-TO-DATE
+> Task :app:javaPreCompileDebug UP-TO-DATE
+> Task :app:compileDebugJavaWithJavac NO-SOURCE
+> Task :app:bundleDebugClassesToRuntimeJar UP-TO-DATE
+> Task :app:bundleDebugClassesToCompileJar UP-TO-DATE
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileDebugUnitTest UP-TO-DATE
+> Task :app:mergeDebugShaders UP-TO-DATE
+> Task :app:compileDebugShaders NO-SOURCE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:mergeDebugAssets UP-TO-DATE
+> Task :app:packageDebugUnitTestForUnitTest UP-TO-DATE
+> Task :app:generateDebugUnitTestConfig UP-TO-DATE
+> Task :app:processDebugJavaRes UP-TO-DATE
+> Task :app:compileDebugUnitTestKotlin
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/AndroidVoicePlatformTest.kt:64:20 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/AndroidVoicePlatformTest.kt:114:20 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeArtifactComposeTest.kt:207:36 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeBrandVisualTest.kt:157:36 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeBrandVisualTest.kt:163:36 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeBrandVisualTest.kt:200:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeCaptureContextTest.kt:189:31 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeCaptureContextTest.kt:230:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeCaptureContextTest.kt:260:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeCaptureContextTest.kt:291:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeCaptureContextTest.kt:307:32 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeCaptureContextTest.kt:337:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeCaptureContextTest.kt:357:20 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeConversationModalTest.kt:111:27 'fun onBackPressed(): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeConversationModalTest.kt:128:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeEmptyConversationHintTest.kt:153:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeEmptyConversationHintTest.kt:183:42 'fun onBackPressed(): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeEmptyConversationHintTest.kt:252:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeFirstExampleReviewTest.kt:109:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeFirstExampleReviewTest.kt:159:43 'fun onBackPressed(): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeFirstExampleReviewTest.kt:202:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeFirstExampleTest.kt:119:20 'fun onBackPressed(): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeFirstExampleTest.kt:133:32 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeFirstExampleTest.kt:160:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeFirstExampleTest.kt:198:21 'fun onBackPressed(): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeFirstMeaningfulUseTest.kt:27:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeLiveEditorContextTest.kt:36:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeLiveEditorContextTest.kt:123:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeLiveEditorContextTest.kt:144:20 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeNavigationScaleTest.kt:152:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeOutgoingEditorObservationTest.kt:28:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativePickerContextTest.kt:203:31 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativePickerContextTest.kt:248:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativePickerContextTest.kt:283:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativePickerContextTest.kt:301:32 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativePickerContextTest.kt:336:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativePickerContextTest.kt:365:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativePickerContextTest.kt:388:20 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeSavedAnswerActionsTest.kt:178:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeSavedAnswerActionsTest.kt:216:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeSavedAnswerExportTest.kt:116:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeSessionComposeTest.kt:97:36 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeSignedInExampleTest.kt:115:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeSignedInExampleTest.kt:169:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeSignedInExampleTest.kt:234:20 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeTaskHistoryContextTest.kt:392:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeTaskNotificationComposeTest.kt:182:26 'fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray): Unit' is deprecated. This method has been deprecated in favor of using the Activity Result API
+      which brings increased type safety via an {@link ActivityResultContract} and the prebuilt
+      contracts for common intents available in
+      {@link androidx.activity.result.contract.ActivityResultContracts}, provides hooks for
+      testing, and allow receiving results in separate, testable classes independent from your
+      activity. Use
+      {@link #registerForActivityResult(ActivityResultContract, ActivityResultCallback)} passing
+      in a {@link RequestMultiplePermissions} object for the {@link ActivityResultContract} and
+      handling the result in the {@link ActivityResultCallback#onActivityResult(Object) callback}.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeVoiceComposeTest.kt:115:24 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeVoiceComposeTest.kt:120:36 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/src/test/java/com/luch/mobile/NativeVoiceComposeTest.kt:170:36 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+
+> Task :app:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :app:processDebugUnitTestJavaRes UP-TO-DATE
+
+> Task :app:testDebugUnitTest
+
+NativeM24PendingIdentityTest > interruptedAdmissionAndPreviouslyAdmittedIdSurviveActualRecentTwentyRolloverAndColdReopen FAILED
+    java.lang.AssertionError at NativeTaskHistoryContextTest.kt:462
+
+1 test completed, 1 failed
+
+> Task :app:testDebugUnitTest FAILED
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:testDebugUnitTest'.
+> There were failing tests. See the report at: file:///workspace/scratch/f4d6e8e97a06/luch-m24-baseline/mobile/android/app/build/reports/tests/testDebugUnitTest/index.html
+
+* Try:
+> Run with --scan to get full insights.
+
+BUILD FAILED in 1m 9s
+26 actionable tasks: 2 executed, 24 up-to-date

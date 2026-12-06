@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.ChatIdentityRecoveryTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-06T15:39:20" hostname="2c8495a54780" time="0.241">
+  <properties/>
+  <testcase name="noCarrierIsNotAdmissionAndExplicitNewDraftOnlyAbandonsUncertainMarker" classname="com.luch.mobile.ChatIdentityRecoveryTest" time="0.198"/>
+  <testcase name="lateExactRecoveryCannotCommitIntoReplacementAccount" classname="com.luch.mobile.ChatIdentityRecoveryTest" time="0.013"/>
+  <testcase name="unavailableReadKeepsAdmittedAndUnconfirmedIdsSeparateAcrossColdStart" classname="com.luch.mobile.ChatIdentityRecoveryTest" time="0.012"/>
+  <testcase name="missingReadersShareTheExistingSingleCallTimeBudgetWithoutEviction" classname="com.luch.mobile.ChatIdentityRecoveryTest" time="0.008"/>
+  <testcase name="exactReadCanProveAdmissionThenTerminalButNeverSubstituteCarrier" classname="com.luch.mobile.ChatIdentityRecoveryTest" time="0.009"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

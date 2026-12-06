@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeM24ResultSelectionTest" tests="1" skipped="0" failures="1" errors="0" timestamp="2026-12-06T15:29:06" hostname="2c8495a54780" time="10.528">
+  <properties/>
+  <testcase name="delayedSameTaskReadNavigationAndTimeoutDoNotReplaceCurrentlySelectedResult" classname="com.luch.mobile.NativeM24ResultSelectionTest" time="10.528">
+    <failure message="java.lang.AssertionError: the actual history selection must survive its own list-to-detail transition and accept a delayed exact same-task result" type="java.lang.AssertionError">java.lang.AssertionError: the actual history selection must survive its own list-to-detail transition and accept a delayed exact same-task result
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at com.luch.mobile.NativeM24ResultSelectionTest.delayedSameTaskReadNavigationAndTimeoutDoNotReplaceCurrentlySelectedResult(NativeTaskHistoryContextTest.kt:303)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.internal.runners.statements.RunBefores.evaluate(RunBefores.java:26)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:502)
+	at org.robolectric.internal.SandboxTestRunner$2.lambda$evaluate$2(SandboxTestRunner.java:285)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThread$0(Sandbox.java:104)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+	Suppressed: org.robolectric.android.internal.AndroidTestEnvironment$UnExecutedRunnablesException: Main looper has queued unexecuted runnables. This might be the cause of the test failure. You might need a shadowOf(Looper.getMainLooper()).idle() call.
+</failure>
+  </testcase>
+  <system-out><![CDATA[M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait existing Home attachment
+M24_NATIVE ok existing Home attachment
+M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait saved answer row aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa4
+M24_NATIVE ok saved answer row aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa4
+M24_NATIVE wait enabled history-open-answer-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa4
+M24_NATIVE ok enabled history-open-answer-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa4
+M24_NATIVE wait selected exact aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa4
+M24_NATIVE ok selected exact aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa4
+M24_NATIVE wait actual saved response captured
+M24_NATIVE ok actual saved response captured
+M24_NATIVE wait real list-to-detail transition
+M24_NATIVE ok real list-to-detail transition
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_SELECTED_READ id=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa4 callerCancelled=true phase=UNAVAILABLE sends=0
+M24_NATIVE wait enabled saved-result-read-again
+M24_NATIVE ok enabled saved-result-read-again
+M24_NATIVE wait existing explicit same-id retry
+M24_NATIVE ok existing explicit same-id retry
+M24_NATIVE wait close detail
+M24_NATIVE ok close detail
+M24_NATIVE wait back to history
+M24_NATIVE ok back to history
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait saved answer row aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE ok saved answer row aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE wait enabled history-open-answer-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE ok enabled history-open-answer-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE wait selected exact aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE ok selected exact aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE wait old actual response captured
+M24_NATIVE ok old actual response captured
+M24_NATIVE wait enabled nav-chat
+M24_NATIVE ok enabled nav-chat
+M24_NATIVE wait actual Chat destination
+M24_NATIVE ok actual Chat destination
+M24_NATIVE wait enabled nav-tasks
+M24_NATIVE ok enabled nav-tasks
+M24_NATIVE wait returned History
+M24_NATIVE ok returned History
+M24_NATIVE wait enabled nav-chat
+M24_NATIVE ok enabled nav-chat
+M24_NATIVE wait second Chat presentation
+M24_NATIVE ok second Chat presentation
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait enabled conversation-chooser
+M24_NATIVE ok enabled conversation-chooser
+M24_NATIVE wait chooser read
+M24_NATIVE ok chooser read
+M24_NATIVE wait enabled choose-conversation-chatgpt-0
+M24_NATIVE ok enabled choose-conversation-chatgpt-0
+M24_NATIVE wait exact route
+M24_NATIVE ok exact route
+M24_NATIVE wait enabled nav-tasks
+M24_NATIVE ok enabled nav-tasks
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait saved answer row aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE ok saved answer row aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE wait enabled history-open-answer-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE ok enabled history-open-answer-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE wait selected exact aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE ok selected exact aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE wait timeout control body
+M24_NATIVE ok timeout control body
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait enabled saved-result-read-again
+M24_NATIVE ok enabled saved-result-read-again
+M24_NATIVE wait positive exact same-task retry
+M24_NATIVE ok positive exact same-task retry
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

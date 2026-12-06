@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.HomeApiTest" tests="12" skipped="0" failures="0" errors="0" timestamp="2026-12-06T15:39:40" hostname="2c8495a54780" time="1.802">
+  <properties/>
+  <testcase name="artifactExactBytesAndUnicodeName" classname="com.luch.mobile.HomeApiTest" time="0.449"/>
+  <testcase name="safeNamesAndContentUris" classname="com.luch.mobile.HomeApiTest" time="0.001"/>
+  <testcase name="cancelledSendDoesNotReplay" classname="com.luch.mobile.HomeApiTest" time="0.155"/>
+  <testcase name="wrongRequestOrCarrierCannotBecomeResult" classname="com.luch.mobile.HomeApiTest" time="0.193"/>
+  <testcase name="differentCoreAccountHasNoCapabilities" classname="com.luch.mobile.HomeApiTest" time="0.052"/>
+  <testcase name="http503NeverReplaysThePostEvenWithRetryAfterZero" classname="com.luch.mobile.HomeApiTest" time="0.094"/>
+  <testcase name="accountIdentityChangeIsNotSilentlyAccepted" classname="com.luch.mobile.HomeApiTest" time="0.098"/>
+  <testcase name="actualHttpPathsFieldsAndSnapshotProof" classname="com.luch.mobile.HomeApiTest" time="0.271"/>
+  <testcase name="redirectNeverForwardsAccountOrSubmission" classname="com.luch.mobile.HomeApiTest" time="0.051"/>
+  <testcase name="unprovenDoneIsUnknownNotCompleted" classname="com.luch.mobile.HomeApiTest" time="0.094"/>
+  <testcase name="artifactDeniedOrNotAnAttachment" classname="com.luch.mobile.HomeApiTest" time="0.159"/>
+  <testcase name="opaqueRecoveryReadsOnlyOriginalIdAndRejectsDifferentResponseId" classname="com.luch.mobile.HomeApiTest" time="0.185"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

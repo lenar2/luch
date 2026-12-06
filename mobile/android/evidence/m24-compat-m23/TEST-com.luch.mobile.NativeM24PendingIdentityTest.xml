@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeM24PendingIdentityTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-06T15:46:40" hostname="2c8495a54780" time="14.547">
+  <properties/>
+  <testcase name="interruptedAdmissionAndPreviouslyAdmittedIdSurviveActualRecentTwentyRolloverAndColdReopen" classname="com.luch.mobile.NativeM24PendingIdentityTest" time="14.547"/>
+  <system-out><![CDATA[M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait existing Home attachment
+M24_NATIVE ok existing Home attachment
+M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait enabled conversation-chooser
+M24_NATIVE ok enabled conversation-chooser
+M24_NATIVE wait chooser read
+M24_NATIVE ok chooser read
+M24_NATIVE wait enabled choose-conversation-chatgpt-0
+M24_NATIVE ok enabled choose-conversation-chatgpt-0
+M24_NATIVE wait exact route
+M24_NATIVE ok exact route
+M24_ADMISSION_INITIAL unresolved=[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2] opaqueIds=[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2, aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1] canSend=false originalPending=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1 admitting=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2
+M24_NATIVE wait enabled refresh-workspace
+M24_NATIVE ok enabled refresh-workspace
+M24_NATIVE wait actual bounded recent window
+M24_NATIVE ok actual bounded recent window
+M24_ROLLOVER historyRows=21 originalVisible=false admittingVisible=true opaqueIds=[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2, aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1] unresolved=[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2] canSend=false readIds=[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1, aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2]
+M24_NATIVE wait enabled nav-tasks
+M24_NATIVE ok enabled nav-tasks
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait original missing ID recovery control
+M24_NATIVE ok original missing ID recovery control
+M24_NATIVE wait enabled recover-chat-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1
+M24_NATIVE ok enabled recover-chat-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait enabled nav-chat
+M24_NATIVE ok enabled nav-chat
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait existing Home attachment
+M24_NATIVE ok existing Home attachment
+M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_COLD original=PENDING carrier=a168b9b6-bb07-4d58-ae8a-5e378c7cc2e6 admitting=ADMITTING unresolved=[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2] canSend=false exactDraft=true opaqueIds=[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2, aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1]
+M24_NATIVE wait enabled chat-check-answer-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1
+M24_NATIVE ok enabled chat-check-answer-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1
+M24_NATIVE wait verified original terminal reply
+M24_NATIVE ok verified original terminal reply
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

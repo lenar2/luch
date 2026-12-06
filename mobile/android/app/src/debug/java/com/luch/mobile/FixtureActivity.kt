@@ -37,8 +37,26 @@ import java.io.File
 private class AndroidJournal(context: Context) : PendingJournal {
     private val preferences = context.getSharedPreferences("opaque-pending-ids", Context.MODE_PRIVATE)
     override fun ids(scope: String) = preferences.getStringSet(scope, emptySet()).orEmpty().filter(REQUEST_ID::matches).toSet()
+    override fun admitted(scope: String): Map<String, String> {
+        val ids = ids(scope)
+        return preferences.getStringSet("admitted:$scope", emptySet()).orEmpty().mapNotNull { value ->
+            val (id, carrier) = value.split(':', limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
+            (id to carrier).takeIf { id in ids && CHAT_JOB_ID.matches(carrier) }
+        }.groupBy({ it.first }, { it.second }).mapNotNull { (id, values) ->
+            values.singleOrNull()?.let { id to it }
+        }.toMap()
+    }
+    private fun encoded(rows: Map<String, String>) = rows.map { (id, carrier) -> "$id:$carrier" }.toSet()
     override fun add(scope: String, id: String) = preferences.edit().putStringSet(scope, ids(scope) + id).commit()
-    override fun remove(scope: String, id: String) { preferences.edit().putStringSet(scope, ids(scope) - id).commit() }
+    override fun admit(scope: String, id: String, carrier: String): Boolean {
+        require(REQUEST_ID.matches(id) && CHAT_JOB_ID.matches(carrier))
+        val rows = admitted(scope)
+        if (rows[id]?.let { it != carrier } == true) return false
+        return preferences.edit().putStringSet(scope, ids(scope) + id)
+            .putStringSet("admitted:$scope", encoded(rows + (id to carrier))).commit()
+    }
+    override fun remove(scope: String, id: String) = preferences.edit().putStringSet(scope, ids(scope) - id)
+        .putStringSet("admitted:$scope", encoded(admitted(scope) - id)).commit()
 }
 
 internal enum class DeviceNotice { NONE, SAVED, SAVE_UNAVAILABLE, SHARE_UNAVAILABLE, OPEN_UNAVAILABLE, DICTATION_UNAVAILABLE, CAPTURE_UNAVAILABLE }
@@ -511,11 +529,16 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
     private var deferred: ObservationWindow? = null
     private var activeNoticeBinding: NoticeBinding? = null
     private var openingNotice = false
+    // Explicit read of an existing History selection; not an execution/cancellation job.
+    // The list disappears when READING is rendered, so its composition cannot own this read.
+    private var historyDetailRead: Job? = null
     val session: NativeSessionController = NativeSessionController(environment.vault, environment.authority, object : SessionHost {
         override fun hide(purge: MediaScope?) {
             deferred = null
             if (purge != null) invalidateNotices()
             hideSession(purge)
+            historyDetailRead?.cancel()
+            historyDetailRead = null
         }
         override suspend fun attach(proof: SessionProof, gateway: MobileGateway) = attachSession(proof, gateway)
     }, ReturnPolicy(FIXTURE_RETURN))
@@ -573,7 +596,7 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
         if (choice != previous) {
             firstIntent.invalidateExample()
             stopVoice(hide = true)
-            if (choice.section != previous.section) workspace.closeSavedResult()
+            if (choice.section != previous.section) closeResultRead()
         }
         session.choose(choice)
         if (session.state.value.selection != previous) workspace.advanceComposerContext()
@@ -600,6 +623,37 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
             current.selection != observed.selection || current.selection.section != MobileDestination.CHAT ||
             current.selection.locale != anchor.locale) return false
         return workspace.editSignedInDraft(anchor, text)
+    }
+    /** The observed History presentation owns one exact existing row. A ViewModel read
+     * survives list-to-detail replacement/rotation, but not a different selection or owner. */
+    fun openHistoryResult(anchor: SignedInEditorAnchor, observed: NativeSessionState, target: TaskObservation) {
+        val binding = observed.proof?.let { NoticeBinding.verified(it) } ?: return
+        fun allowed(): Boolean {
+            val current = session.state.value
+            val s = workspace.state.value
+            if (observed.stage != SessionStage.SIGNED_IN || current.selection != observed.selection ||
+                current.selection.section != MobileDestination.TASKS || current.selection.locale != anchor.locale ||
+                verifiedBinding() != binding || binding.scope != anchor.scope || s.busy ||
+                s.signedInEditorAnchor(anchor.locale) != anchor || !target.terminal) return false
+            return when (target.kind) {
+                ResultKind.CHAT -> s.history.any { it.taskObservation() == target }
+                ResultKind.NATIVE -> s.nativeTasks.entries.any { it.taskObservation() == target } ||
+                    target.file && s.artifactSelection?.jobId == target.id
+            }
+        }
+        if (!allowed()) return
+        historyDetailRead = viewModelScope.launch {
+            if (allowed()) workspace.openSavedResult(binding.scope, target)
+        }
+    }
+    private fun closeResultRead() {
+        workspace.closeSavedResult()
+        historyDetailRead?.cancel()
+        historyDetailRead = null
+    }
+    fun closeHistoryResult(epoch: Long, target: TaskObservation) {
+        val s = workspace.state.value
+        if (s.epoch == epoch && s.openedResult?.target == target) closeResultRead()
     }
     fun editFirstIntent(owner: FirstIntentEntryOwner?, generation: Long, value: String) {
         // An outgoing text-field callback must not write over the accepted replacement,
@@ -860,6 +914,8 @@ private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewMode
         onExampleReviewPresented = native::finishFirstExampleReview,
         onFillSignedInExample = { anchor -> native.fillSignedInExample(anchor, sessionState) },
         onEditSignedInDraft = { anchor, text -> native.editSignedInDraft(anchor, sessionState, text) },
+        onOpenHistoryResult = { anchor, target -> native.openHistoryResult(anchor, sessionState, target) },
+        onCloseHistoryResult = native::closeHistoryResult,
         onOpenGuest = { copy -> webUnavailable = runCatching {
             if (copy) copyFirstIntent(context, native.firstIntent.text.value)
             context.startActivity(publicEntryIntent(existingGuestEntry(sessionState.selection.locale)))

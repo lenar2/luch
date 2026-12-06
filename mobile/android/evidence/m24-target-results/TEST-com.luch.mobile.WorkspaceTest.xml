@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.WorkspaceTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-06T15:40:19" hostname="2c8495a54780" time="0.274">
+  <properties/>
+  <testcase name="lateDownloadNeverBecomesExportableAfterAccountSwitch" classname="com.luch.mobile.WorkspaceTest" time="0.202"/>
+  <testcase name="lostAcknowledgementReconcilesHistoryWithoutResend" classname="com.luch.mobile.WorkspaceTest" time="0.021"/>
+  <testcase name="losingAuthorizationClearsPreviouslyReadPrivateState" classname="com.luch.mobile.WorkspaceTest" time="0.01"/>
+  <testcase name="localMediaIsNotSilentlyDiscardedOrUploaded" classname="com.luch.mobile.WorkspaceTest" time="0.008"/>
+  <testcase name="lateAccountAResponseCannotAppearInB" classname="com.luch.mobile.WorkspaceTest" time="0.007"/>
+  <testcase name="oversizedUtf8DoesNotSubmit" classname="com.luch.mobile.WorkspaceTest" time="0.005"/>
+  <testcase name="cannotSubmitWhenPendingIdentityCannotBeSaved" classname="com.luch.mobile.WorkspaceTest" time="0.005"/>
+  <testcase name="missingHistoryIsNotProofOfNoEffect" classname="com.luch.mobile.WorkspaceTest" time="0.01"/>
+  <testcase name="explicitChatResultHistoryAndArtifact" classname="com.luch.mobile.WorkspaceTest" time="0.006"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -105,6 +105,8 @@ internal data class SessionControls(
     val onExampleReviewPresented: (FirstIntentExampleReview) -> Unit = {},
     val onFillSignedInExample: (SignedInExampleAnchor) -> Boolean = { false },
     val onEditSignedInDraft: (SignedInEditorAnchor, String) -> Boolean = { _, _ -> false },
+    val onOpenHistoryResult: (SignedInEditorAnchor, TaskObservation) -> Unit = { _, _ -> },
+    val onCloseHistoryResult: (Long, TaskObservation) -> Unit = { _, _ -> },
 )
 internal data class VoiceControls(
     val dictation: DictationPhase, val playback: PlaybackState,
@@ -515,7 +517,8 @@ internal fun MobileScreen(
                     if (shellSession != null && !signedIn) SessionSignInPage(shellSession, backgroundEnabled, exampleFocus)
                     else if (session != null && state.openedResult != null)
                         holder.SaveableStateProvider("${identity ?: "hidden"}:${page.name}:detail") {
-                            SavedResultPage(state, workspace::closeSavedResult, session.onRetry, onSave, onShare, onOpen,
+                            SavedResultPage(state, { session.onCloseHistoryResult(state.epoch, state.openedResult.target) },
+                                session.onRetry, onSave, onShare, onOpen,
                                 artifactPreview, artifactExportBusy, onPreviewPage, deviceNotice, voice, reply)
                         }
                     else holder.SaveableStateProvider("${identity ?: "hidden"}:${page.name}:list") {
@@ -524,7 +527,8 @@ internal fun MobileScreen(
                                 onRemoveMedia, onCancelMedia, onRetryMedia, onDismissMediaFailure, onDictate, guardedVoice, guardedReply, !wide,
                                 openChooser, triggerFocus, backgroundEnabled, backgroundAllowed, fillSignedInExample, editSignedInDraft)
                             MobileDestination.TASKS -> TasksPage(state, workspace, onSave, onShare, onOpen,
-                                artifactPreview, artifactExportBusy, onPreviewPage, deviceNotice, session != null)
+                                artifactPreview, artifactExportBusy, onPreviewPage, deviceNotice, session != null,
+                                { anchor, target -> if (backgroundAllowed()) session?.onOpenHistoryResult?.invoke(anchor, target) })
                             MobileDestination.ACCOUNT -> AccountPage(state, onAccount, deviceNotice, session, !wide)
                         }
                     }
@@ -1024,9 +1028,13 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
                             ChatPhase.ADMITTING, ChatPhase.PENDING -> t("Awaiting response…", "Ожидается ответ…")
                             else -> t("Outcome not confirmed", "Результат не подтверждён")
                         }, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (row.canReadResult && state.account?.capabilities?.resultRead == true) {
-                            TextButton(onClick = { if (backgroundAllowed()) scope.launch { if (backgroundAllowed()) workspace.readResult(row.id) } }, enabled = backgroundEnabled && !state.busy) {
-                                Text(t("Read result", "Получить ответ"))
+                        if (state.canCheckChat(row)) {
+                            TextButton(onClick = { if (backgroundAllowed()) scope.launch {
+                                if (backgroundAllowed() && editorAnchor != null &&
+                                    editorAnchor == workspace.state.value.signedInEditorAnchor(locale)) workspace.readResult(row.id)
+                            } }, enabled = backgroundEnabled && !state.busy,
+                                modifier = Modifier.testTag("chat-check-answer-${row.id}")) {
+                                Text(if (row.canReadResult) t("Read result", "Получить ответ") else t("Check saved status", "Проверить статус"))
                             }
                         }
                     }
@@ -1429,8 +1437,20 @@ private fun MediaDraftPanel(media: MediaDraftState, onRemove: (String) -> Unit, 
 
 @Composable
 private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () -> Unit, onShare: () -> Unit, onOpen: () -> Unit,
-    preview: ArtifactPreviewState, exportBusy: Boolean, onPage: (Int) -> Unit, deviceNotice: DeviceNotice, native: Boolean) {
+    preview: ArtifactPreviewState, exportBusy: Boolean, onPage: (Int) -> Unit, deviceNotice: DeviceNotice, native: Boolean,
+    onOpenDetail: (SignedInEditorAnchor, TaskObservation) -> Unit) {
     val scope = rememberCoroutineScope()
+    val locale = displayedLocale()
+    val historyOwner = state.signedInEditorAnchor(locale)
+    fun checkChat(id: String) {
+        scope.launch {
+            if (historyOwner != null && historyOwner == workspace.state.value.signedInEditorAnchor(locale))
+                workspace.readResult(id)
+        }
+    }
+    fun openDetail(target: TaskObservation) {
+        historyOwner?.let { onOpenDetail(it, target) }
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val canRead = state.account?.coreReady == true && state.account.capabilities.jobList
     LaunchedEffect(lifecycle, workspace, state.epoch, canRead) {
@@ -1447,6 +1467,22 @@ private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () ->
     }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(vertical = 12.dp)) {
+        if (state.chatRecoveryIds.isNotEmpty()) item {
+            Text(t("Messages to recover", "Восстановление сообщений"), style = MaterialTheme.typography.headlineSmall)
+        }
+        items(state.chatRecoveryIds.sorted(), key = { "recover-chat-$it" }) { id ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(t("Previously tracked request", "Ранее отслеживаемый запрос"), style = MaterialTheme.typography.titleMedium)
+                    Text(t("Current status is unavailable. Checking this original request will not send it again.",
+                        "Текущий статус недоступен. Проверка исходного запроса не отправит его повторно."))
+                    TextButton(onClick = { checkChat(id) },
+                        enabled = !state.busy && state.account?.capabilities?.resultRead == true,
+                        modifier = Modifier.testTag("recover-chat-$id")) { Text(t("Check saved status", "Проверить статус")) }
+                    Details("recover-chat-details-$id") { Text(id) }
+                }
+            }
+        }
         if (native && state.history.isNotEmpty()) {
             item {
                 Text(t("Your conversations", "Ваши чаты"), style = MaterialTheme.typography.headlineSmall)
@@ -1463,16 +1499,17 @@ private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () ->
                             val target = row.taskObservation()
                             val owner = state.account
                             if (target != null && owner != null && owner.capabilities.resultRead)
-                                Button(onClick = { scope.launch { workspace.openSavedResult(owner.journalScope, target) } },
+                                Button(onClick = { openDetail(target) },
                                     enabled = !state.busy, modifier = Modifier.testTag("history-open-answer-${row.id}")) {
                                     Text(t("Open saved answer", "Открыть сохранённый ответ"))
                                 }
                         } else {
                             Text(if (row.phase == ChatPhase.PENDING || row.phase == ChatPhase.ADMITTING) t("Awaiting response…", "Ожидается ответ…")
                                 else t("Outcome not confirmed", "Итог не подтверждён"), color = LuchBrand.muted)
-                            if (row.canReadResult && state.account?.capabilities?.resultRead == true)
-                                TextButton(onClick = { scope.launch { workspace.readResult(row.id) } }, enabled = !state.busy) {
-                                    Text(t("Read result", "Получить ответ"))
+                            if (state.canCheckChat(row))
+                                TextButton(onClick = { checkChat(row.id) }, enabled = !state.busy,
+                                    modifier = Modifier.testTag("history-check-answer-${row.id}")) {
+                                    Text(if (row.canReadResult) t("Read result", "Получить ответ") else t("Check saved status", "Проверить статус"))
                                 }
                         }
                         Details("history-chat-details-${row.id}") {
@@ -1502,7 +1539,10 @@ private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () ->
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(t("Previously selected file", "Ранее выбранный файл"), style = MaterialTheme.typography.titleMedium)
                     Text(t("Read this same saved file again; no task will be repeated.", "Прочитать тот же сохранённый файл; задача не запустится снова."))
-                    Button(onClick = { scope.launch { workspace.resumeArtifact() } },
+                    Button(onClick = {
+                        if (native) openDetail(TaskObservation(ResultKind.NATIVE, state.artifactSelection.jobId, ObservedPhase.COMPLETED, file = true))
+                        else scope.launch { workspace.resumeArtifact() }
+                    },
                         enabled = !state.busy && state.account?.capabilities?.artifactRead == true,
                         modifier = Modifier.testTag("artifact-reopen")) { Text(t("Reopen saved file", "Открыть сохранённый файл")) }
                     TextButton(onClick = workspace::forgetArtifact, enabled = !state.busy) { Text(t("Forget selection", "Забыть выбор")) }
@@ -1534,7 +1574,10 @@ private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () ->
                         }
                     }
                     if (entry.mayReadFile && state.account?.capabilities?.artifactRead == true) {
-                        Button(onClick = { scope.launch { if (native) workspace.openArtifactDetail(entry.id) else workspace.readArtifact(entry.id) } },
+                        Button(onClick = {
+                            if (native) entry.taskObservation()?.let(::openDetail)
+                            else scope.launch { workspace.readArtifact(entry.id) }
+                        },
                             enabled = !state.busy, modifier = Modifier.testTag("read-artifact-${entry.id}")) {
                             Text(t("Read saved file", "Получить файл"))
                         }
@@ -1542,7 +1585,7 @@ private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () ->
                     val target = entry.taskObservation()
                     val owner = state.account
                     if (native && target?.terminal == true && !target.file && owner != null && owner.capabilities.jobList)
-                        TextButton(onClick = { scope.launch { workspace.openSavedResult(owner.journalScope, target) } },
+                        TextButton(onClick = { openDetail(target) },
                             enabled = !state.busy, modifier = Modifier.testTag("open-saved-task-${entry.id}")) {
                             Text(t("Open saved status", "Открыть сохранённый статус"))
                         }

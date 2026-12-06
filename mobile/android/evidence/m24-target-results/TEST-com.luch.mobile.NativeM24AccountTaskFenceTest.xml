@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeM24AccountTaskFenceTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-06T15:37:55" hostname="2c8495a54780" time="11.435">
+  <properties/>
+  <testcase name="oldActualTaskStatusCannotReplaceNewAccountSelectedTaskOrItsBusyState" classname="com.luch.mobile.NativeM24AccountTaskFenceTest" time="11.435"/>
+  <system-out><![CDATA[M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait existing Home attachment
+M24_NATIVE ok existing Home attachment
+M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait actual A foreground poll body captured
+M24_NATIVE ok actual A foreground poll body captured
+M24_NATIVE wait A History presentation
+M24_NATIVE ok A History presentation
+M24_NATIVE wait signed-out UI
+M24_NATIVE ok signed-out UI
+M24_NATIVE wait verified fixture-b workspace
+M24_NATIVE ok verified fixture-b workspace
+M24_NATIVE wait existing Home attachment
+M24_NATIVE ok existing Home attachment
+M24_NATIVE wait verified fixture-b workspace
+M24_NATIVE ok verified fixture-b workspace
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait enabled open-saved-task-b868b9b6-bb07-4d58-ae8a-5e378c7cc2e6
+M24_NATIVE ok enabled open-saved-task-b868b9b6-bb07-4d58-ae8a-5e378c7cc2e6
+M24_NATIVE wait actual B selection status body captured
+M24_NATIVE ok actual B selection status body captured
+M24_NATIVE wait late A body returned
+M24_NATIVE ok late A body returned
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_ACCOUNT_FENCE oldCallerCancelled=false oldReleased=true oldIds=[a968b9b6-bb07-4d58-ae8a-5e378c7cc2e6, a868b9b6-bb07-4d58-ae8a-5e378c7cc2e6] currentIds=[b868b9b6-bb07-4d58-ae8a-5e378c7cc2e6, b968b9b6-bb07-4d58-ae8a-5e378c7cc2e6] currentTarget=b868b9b6-bb07-4d58-ae8a-5e378c7cc2e6 phase=STATUS sends=0
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

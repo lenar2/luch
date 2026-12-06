@@ -34,6 +34,18 @@ TASKS = {owner: {kind: f"{owner}{index}48b9b6-bb07-4d58-ae8a-5e378c7cc2e6"
                  for index, kind in enumerate(("normal", "lost", "claimed", "done"), 1)}
          for owner in ("c", "d")}
 
+# M24 is opt-in synthetic test data on the unchanged Home HTTP/SQLite handlers.
+# Distinct request/carrier/native UUIDs, no chat submission or cancellation at all.
+M24_RID = {owner: {kind: owner * 31 + digit for kind, digit in
+                  (("pending", "1"), ("admitting", "2"), ("first", "3"), ("second", "4"))}
+           for owner in ("a", "b")}
+M24_CARRIER = {owner: {kind: f"{owner}{digit}68b9b6-bb07-4d58-ae8a-5e378c7cc2e6"
+                      for kind, digit in (("pending", "1"), ("first", "3"), ("second", "4"))}
+               for owner in ("a", "b")}
+M24_NATIVE = {owner: {"waiting": f"{owner}968b9b6-bb07-4d58-ae8a-5e378c7cc2e6",
+                     "done": f"{owner}868b9b6-bb07-4d58-ae8a-5e378c7cc2e6"}
+              for owner in ("a", "b")}
+
 
 def digest(value):
     return hashlib.sha256(value).hexdigest()
@@ -56,6 +68,9 @@ class FixtureCore:
                               "state": "PENDING", "listingSource": "companion"}
              for owner, kinds in TASKS.items() for job_id in kinds.values()}
     link_error = None
+    m24_mode = None
+    m24_connect = None
+    m24_rollover = False
 
     def __init__(self, url, token):
         assert token in tuple("fixture-core-" + owner for owner in "abcdef789012")
@@ -72,6 +87,8 @@ class FixtureCore:
         owner = self.owner
         dev, thread = f"device-{owner}", f"thread-{owner}"
         print("FIXTURE_CORE_CALL " + json.dumps({"owner": owner, "tool": tool}), flush=True)
+        if self.m24_mode and tool in ("chat_bridge_send", "job_cancel"):
+            raise AssertionError("M24 is readback-only")
         if tool == "device_list":
             return {"ok": True, "devices": [{"deviceId": dev, "deviceName": "Fixture device", "online": True}]}
         if tool in ("chat_bridge_status", "chat_bridge_threads"):
@@ -104,6 +121,25 @@ class FixtureCore:
             rows = ([{"id": FILES[owner], "tool": "files_read", "deviceId": dev,
                       "state": "DONE", "listingSource": "companion"}] if owner in FILES else
                     [dict(row) for (account, _), row in self.tasks.items() if account == owner])
+            if self.m24_mode and owner in M24_NATIVE:
+                rows = [{"id": job_id, "tool": "device_list", "deviceId": dev,
+                         "state": "PENDING" if kind == "waiting" else "DONE",
+                         "listingSource": "companion"} for kind, job_id in M24_NATIVE[owner].items()]
+            if self.m24_mode == "identity" and owner == "a" and not self.__class__.m24_rollover:
+                # The actual first history read preceded this actual owned job-list read.
+                # Twenty newer synthetic rows represent other-device history, not a Send.
+                with self.__class__.m24_connect() as db:
+                    now = int(time.time())
+                    for idx in range(20):
+                        rid = f"3{idx:031x}"
+                        reply = f"M24 newer saved row {idx}"
+                        db.execute("""INSERT INTO home_core_chat(user_id,id,subject,device,provider,thread,message,state,created,job_id,reply,receipt)
+                            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            ("fixture-user-a", rid, "fixture-subject-a", "device-a", "chatgpt", "thread-a",
+                             f"M24 newer fixture {idx}", "done", now + 100 + idx,
+                             f"3848b9b6-bb07-4d58-ae8a-{idx:012x}", reply, digest(reply.encode())))
+                self.__class__.m24_rollover = True
+                print("FIXTURE_M24_ROLLOVER 20 newer owned SQLite rows; original rows retained", flush=True)
             if owner == "e":
                 # External synthetic executor: first observed running, then completed, then absent
                 # from recent list. The original verified result remains under the same UUID.
@@ -164,7 +200,7 @@ class FixtureCore:
         raise AssertionError("Unexpected fixture tool")
 
 
-def run(repo):
+def run(repo, m24_mode=None):
     app = repo / "home/app"
     sys.path.insert(0, str(app))
     spec = importlib.util.spec_from_file_location("exact_home_fixture", app / "server.py")
@@ -176,6 +212,9 @@ def run(repo):
         core.CLIENT_ID = "11111111-2222-4333-8444-555555555555"
         core.mcp.MCP = FixtureCore
         FixtureCore.link_error = core.mcp.LinkError
+        FixtureCore.m24_mode = m24_mode
+        FixtureCore.m24_connect = home.connect_db
+        FixtureCore.m24_rollover = False
         home.initialize()
         now = int(time.time())
         with home.connect_db() as db:
@@ -209,6 +248,22 @@ def run(repo):
                 db.execute("""INSERT INTO home_core_chat(user_id,id,subject,device,provider,thread,message,state,created,job_id,reply,receipt)
                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""", ("fixture-user-9", rid, "fixture-subject-9", "device-9", "chatgpt",
                     "thread-9", "Previously saved synthetic message", "done", now + idx, carrier, reply, digest(reply.encode())))
+            if m24_mode:
+                for owner in "ab":
+                    kinds = ("first", "second") + (("pending", "admitting") if m24_mode == "identity" and owner == "a" else ())
+                    for idx, kind in enumerate(kinds):
+                        rid = M24_RID[owner][kind]
+                        carrier = M24_CARRIER[owner].get(kind)
+                        message = f"M24 {owner} {kind} original"
+                        state = "pending" if kind == "pending" else "admitting" if kind == "admitting" else "done"
+                        reply = f"M24 {owner} {kind} verified saved answer" if state == "done" else None
+                        db.execute("""INSERT INTO home_core_chat(user_id,id,subject,device,provider,thread,message,state,created,job_id,reply,receipt)
+                            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            (f"fixture-user-{owner}", rid, f"fixture-subject-{owner}", f"device-{owner}",
+                             "chatgpt", f"thread-{owner}", message, state, now + idx, carrier, reply,
+                             digest(reply.encode()) if reply else None))
+                        if kind == "pending":
+                            FixtureCore.runs[(owner, carrier)] = (message, 0)
 
         class EdgePrefix(home.Handler):
             def do_GET(self):
@@ -231,4 +286,6 @@ def run(repo):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--home-checkout", type=pathlib.Path, required=True)
-    run(parser.parse_args().home_checkout.resolve())
+    parser.add_argument("--m24-mode", choices=("callbacks", "identity"))
+    args = parser.parse_args()
+    run(args.home_checkout.resolve(), args.m24_mode)

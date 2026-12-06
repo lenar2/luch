@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeM24ResultSelectionTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-06T15:38:07" hostname="2c8495a54780" time="12.134">
+  <properties/>
+  <testcase name="delayedSameTaskReadNavigationAndTimeoutDoNotReplaceCurrentlySelectedResult" classname="com.luch.mobile.NativeM24ResultSelectionTest" time="12.134"/>
+  <system-out><![CDATA[M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait existing Home attachment
+M24_NATIVE ok existing Home attachment
+M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait saved answer row aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa4
+M24_NATIVE ok saved answer row aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa4
+M24_NATIVE wait enabled history-open-answer-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa4
+M24_NATIVE ok enabled history-open-answer-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa4
+M24_NATIVE wait selected exact aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa4
+M24_NATIVE ok selected exact aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa4
+M24_NATIVE wait actual saved response captured
+M24_NATIVE ok actual saved response captured
+M24_NATIVE wait real list-to-detail transition
+M24_NATIVE ok real list-to-detail transition
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_SELECTED_READ id=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa4 callerCancelled=false phase=CHAT sends=0
+M24_NATIVE wait close detail
+M24_NATIVE ok close detail
+M24_NATIVE wait back to history
+M24_NATIVE ok back to history
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait outgoing old row
+M24_NATIVE ok outgoing old row
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait saved answer row aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE ok saved answer row aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE wait enabled history-open-answer-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE ok enabled history-open-answer-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE wait selected exact aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE ok selected exact aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE wait old actual response captured
+M24_NATIVE ok old actual response captured
+M24_NATIVE wait enabled nav-chat
+M24_NATIVE ok enabled nav-chat
+M24_NATIVE wait actual Chat destination
+M24_NATIVE ok actual Chat destination
+M24_NATIVE wait enabled nav-tasks
+M24_NATIVE ok enabled nav-tasks
+M24_NATIVE wait returned History
+M24_NATIVE ok returned History
+M24_NATIVE wait enabled nav-chat
+M24_NATIVE ok enabled nav-chat
+M24_NATIVE wait second Chat presentation
+M24_NATIVE ok second Chat presentation
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait enabled conversation-chooser
+M24_NATIVE ok enabled conversation-chooser
+M24_NATIVE wait chooser read
+M24_NATIVE ok chooser read
+M24_NATIVE wait enabled choose-conversation-chatgpt-0
+M24_NATIVE ok enabled choose-conversation-chatgpt-0
+M24_NATIVE wait exact route
+M24_NATIVE ok exact route
+M24_NATIVE wait enabled nav-tasks
+M24_NATIVE ok enabled nav-tasks
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait saved answer row aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE ok saved answer row aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE wait enabled history-open-answer-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE ok enabled history-open-answer-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE wait selected exact aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE ok selected exact aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3
+M24_NATIVE wait timeout control body
+M24_NATIVE ok timeout control body
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait enabled saved-result-read-again
+M24_NATIVE ok enabled saved-result-read-again
+M24_NATIVE wait positive exact same-task retry
+M24_NATIVE ok positive exact same-task retry
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

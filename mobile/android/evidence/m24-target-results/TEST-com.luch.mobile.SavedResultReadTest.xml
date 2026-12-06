@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.SavedResultReadTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-06T15:40:06" hostname="2c8495a54780" time="0.373">
+  <properties/>
+  <testcase name="unavailablePostBodySessionReadWithholdsBytesUntilExplicitSameIdReadback" classname="com.luch.mobile.SavedResultReadTest" time="0.272"/>
+  <testcase name="cancellationOpensOnlyFreshSavedStatusAndUnknownOrMissingDoesNotBecomeAResult" classname="com.luch.mobile.SavedResultReadTest" time="0.023"/>
+  <testcase name="cachedHistoryOfflineAndUnavailableCompanionCannotGenerateNewObservation" classname="com.luch.mobile.SavedResultReadTest" time="0.023"/>
+  <testcase name="directOwnedFileWorksEvenAfterRecentListDropsItAndUsesSameExactBytes" classname="com.luch.mobile.SavedResultReadTest" time="0.009"/>
+  <testcase name="missingResultAndOfflineAreUnavailableAndExplicitReadbackDoesNotResubmit" classname="com.luch.mobile.SavedResultReadTest" time="0.006"/>
+  <testcase name="revocationFencesDirectReadAndClosingInFlightDoesNotReopenDetail" classname="com.luch.mobile.SavedResultReadTest" time="0.008"/>
+  <testcase name="accountScopeMismatchCannotMakeReadAndDelayedOldResultCannotAppearAfterSwitch" classname="com.luch.mobile.SavedResultReadTest" time="0.006"/>
+  <testcase name="exactExistingChatResultOpensBeyondRecentListAndNeverResendsOrChangesDraft" classname="com.luch.mobile.SavedResultReadTest" time="0.02"/>
+  <testcase name="sessionRevokedAfterFileBodyBeforePresentationClearsBytesAndResult" classname="com.luch.mobile.SavedResultReadTest" time="0.004"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

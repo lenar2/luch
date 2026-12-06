@@ -28,6 +28,7 @@ internal enum class HomeOrigin(val url: String) {
 }
 internal const val HOME_BODY_MAX = 2048 // actual PR35 Home server.py MAX_BODY
 internal const val ARTIFACT_MAX = 2 * 1024 * 1024 // actual native_file_result.py
+internal const val HOME_CALL_TIMEOUT_MILLIS = 85_000L // existing total Home wire timeout
 private const val JSON_MAX = 4 * 1024 * 1024
 
 internal data class WireResponse(val status: Int, val headers: Map<String, String>, val bytes: ByteArray) {
@@ -54,7 +55,7 @@ internal class HomeHttpTransport private constructor(base: HttpUrl, sessionClien
         .followRedirects(false).followSslRedirects(false)
         .authenticator(Authenticator.NONE).proxyAuthenticator(Authenticator.NONE)
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(65, TimeUnit.SECONDS)
-        .callTimeout(85, TimeUnit.SECONDS).build()
+        .callTimeout(HOME_CALL_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS).build()
 
     companion object {
         fun authorized(client: OkHttpClient, origin: HomeOrigin) = HomeHttpTransport("${origin.url}/".toHttpUrl(), client, origin)
@@ -130,6 +131,9 @@ internal interface MobileGateway {
     suspend fun history(): List<ChatRun>
     suspend fun send(message: OutboundMessage): ChatRun
     suspend fun result(previous: ChatRun): ChatRun
+    // Exact read of an opaque request already in the local recovery journal.
+    // This is the existing Home chat_result route, not a submit or a new API.
+    suspend fun recoverChat(id: String): ChatRun
     // Same Home result read, including terminal rows outside the bounded recent history.
     suspend fun savedChat(target: TaskObservation): ChatRun
     suspend fun jobs(): JobsPage
@@ -278,6 +282,13 @@ internal class HomeApi(private val transport: HomeTransport) : MobileGateway {
         val run = chat(call("core/chats/result", jsonObject("id" to previous.id)).obj("job"))
         if (run.id != previous.id || run.conversation != previous.conversation ||
             run.message != previous.message || run.carrierId != previous.carrierId) throw ProtocolFailure()
+        return run
+    }
+
+    override suspend fun recoverChat(id: String): ChatRun {
+        require(available.resultRead && REQUEST_ID.matches(id))
+        val run = chat(call("core/chats/result", jsonObject("id" to id)).obj("job"))
+        if (run.id != id) throw ProtocolFailure()
         return run
     }
 

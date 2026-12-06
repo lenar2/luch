@@ -98,6 +98,7 @@ internal class FixtureAuthority(private val grants: FixtureGrants, private val h
             override suspend fun history(): List<ChatRun> { guard(); return upstream.history() }
             override suspend fun send(message: OutboundMessage): ChatRun { guard(); return upstream.send(message) }
             override suspend fun result(previous: ChatRun): ChatRun { guard(); return upstream.result(previous) }
+            override suspend fun recoverChat(id: String): ChatRun { guard(); return upstream.recoverChat(id) }
             override suspend fun savedChat(target: TaskObservation): ChatRun { guard(); return upstream.savedChat(target) }
             override suspend fun jobs(): JobsPage { guard(); return upstream.jobs() }
             override suspend fun cancelWaitingJob(jobId: String): CancelReceipt { guard(); return upstream.cancelWaitingJob(jobId) }

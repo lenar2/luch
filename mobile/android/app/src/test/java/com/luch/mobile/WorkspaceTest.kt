@@ -196,8 +196,10 @@ class WorkspaceTest {
     @Test fun cannotSubmitWhenPendingIdentityCannotBeSaved() = runTest {
         val w = Workspace(object : PendingJournal {
             override fun ids(scope: String) = emptySet<String>()
+            override fun admitted(scope: String) = emptyMap<String, String>()
             override fun add(scope: String, id: String) = false
-            override fun remove(scope: String, id: String) = Unit
+            override fun admit(scope: String, id: String, carrier: String) = false
+            override fun remove(scope: String, id: String) = false
         })
         w.connect(FixtureHome().gateway("fixture-a")); select(w); w.editDraft("keep me"); w.send()
         assertEquals(Notice.JOURNAL_UNAVAILABLE, w.state.value.notice)

@@ -152,6 +152,31 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     @Published private(set) var homeLanguage: RoutePolicy.HomeLanguage = .en
     func updateHomeLanguage(_ language: RoutePolicy.HomeLanguage) { homeLanguage = language }
     @Published var loading = false
+    @Published private(set) var offersGuestTask = false
+    private var guestOfferGeneration = 0
+
+    // Only the visible ordinary sign-in surface offers the existing public task.
+    // No new native task, account, browser session or submission is created.
+    private static let guestOfferProbe = """
+    (()=>{const visible=x=>!!x&&!x.closest('[hidden]')&&!!x.getClientRects().length;const home=['https://luchone.com','https://luch.lenarsalimov.ru'].includes(location.origin)&&location.pathname==='/home/';const p=new URLSearchParams(location.search);const consent=location.origin==='https://luchone.com'&&location.pathname==='/browser-bridge-v1/oauth/consent'&&p.getAll('entry').length===1&&p.get('entry')==='home'&&!p.has('authorization_id');if(home)return !visible(document.getElementById('workspace'))&&(visible(document.getElementById('google-signin'))||visible(document.getElementById('login-pane')));if(consent)return visible(document.getElementById('login-panel'))&&!visible(document.getElementById('consent-panel'));return false;})()
+    """
+
+    private func clearGuestOffer() {
+        guestOfferGeneration += 1
+        offersGuestTask = false
+    }
+    private func refreshGuestOffer() {
+        clearGuestOffer()
+        guard !loading, let current = web.url,
+              RoutePolicy.isHomeWorkspace(current) || RoutePolicy.isHomeLanguageConsent(current) else { return }
+        let generation = guestOfferGeneration
+        web.evaluateJavaScript(Self.guestOfferProbe) { [weak self] value, error in
+            guard let self, self.guestOfferGeneration == generation, !self.loading,
+                  self.web.url == current else { return }
+            self.offersGuestTask = error == nil && (value as? Bool) == true
+        }
+    }
+
     @Published var exported: ExportedFile?
     private var destinations: [ObjectIdentifier: URL] = [:]
     private var waiting: [ExportedFile] = []
@@ -171,6 +196,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         web.evaluateJavaScript(RoutePolicy.homeReadyProbe, completionHandler: nil)
     }
     func resumePostLoginSelection() {
+        clearGuestOffer()
         guard !loading, let current = web.url, RoutePolicy.isHomeWorkspace(current),
               let destination = postLoginSelection.take(at: current) else { return }
         switch destination {
@@ -437,6 +463,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         if let homeLoad, homeLoad !== navigation { clearHomeLoad() }
+        clearGuestOffer()
         voice.cancel(); sectionRequest += 1; loading = true; status = nil
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -450,6 +477,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         case .account: openAccountOverview()
         case nil: break
         }
+        refreshGuestOffer()
         probeHomeReady()
         if revealMediaAfterLoad {
             revealMediaAfterLoad = false
@@ -461,6 +489,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         clearHomeLoad()
         discardPendingHomeSelection()
+        clearGuestOffer()
         voice.cancel(); revealMediaAfterLoad = false
         loading = false; status = (en: "The web process stopped. Open Home again; tasks are not automatically resubmitted.", ru: "Веб-процесс остановился. Снова откройте главную. Задачи не отправляются повторно автоматически.")
     }
@@ -469,6 +498,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         clearHomeLoad()
         discardPendingHomeSelection()
         revealMediaAfterLoad = false
+        clearGuestOffer()
         loading = false
         if (error as NSError).code == NSURLErrorCancelled { return }
         status = (en: "Page not confirmed. Check the connection and reopen Home. No task was automatically retried.", ru: "Загрузка страницы не подтверждена. Проверьте соединение и снова откройте главную. Задачи не запускались повторно автоматически.")
@@ -547,6 +577,25 @@ struct WorkspaceView: View {
     }
     var body: some View {
         VStack(spacing: 0) {
+            if !showingCompanion && session.offersGuestTask {
+                // A fresh user can reach the same public first-task experience
+                // without signing in or understanding the native workspace.
+                Button {
+                    let path = session.homeLanguage == .ru ? "/ru/" : "/"
+                    guard let url = URL(string: "https://luchone.com" + path) else { return }
+                    UIApplication.shared.open(url)
+                } label: {
+                    Label(tr("Try a free task on the website", "Бесплатное поручение на сайте"), systemImage: "arrow.up.right")
+                        .font(.subheadline.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .padding(.horizontal, 12)
+                }
+                .foregroundColor(Color(red: 20.0/255, green: 60.0/255, blue: 67.0/255))
+                .background(Color(red: 243.0/255, green: 247.0/255, blue: 245.0/255))
+                .accessibilityHint(tr("Opens your browser. Sign-in remains in this app.", "Откроется браузер. Экран входа останется в приложении."))
+                .accessibilityIdentifier("luch-guest-web-entry")
+            } else {
             HStack {
                 Button(tr("Home", "Главная")) { home(.overview) }
                 Spacer()
@@ -578,6 +627,7 @@ struct WorkspaceView: View {
                 Button { active.discardPendingHomeSelection(); if active.web.canGoBack { active.web.goBack() } } label: { Image(systemName: "chevron.backward") }
                     .accessibilityLabel(tr("Back", "Назад"))
             }.padding(.horizontal).padding(.vertical, 10)
+            }
             if active.loading { ProgressView().progressViewStyle(.linear) }
             if let status = active.status {
                 Text(tr(status.en, status.ru)).font(.footnote).padding(10).frame(maxWidth: .infinity, alignment: .leading)

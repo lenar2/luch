@@ -1,5 +1,18 @@
 # Luch Mobile M1–M18 — native Android source and acceptance fixture
 
+## M20 — outgoing signed-in editor context (source candidate only)
+
+[M20 local editor contract](../contracts/SIGNED_IN_EDITOR_CONTEXT_V20.md) · [source-candidate receipt](evidence/M20_SOURCE_CANDIDATE.md). The independently scoped M20 candidate is based directly on frozen M18, without changing its branch, fixture version, APK or signer. The actual M19 native host witness loses a newer 217-character owned draft/journal to a retained 52-character input from the old Chat editor after Chat → History → Chat. The unchanged witness test is now a regression. The active editor's own context stamp is separate from the M18 example/dictation revision: retain its normal input connection and caret/composition/scroll when its text changes; reject a disposed or wrong destination callback before changing the draft or unsent journal. No new permission, provider request or submission is part of editing. Existing local guest draft and real browser handoff are unchanged.
+
+Source-only reproduction on the existing offline Gradle/JDK/Android SDK/Robolectric toolchain, with `LUCH_ROBOLECTRIC_DIR` set to the existing framework cache (and `LUCH_TEST_HOME_URL` set to the fresh exact loopback fixture for the full suite):
+
+```sh
+LUCH_M18_VISUAL_DIR=/path/to/m20-native-visuals gradle --offline --no-daemon --console=plain \
+  -Pkotlin.compiler.execution.strategy=in-process :app:testDebugUnitTest
+```
+
+This command deliberately compiles host test classes/resources only; no APK assembly, signing, installation or upgrade test. M17 signer recovery, independent acceptance, physical device and live native auth are separate.
+
 ## M18 — protect signed-in drafts from delayed blank-example callbacks
 
 [M18 signed-in example contract](../contracts/SIGNED_IN_EXAMPLE_V18.md): bind the rendered current blank example to the existing owned composer revision, scope, epoch, route and locale; validate the real current native session/section and Workspace again at synchronous action time. No stale fill after typing, clearing, route/locale/page change, account replacement or disposal. Only the example action identity changes, not the editor. Fresh ordinary blank click still fills the approved locale example once with no confirmation, auto-submit/keyboard or changed browser handoff; invalid clicks do not touch the text, focus/caret/internal scroll or existing unsent journal. M12–M14 pre-sign-in guard and M17 empty guidance stay separate.

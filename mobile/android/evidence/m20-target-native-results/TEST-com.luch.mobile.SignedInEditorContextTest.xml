@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.SignedInEditorContextTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-06T11:30:53" hostname="2c8495a54780" time="0.269">
+  <properties/>
+  <testcase name="consecutiveLiveEditsKeepContextAndManageExactUnsentRecord" classname="com.luch.mobile.SignedInEditorContextTest" time="0.244"/>
+  <testcase name="routeAndExplicitPageOrLocaleRoundTripRejectOldEditorWithoutJournalWrite" classname="com.luch.mobile.SignedInEditorContextTest" time="0.014"/>
+  <testcase name="localEditorDoesNotRequireProviderCapabilityOrNewGrant" classname="com.luch.mobile.SignedInEditorContextTest" time="0.004"/>
+  <testcase name="disconnectAndNewOwnerNeverReusePriorEditorContext" classname="com.luch.mobile.SignedInEditorContextTest" time="0.007"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

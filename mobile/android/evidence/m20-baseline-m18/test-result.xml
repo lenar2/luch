@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeOutgoingEditorObservationTest" tests="1" skipped="0" failures="1" errors="0" timestamp="2026-12-06T11:05:25" hostname="2c8495a54780" time="12.494">
+  <properties/>
+  <testcase name="outgoingChatEditorInputMustNotReplaceNewerDraftAfterReturningFromHistory" classname="com.luch.mobile.NativeOutgoingEditorObservationTest" time="12.494">
+    <failure message="org.junit.ComparisonFailure: outgoing native input must not replace the newer owned draft expected:&lt;[1. Новый текст 1 &#x1f33f;&#10;2. Новый текст 2 &#x1f33f;&#10;3. Новый текст 3 &#x1f33f;&#10;4. Новый текст 4 &#x1f33f;&#10;5. Новый текст 5 &#x1f33f;&#10;6. Новый текст 6 &#x1f33f;&#10;7. Новый текст 7 &#x1f33f;&#10;8. Новый текст 8 &#x1f33f;&#10;9. Новый текст 9 &#x1f33f;&#10;10. Новый текст 10 &#x1f33f;&#10;  EXACT NEW END]&gt; but was:&lt;[  Запоздавший ввод прежнего окна&#10;Old exact event &#x1f33f;&#10;]&gt;" type="org.junit.ComparisonFailure">org.junit.ComparisonFailure: outgoing native input must not replace the newer owned draft expected:&lt;[1. Новый текст 1 &#x1f33f;
+2. Новый текст 2 &#x1f33f;
+3. Новый текст 3 &#x1f33f;
+4. Новый текст 4 &#x1f33f;
+5. Новый текст 5 &#x1f33f;
+6. Новый текст 6 &#x1f33f;
+7. Новый текст 7 &#x1f33f;
+8. Новый текст 8 &#x1f33f;
+9. Новый текст 9 &#x1f33f;
+10. Новый текст 10 &#x1f33f;
+  EXACT NEW END]&gt; but was:&lt;[  Запоздавший ввод прежнего окна
+Old exact event &#x1f33f;
+]&gt;
+	at org.junit.Assert.assertEquals(Assert.java:117)
+	at com.luch.mobile.NativeOutgoingEditorObservationTest.outgoingChatEditorInputMustNotReplaceNewerDraftAfterReturningFromHistory(NativeOutgoingEditorObservationTest.kt:83)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:502)
+	at org.robolectric.internal.SandboxTestRunner$2.lambda$evaluate$2(SandboxTestRunner.java:285)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThread$0(Sandbox.java:104)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+	Suppressed: org.robolectric.android.internal.AndroidTestEnvironment$UnExecutedRunnablesException: Main looper has queued unexecuted runnables. This might be the cause of the test failure. You might need a shadowOf(Looper.getMainLooper()).idle() call.
+</failure>
+  </testcase>
+  <system-out><![CDATA[M17_HINT 320x720 draft=false text=Опишите задачу и выберите чат. lines=2 visible=Rect.fromLTRB(16.0, 234.0, 304.0, 318.0) size=288 x 84 history=Rect.fromLTRB(16.0, 132.0, 304.0, 448.0) ordered=true
+M17_HINT 320x720 draft=true text=Проверьте текст перед отправкой. lines=2 visible=Rect.fromLTRB(16.0, 190.0, 304.0, 274.0) size=288 x 84 history=Rect.fromLTRB(16.0, 132.0, 304.0, 332.0) ordered=true
+M19_NATIVE_EDITOR sameAccount=true sameRoute=true oldNode=42 currentNode=117 handled=true callbackThrew=false beforeChars=217 afterChars=52 beforeSHA256=7ef159d1826f0182742b51498283804e2626bf7ac9983128ebaabe0414aafb57 afterSHA256=1edf88d9c9892f424def843ccf8c654edf43af365d216f8ff6ae4e1498cfebdc exact=false journalEqual=false sends=0
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeLiveEditorContextTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-06T11:30:22" hostname="2c8495a54780" time="8.662">
+  <properties/>
+  <testcase name="sameTurnUnicodeAndComposingInputKeepLiveEditorAndExactOwnedRecord" classname="com.luch.mobile.NativeLiveEditorContextTest" time="8.662"/>
+  <system-out><![CDATA[M17_HINT 320x720 draft=false text=Опишите задачу и выберите чат. lines=2 visible=Rect.fromLTRB(16.0, 234.0, 304.0, 318.0) size=288 x 84 history=Rect.fromLTRB(16.0, 132.0, 304.0, 448.0) ordered=true
+M17_HINT 320x720 draft=true text=Проверьте текст перед отправкой. lines=2 visible=Rect.fromLTRB(16.0, 190.0, 304.0, 274.0) size=288 x 84 history=Rect.fromLTRB(16.0, 132.0, 304.0, 332.0) ordered=true
+M20_LIVE_EDITOR sameTurn=2 sameNode=42 contextStable=true composingReplacement=true exactChars=166 sha256=13578d7a5a3220a4a44c61bcb958adc4bb84af9818b7b3faf33aa8ad12dbb4b7 focus=true imeUnchanged=true
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

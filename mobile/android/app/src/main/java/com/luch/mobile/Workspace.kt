@@ -38,6 +38,9 @@ internal data class WorkspaceState(
     // Publish the existing editor revision with the rendered snapshot. Equal text after a
     // rapid edit/clear or route round trip must not recreate authority for an older action.
     val composerRevision: Long = 0,
+    // Unlike the example/dictation revision, this identifies the editor context, not its text.
+    // Consecutive edits (including composing text) from the live editor share this stamp.
+    val editorContextRevision: Long = 0,
 ) {
     val canSend get() = !busy && account?.capabilities?.chat == true &&
         selectedConversation != null && draft.isNotBlank() && attachments.isEmpty() && !mediaPending && unresolved.isEmpty()
@@ -51,6 +54,14 @@ internal data class SignedInExampleAnchor(val epoch: Long, val scope: String, va
 internal fun WorkspaceState.signedInExampleAnchor(locale: HomeLocale): SignedInExampleAnchor? =
     account?.takeIf { it.capabilities.chat && draft.isBlank() && openedResult == null && visibleHistory.isEmpty() }
         ?.let { SignedInExampleAnchor(epoch, it.journalScope, composerRevision, selectedConversation, locale) }
+
+/** Local input destination of a signed-in editor presentation; never a send or provider grant. */
+internal data class SignedInEditorAnchor(val epoch: Long, val scope: String, val contextRevision: Long,
+                                         val conversation: Conversation?, val locale: HomeLocale)
+
+internal fun WorkspaceState.signedInEditorAnchor(locale: HomeLocale): SignedInEditorAnchor? =
+    account?.takeIf { openedResult == null }
+        ?.let { SignedInEditorAnchor(epoch, it.journalScope, editorContextRevision, selectedConversation, locale) }
 
 /** A crash recovery journal of opaque request IDs only, scoped to a verified Home account. */
 internal interface PendingJournal {
@@ -87,6 +98,7 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
     private val taskRecovery = TaskRecovery(taskJournal)
     private val voiceDraft = VoiceDraft(voiceDraftStore)
     private var composerRevision = 0L
+    private var editorContextRevision = 0L
     // Synchronous UI fence: even two rapid route/editor changes cannot revive an old callback.
     var onVoiceContextChanged: (() -> Unit)? = null
     /** Synchronous fresh-read observation only. The session host owns admission and notification policy. */
@@ -100,7 +112,11 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
             before.selectedConversation != next.selectedConversation || before.draft != next.draft ||
             before.openedResult != next.openedResult
         if (composerChanged) composerRevision++
-        mutable.value = if (next.composerRevision == composerRevision) next else next.copy(composerRevision = composerRevision)
+        if (before.epoch != next.epoch || before.account?.journalScope != next.account?.journalScope ||
+            before.selectedConversation != next.selectedConversation || before.openedResult != next.openedResult)
+            editorContextRevision++
+        mutable.value = if (next.composerRevision == composerRevision && next.editorContextRevision == editorContextRevision) next
+            else next.copy(composerRevision = composerRevision, editorContextRevision = editorContextRevision)
         if (composerChanged || before.history != next.history) onVoiceContextChanged?.invoke()
     }
     private fun update(change: (WorkspaceState) -> WorkspaceState) { replace(change(mutable.value)) }
@@ -342,7 +358,16 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
      * same rendered values before Compose processes an intermediate frame. */
     fun advanceComposerContext() {
         composerRevision++
+        editorContextRevision++
         replace(mutable.value)
+    }
+
+    /** Same UI dispatcher, no suspension between checking the destination and touching the
+     * unsent record. Text edits deliberately do not consume this anchor. */
+    fun editSignedInDraft(expected: SignedInEditorAnchor, text: String): Boolean {
+        if (state.value.signedInEditorAnchor(expected.locale) != expected) return false
+        editDraft(text)
+        return true
     }
 
     /** Called on the same UI dispatcher as editDraft. Check and fill without suspension or

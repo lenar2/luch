@@ -104,6 +104,7 @@ internal data class SessionControls(
     val exampleReviewCurrent: (FirstIntentExampleReview) -> Boolean = { false },
     val onExampleReviewPresented: (FirstIntentExampleReview) -> Unit = {},
     val onFillSignedInExample: (SignedInExampleAnchor) -> Boolean = { false },
+    val onEditSignedInDraft: (SignedInEditorAnchor, String) -> Boolean = { _, _ -> false },
 )
 internal data class VoiceControls(
     val dictation: DictationPhase, val playback: PlaybackState,
@@ -435,6 +436,14 @@ internal fun MobileScreen(
                 else if (legacyPage == MobileDestination.CHAT) workspace.fillSignedInExample(anchor)
             }
         }
+        val editSignedInDraft: (SignedInEditorAnchor, String) -> Unit = { anchor, text ->
+            if (backgroundAllowed()) {
+                // As with the example action, keep the session observed by this editor.
+                // The live handler of a replacement editor is not its authority.
+                if (session != null) session.onEditSignedInDraft(anchor, text)
+                else if (legacyPage == MobileDestination.CHAT) workspace.editSignedInDraft(anchor, text)
+            }
+        }
         val guardedReply = reply.copy(onExport = { ticket, action, selected ->
             if (backgroundAllowed()) reply.onExport(ticket, action, selected)
         })
@@ -513,7 +522,7 @@ internal fun MobileScreen(
                         when (page) {
                             MobileDestination.CHAT -> ChatPage(state, workspace, selectedMedia, onPhotos, onFiles, onCamera,
                                 onRemoveMedia, onCancelMedia, onRetryMedia, onDismissMediaFailure, onDictate, guardedVoice, guardedReply, !wide,
-                                openChooser, triggerFocus, backgroundEnabled, backgroundAllowed, fillSignedInExample)
+                                openChooser, triggerFocus, backgroundEnabled, backgroundAllowed, fillSignedInExample, editSignedInDraft)
                             MobileDestination.TASKS -> TasksPage(state, workspace, onSave, onShare, onOpen,
                                 artifactPreview, artifactExportBusy, onPreviewPage, deviceNotice, session != null)
                             MobileDestination.ACCOUNT -> AccountPage(state, onAccount, deviceNotice, session, !wide)
@@ -934,7 +943,8 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
                      onRemoveMedia: (String) -> Unit, onCancelMedia: () -> Unit, onRetryMedia: () -> Unit,
                      onDismissMediaFailure: () -> Unit, onDictate: () -> Unit, voice: VoiceControls, reply: ReplyControls, showWordmark: Boolean,
                      openChooser: () -> Unit, triggerFocus: FocusRequester, backgroundEnabled: Boolean, backgroundAllowed: () -> Boolean,
-                     fillSignedInExample: (SignedInExampleAnchor) -> Unit) {
+                     fillSignedInExample: (SignedInExampleAnchor) -> Unit,
+                     editSignedInDraft: (SignedInEditorAnchor, String) -> Unit) {
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
     val focus = LocalFocusManager.current
@@ -943,6 +953,7 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
     val locale = displayedLocale()
     val copy = firstUseCopy(locale)
     val exampleAnchor = state.signedInExampleAnchor(locale)
+    val editorAnchor = state.signedInEditorAnchor(locale)
     var chatAlive by remember { mutableStateOf(true) }
     DisposableEffect(Unit) { onDispose { chatAlive = false } }
     val enlarged = LocalDensity.current.fontScale > 1.2f
@@ -1085,7 +1096,9 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
             }
             if (!state.conversationRemembered && state.selectedConversation == null) Text(t("Reconnect or choose your conversation again.",
                 "Подключитесь или выберите чат снова."), style = MaterialTheme.typography.bodySmall, color = LuchBrand.muted)
-            IntentEditor(state.draft, { if (backgroundAllowed()) workspace.editDraft(it) }, t("Describe your task…", "Опишите задачу…"),
+            // Keep the existing BasicTextField instance and its caret/composition/scroll.
+            // A disposed ChatPage cannot edit the next presentation, even on the same route.
+            IntentEditor(state.draft, { text -> if (chatAlive) editorAnchor?.let { editSignedInDraft(it, text) } }, t("Describe your task…", "Опишите задачу…"),
                 backgroundEnabled && state.account != null, "composer", 3)
             DictationMessage(voice.dictation, state.voiceDraftStatus)
         Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {

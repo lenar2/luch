@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeTabletEditorContextTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-06T11:30:44" hostname="2c8495a54780" time="8.401">
+  <properties/>
+  <testcase name="replacedAccountAndDisposedActivityCannotChangeNewEditorButFreshInputWorks" classname="com.luch.mobile.NativeTabletEditorContextTest" time="8.401"/>
+  <system-out><![CDATA[M17_HINT 900x1000 draft=false text=Describe a task and choose a conversation. lines=1 visible=Rect.fromLTRB(149.0, 431.0, 877.0, 473.0) size=728 x 42 history=Rect.fromLTRB(149.0, 100.0, 877.0, 812.0) ordered=true
+M18_NATIVE M20 prior editor after explicit synthetic account change before=3cb5967299527ca37c1cec27b7f4775b50e6c216e7fe3a8999a942fcaa66d64b after=3cb5967299527ca37c1cec27b7f4775b50e6c216e7fe3a8999a942fcaa66d64b beforeChars=198 afterChars=198 equal=true
+M18_NATIVE M20 disposed Activity editor before=2f18f64d0caacfc2a0e9c5237589ebc7b8264413955b115390d39bf60ef927b9 after=2f18f64d0caacfc2a0e9c5237589ebc7b8264413955b115390d39bf60ef927b9 beforeChars=234 afterChars=234 equal=true
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

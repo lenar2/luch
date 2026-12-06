@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeOutgoingEditorObservationTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-06T11:30:32" hostname="2c8495a54780" time="10.238">
+  <properties/>
+  <testcase name="outgoingChatEditorInputMustNotReplaceNewerDraftAfterReturningFromHistory" classname="com.luch.mobile.NativeOutgoingEditorObservationTest" time="10.238"/>
+  <system-out><![CDATA[M17_HINT 320x720 draft=false text=Опишите задачу и выберите чат. lines=2 visible=Rect.fromLTRB(16.0, 234.0, 304.0, 318.0) size=288 x 84 history=Rect.fromLTRB(16.0, 132.0, 304.0, 448.0) ordered=true
+M17_HINT 320x720 draft=true text=Проверьте текст перед отправкой. lines=2 visible=Rect.fromLTRB(16.0, 190.0, 304.0, 274.0) size=288 x 84 history=Rect.fromLTRB(16.0, 132.0, 304.0, 332.0) ordered=true
+M19_NATIVE_EDITOR sameAccount=true sameRoute=true oldNode=42 currentNode=117 handled=true callbackThrew=false beforeChars=217 afterChars=217 beforeSHA256=7ef159d1826f0182742b51498283804e2626bf7ac9983128ebaabe0414aafb57 afterSHA256=7ef159d1826f0182742b51498283804e2626bf7ac9983128ebaabe0414aafb57 exact=true journalEqual=true sends=0
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

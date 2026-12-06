@@ -565,6 +565,19 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
             binding.scope != anchor.scope || verifiedBinding() != binding) return false
         return workspace.fillSignedInExample(anchor)
     }
+    fun editSignedInDraft(anchor: SignedInEditorAnchor, observed: NativeSessionState, text: String): Boolean {
+        val current = session.state.value
+        val before = observed.proof ?: return false
+        val live = current.proof ?: return false
+        // This is local unsent input, including a signed-in but not yet bound editor.
+        // Require the same actual presentation owner/selection, not a new provider grant
+        // or a fresh revision for every keystroke. Normal session loss hides/detaches it.
+        if (observed.stage != SessionStage.SIGNED_IN || current.stage != SessionStage.SIGNED_IN ||
+            !live.sameSession(before) || before.scopeKey != anchor.scope || live.scopeKey != anchor.scope ||
+            current.selection != observed.selection || current.selection.section != MobileDestination.CHAT ||
+            current.selection.locale != anchor.locale) return false
+        return workspace.editSignedInDraft(anchor, text)
+    }
     fun editFirstIntent(owner: FirstIntentEntryOwner?, generation: Long, value: String) {
         // An outgoing text-field callback must not write over the accepted replacement,
         // or into another pre-sign-in owner. Ordinary edits use the unchanged generation.
@@ -823,6 +836,7 @@ private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewMode
         exampleReview = firstExampleReview, exampleReviewCurrent = native::firstExampleReviewCurrent,
         onExampleReviewPresented = native::finishFirstExampleReview,
         onFillSignedInExample = { anchor -> native.fillSignedInExample(anchor, sessionState) },
+        onEditSignedInDraft = { anchor, text -> native.editSignedInDraft(anchor, sessionState, text) },
         onOpenGuest = { copy -> webUnavailable = runCatching {
             if (copy) copyFirstIntent(context, native.firstIntent.text.value)
             context.startActivity(publicEntryIntent(existingGuestEntry(sessionState.selection.locale)))

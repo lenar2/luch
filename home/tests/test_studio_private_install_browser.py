@@ -164,6 +164,34 @@ def main():
                 other.goto(link)
                 expect(other.locator("#message")).to_contain_text("недоступно для этого аккаунта")
                 expect(other.locator("#preview")).to_be_hidden()
+                # The actual stranger receives no app details, but can change the
+                # account via Home and recheck in the original tab without the link.
+                expect(other.locator("#account-note")).to_be_visible(timeout=700)
+                with other.expect_popup() as switch_home:
+                    other.get_by_role("link",name="Сменить аккаунт в Home").click()
+                switch_home.value.wait_for_load_state("domcontentloaded")
+                assert not urlsplit(switch_home.value.url).fragment
+                assert "invite" not in urlsplit(switch_home.value.url).query
+                with switch_home.value.expect_response(lambda r:r.url.endswith("/home/api/logout")) as logged_out:
+                    switch_home.value.get_by_role("button",name="Выйти",exact=True).click()
+                assert logged_out.value.ok
+                auth=stranger.request.post(origin+"/home/api/login",headers={"Origin":origin},
+                    data={"username":"browserbuyer","password":"disposable-browser-pilot-password"})
+                assert auth.ok
+                switch_home.value.close()
+                writes=[]
+                other.on("request",lambda req: writes.append(req.method)
+                         if req.url.endswith("/studio/private/install") else None)
+                other.get_by_role("button",name="Проверить аккаунт снова").click()
+                expect(other.locator("#preview")).to_be_visible()
+                expect(other.locator("#account-note")).to_be_hidden()
+                expect(other.locator("#apps")).not_to_contain_text("Release notes reader")
+                assert writes==[]
+                stranger.clear_cookies()
+                assert stranger.request.post(origin+"/home/api/login",headers={"Origin":origin},
+                    data={"username":"browserstranger","password":"disposable-browser-pilot-password"}).ok
+                other.goto(link)
+                expect(other.locator("#preview")).to_be_hidden()
                 # A returning client can be signed out when opening the private link.
                 # Simulate the client reloading while the sign-in tab is still open.
                 customer.clear_cookies()
@@ -370,7 +398,7 @@ def main():
                 browser.close()
         finally:
             proc.terminate();proc.wait(timeout=10)
-    print("BROWSER_PASS owner Studio -> private link -> other-account denial -> signed-out buyer popup + refresh -> explicit install -> lost response readback without replay -> receipt reload and tenant isolation -> active version works during draft -> v2 and rollback -> remove -> old link denied -> stale preview/install responses leave current view intact")
+    print("BROWSER_PASS owner Studio -> private link -> other-account denial and explicit account recovery -> signed-out buyer popup + refresh -> explicit install -> lost response readback without replay -> receipt reload and tenant isolation -> active version works during draft -> v2 and rollback -> remove -> old link denied -> stale preview/install responses leave current view intact")
 
 
 if __name__=="__main__":

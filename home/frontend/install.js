@@ -47,7 +47,7 @@ async function api(path,body){
     const r=await fetch("/home/api/"+path,{credentials:"same-origin",cache:"no-store",
         method:body===undefined?"GET":"POST",headers,body:body===undefined?undefined:JSON.stringify(body)});
     const x=await r.json();
-    if(!r.ok||!x.ok)throw Error(x.error||"request_failed");
+    if(!r.ok||!x.ok)throw Object.assign(Error(x.error||"request_failed"),{status:r.status});
     return x;
 }
 async function run(button,fn){
@@ -115,6 +115,10 @@ function refreshCurrentList(){
 async function load(recovering=false){
     const id=++view;
     csrf="";
+    $("signin").hidden=true;$("reload").hidden=true;$("account-note").hidden=true;
+    $("signin").textContent=t("Open Home to sign in","Войти в Home");
+    $("reload").textContent=t("Check account again","Проверить вход снова");
+    $("apps").replaceChildren();
     reviewedInvite=null;replacementId=null;$("preview").hidden=true;$("choices").hidden=true;$("setup-steps").hidden=true;$("code-result").value="";$("code-result").hidden=true;
     const s=await api("state");
     if(!isCurrent(id))return;
@@ -149,7 +153,24 @@ async function load(recovering=false){
         else if(replacementId)tell("Switching versions keeps prior test results and does not change OAuth permissions.",
             "При смене версии прошлые результаты сохранятся, а разрешения OAuth не изменятся.");
         else tell("Review this private app before installing it.","Проверьте частное приложение перед установкой.");
-    }catch(e){if(isCurrent(id))tell("This invitation is unavailable for this account or no longer current.","Приглашение недоступно для этого аккаунта или устарело.");}
+    }catch(e){
+        if(!isCurrent(id))return;
+        if([401,403,404].includes(e.status)){
+            tell("This invitation is unavailable for this account or no longer current.","Приглашение недоступно для этого аккаунта или устарело.");
+            $("account-note").textContent=t(
+                "If you used another Home account to create the recipient code, switch to that account, then return to this tab and check again.",
+                "Если вы получили код в другом аккаунте Home, переключитесь на него, вернитесь в эту вкладку и проверьте снова.");
+            $("account-note").hidden=false;
+            $("signin").textContent=t("Switch account in Home","Сменить аккаунт в Home");
+            $("reload").textContent=t("Check account again","Проверить аккаунт снова");
+            $("signin").hidden=false;
+        }else if(e.status===409){
+            tell("This invitation is no longer current. Ask the developer for a new link.",
+                "Приглашение устарело. Попросите разработчика прислать новую ссылку.");
+            return;
+        }else tell("Could not check the invitation. Please try again.","Не удалось проверить приглашение. Попробуйте ещё раз.");
+        $("reload").hidden=false;
+    }
 }
 $("reload").addEventListener("click",()=>run($("reload"),()=>reloadState()));
 $("code").addEventListener("click",()=>run($("code"),async id=>{
@@ -179,7 +200,11 @@ $("install").addEventListener("click",()=>run($("install"),async id=>{
 }));
 const reloadState=(recovering=false)=>{
     const task=load(recovering), id=view;
-    return task.catch(()=>{if(isCurrent(id))tell("Could not load the app state.","Не удалось загрузить состояние приложений.");});
+    return task.catch(()=>{
+        if(!isCurrent(id))return;
+        tell("Could not load the app state.","Не удалось загрузить состояние приложений.");
+        $("reload").hidden=false;
+    });
 };
 window.addEventListener("hashchange",()=>{captureLink();reloadState();});
 reloadState();

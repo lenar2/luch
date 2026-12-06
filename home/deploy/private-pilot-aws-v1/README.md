@@ -88,3 +88,14 @@ The pinned source builds 45 paths. Verification compares 16 incumbent
 responses, then checks the existing persisted fixture account, OAuth start
 and default-off route gates. The authenticated production task, its durable
 Core/Authority result and revocation still require independent acceptance.
+
+## 06 Dec: return from the wrong Home account
+
+A private invite still reveals no app to a different account. The same
+recipient tab can now point back to the existing Home sign-in and let the
+buyer explicitly recheck after switching accounts; it does not sign out an
+account, transfer the invite to the other tab or install anything. An
+outdated configuration asks for a new invitation instead of an indefinite
+retry. The real Chromium test exercises the existing Home sign-out, a
+separate test account sign-in, same-tab preview and zero install POSTs.
+This snapshot also preserves the two updated, unmodified live Home scripts.

@@ -3,7 +3,8 @@
 <body><header><a href="/home/" class="brand">LUCH<span>.</span></a></header><main>
 <h1 id="title">Private app pilot</h1><p id="message" role="status" aria-live="polite"></p>
 <a id="signin" href="/home/" target="_blank" rel="noopener noreferrer" hidden>Open Home to sign in</a>
-<button id="reload" type="button" hidden>Check account again</button>
+<p id="account-note" hidden></p>
+<button id="reload" type="button" aria-describedby="account-note" hidden>Check account again</button>
 <section id="choices" hidden>
 <button id="code" type="button">Generate my recipient code</button>
 <input id="code-result" readonly hidden aria-label="Recipient code">

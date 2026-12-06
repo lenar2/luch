@@ -182,7 +182,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         window.webkit?.messageHandlers?.luchGuestOffer?.postMessage('changed');
       };
       const schedule = () => {
-        if (!scheduled) { scheduled = true; requestAnimationFrame(inspect); }
+        if (!scheduled) { scheduled = true; Promise.resolve().then(inspect); }
       };
       const home = ['https://luchone.com','https://luch.lenarsalimov.ru'].includes(location.origin) && location.pathname === '/home/';
       const q = new URLSearchParams(location.search);

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeTabletAccountPickerContextTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-06T12:20:11" hostname="2c8495a54780" time="10.313">
+  <properties/>
+  <testcase name="delayedDocumentReturnAfterActualSyntheticAccountChangeCannotReadIntoNewOwnerAndFreshSelectionWorks" classname="com.luch.mobile.NativeTabletAccountPickerContextTest" time="10.313"/>
+  <system-out><![CDATA[M21_PICKER_LAUNCH origin=DOCUMENT_PICKER action=android.intent.action.OPEN_DOCUMENT requestCode=1814976170 registry=actual-host testRegistration=true
+M21_PICKER_RETURN case=account-change sameOwner=true currentRoute=true draftChars=40 exactDraft=true journalEqual=true rows=0 stored=0 providerAccess=[[0, 0, 0]] refs=[] mediaPending=false canSend=true sends=0
+M21_PICKER_LAUNCH origin=DOCUMENT_PICKER action=android.intent.action.OPEN_DOCUMENT requestCode=1814976170 registry=actual-host testRegistration=true
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

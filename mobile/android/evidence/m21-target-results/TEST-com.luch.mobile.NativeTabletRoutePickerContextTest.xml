@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeTabletRoutePickerContextTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-06T12:23:09" hostname="2c8495a54780" time="8.32">
+  <properties/>
+  <testcase name="delayedPhotoVideoReturnAfterExplicitConversationChangeCannotAttachToCurrentDraft" classname="com.luch.mobile.NativeTabletRoutePickerContextTest" time="8.32"/>
+  <system-out><![CDATA[M21_PICKER_LAUNCH origin=PHOTO_PICKER action=android.provider.action.PICK_IMAGES requestCode=93045118 registry=actual-host testRegistration=true
+M21_PICKER_RETURN case=route-change sameOwner=true currentRoute=true draftChars=53 exactDraft=true journalEqual=true rows=0 stored=0 providerAccess=[[0, 0, 0], [0, 0, 0]] refs=[] mediaPending=false canSend=true sends=0
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

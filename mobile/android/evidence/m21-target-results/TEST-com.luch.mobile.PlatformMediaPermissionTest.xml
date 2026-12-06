@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.PlatformMediaPermissionTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-06T12:24:32" hostname="2c8495a54780" time="3.349">
+  <properties/>
+  <testcase name="outstandingPickerCallbackCannotAttachToAnotherAccount" classname="com.luch.mobile.PlatformMediaPermissionTest" time="3.278"/>
+  <testcase name="providerGrantLostBetweenMetadataAndActualOpenRejectsBytes" classname="com.luch.mobile.PlatformMediaPermissionTest" time="0.071"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

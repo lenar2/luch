@@ -43,7 +43,7 @@ private class AndroidJournal(context: Context) : PendingJournal {
 
 internal enum class DeviceNotice { NONE, SAVED, SAVE_UNAVAILABLE, SHARE_UNAVAILABLE, OPEN_UNAVAILABLE, DICTATION_UNAVAILABLE, CAPTURE_UNAVAILABLE }
 internal data class ImportTicket(val epoch: Long, val offer: ShareOffer)
-private data class PickerTicket(val epoch: Long, val origin: MediaOrigin)
+private data class PickerTicket(val editor: SignedInEditorAnchor, val scope: MediaScope, val origin: MediaOrigin)
 private data class CaptureTicket(val epoch: Long, val capture: NativeCapture)
 
 /** Injectable only in synthetic acceptance Applications. The installed APK uses AndroidKeyStore
@@ -181,11 +181,20 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
         if (ticket.offer.uris.isNotEmpty()) stage(ticket.epoch, ticket.offer.uris, MediaOrigin.SHARE)
     }
 
+    /** A pending external photo/document selection belongs to the Chat destination that
+     * launched it. The M20 context stamp survives ordinary text edits and an ordinary
+     * Activity return, but not a committed route or page/locale round trip. */
+    private fun pickerEditor(): SignedInEditorAnchor? = voiceSelection()
+        .takeIf { it.section == MobileDestination.CHAT }
+        ?.let { workspace.state.value.signedInEditorAnchor(it.locale) }
+
     fun beginPicker(origin: MediaOrigin): Boolean {
         val local = media.state.value
-        if (picker != null || capture != null || local.scope == null || local.busy || local.unavailable ||
-            local.epoch != workspace.currentEpoch()) return false
-        picker = PickerTicket(local.epoch, origin)
+        val scope = local.scope ?: return false
+        val editor = pickerEditor() ?: return false
+        if (picker != null || capture != null || local.busy || local.unavailable ||
+            local.epoch != workspace.currentEpoch() || editor.epoch != local.epoch) return false
+        picker = PickerTicket(editor, scope, origin)
         workspace.setMediaPending(local.epoch, true)
         return true
     }
@@ -194,9 +203,14 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
         val ticket = picker ?: return
         if (ticket.origin != origin) return
         picker = null
-        if (ticket.epoch != workspace.currentEpoch()) return
-        if (uris.isEmpty() || !stage(ticket.epoch, uris, origin))
-            workspace.setMediaPending(ticket.epoch, media.state.value.blocksSend)
+        val epoch = ticket.editor.epoch
+        if (epoch != workspace.currentEpoch()) return
+        // Consume the old launcher slot, but never query/open its URI after its editor
+        // destination has changed. Already admitted M2 snapshots keep their normal
+        // per-binding lifetime, and a pending return does not spend the text revision.
+        if (ticket.editor != pickerEditor() || ticket.scope != media.state.value.scope ||
+            uris.isEmpty() || !stage(epoch, uris, origin))
+            workspace.setMediaPending(epoch, media.state.value.blocksSend)
     }
 
     private fun stage(e: Long, uris: List<Uri>, origin: MediaOrigin, after: (() -> Unit)? = null): Boolean {

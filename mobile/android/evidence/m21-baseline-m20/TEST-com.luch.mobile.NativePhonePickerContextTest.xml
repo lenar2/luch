@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativePhonePickerContextTest" tests="1" skipped="0" failures="1" errors="0" timestamp="2026-12-06T12:19:15" hostname="2c8495a54780" time="10.4">
+  <properties/>
+  <testcase name="delayedDocumentReturnAfterChatHistoryChatCannotAttachToCurrentDraft" classname="com.luch.mobile.NativePhonePickerContextTest" time="10.4">
+    <failure message="java.lang.AssertionError: stale picker must not attach old selected bytes to the current editor" type="java.lang.AssertionError">java.lang.AssertionError: stale picker must not attach old selected bytes to the current editor
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at com.luch.mobile.NativePickerContextHarness.observeRejection(NativePickerContextTest.kt:234)
+	at com.luch.mobile.NativePickerContextHarness.observeRejection$default(NativePickerContextTest.kt:224)
+	at com.luch.mobile.NativePhonePickerContextTest.delayedDocumentReturnAfterChatHistoryChatCannotAttachToCurrentDraft(NativePickerContextTest.kt:272)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:502)
+	at org.robolectric.internal.SandboxTestRunner$2.lambda$evaluate$2(SandboxTestRunner.java:285)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThread$0(Sandbox.java:104)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+	Suppressed: org.robolectric.android.internal.AndroidTestEnvironment$UnExecutedRunnablesException: Main looper has queued unexecuted runnables. This might be the cause of the test failure. You might need a shadowOf(Looper.getMainLooper()).idle() call.
+</failure>
+  </testcase>
+  <system-out><![CDATA[M21_PICKER_LAUNCH origin=DOCUMENT_PICKER action=android.intent.action.OPEN_DOCUMENT requestCode=1096020969 registry=actual-host testRegistration=true
+M21_PICKER_CONTEXT case=page-aba oldNode=42 currentNode=130 sameAccount=true sameRoute=true
+M21_PICKER_RETURN case=page-aba sameOwner=true currentRoute=true draftChars=42 exactDraft=true journalEqual=true rows=1 stored=1 providerAccess=[[1, 1, 1]] refs=[d81741b76c8aef9b5c86bc92681fd77c31ac29c26993cc59811f61a0b80cd55d] mediaPending=true canSend=false sends=0
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

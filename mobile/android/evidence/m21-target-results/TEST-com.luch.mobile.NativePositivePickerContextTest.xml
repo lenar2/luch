@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativePositivePickerContextTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-06T12:23:48" hostname="2c8495a54780" time="9.696">
+  <properties/>
+  <testcase name="sameContextDocumentPhotoVideoAndCancellationKeepExactOwnedDraftAndSelectedBytes" classname="com.luch.mobile.NativePositivePickerContextTest" time="9.696"/>
+  <system-out><![CDATA[M21_PICKER_LAUNCH origin=DOCUMENT_PICKER action=android.intent.action.OPEN_DOCUMENT requestCode=1637848566 registry=actual-host testRegistration=true
+M21_PICKER_LAUNCH origin=PHOTO_PICKER action=android.provider.action.PICK_IMAGES requestCode=2826377 registry=actual-host testRegistration=true
+M21_PICKER_LAUNCH origin=DOCUMENT_PICKER action=android.intent.action.OPEN_DOCUMENT requestCode=1637848566 registry=actual-host testRegistration=true
+M21_PICKER_POSITIVE sameContext=true lifecycleReturn=true samples=3 refs=[d81741b76c8aef9b5c86bc92681fd77c31ac29c26993cc59811f61a0b80cd55d, 775f827a2fd46df9e10b01af0f2a538103cbc7864c186fda0ae722570d6cf122, 0ffcba66a886c5951be49c12d811ca112c6b8a0c35b93ed29633f842e67932a0] opens=[1, 1, 1] cancelPreserved=true draftExact=true sends=0
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

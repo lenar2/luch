@@ -198,6 +198,38 @@ def main():
                 buyer.goto(link)
                 expect(buyer.locator("#preview")).to_be_visible()
 
+                # Deliver an older preview error after a real newer invitation is shown.
+                # Network calls still hit real Home; only response delivery is held in Chromium.
+                buyer.evaluate("""() => {
+                    const fetchActual=window.fetch.bind(window);
+                    window.heldPrivateView={ready:false,delivered:false};
+                    const held=window.heldPrivateView;
+                    window.fetch=async (url,options)=>{
+                        const response=await fetchActual(url,options);
+                        if(String(url).endsWith('/studio/private/preview') && !response.ok && !held.ready){
+                            const body=await response.json();
+                            await new Promise(resolve=>{
+                                held.release=resolve;held.ready=true;
+                                document.documentElement.dataset.heldPrivate="ready";
+                            });
+                            response.json=async()=>{
+                                // The application's API/catch promises settle before this task.
+                                setTimeout(()=>{document.documentElement.dataset.heldPrivate="delivered";},0);
+                                return body;
+                            };
+                        }
+                        return response;
+                    };
+                }""")
+                buyer.evaluate("(token)=>{location.hash='invite='+token}", "z"*43)
+                expect(buyer.locator("html")).to_have_attribute("data-held-private","ready")
+                buyer.evaluate("(fragment)=>{location.hash=fragment}", urlsplit(link).fragment)
+                expect(buyer.locator("#preview")).to_be_visible()
+                expect(buyer.locator("#message")).to_have_text("Проверьте частное приложение перед установкой.")
+                buyer.evaluate("window.heldPrivateView.release()")
+                expect(buyer.locator("html")).to_have_attribute("data-held-private","delivered")
+                expect(buyer.locator("#message")).to_have_text("Проверьте частное приложение перед установкой.", timeout=400)
+
                 install_attempts=[]
                 install_route="**/home/api/studio/private/install"
                 def lose_committed_response(route):
@@ -296,11 +328,49 @@ def main():
                 expect(buyer.get_by_role("button",name="Скачать настройки согласия")).to_have_count(0)
                 buyer.goto(link)
                 expect(buyer.locator("#message")).to_contain_text("недоступно")
+                # A committed install can return after another link becomes active.
+                # It must update the app list, not rewrite the newer status or replay.
+                buyer.get_by_role("button",name="Получить мой код").click()
+                expect(buyer.locator("#code-result")).to_be_visible()
+                owner.reload()
+                owner.get_by_role("button",name="Release notes reader").click()
+                owner.locator("#pilot-code").fill(buyer.locator("#code-result").input_value())
+                owner.get_by_role("button",name="Создать частную ссылку").click()
+                expect(owner.locator("#pilot-url")).to_be_visible()
+                buyer.goto(owner.locator("#pilot-url").input_value())
+                expect(buyer.locator("#preview")).to_be_visible()
+                install_posts=[]
+                buyer.on("request",lambda req: install_posts.append(req.method)
+                         if req.url.endswith("/studio/private/install") else None)
+                buyer.evaluate("""() => {
+                    const fetchActual=window.fetch.bind(window);
+                    window.heldInstall={};
+                    window.fetch=async (url,options)=>{
+                        const response=await fetchActual(url,options);
+                        if(String(url).endsWith('/studio/private/install') && response.status===201){
+                            await new Promise(resolve=>{
+                                window.heldInstall.release=resolve;
+                                document.documentElement.dataset.heldInstall="committed";
+                            });
+                        }
+                        return response;
+                    };
+                }""")
+                buyer.get_by_role("button",name="Установить приложение без выдачи доступа").click()
+                expect(buyer.locator("html")).to_have_attribute("data-held-install","committed")
+                buyer.evaluate("(token)=>{location.hash='invite='+token}", "z"*43)
+                expect(buyer.locator("#message")).to_have_text("Приглашение недоступно для этого аккаунта или устарело.")
+                buyer.evaluate("window.heldInstall.release()")
+                expect(buyer.locator("#install")).to_be_enabled()
+                expect(buyer.locator("#message")).to_have_text("Приглашение недоступно для этого аккаунта или устарело.")
+                expect(buyer.locator("#apps")).to_contain_text("Release notes reader")
+                assert buyer.evaluate("history.state.luchPrivateInvite.token")=="z"*43
+                assert install_posts==["POST"],install_posts
                 assert not errors,errors
                 browser.close()
         finally:
             proc.terminate();proc.wait(timeout=10)
-    print("BROWSER_PASS owner Studio -> private link -> other-account denial -> signed-out buyer popup + refresh -> explicit install -> lost response readback without replay -> receipt reload and tenant isolation -> active version works during draft -> v2 and rollback -> remove -> old link denied")
+    print("BROWSER_PASS owner Studio -> private link -> other-account denial -> signed-out buyer popup + refresh -> explicit install -> lost response readback without replay -> receipt reload and tenant isolation -> active version works during draft -> v2 and rollback -> remove -> old link denied -> stale preview/install responses leave current view intact")
 
 
 if __name__=="__main__":

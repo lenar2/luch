@@ -95,6 +95,8 @@ def compare(baseline, candidate):
                 for path, code in {"/?lang=ru":200,"/login.js":200,"/login.css":200,
                     "/login-return.js":200,"/guest-browser/?lang=ru":200,"/recovery-tasks.js":200,
                     "/luch-voice.js":200,"/brand-wordmark.svg":200,
+                    "/app.js":200,"/app.css":200,"/developers/":200,
+                    "/guest-browser/guest.js":200,"/guest-browser/guest.css":200,"/studio.css":200,
                     "/api/integrations":401,"/studio/":200}.items():
                     status, raw, _=req(path)
                     assert status == code,(path,status,code)
@@ -127,7 +129,7 @@ def compare(baseline, candidate):
         with serve(candidate,db,True,reject=True) as req:
             st,_,h=req("/api/login/google",{"accepted_terms":True,"lang":"ru"})
             assert st==503 and "Set-Cookie" not in h
-        print("PASS: 10 unchanged AWS route responses; existing account across restart; dual-origin Google starts with fixture issuer, canonical consent rewrite and rejected foreign redirect; private route gates.")
+        print("PASS: 16 unchanged AWS route responses; existing account across restart; dual-origin Google starts with fixture issuer, canonical consent rewrite and rejected foreign redirect; private route gates.")
 
 
 if __name__=="__main__":

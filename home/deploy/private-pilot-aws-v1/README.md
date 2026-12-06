@@ -67,3 +67,24 @@ public check is not an authenticated install, authoritative Core result, or
 revocation receipt. Validate those separately with the existing authorized
 operator and test accounts; don't turn the pilot on merely to make the probe
 pass.
+
+## 06 Dec: latest deployed Home composition and invitation continuity
+
+The current manifest replaces the earlier snapshot, not the current release.
+Eleven of the 41 AWS source hashes changed. The new Studio HTML overlay is
+exactly the live branded Studio HTML plus the existing private invitation
+section. The remaining incumbent assets are retained byte-for-byte, including
+the Home, sign-in and Guest Browser changes. The edge source hash did not
+change. The private backend patch, API and default-off flag are unchanged.
+
+A late response for an older invitation may not replace the status, code,
+or review screen of a newer invitation opened in the same tab. If an older
+install already committed, the list may refresh without replaying the POST
+or disturbing the newer review. The Chromium test delays delivery of actual
+local HTTP responses, checks both a stale preview failure and a committed
+install, and retains the three-account lifecycle and isolated SDK receipt.
+
+The pinned source builds 45 paths. Verification compares 16 incumbent
+responses, then checks the existing persisted fixture account, OAuth start
+and default-off route gates. The authenticated production task, its durable
+Core/Authority result and revocation still require independent acceptance.

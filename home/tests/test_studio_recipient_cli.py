@@ -45,6 +45,28 @@ class RecipientCLI(unittest.TestCase):
             code = check.main()
         return code,json.loads(output.getvalue()),oauth,run
 
+    def test_check_downloads_locally_without_loading_sdk_or_opening_network(self):
+        def offline(*args):
+            output = io.StringIO()
+            with patch("sys.argv",["studio-sdk-check.py","--validate-only","--install-handoff",*args]), \
+                 contextlib.redirect_stdout(output), \
+                 patch.object(check,"interactive_oauth",side_effect=AssertionError("network")), \
+                 patch.object(check.urllib.request,"build_opener",side_effect=AssertionError("network")):
+                code = check.main()
+            return code,json.loads(output.getvalue())
+        code, result = offline(self.handoff,"--sdk-file",self.sdk)
+        self.assertEqual((code,result["status"]),(0,"LOCAL_INPUTS_VALID"))
+        self.assertIs(result["sdk_bytes_verified"],True)
+        self.assertIs(result["core_launch_verified"],False)
+        self.assertNotIn("oauth_exchange_completed",result)
+        corrupt = self.write("tampered.py",{"not":"sdk"})
+        code, result = offline(self.handoff,"--sdk-file",corrupt)
+        self.assertEqual((code,result["status"]),(2,"SDK_PIN_MISMATCH"))
+        corrupt = self.write("untrusted.json",{**self.export,"oauth_config":{
+            **self.export["oauth_config"],"token_endpoint":"https://unrelated.invalid/oauth/token"}})
+        code, result = offline(corrupt,"--sdk-file",self.sdk)
+        self.assertEqual((code,result["status"]),(2,"CONFIGURATION_UNREADABLE"))
+
     def test_recipient_setup_is_enough_to_start_separate_oauth(self):
         exit_code,receipt,oauth,run = self.cli("--sdk-file",self.sdk,"--install-handoff",self.handoff)
         self.assertEqual(exit_code,0)

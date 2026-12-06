@@ -6,6 +6,7 @@ import importlib.util
 import json
 from pathlib import Path
 import socket
+import shlex
 import sqlite3
 import subprocess
 import sys
@@ -222,9 +223,27 @@ def main():
                 expect(buyer.locator("#apps")).to_contain_text("не подключено")
                 expect(buyer.get_by_role("button",name="Скачать настройки согласия")).to_have_count(1)
                 assert buyer.evaluate("history.state?.luchPrivateInvite ?? null") is None
+                expect(buyer.locator("#setup-steps")).to_be_hidden()
                 with buyer.expect_download() as downloaded:
                     buyer.get_by_role("button",name="Скачать настройки согласия").click()
                 setup=json.loads(Path(downloaded.value.path()).read_text())
+                with tempfile.TemporaryDirectory() as tools:
+                    folder=Path(tools)
+                    downloaded.value.save_as(folder/downloaded.value.suggested_filename)
+                    expect(buyer.locator("#setup-title")).to_have_text("Проверьте скачанные настройки")
+                    buyer.set_viewport_size({"width":390,"height":844})
+                    assert buyer.locator("#setup-steps").evaluate("el => el.scrollWidth <= el.clientWidth")
+                    for link_id in ("setup-sdk","setup-checker"):
+                        with buyer.expect_download() as tool:
+                            buyer.locator("#"+link_id).click()
+                        tool.value.save_as(folder/tool.value.suggested_filename)
+                    command=shlex.split(buyer.locator("#setup-command").text_content())
+                    assert command[0]=="python3"
+                    check=subprocess.run([sys.executable,*command[1:]],cwd=folder,
+                        capture_output=True,text=True,timeout=5,check=True)
+                    receipt=json.loads(check.stdout)
+                    assert receipt["status"]=="LOCAL_INPUTS_VALID" and receipt["sdk_bytes_verified"] is True
+                    assert receipt["core_launch_verified"] is False and not check.stderr
                 assert setup["schema"]=="luch.studio.install-handoff.v1"
                 assert setup["sdk_config"]["app_id"]==app and not setup["core_grant_created"]
                 expect(buyer.locator("#message")).to_contain_text("Для доступа к Core нужно отдельное согласие")

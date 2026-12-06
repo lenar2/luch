@@ -9,5 +9,13 @@
 <input id="code-result" readonly hidden aria-label="Recipient code">
 <div id="preview" hidden><h2 id="name"></h2><p id="detail"></p><p id="scope"></p><button id="install" type="button">Install app</button></div>
 <h2 id="list-title">My private apps</h2><ul id="apps"></ul>
+<section id="setup-steps" class="developer-docs" aria-labelledby="setup-title" hidden>
+<h2 id="setup-title">Check the downloaded setup</h2>
+<p id="setup-instructions">Save the two tools next to the setup file.</p>
+<p><a id="setup-sdk" href="/home/luch_core_sdk.py" download>Python SDK</a> ·
+<a id="setup-checker" href="/home/studio-sdk-check.py" download>Setup checker</a></p>
+<p><code id="setup-command">python3 studio-sdk-check.py --install-handoff luch-install-handoff.json --sdk-file luch_core_sdk.py --validate-only</code></p>
+<p id="setup-meaning">LOCAL_INPUTS_VALID checks the downloaded files only. It does not sign in, grant access, or run the app.</p>
+</section>
 </section>
 </main></body></html>

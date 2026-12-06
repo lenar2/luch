@@ -10,6 +10,12 @@ $("reload").textContent=t("Check account again","Проверить вход с�
 $("code").textContent=t("Generate my recipient code","Получить мой код");
 $("install").textContent=t("Install app (no permissions granted)","Установить приложение без выдачи доступа");
 $("list-title").textContent=t("My private apps","Мои частные приложения");
+$("setup-title").textContent=t("Check the downloaded setup","Проверьте скачанные настройки");
+$("setup-instructions").textContent=t("Save these tools next to the setup file. From that folder run this command with Python 3.",
+    "Скачайте оба файла в папку с настройками. В этой папке выполните команду с Python 3.");
+$("setup-checker").textContent=t("Setup checker","Скрипт проверки");
+$("setup-meaning").textContent=t("LOCAL_INPUTS_VALID checks the downloaded files only. It does not sign in, grant access, or run the app.",
+    "LOCAL_INPUTS_VALID подтверждает только скачанные файлы. Проверка не выполняет вход, не выдаёт доступ и не запускает приложение.");
 let invite=null, reviewedInvite=null, replacementId=null, csrf="", busy=false;
 const inviteToken=/^[A-Za-z0-9_-]{43}$/;
 const inviteMaxAge=60*60*1000;
@@ -50,6 +56,7 @@ async function run(button,fn){
 }
 async function list(){
     const x=await api("studio/private/installs");
+    $("setup-steps").hidden=true;
     $("apps").replaceChildren();
     for(const a of x.installs.filter(y=>y.removed===null||y.issuer_permission_url||y.last_test_result)){
         const li=document.createElement("li"), remove=document.createElement("button"), prepare=document.createElement("button");
@@ -63,6 +70,7 @@ async function list(){
             const data=new Blob([JSON.stringify(x,null,2)],{type:"application/json"}), url=URL.createObjectURL(data);
             const link=document.createElement("a");link.href=url;link.download="luch-install-handoff.json";
             link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+            $("setup-steps").hidden=false;
             tell("Setup saved. Core access still requires your separate consent.","Настройки сохранены. Для доступа к Core нужно отдельное согласие.");
         }));
         if(a.last_test_result?.mode==="isolated_reference"){
@@ -91,7 +99,7 @@ async function list(){
     }
 }
 async function load(recovering=false){
-    reviewedInvite=null;replacementId=null;$("preview").hidden=true;$("choices").hidden=true;$("code-result").value="";$("code-result").hidden=true;
+    reviewedInvite=null;replacementId=null;$("preview").hidden=true;$("choices").hidden=true;$("setup-steps").hidden=true;$("code-result").value="";$("code-result").hidden=true;
     const s=await api("state");csrf=s.authenticated?s.csrf:"";
     $("signin").hidden=!!csrf;$("reload").hidden=!!csrf;$("choices").hidden=!csrf;
     if(!csrf){tell("Sign in in the new tab, then return here.","Войдите в новой вкладке, затем вернитесь сюда.");return;}

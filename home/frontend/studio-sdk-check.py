@@ -362,8 +362,10 @@ def main():
     if a.manifest is None and not a.install_handoff:p.error("provide a Studio manifest or --install-handoff")
     if a.verify_reauthorize and (a.verify_revoke or not a.install_handoff or not a.read or not a.expected_sha256 or a.validate_only or a.isolated_fixture):p.error("--verify-reauthorize requires --install-handoff, --read and --expected-sha256; do not combine with --verify-revoke")
     if a.verify_revoke and (not interactive or not a.read or a.validate_only or a.isolated_fixture):p.error("--verify-revoke requires --install-handoff or --oauth-config, and --read")
-    if interactive and (a.validate_only or a.isolated_fixture):p.error("OAuth setup requires a real SDK check")
-    if a.sdk_file is None and not a.validate_only:p.error("--sdk-file is required for a staging check")
+    if interactive and (a.isolated_fixture or (a.validate_only and not a.install_handoff)):
+        p.error("OAuth setup requires a real SDK check unless validating an install handoff offline")
+    if a.sdk_file is None and (a.install_handoff or not a.validate_only):
+        p.error("--sdk-file is required for an install handoff or a staging check")
     try:
         def load(path):return json.loads(path.read_text(encoding="utf-8"))
         handoff=load(a.install_handoff) if a.install_handoff else None
@@ -376,6 +378,7 @@ def main():
             config=load(a.oauth_config) if a.oauth_config else handoff.get("oauth_config")
             if a.install_handoff:validate_install_handoff(handoff,m,config)
             else:validate_oauth(m,config)
+        if interactive and not a.validate_only:
             if hashlib.sha256(b).hexdigest()!=SDK_SHA256:raise ValueError("SDK_PIN_MISMATCH")
             if a.read and (not env.get("LUCH_GRANTED_DEVICE_ID") or not env.get("LUCH_GRANTED_TEST_FILE")):raise ValueError("EXPLICIT_TEST_RESOURCE_REQUIRED")
             if a.expected_sha256 is not None and (not a.read or not re.fullmatch(r"[a-f0-9]{64}",a.expected_sha256)):raise ValueError("INVALID_EXPECTED_SHA256")
@@ -383,7 +386,7 @@ def main():
             except (ValueError,getpass.GetPassWarning,EOFError,KeyboardInterrupt):
                 print(json.dumps({"status":"OAUTH_NOT_COMPLETED","core_launch_verified":False}));return 2
         code,result=run(m,b,env,read=a.read,expected=a.expected_sha256,fixture=a.isolated_fixture,validate_only=a.validate_only)
-        if interactive:result["oauth_exchange_completed"]=True
+        if interactive and not a.validate_only:result["oauth_exchange_completed"]=True
         if a.verify_reauthorize and code==0:
             print("Revoke the exact grant through LUCH; keep this process open.",file=sys.stderr)
             # Interactive only; never grant or revoke automatically.

@@ -90,7 +90,7 @@ async function list(){
         $("apps").append(li);
     }
 }
-async function load(){
+async function load(recovering=false){
     reviewedInvite=null;replacementId=null;$("preview").hidden=true;$("choices").hidden=true;$("code-result").value="";$("code-result").hidden=true;
     const s=await api("state");csrf=s.authenticated?s.csrf:"";
     $("signin").hidden=!!csrf;$("reload").hidden=!!csrf;$("choices").hidden=!csrf;
@@ -99,8 +99,17 @@ async function load(){
     if(!invite){tell("Get a code to share with your developer. No resource access is granted.","Получите код для разработчика. Он не даёт доступ к ресурсам.");return;}
     try{
         const current=invite;
-        const {app,replace_install_id,configuration_revision}=await api("studio/private/preview",{invite:current});
+        const result=await api("studio/private/preview",{invite:current});
         if(invite!==current)return;
+        if(result.installation_confirmed===true){
+            invite=null;saveInviteState(null);
+            if(result.version_switched)tell("Version switch confirmed. OAuth permissions did not change.",
+                "Смена версии подтверждена. Разрешения OAuth не изменились.");
+            else tell("Installation confirmed. No OAuth permissions were granted.",
+                "Установка подтверждена. Разрешения OAuth не выдавались.");
+            return;
+        }
+        const {app,replace_install_id,configuration_revision}=result;
         reviewedInvite=current;replacementId=replace_install_id;
         $("install").textContent=replacementId
             ?t("Switch to this version","Перейти на эту версию")
@@ -108,7 +117,9 @@ async function load(){
         $("name").textContent=app.name+" · "+configuration_revision.slice(0,8);$("detail").textContent=app.description;
         $("scope").textContent=t("Developer: ","Разработчик: ")+app.developer+" · "+t("Requested later: ","Позже запросит: ")+app.requested_scope;
         $("preview").hidden=false;
-        if(replacementId)tell("Switching versions keeps prior test results and does not change OAuth permissions.",
+        if(recovering)tell("The installation is not confirmed. You can review and try again.",
+            "Установка не подтверждена. Проверьте приглашение и попробуйте снова.");
+        else if(replacementId)tell("Switching versions keeps prior test results and does not change OAuth permissions.",
             "При смене версии прошлые результаты сохранятся, а разрешения OAuth не изменятся.");
         else tell("Review this private app before installing it.","Проверьте частное приложение перед установкой.");
     }catch(e){tell("This invitation is unavailable for this account or no longer current.","Приглашение недоступно для этого аккаунта или устарело.");}
@@ -123,7 +134,13 @@ $("install").addEventListener("click",()=>run($("install"),async()=>{
     const current=reviewedInvite;
     if(!current||current!==invite||$("preview").hidden)return;
     const switching=!!replacementId;
-    await api("studio/private/install",{invite:current,confirmed:true,...(switching?{replace_install_id:replacementId}:{})});
+    try{
+        await api("studio/private/install",{invite:current,confirmed:true,...(switching?{replace_install_id:replacementId}:{})});
+    }catch(e){
+        // Read actual state on the same invitation; don't replay the write.
+        if(invite===current)await load(true);
+        return;
+    }
     if(invite===current){invite=null;saveInviteState(null);}
     reviewedInvite=null;replacementId=null;$("preview").hidden=true;await list();
     if(switching)tell("Version switched. No OAuth permissions changed.","Версия изменена. Разрешения OAuth не изменились.");

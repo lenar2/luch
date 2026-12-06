@@ -127,6 +127,25 @@ class InstallHttpTests(unittest.TestCase):
             self.assertIsNone(c.execute("SELECT digest FROM studio_private_invites WHERE digest=?",(token,)).fetchone())
             self.assertEqual(c.execute("SELECT COUNT(*) FROM grants").fetchone()[0],0)
 
+    def test_lost_reply_status_is_exact_active_recipient_and_expiry_bound(self):
+        token=self.issue()
+        self.assertNotIn("installation_confirmed",self.req(P+"preview",{"invite":token},self.buyer)[1])
+        st, installed, _=self.install(token)
+        self.assertEqual(st,201)
+        status={"ok":True,"installation_confirmed":True,"version_switched":False,"core_grant_created":False}
+        for _ in range(2):
+            s, data, _=self.req(P+"preview",{"invite":token},self.buyer)
+            self.assertEqual((s,data),(200,status))
+        self.assertEqual(self.req(P+"preview",{"invite":token},self.other)[0],404)
+        self.assertEqual(self.req(P+"preview",{"invite":token})[0],401)
+        self.assertEqual(self.req(P+"preview",{"invite":token},self.buyer,csrf=False)[0],403)
+        with sqlite3.connect(self.db) as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM studio_private_installs").fetchone()[0],1)
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM grants").fetchone()[0],0)
+            c.execute("UPDATE studio_private_invites SET expires=0")
+        self.assertEqual(self.req(P+"preview",{"invite":token},self.buyer)[0],404)
+        self.assertEqual(self.req(P+"remove",{"id":installed["install"]["id"]},self.buyer)[0],200)
+
     def test_permission_link_stays_exact_after_remove(self):
         token=self.issue()
         ident=self.install(token)[1]["install"]["id"]
@@ -263,6 +282,9 @@ class InstallHttpTests(unittest.TestCase):
         self.assertEqual(st,201)
         v2=x["install"]["id"]
         self.assertEqual(x["replaced_install_id"],v1)
+        self.assertEqual(self.req(P+"preview",{"invite":token},self.buyer)[1],
+                         {"ok":True,"installation_confirmed":True,"version_switched":True,"core_grant_created":False})
+        self.assertEqual(self.req(P+"preview",{"invite":v1_token},self.buyer)[0],404)
         self.assertEqual(replace(token,v1)[1]["install"]["id"],v2)
         self.assertEqual(self.install(v1_token)[0],404)
         seed_receipt(v2,v2_rev,"c"*32)

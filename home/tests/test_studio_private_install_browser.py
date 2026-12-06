@@ -197,9 +197,30 @@ def main():
                 buyer.goto(link)
                 expect(buyer.locator("#preview")).to_be_visible()
 
+                install_attempts=[]
+                install_route="**/home/api/studio/private/install"
+                def lose_committed_response(route):
+                    if not install_attempts:
+                        install_attempts.append("not_sent")
+                    else:
+                        response=route.fetch()
+                        install_attempts.append(response.status)
+                    route.abort()
+                buyer.route(install_route,lose_committed_response)
+                install_button=buyer.get_by_role("button",name="Установить приложение без выдачи доступа")
+                install_button.click()
+                expect(buyer.locator("#message")).to_have_text(
+                    "Установка не подтверждена. Проверьте приглашение и попробуйте снова.",timeout=2200)
+                expect(buyer.locator("#apps")).not_to_contain_text("Release notes reader")
+                assert install_attempts == ["not_sent"]
                 install_click = time.monotonic()
-                buyer.get_by_role("button",name="Установить приложение без выдачи доступа").click()
+                install_button.click()
+                expect(buyer.locator("#message")).to_have_text(
+                    "Установка подтверждена. Разрешения OAuth не выдавались.",timeout=2200)
+                assert install_attempts == ["not_sent",201]
+                buyer.unroute(install_route,lose_committed_response)
                 expect(buyer.locator("#apps")).to_contain_text("не подключено")
+                expect(buyer.get_by_role("button",name="Скачать настройки согласия")).to_have_count(1)
                 assert buyer.evaluate("history.state?.luchPrivateInvite ?? null") is None
                 with buyer.expect_download() as downloaded:
                     buyer.get_by_role("button",name="Скачать настройки согласия").click()
@@ -260,7 +281,7 @@ def main():
                 browser.close()
         finally:
             proc.terminate();proc.wait(timeout=10)
-    print("BROWSER_PASS owner Studio -> private link -> other-account denial -> signed-out buyer popup + refresh -> explicit install -> receipt reload and tenant isolation -> active version works during draft -> v2 and rollback -> remove -> old link denied")
+    print("BROWSER_PASS owner Studio -> private link -> other-account denial -> signed-out buyer popup + refresh -> explicit install -> lost response readback without replay -> receipt reload and tenant isolation -> active version works during draft -> v2 and rollback -> remove -> old link denied")
 
 
 if __name__=="__main__":

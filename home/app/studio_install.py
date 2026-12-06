@@ -160,8 +160,15 @@ def post(c, uid, path, data, *, draft_revision, oauth_view, oauth_export, sdk_co
             return _err(409,"replacement_confirmation_required")
         if invite["consumed"] is not None:
             prior = c.execute("SELECT * FROM studio_private_installs WHERE invite_digest=? AND recipient_id=?", (digest,uid)).fetchone()
-            if op=="install" and prior is not None and prior["removed"] is None:
-                return 200,{"ok":True,"install":_item(prior),"replayed":True}
+            if prior is not None and prior["removed"] is None:
+                if op=="install":
+                    return 200,{"ok":True,"install":_item(prior),"replayed":True}
+                if op=="preview" and invite["expires"]>now:
+                    # Reconcile a lost response for this exact signed-in recipient.
+                    # Never create or reactivate an install from this readback.
+                    return 200,{"ok":True,"installation_confirmed":True,
+                                "version_switched":expected_prior is not None,
+                                "core_grant_created":False}
             return _err(404,"invite_unavailable")
         if invite["expires"]<=now:
             return _err(404,"invite_unavailable")

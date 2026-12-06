@@ -48,10 +48,10 @@
     "app/server.py": "14cb635ade1f3bf1aa950d68c25d19f54446885218368ca75f8187647017489c"
   },
   "pilot_overlay": {
-    "app/studio_install.py": "d90a4a0ec9c4c6ec06f93631e1c709293137a45642a739572b922ce1550f0948",
+    "app/studio_install.py": "24920b00af07593e35a1e4bc64b5b51a592a32e5899025689a98632ffecf9877",
     "app/studio_private_result.py": "2bd0de2c308c84fff2d7f693a820288a0748b5e8646514f98ac7a7e51689f3ce",
     "frontend/install.html": "922c5ec731e7c7a99103b583c0e70a60b28a0f460ba059488996a4da6764089d",
-    "frontend/install.js": "b873b95385abab96ea1b7797f3885938d824a8f5c32a794768184314b653fd4e",
+    "frontend/install.js": "59908efe0a4140dbce4dcf65ca7f4aa2c7f9b60a2ef4bd3221880fe035c3929a",
     "frontend/studio-sdk-check.py": "a156219b32c86af9f7dfaac92adee8a33675bff6602c476cc2a0fd5e336ae836",
     "frontend/studio.html": "63172fce51ef81b5a3ef298df51fc5e1626227e9e9e8b7287ad2a89d12e8695e",
     "frontend/studio.js": "b3c9501d4995d5a8136c7684b733ca6c2b5d3b2f205fbce611461abf74e5c665"

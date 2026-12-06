@@ -1,4 +1,10 @@
-# Luch Mobile M1–M17 — native Android source and acceptance fixture
+# Luch Mobile M1–M18 — native Android source and acceptance fixture
+
+## M18 — protect signed-in drafts from delayed blank-example callbacks
+
+[M18 signed-in example contract](../contracts/SIGNED_IN_EXAMPLE_V18.md): bind the rendered current blank example to the existing owned composer revision, scope, epoch, route and locale; validate the real current native session/section and Workspace again at synchronous action time. No stale fill after typing, clearing, route/locale/page change, account replacement or disposal. Only the example action identity changes, not the editor. Fresh ordinary blank click still fills the approved locale example once with no confirmation, auto-submit/keyboard or changed browser handoff; invalid clicks do not touch the text, focus/caret/internal scroll or existing unsent journal. M12–M14 pre-sign-in guard and M17 empty guidance stay separate.
+
+Actual API35 native host test reproduces the M17 Unicode multiline overwrite using a retained native OnClick, then checks the exact after-fix user text and editor state. Native phone/tablet tests cover same-turn typing, rapid ABA, route/locale/navigation, same-Activity A→B synthetic sign-in, encrypted unsent bytes and actual Activity resize/disposal. `LUCH_M18_VISUAL_DIR` captures final native rasters; physical Android and live authorization remain separate.
 
 ## M17 — accessible contextual empty-conversation guidance
 

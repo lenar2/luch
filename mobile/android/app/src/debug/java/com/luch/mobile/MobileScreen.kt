@@ -103,6 +103,7 @@ internal data class SessionControls(
     val exampleReview: FirstIntentExampleReview? = null,
     val exampleReviewCurrent: (FirstIntentExampleReview) -> Boolean = { false },
     val onExampleReviewPresented: (FirstIntentExampleReview) -> Unit = {},
+    val onFillSignedInExample: (SignedInExampleAnchor) -> Boolean = { false },
 )
 internal data class VoiceControls(
     val dictation: DictationPhase, val playback: PlaybackState,
@@ -419,8 +420,19 @@ internal fun MobileScreen(
         )
         val choose: (MobileDestination) -> Unit = { p ->
             if (backgroundAllowed()) {
-                if (session == null) { voice.onLegacyPage(p); legacyPage = p }
+                if (session == null) {
+                    if (legacyPage != p) workspace.advanceComposerContext()
+                    voice.onLegacyPage(p); legacyPage = p
+                }
                 else session.onChoose(session.state.selection.copy(section = p))
+            }
+        }
+        val fillSignedInExample: (SignedInExampleAnchor) -> Unit = { anchor ->
+            if (backgroundAllowed()) {
+                // Keep the observed session attached to this action; substituting the latest
+                // handler would let an old owner's callback acquire the new owner's identity.
+                if (session != null) session.onFillSignedInExample(anchor)
+                else if (legacyPage == MobileDestination.CHAT) workspace.fillSignedInExample(anchor)
             }
         }
         val guardedReply = reply.copy(onExport = { ticket, action, selected ->
@@ -501,7 +513,7 @@ internal fun MobileScreen(
                         when (page) {
                             MobileDestination.CHAT -> ChatPage(state, workspace, selectedMedia, onPhotos, onFiles, onCamera,
                                 onRemoveMedia, onCancelMedia, onRetryMedia, onDismissMediaFailure, onDictate, guardedVoice, guardedReply, !wide,
-                                openChooser, triggerFocus, backgroundEnabled, backgroundAllowed)
+                                openChooser, triggerFocus, backgroundEnabled, backgroundAllowed, fillSignedInExample)
                             MobileDestination.TASKS -> TasksPage(state, workspace, onSave, onShare, onOpen,
                                 artifactPreview, artifactExportBusy, onPreviewPage, deviceNotice, session != null)
                             MobileDestination.ACCOUNT -> AccountPage(state, onAccount, deviceNotice, session, !wide)
@@ -921,13 +933,18 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
                      onPhotos: () -> Unit, onFiles: () -> Unit, onCamera: (MediaOrigin) -> Unit,
                      onRemoveMedia: (String) -> Unit, onCancelMedia: () -> Unit, onRetryMedia: () -> Unit,
                      onDismissMediaFailure: () -> Unit, onDictate: () -> Unit, voice: VoiceControls, reply: ReplyControls, showWordmark: Boolean,
-                     openChooser: () -> Unit, triggerFocus: FocusRequester, backgroundEnabled: Boolean, backgroundAllowed: () -> Boolean) {
+                     openChooser: () -> Unit, triggerFocus: FocusRequester, backgroundEnabled: Boolean, backgroundAllowed: () -> Boolean,
+                     fillSignedInExample: (SignedInExampleAnchor) -> Unit) {
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val history = state.visibleHistory
-    val copy = firstUseCopy(displayedLocale())
+    val locale = displayedLocale()
+    val copy = firstUseCopy(locale)
+    val exampleAnchor = state.signedInExampleAnchor(locale)
+    var chatAlive by remember { mutableStateOf(true) }
+    DisposableEffect(Unit) { onDispose { chatAlive = false } }
     val enlarged = LocalDensity.current.fontScale > 1.2f
     val emptyHistory = history.isEmpty()
     Column(Modifier.fillMaxSize()) {
@@ -970,8 +987,12 @@ private fun ChatPage(state: WorkspaceState, workspace: Workspace, media: MediaDr
                         }
                         Text(hint, modifier = Modifier.fillMaxWidth().testTag("empty-conversation-hint"),
                             style = MaterialTheme.typography.bodyLarge, color = LuchBrand.muted, textAlign = TextAlign.Center)
-                        if (state.draft.isBlank()) OutlinedButton(onClick = { if (backgroundAllowed()) workspace.editDraft(copy.example) }, enabled = backgroundEnabled,
-                            modifier = Modifier.testTag("signed-in-example")) { Text(copy.exampleTitle) }
+                        if (exampleAnchor != null) key(exampleAnchor) {
+                            // Only the example's action presentation gets a new identity.
+                            // The editor node and its selection/scroll remain untouched.
+                            OutlinedButton(onClick = { if (chatAlive) fillSignedInExample(exampleAnchor) }, enabled = backgroundEnabled,
+                                modifier = Modifier.testTag("signed-in-example")) { Text(copy.exampleTitle) }
+                        }
                     } else Text(t("No connected conversation is available. You can prepare a draft or browse your saved results.",
                         "Нет доступного чата. Можно подготовить текст или посмотреть сохранённые результаты."),
                         modifier = Modifier.fillMaxWidth().testTag("empty-conversation-hint"),

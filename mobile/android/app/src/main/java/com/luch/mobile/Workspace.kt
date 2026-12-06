@@ -35,11 +35,22 @@ internal data class WorkspaceState(
     val artifactJournalReady: Boolean = true,
     val voiceDraftStatus: VoiceDraftStatus = VoiceDraftStatus.NONE,
     val conversationRemembered: Boolean = true,
+    // Publish the existing editor revision with the rendered snapshot. Equal text after a
+    // rapid edit/clear or route round trip must not recreate authority for an older action.
+    val composerRevision: Long = 0,
 ) {
     val canSend get() = !busy && account?.capabilities?.chat == true &&
         selectedConversation != null && draft.isNotBlank() && attachments.isEmpty() && !mediaPending && unresolved.isEmpty()
     val visibleHistory get() = selectedConversation?.let { route -> history.filter { it.conversation == route } } ?: history
 }
+
+/** Local render-time permission for one signed-in blank-fill, never a send or provider grant. */
+internal data class SignedInExampleAnchor(val epoch: Long, val scope: String, val revision: Long,
+                                          val conversation: Conversation?, val locale: HomeLocale)
+
+internal fun WorkspaceState.signedInExampleAnchor(locale: HomeLocale): SignedInExampleAnchor? =
+    account?.takeIf { it.capabilities.chat && draft.isBlank() && openedResult == null && visibleHistory.isEmpty() }
+        ?.let { SignedInExampleAnchor(epoch, it.journalScope, composerRevision, selectedConversation, locale) }
 
 /** A crash recovery journal of opaque request IDs only, scoped to a verified Home account. */
 internal interface PendingJournal {
@@ -89,7 +100,7 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
             before.selectedConversation != next.selectedConversation || before.draft != next.draft ||
             before.openedResult != next.openedResult
         if (composerChanged) composerRevision++
-        mutable.value = next
+        mutable.value = if (next.composerRevision == composerRevision) next else next.copy(composerRevision = composerRevision)
         if (composerChanged || before.history != next.history) onVoiceContextChanged?.invoke()
     }
     private fun update(change: (WorkspaceState) -> WorkspaceState) { replace(change(mutable.value)) }
@@ -324,6 +335,22 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
             val saved = voiceDraft.changed(text)
             update { it.copy(draft = text, voiceDraftStatus = saved) }
         }
+    }
+
+    /** The host owns explicit page/language navigation. Publish a new context stamp without
+     * touching the editor or its local unsent record, even when navigation returns to the
+     * same rendered values before Compose processes an intermediate frame. */
+    fun advanceComposerContext() {
+        composerRevision++
+        replace(mutable.value)
+    }
+
+    /** Called on the same UI dispatcher as editDraft. Check and fill without suspension or
+     * a second dispatch: a retained click cannot act on a newer draft/account/route. */
+    fun fillSignedInExample(expected: SignedInExampleAnchor): Boolean {
+        if (state.value.signedInExampleAnchor(expected.locale) != expected) return false
+        editDraft(firstUseCopy(expected.locale).example)
+        return true
     }
 
     fun dictationAnchor(locale: HomeLocale): DictationAnchor? {

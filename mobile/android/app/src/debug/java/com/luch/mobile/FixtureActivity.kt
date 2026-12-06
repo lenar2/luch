@@ -546,12 +546,24 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
         return voiceSessionCurrent(anchor.binding)
     }
     fun chooseVoiceAware(choice: HomeSelection) {
-        if (choice != session.state.value.selection) {
+        val previous = session.state.value.selection
+        if (choice != previous) {
             firstIntent.invalidateExample()
             stopVoice(hide = true)
-            if (choice.section != session.state.value.selection.section) workspace.closeSavedResult()
+            if (choice.section != previous.section) workspace.closeSavedResult()
         }
         session.choose(choice)
+        if (session.state.value.selection != previous) workspace.advanceComposerContext()
+    }
+    fun fillSignedInExample(anchor: SignedInExampleAnchor, observed: NativeSessionState): Boolean {
+        val current = session.state.value
+        val binding = observed.proof?.let { NoticeBinding.verified(it) } ?: return false
+        // Compare the actual live session/selection, not only the collected Compose values.
+        // verifiedBinding also fences expiry, unbound/mismatched owners and observed session loss.
+        if (observed.stage != SessionStage.SIGNED_IN || current.selection != observed.selection ||
+            current.selection.section != MobileDestination.CHAT || current.selection.locale != anchor.locale ||
+            binding.scope != anchor.scope || verifiedBinding() != binding) return false
+        return workspace.fillSignedInExample(anchor)
     }
     fun editFirstIntent(owner: FirstIntentEntryOwner?, generation: Long, value: String) {
         // An outgoing text-field callback must not write over the accepted replacement,
@@ -810,6 +822,7 @@ private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewMode
         examplePending = native::firstExamplePending,
         exampleReview = firstExampleReview, exampleReviewCurrent = native::firstExampleReviewCurrent,
         onExampleReviewPresented = native::finishFirstExampleReview,
+        onFillSignedInExample = { anchor -> native.fillSignedInExample(anchor, sessionState) },
         onOpenGuest = { copy -> webUnavailable = runCatching {
             if (copy) copyFirstIntent(context, native.firstIntent.text.value)
             context.startActivity(publicEntryIntent(existingGuestEntry(sessionState.selection.locale)))

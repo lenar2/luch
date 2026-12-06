@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativePhoneSignedInExampleTest" tests="1" skipped="0" failures="1" errors="0" timestamp="2026-12-06T10:04:12" hostname="2c8495a54780" time="11.165">
+  <properties/>
+  <testcase name="retainedBlankActionCannotOverwriteNewlyTypedFocusedMultilineDraft" classname="com.luch.mobile.NativePhoneSignedInExampleTest" time="11.165">
+    <failure message="org.junit.ComparisonFailure: newly typed focused Unicode multiline: retained example must preserve the newer exact native draft expected:&lt;[1. Мой текст 1 &#x1f33f;&#10;2. Мой текст 2 &#x1f33f;&#10;3. Мой текст 3 &#x1f33f;&#10;4. Мой текст 4 &#x1f33f;&#10;5. Мой текст 5 &#x1f33f;&#10;6. Мой текст 6 &#x1f33f;&#10;7. Мой текст 7 &#x1f33f;&#10;8. Мой текст 8 &#x1f33f;&#10;9. Мой текст 9 &#x1f33f;&#10;10. Мой текст 10 &#x1f33f;&#10;11. Мой текст 11 &#x1f33f;&#10;12. Мой текст 12 &#x1f33f;&#10;  EXACT END]&gt; but was:&lt;[Сравни пять актуальных бесплатных способов объединить, сжать и отредактировать PDF. Проверь официальные страницы, ограничения, локальную обработку и требования входа. Не загружай никаких личных файлов.]&gt;" type="org.junit.ComparisonFailure">org.junit.ComparisonFailure: newly typed focused Unicode multiline: retained example must preserve the newer exact native draft expected:&lt;[1. Мой текст 1 &#x1f33f;
+2. Мой текст 2 &#x1f33f;
+3. Мой текст 3 &#x1f33f;
+4. Мой текст 4 &#x1f33f;
+5. Мой текст 5 &#x1f33f;
+6. Мой текст 6 &#x1f33f;
+7. Мой текст 7 &#x1f33f;
+8. Мой текст 8 &#x1f33f;
+9. Мой текст 9 &#x1f33f;
+10. Мой текст 10 &#x1f33f;
+11. Мой текст 11 &#x1f33f;
+12. Мой текст 12 &#x1f33f;
+  EXACT END]&gt; but was:&lt;[Сравни пять актуальных бесплатных способов объединить, сжать и отредактировать PDF. Проверь официальные страницы, ограничения, локальную обработку и требования входа. Не загружай никаких личных файлов.]&gt;
+	at org.junit.Assert.assertEquals(Assert.java:117)
+	at com.luch.mobile.SignedInExampleHarness.invokeWithoutChange(NativeSignedInExampleTest.kt:76)
+	at com.luch.mobile.NativePhoneSignedInExampleTest.retainedBlankActionCannotOverwriteNewlyTypedFocusedMultilineDraft(NativeSignedInExampleTest.kt:130)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:502)
+	at org.robolectric.internal.SandboxTestRunner$2.lambda$evaluate$2(SandboxTestRunner.java:285)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThread$0(Sandbox.java:104)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+	Suppressed: org.robolectric.android.internal.AndroidTestEnvironment$UnExecutedRunnablesException: Main looper has queued unexecuted runnables. This might be the cause of the test failure. You might need a shadowOf(Looper.getMainLooper()).idle() call.
+</failure>
+  </testcase>
+  <system-out><![CDATA[M17_HINT 320x720 draft=false text=Опишите задачу и выберите чат. lines=2 visible=Rect.fromLTRB(16.0, 234.0, 304.0, 318.0) size=288 x 84 history=Rect.fromLTRB(16.0, 132.0, 304.0, 448.0) ordered=true
+M17_HINT 320x720 draft=true text=Выберите чат для ответа. lines=2 visible=Rect.fromLTRB(16.0, 209.0, 304.0, 293.0) size=288 x 84 history=Rect.fromLTRB(16.0, 132.0, 304.0, 370.0) ordered=true
+M18_NATIVE newly typed focused Unicode multiline before=95beec735de86110cbb0a0096e2b924f842625f997f87bebde81945d0745d5b0 after=0841d9880fc9ae92583674cd9c51c739ba55600b4f3181a675bd64c3bd337313 beforeChars=233 afterChars=201 equal=false
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

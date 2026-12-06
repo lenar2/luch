@@ -588,11 +588,19 @@ internal fun MobileScreen(
 @Composable private fun SessionSignInPage(controls: SessionControls) {
     val s = controls.state
     val copy = firstUseCopy(s.selection.locale)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 12.dp).testTag("first-use"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // At large system text on a narrow phone, the redundant introductory lines used to
+    // push the actual editor/website action past the initial viewport. Reorder secondary
+    // copy, not text size or the approved full mark. Other stages and larger layouts stay intact.
+    val compactLargeEntry = s.stage in setOf(SessionStage.GUEST, SessionStage.SIGN_IN_REQUIRED) &&
+        LocalConfiguration.current.screenWidthDp < 400 && LocalDensity.current.fontScale > 1.2f
+    val introduction = t("Describe what you need done. You choose where to continue.", "Опишите, что нужно сделать. Вы сами решите, где продолжить.")
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        .padding(horizontal = 8.dp, vertical = if (compactLargeEntry) 8.dp else 12.dp).testTag("first-use"),
+        verticalArrangement = Arrangement.spacedBy(if (compactLargeEntry) 8.dp else 12.dp)) {
         LuchWordmark(108.dp)
-        Text(copy.descriptor, style = MaterialTheme.typography.titleMedium, color = LuchBrand.muted)
-        Text(copy.question, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.testTag("first-intent-heading"))
+        if (!compactLargeEntry) Text(copy.descriptor, style = MaterialTheme.typography.titleMedium, color = LuchBrand.muted)
+        Text(copy.question, style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.semantics { heading() }.testTag("first-intent-heading"))
         val notice = sessionNotice(s.notice)
         if (notice.isNotBlank()) Text(notice, style = MaterialTheme.typography.bodyMedium)
         when (s.stage) {
@@ -602,20 +610,25 @@ internal fun MobileScreen(
                 if (s.stage == SessionStage.CHECKING) TextButton(onClick = controls.onSignOut) { Text(t("Cancel", "Отмена")) }
             }
             SessionStage.GUEST, SessionStage.SIGN_IN_REQUIRED -> {
-                Text(t("Describe what you need done. You choose where to continue.", "Опишите, что нужно сделать. Вы сами решите, где продолжить."),
-                    style = MaterialTheme.typography.bodyMedium)
+                if (!compactLargeEntry) Text(introduction, style = MaterialTheme.typography.bodyMedium)
                 Surface(color = LuchBrand.white, shape = RoundedCornerShape(24.dp),
                     modifier = Modifier.fillMaxWidth().border(1.dp, LuchBrand.line, RoundedCornerShape(24.dp))) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = if (compactLargeEntry) 10.dp else 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (compactLargeEntry) 6.dp else 10.dp)) {
                         IntentEditor(controls.firstDraft, controls.onFirstDraft, t("Describe your task…", "Опишите задачу…"),
                             true, "first-intent-editor", 3)
                         Button(onClick = { controls.onOpenGuest(controls.firstDraft.isNotBlank()) },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("guest-web-entry")) {
-                            Text(if (controls.firstDraft.isNotBlank()) t("Copy draft & open guest", "Скопировать и открыть гостевой режим")
+                            Text(if (controls.firstDraft.isNotBlank()) {
+                                if (compactLargeEntry) t("Copy draft & open site", "Скопировать и открыть сайт")
+                                else t("Copy draft & open guest", "Скопировать и открыть гостевой режим")
+                            }
                                 else t("Try guest on web", "Попробовать без входа на сайте"))
                         }
                     }
                 }
+                if (compactLargeEntry && controls.webUnavailable) Text(t("No system browser is available.", "Системный браузер недоступен."),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 Text(if (controls.firstDraft.isBlank()) t("Guest tasks run on the LUCH website. This local app does not submit them.",
                     "Гостевые задания выполняются на сайте LUCH. Это локальное приложение их не отправляет.")
                 else t("Your draft is copied only by your tap. Paste and send it on the LUCH website when ready.",
@@ -623,6 +636,12 @@ internal fun MobileScreen(
                     style = MaterialTheme.typography.bodySmall, color = LuchBrand.muted)
                 OutlinedButton(onClick = { controls.onFirstDraft(copy.example) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("first-intent-example")) {
                     Text(copy.exampleTitle)
+                }
+                if (compactLargeEntry) {
+                    // Same secondary information and typography, now following the first
+                    // meaningful action/example rather than competing for the first viewport.
+                    Text(copy.descriptor, style = MaterialTheme.typography.titleMedium, color = LuchBrand.muted)
+                    Text(introduction, style = MaterialTheme.typography.bodyMedium)
                 }
                 TextButton(onClick = controls.onOpenGuestBrowser, modifier = Modifier.testTag("guest-browser-web-entry")) {
                     Text(t("Guest browser on web", "Гостевой браузер на сайте"))
@@ -659,7 +678,7 @@ internal fun MobileScreen(
             SessionStage.STORE_ERROR -> OutlinedButton(onClick = controls.onReset) { Text(t("Reset local session", "Сбросить локальную сессию")) }
             SessionStage.SIGNED_IN -> Unit
         }
-        if (controls.webUnavailable) Text(t("No system browser is available.", "Системный браузер недоступен."))
+        if (controls.webUnavailable && !compactLargeEntry) Text(t("No system browser is available.", "Системный браузер недоступен."))
     }
 }
 

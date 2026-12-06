@@ -217,11 +217,6 @@ window.createCoreSettingsPanel = function(root, request, connectInbox) {
   function resetDirectory(){dirEpoch++;directory=[];dirLoaded=dirBusy=false;dirError=callbackNote=inboxNotice="";tab="all";pageNo=0;selected=null;query.value="";if(dialog.open)dialog.close()}
   async function inboxReturn(){
     const u=new URL(location.href),id=u.searchParams.get("inbox");
-    if(signed&&u.searchParams.get("directory")==="integrations"&&["linked","not-connected"].includes(u.searchParams.get("core"))){
-      u.searchParams.delete("directory");history.replaceState(null,"",u.pathname+u.search+u.hash);
-      callbackNote=u.searchParams.get("core")==="not-connected"?"failed":"";
-      showDirectory();return;
-    }
     if(!signed||!id)return;u.searchParams.delete("inbox");history.replaceState(null,"",u.pathname+u.search+u.hash);
     // The catalog is authoritative after callback, not a local success flag.
     callbackNote=id==="invalid"?"failed":"";selected=id==="invalid"?null:id;showDirectory();
@@ -309,6 +304,11 @@ window.createCoreSettingsPanel = function(root, request, connectInbox) {
       if(signed!==Boolean(auth)||sessionKey!==key){epoch++;signed=Boolean(auth);sessionKey=key;busy=false;snapshot=null;link=null;notice="";filter="";search.value="";resetDirectory()}
       renderDirectory();inboxReturn();
       paint();
+    },
+    resumeDirectory(outcome){
+      if(!signed)return;
+      callbackNote=outcome==="not-connected"?"failed":"";
+      showDirectory();
     },
     async continueConnection(action,account){
       if(!signed||busy)return false;

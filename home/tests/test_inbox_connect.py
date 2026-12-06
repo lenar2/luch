@@ -92,7 +92,7 @@ class TestInboxHome(unittest.TestCase):
         self.assertEqual(set(result[2]), {"ok", "authorize_url"})
         return self.states[provider]
 
-    def test_directory_core_link_returns_to_inbox_and_refetches_real_catalog(self):
+    def test_stock_core_callback_and_authenticated_catalog_after_explicit_link(self):
         core = server.account_core
         core.sessions.clear()
         self.enterContext(patch.object(core, "pending", {}))
@@ -102,20 +102,20 @@ class TestInboxHome(unittest.TestCase):
         self.assertEqual(self.request("/api/integrations", account=self.account)[2]["inbox_state"], "unlinked")
         self.assertEqual(self.rpc_calls, [])
         path = "/api/core/link"
-        data = {"return_to":"integrations","lang":"ru"}
+        data = {}
         self.assertEqual(self.request(path, account=self.account, body=data, csrf="wrong")[0], 403)
         self.assertEqual(self.request(path, account=self.account, body={**data,"return_to":"https://example.org"})[0], 400)
         with self.subTest("cancel"):
             start = self.request(path, account=self.account, body=data)[2]
             state = parse_qs(urlsplit(start["authorization_url"]).query)["state"][0]
             canceled = self.request("/api/core/callback?"+urlencode({"state":state,"error":"access_denied"}), account=self.account)
-            self.assertEqual(canceled[1]["Location"], "/home/?core=not-connected&directory=integrations&lang=ru#permissions")
+            self.assertEqual(canceled[1]["Location"], "/home/?core=not-connected#assistants")
             self.assertEqual(self.request("/api/integrations", account=self.account)[2]["inbox_state"], "unlinked")
-        start = self.request(path, account=self.account, body={**data,"lang":"en"})[2]
+        start = self.request(path, account=self.account, body=data)[2]
         state = parse_qs(urlsplit(start["authorization_url"]).query)["state"][0]
         callback = "/api/core/callback?"+urlencode({"state":state,"code":"fixture-code"})
         self.assertEqual(self.request(callback, account=self.other)[1]["Location"], "/home/?core=not-connected#assistants")
-        self.assertEqual(self.request(callback, account=self.account)[1]["Location"], "/home/?core=linked&directory=integrations&lang=en#permissions")
+        self.assertEqual(self.request(callback, account=self.account)[1]["Location"], "/home/?core=linked#assistants")
         view = self.request("/api/integrations", account=self.account)[2]
         self.assertEqual(view["inbox_state"], "available")
         self.assertEqual(view["services"][0]["id"], "avito")

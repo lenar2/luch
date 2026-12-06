@@ -197,8 +197,47 @@ async function request(path,payload=null,needsCsrf=true){
  }
  return json;
 }
+const directoryIntentKey='luch.home.integration-return.v1';
+function clearDirectoryIntent(){
+ try{sessionStorage.removeItem(directoryIntentKey)}catch{}
+}
+async function directorySession(identity){
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(identity));
+ return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+}
+async function rememberDirectory(identity){
+ try{
+   const session=await directorySession(identity);
+   if(coreIdentity()===identity){
+     sessionStorage.setItem(directoryIntentKey,JSON.stringify({session,lang,expires:Date.now()+600000}));
+   }
+ }catch{}
+}
+async function resumeDirectory(){
+ const url=new URL(location.href),outcome=url.searchParams.get('core'),identity=coreIdentity();
+ if(!identity||url.pathname!=='/home/'||url.searchParams.getAll('core').length!==1||
+    !['linked','not-connected'].includes(outcome))return;
+ let saved;
+ try{
+   const raw=sessionStorage.getItem(directoryIntentKey);
+   if(!raw)return;
+   clearDirectoryIntent();
+   saved=JSON.parse(raw);
+   const now=Date.now();
+   if(!saved||!['ru','en'].includes(saved.lang)||!Number.isFinite(saved.expires)||
+      saved.expires<=now||saved.expires>now+600000||saved.session!==await directorySession(identity)||
+      coreIdentity()!==identity)return;
+ }catch{return}
+ url.searchParams.delete('core');
+ url.searchParams.set('lang',saved.lang);
+ url.hash='permissions';
+ history.replaceState(null,'',url.pathname+url.search+url.hash);
+ if(lang!==saved.lang){lang=saved.lang;translate();}
+ showPage('permissions');
+ corePanel.resumeDirectory(outcome);
+}
 const corePanel=window.createCoreSettingsPanel($('core-settings-panel'),request,
- ()=>coreAction('link',{return_to:'integrations',lang}));
+ ()=>coreAction('link',{},true));
 function text(id,value){$(id).textContent=escapeText(value)}
 function showToast(message){
  const el=$('toast');el.textContent=message;el.hidden=false;
@@ -946,14 +985,19 @@ async function refreshCore(){
   }
  }
 }
-async function coreAction(action,body){
+async function coreAction(action,body,returnToDirectory=false){
  if(coreBusy||!coreIdentity())return;
+ if(action==='link')clearDirectoryIntent();
  const identity=coreIdentity();coreBusy=true;$('home-core-link').disabled=true;$('home-core-read').disabled=true;paintWorkspaceConnection();
  showCoreArtifact();
  try{
   const v=await request('core/'+action,body);
   if(coreIdentity()!==identity)return;
-  if(action==='link'){const u=new URL(v.authorization_url);if(u.protocol!=='https:'||u.hostname!=='axeudbiyabdqtdvjjhns.supabase.co'||u.pathname!=='/auth/v1/oauth/authorize')throw new Error('Invalid authorization route');location.assign(u.href);return;}
+  if(action==='link'){const u=new URL(v.authorization_url);if(u.protocol!=='https:'||u.hostname!=='axeudbiyabdqtdvjjhns.supabase.co'||u.pathname!=='/auth/v1/oauth/authorize')throw new Error('Invalid authorization route');
+   if(returnToDirectory)await rememberDirectory(identity);
+   if(coreIdentity()===identity)location.assign(u.href);
+   return;
+  }
   if(action==='devices'){
    if(v.state)coreRetry=null;
    coreAwaitingResult=!v.state||v.state==='pending';
@@ -961,6 +1005,7 @@ async function coreAction(action,body){
   if(action==='revoke'){clearCore();}
  }catch(e){
   if(coreIdentity()!==identity)return;
+  if(action==='link')clearDirectoryIntent();
   if(action==='devices'){
    // A lost submission response can still mean the request was accepted.
    coreAwaitingResult=!e.status||e.status===408||e.status>=500;
@@ -1025,6 +1070,7 @@ function render(){
 function applyWorkspaceState(next){
  if(!next.authenticated||coreIdentity()!==coreIdentity(next)){clearAgent();clearCore();lastResult=null;selectingOtherSite=false;failedAttempt=null;}
  state=next;render();
+ if(next.authenticated)resumeDirectory();else clearDirectoryIntent();
 }
 async function refresh(){
  try{applyWorkspaceState(await request('state'));}

@@ -1,63 +1,103 @@
---- a/app/account_core.py
-+++ b/app/account_core.py
-@@ -149,7 +149,16 @@
-     return other is None
- 
-+def integration_return_language(uid, sid, state):
-+    if not isinstance(state, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", state):
-+        return None
-+    with lock:
-+        flow = pending.get(_digest(state))
-+        if flow and (flow["uid"], flow["sid"]) == (uid, sid) and flow["expires"] > time.time():
-+            return flow.get("integration_lang")
-+
- def start(c,uid,sid,data,redirect=REDIRECT):
-     if redirect not in (REDIRECT,CANONICAL_REDIRECT):return 400,{"error":"Invalid callback."}
--    if data!={}:return 400,{"error":"Unexpected fields."}
-+    if data not in ({}, {"return_to":"integrations","lang":"ru"}, {"return_to":"integrations","lang":"en"}):
-+        return 400,{"error":"Unexpected fields."}
-     if not configured():return 503,{"error":"Home Core OAuth client not configured."}
-     with lock:
-@@ -160,4 +169,6 @@
-             if v["uid"]==uid:pending.pop(k,None)
-         pending[_digest(state)]={"uid":uid,"sid":sid,"verifier":verifier,"expires":time.time()+TTL,"redirect":redirect}
-+        if data:
-+            pending[_digest(state)]["integration_lang"] = data["lang"]
-     url=ISSUER+"/oauth/authorize?"+urllib.parse.urlencode({
-         "client_id":CLIENT_ID,"redirect_uri":redirect,"response_type":"code",
---- a/app/server.py
-+++ b/app/server.py
-@@ -630,7 +630,10 @@
-                 self.end_headers();return
-             valid=session and len(query.get("state",[]))==1 and len(query.get("code",[]))==1 and "error" not in query
-+            locale = (account_core.integration_return_language(session["uid"], session["digest"], query["state"][0])
-+                      if session and len(query.get("state", [])) == 1 else None)
-             ok=bool(valid and account_core.complete(connect_db,session["uid"],session["digest"],query["state"][0],query["code"][0],self.core_callback_uri(account_core)))
-             self.send_response(303)
--            self.send_header("Location","/home/?core="+("linked" if ok else "not-connected")+"#assistants")
-+            destination = "&directory=integrations&lang=" + locale + "#permissions" if locale else "#assistants"
-+            self.send_header("Location","/home/?core="+("linked" if ok else "not-connected")+destination)
-             self.send_header("Cache-Control","no-store")
-             self.send_header("Referrer-Policy","no-referrer")
 --- a/frontend/app.js
 +++ b/frontend/app.js
-@@ -217,5 +217,6 @@
+@@ -216,7 +216,47 @@
+ }
  const extensionConsent=window.createExtensionConsent?.(request,al,coreIdentity,()=>coreAction('link',{}),showToast,()=>showPage('assistants'));
  const recoveryTasks=window.createHomeRecoveryTasks?.(request,al,coreIdentity);
 -const corePanel=window.createCoreSettingsPanel($('core-settings-panel'),request);
++const directoryIntentKey='luch.home.integration-return.v1';
++function clearDirectoryIntent(){
++ try{sessionStorage.removeItem(directoryIntentKey)}catch{}
++}
++async function directorySession(identity){
++ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(identity));
++ return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
++}
++async function rememberDirectory(identity){
++ try{
++   const session=await directorySession(identity);
++   if(coreIdentity()===identity){
++     sessionStorage.setItem(directoryIntentKey,JSON.stringify({session,lang,expires:Date.now()+600000}));
++   }
++ }catch{}
++}
++async function resumeDirectory(){
++ const url=new URL(location.href),outcome=url.searchParams.get('core'),identity=coreIdentity();
++ if(!identity||url.pathname!=='/home/'||url.searchParams.getAll('core').length!==1||
++    !['linked','not-connected'].includes(outcome))return;
++ let saved;
++ try{
++   const raw=sessionStorage.getItem(directoryIntentKey);
++   if(!raw)return;
++   clearDirectoryIntent();
++   saved=JSON.parse(raw);
++   const now=Date.now();
++   if(!saved||!['ru','en'].includes(saved.lang)||!Number.isFinite(saved.expires)||
++      saved.expires<=now||saved.expires>now+600000||saved.session!==await directorySession(identity)||
++      coreIdentity()!==identity)return;
++ }catch{return}
++ url.searchParams.delete('core');
++ url.searchParams.set('lang',saved.lang);
++ url.hash='permissions';
++ history.replaceState(null,'',url.pathname+url.search+url.hash);
++ if(lang!==saved.lang){lang=saved.lang;luchChooseLanguage(lang);translate();}
++ showPage('permissions');
++ corePanel.resumeDirectory(outcome);
++}
 +const corePanel=window.createCoreSettingsPanel($('core-settings-panel'),request,
-+ ()=>coreAction('link',{return_to:'integrations',lang}));
++ ()=>coreAction('link',{},true));
  function text(id,value){$(id).textContent=escapeText(value)}
  function showToast(message){
+  const el=$('toast');el.textContent=message;el.hidden=false;
+@@ -1005,14 +1045,19 @@
+   if (u.username || u.password || u.hash || (endpoint !== consent && !rejected)) throw new Error('Invalid authorization route');
+   location.assign(u.href);
+ }
+-async function coreAction(action,body){
++async function coreAction(action,body,returnToDirectory=false){
+  if(coreBusy||!coreIdentity())return;
++ if(action==='link')clearDirectoryIntent();
+  const identity=coreIdentity();coreBusy=true;$('home-core-link').disabled=true;$('home-core-read').disabled=true;paintWorkspaceConnection();
+  showCoreArtifact();
+  try{
+   const v=await request('core/'+action,body);
+   if(coreIdentity()!==identity)return;
+-  if(action==='link'){navigateHomeAuthorization(v.authorization_url);return;}
++  if(action==='link'){
++   if(returnToDirectory)await rememberDirectory(identity);
++   if(coreIdentity()===identity)navigateHomeAuthorization(v.authorization_url);
++   return;
++  }
+   if(action==='devices'){
+    if(v.state)coreRetry=null;
+    coreAwaitingResult=!v.state||v.state==='pending';
+@@ -1020,6 +1065,7 @@
+   if(action==='revoke'){clearCore();}
+  }catch(e){
+   if(coreIdentity()!==identity)return;
++  if(action==='link')clearDirectoryIntent();
+   if(action==='devices'){
+    // A lost submission response can still mean the request was accepted.
+    coreAwaitingResult=!e.status||e.status===408||e.status>=500;
+@@ -1085,6 +1131,7 @@
+ function applyWorkspaceState(next){
+  if(!next.authenticated||coreIdentity()!==coreIdentity(next)){clearAgent();clearCore();lastResult=null;selectingOtherSite=false;failedAttempt=null;}
+  state=next;render();
++ if(next.authenticated)resumeDirectory();else clearDirectoryIntent();
+ }
+ async function refresh(){
+  try{applyWorkspaceState(await request('state'));}
 --- a/frontend/core-settings-panel.js
 +++ b/frontend/core-settings-panel.js
-@@ -1,4 +1,4 @@
+@@ -1,5 +1,5 @@
  /* LUCH Home: settings presentation only. Authority remains in Core. */
 -window.createCoreSettingsPanel = function(root, request) {
 +window.createCoreSettingsPanel = function(root, request, connectInbox) {
    "use strict";
    const ru={title:"Функции LUCH",intro:"Выберите, какие функции может вызывать ваш ИИ. Включение не предоставляет новых прав и не гарантирует доступность сервиса.",load:"Загрузить настройки CORE",search:"Поиск по названию функции",connected:"Настройки аккаунта CORE",loading:"Загрузка…",saving:"Сохранение…",saved:"Сохранено в CORE",conflict:"Настройки изменились в другом сеансе. Загружено новое состояние; повторите нужное действие.",unknown:"Результат сохранения неизвестен. Обновите настройки перед повтором.",unavailable:"Настройки CORE недоступны. Подключение подтверждённого аккаунта требуется.",invalid:"CORE вернул неполный или неверный список. Изменения недоступны.",off:"Отключено",on:"Включено · доступность не проверена",refresh:"Обновить",count:"включено",empty:"Нет совпадений"};
-@@ -27,5 +27,6 @@
+   const en={title:"LUCH functions",intro:"Choose which functions your AI can invoke. Enabling a function does not grant new permissions or guarantee provider availability.",load:"Load CORE settings",search:"Find a function",connected:"CORE account settings",loading:"Loading…",saving:"Saving…",saved:"Saved in CORE",conflict:"Settings changed in another session. The latest state is loaded; repeat the intended change.",unknown:"Save outcome unknown. Refresh before trying again.",unavailable:"CORE settings unavailable. A verified account connection is required.",invalid:"CORE returned an incomplete or invalid list. Changes are unavailable.",off:"Disabled",on:"Enabled · availability unverified",refresh:"Refresh",count:"enabled",empty:"No matches"};
+@@ -26,7 +26,8 @@
+   query.type="search";tabs.append(all,connected);controls.append(tabs,query,category,reloadDirectory);
    const status=el("p","integration-notice"), cards=el("div","integration-list"), footer=el("div","integration-pagination"), prev=el("button","button secondary"), pages=el("span","field-note"), next=el("button","button secondary"), detail=el("section","integration-detail");
    status.setAttribute("role","status");status.setAttribute("aria-live","polite");prev.type=next.type="button";
 -  footer.append(prev,pages,next);shell.append(header,controls,status,cards,footer,detail);dialog.append(shell);root.append(dialog);
@@ -65,14 +105,18 @@
 +  footer.append(prev,pages,next);shell.append(header,controls,status,inboxLink,cards,footer,detail);dialog.append(shell);root.append(dialog);
    const iw={
      ru:{title:"Интеграции",hint:"Подключайте сервисы и управляйте доступом в одном месте.",browse:"Открыть каталог",close:"Закрыть",all:"Все",connected:"Подключения",search:"Найти сервис",categories:"Все категории",category:"Категория",refresh:"Обновить",loading:"Загрузка интеграций…",error:"Каталог временно недоступен. Обновите список.",link:"Сначала войдите в свой аккаунт CORE.",empty:"Ничего не найдено.",emptyConnected:"Пока нет подтверждённых подключений.",ready:"Доступно для настройки",unconfigured:"Настройка не завершена",authorized:"Вход подтверждён · доступ ещё не активирован",active:"Доступ к чтению разрешён",partial:"Доступ разрешён частично",unavailable:"Статус недоступен",connect:"Подключить",reconnect:"Подключить заново",back:"Назад к каталогу",waiting:"Открываем страницу сервиса…",cancelled:"Подключение отменено.",failed:"Подключение не завершено.",social:"Социальные сети",marketplace:"Маркетплейсы",communication:"Коммуникации",productivity:"Работа и документы",business:"Бизнес",finance:"Финансы",previous:"Назад",next:"Далее",activeNote:"Подключение проверено для текущего аккаунта CORE. Это не подтверждение получения сообщений.",authorizedNote:"Сервис подтвердил вход. Доступ через CORE ещё не подтверждён.",partialNote:"Часть функций доступна. Полный доступ ещё не подтверждён.",readyNote:"Подключите свой аккаунт на сайте сервиса.",unconfiguredNote:"Настройка приложения LUCH у провайдера ещё не завершена.",unavailableNote:"Состояние подключения пока не подтверждено."},
-@@ -113,4 +114,6 @@
+     en:{title:"Integrations",hint:"Connect your services and manage access in one place.",browse:"Browse integrations",close:"Close",all:"All",connected:"Connections",search:"Find a service",categories:"All categories",category:"Category",refresh:"Refresh",loading:"Loading integrations…",error:"Directory is unavailable. Refresh to try again.",link:"Connect your CORE account first.",empty:"No matches.",emptyConnected:"No confirmed connections yet.",ready:"Available to configure",unconfigured:"Setup incomplete",authorized:"Signed in · access not yet active",active:"Read access authorized",partial:"Partial access",unavailable:"Status unavailable",connect:"Connect",reconnect:"Reconnect",back:"Back to directory",waiting:"Opening provider…",cancelled:"Connection cancelled.",failed:"Connection could not be completed.",social:"Social",marketplace:"Marketplaces",communication:"Communication",productivity:"Productivity",business:"Business",finance:"Finance",previous:"Previous",next:"Next",activeNote:"Access is authorized for this CORE account. No message read has been verified.",authorizedNote:"The provider confirmed sign-in. CORE access is not yet confirmed.",partialNote:"Some operations are authorized. Full access is not confirmed.",readyNote:"Connect your account on the provider website.",unconfiguredNote:"The LUCH provider application is not configured yet.",unavailableNote:"Connection status has not been verified."}
+@@ -112,6 +113,8 @@
+     category.replaceChildren(...["",...cats].map(c=>{const o=el("option");o.value=c;o.textContent=tr(c||"categories");return o}));
      category.value=cats.includes(oldCategory)?oldCategory:"";
      status.textContent=dirBusy?tr("loading"):dirError?tr(dirError):callbackNote?tr(callbackNote):inboxNotice&&!selected?tr(inboxNotice):"";
 +    inboxLink.textContent=t("connect");
 +    inboxLink.hidden=!signed||dirBusy||dirError!==""||!!selected||inboxNotice!=="inboxUnlinked"||typeof connectInbox!=="function";
      const current=directory.find(x=>x.id===selected);
      controls.hidden=cards.hidden=footer.hidden=!!current;
-@@ -199,4 +202,10 @@
+     detail.hidden=!current;detail.replaceChildren();cards.replaceChildren();
+@@ -198,6 +201,12 @@
+   }
    function showDirectory(){if(!signed)return;if(!dialog.open)dialog.showModal();loadDirectory()}
    openHub.addEventListener("click",showDirectory);close.addEventListener("click",()=>dialog.close());
 +  inboxLink.addEventListener("click",async()=>{
@@ -83,13 +127,16 @@
 +  });
    dialog.addEventListener("click",e=>{if(e.target===dialog)dialog.close()});
    all.addEventListener("click",()=>{tab="all";pageNo=0;renderDirectory()});
-@@ -209,4 +218,9 @@
-   async function inboxReturn(){
-     const u=new URL(location.href),id=u.searchParams.get("inbox");
-+    if(signed&&u.searchParams.get("directory")==="integrations"&&["linked","not-connected"].includes(u.searchParams.get("core"))){
-+      u.searchParams.delete("directory");history.replaceState(null,"",u.pathname+u.search+u.hash);
-+      callbackNote=u.searchParams.get("core")==="not-connected"?"failed":"";
-+      showDirectory();return;
-+    }
-     if(!signed||!id)return;u.searchParams.delete("inbox");history.replaceState(null,"",u.pathname+u.search+u.hash);
-     // The catalog is authoritative after callback, not a local success flag.
+   connected.addEventListener("click",()=>{tab="connected";pageNo=0;renderDirectory()});
+@@ -300,6 +309,11 @@
+       renderDirectory();inboxReturn();
+       paint();
+     },
++    resumeDirectory(outcome){
++      if(!signed)return;
++      callbackNote=outcome==="not-connected"?"failed":"";
++      showDirectory();
++    },
+     async continueConnection(action,account){
+       if(!signed||busy)return false;
+       const key=sessionKey;

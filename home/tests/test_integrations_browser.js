@@ -89,8 +89,7 @@
     click(".integration-core-connect");await wait();assert(coreClicks===1,"click starts existing Core link");
     click(".integration-close");inboxState="available";
     const before=calls.filter(x=>x.path==="integrations").length;
-    history.replaceState(null,"","?core=linked&directory=integrations&lang=en#permissions");
-    panel.sync(true,"en","return-session");await wait();panel.sync(true,"en","return-session");await wait();
+    panel.sync(true,"en","return-session");panel.resumeDirectory("linked");await wait();panel.sync(true,"en","return-session");await wait();
     assert(q("dialog").open&&q(".integration-core-connect").hidden,"callback reopens directory and reflects verified server state");
     assert(calls.filter(x=>x.path==="integrations").length===before+1&&coreClicks===1,"callback rereads catalog once without starting another authorization");
     document.querySelector("#result").textContent=JSON.stringify({ok:true,checks:results,width:innerWidth,dialogWidth:q("dialog").getBoundingClientRect().width});

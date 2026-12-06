@@ -131,11 +131,18 @@ final class HomeLanguageBridge: NSObject, WKScriptMessageHandler {
     weak var session: BrowserSession?
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame,
-              let source = message.frameInfo.request.url, RoutePolicy.isHomeWorkspace(source),
-              let session, let current = session.web.url, RoutePolicy.isHomeWorkspace(current),
+              let source = message.frameInfo.request.url,
+              let session, let current = session.web.url,
               let value = message.body as? String else { return }
-        if message.name == "luchHomeReady", value == "ready" { session.resumePostLoginSelection(); return }
-        if message.name == "luchLanguage", let language = RoutePolicy.HomeLanguage(rawValue: value) { session.updateHomeLanguage(language) }
+        if message.name == "luchHomeReady", value == "ready",
+           RoutePolicy.isHomeWorkspace(source), RoutePolicy.isHomeWorkspace(current) {
+            session.resumePostLoginSelection()
+            return
+        }
+        if message.name == "luchLanguage", RoutePolicy.acceptsHomeLanguage(source, current: current),
+           let language = RoutePolicy.HomeLanguage(rawValue: value) {
+            session.updateHomeLanguage(language)
+        }
     }
 }
 

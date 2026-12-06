@@ -103,4 +103,34 @@ firstSelection.select(.section(.activity, nil))
 check(firstSelection.take(at: nil) == nil, "no document means no pending navigation replay")
 firstSelection.select(.section(.check, nil))
 check(firstSelection.take(at: url("https://luchone.com/home/api/state")) == nil, "API response is not a workspace")
+
+let consentRU = url("https://luchone.com/browser-bridge-v1/oauth/consent?entry=home&lang=ru")
+let consentEN = url("https://luchone.com/browser-bridge-v1/oauth/consent?entry=home&lang=en")
+check(RoutePolicy.acceptsHomeLanguage(consentRU, current: consentRU), "canonical RU consent locale")
+check(RoutePolicy.acceptsHomeLanguage(consentEN, current: consentEN), "canonical EN consent locale")
+check(!RoutePolicy.acceptsHomeLanguage(consentRU, current: consentEN), "late RU message cannot overwrite current EN")
+check(!RoutePolicy.acceptsHomeLanguage(consentEN, current: consentRU), "late EN message cannot overwrite current RU")
+check(!RoutePolicy.acceptsHomeLanguage(consentRU, current: RoutePolicy.home), "consent cannot update workspace")
+check(!RoutePolicy.acceptsHomeLanguage(RoutePolicy.home, current: consentRU), "workspace cannot update consent")
+check(!RoutePolicy.isHomeWorkspace(consentRU), "consent is not task workspace")
+check(RoutePolicy.acceptsHomeLanguage(RoutePolicy.home, current: RoutePolicy.home), "canonical Home locale")
+let legacyHome = url("https://luch.lenarsalimov.ru/home/")
+check(RoutePolicy.acceptsHomeLanguage(legacyHome, current: legacyHome), "legacy Home locale")
+check(!RoutePolicy.acceptsHomeLanguage(legacyHome, current: RoutePolicy.home), "old origin cannot update current Home")
+for invalid in [
+    "https://luch.lenarsalimov.ru/browser-bridge-v1/oauth/consent?entry=home",
+    "https://evil.example/browser-bridge-v1/oauth/consent?entry=home",
+    "https://luchone.com/browser-bridge-v1/oauth/consent?entry=other",
+    "https://luchone.com/browser-bridge-v1/oauth/consent?entry=home&authorization_id=",
+    "https://luchone.com/browser-bridge-v1/oauth/consent?entry=home&entry=other",
+    "https://luchone.com/browser-bridge-v1/oauth/consent?entry=home&authorization_id=x",
+    "https://luchone.com/home/api/state",
+    "http://luchone.com/browser-bridge-v1/oauth/consent?entry=home",
+    "https://luchone.com:444/browser-bridge-v1/oauth/consent?entry=home",
+    "https://luchone.com/browser-bridge-v1/oauth/consent?entry=home&entry=home"
+] {
+    let candidate = url(invalid)
+    check(!RoutePolicy.acceptsHomeLanguage(candidate, current: candidate), "reject locale bridge for " + invalid)
+}
+
 print("\(count)/\(count) passed")

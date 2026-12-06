@@ -23,9 +23,32 @@ enum RoutePolicy {
         func label(_ english: String, _ russian: String) -> String { self == .ru ? russian : english }
     }
 
+    static func isHomeLanguageConsent(_ url: URL) -> Bool {
+        guard trusted(url), url.host?.lowercased() == homeHost,
+              let c = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              c.percentEncodedPath == "/browser-bridge-v1/oauth/consent" else { return false }
+        let items = c.queryItems ?? []
+        let entries = items.filter { $0.name == "entry" }
+        return entries.count == 1 && entries.first?.value == "home" && !items.contains { $0.name == "authorization_id" }
+    }
+
+    static func acceptsHomeLanguage(_ source: URL, current: URL) -> Bool {
+        if isHomeWorkspace(source) && isHomeWorkspace(current) {
+            return source.host?.lowercased() == current.host?.lowercased()
+        }
+        guard isHomeLanguageConsent(source), isHomeLanguageConsent(current) else { return false }
+        // A late message from the previous language-specific consent document must not win.
+        return URLComponents(url: source, resolvingAgainstBaseURL: false)?.percentEncodedQuery ==
+            URLComponents(url: current, resolvingAgainstBaseURL: false)?.percentEncodedQuery
+    }
+
     static let homeLanguageScript = """
     (() => {
-      if (!['https://luchone.com','https://luch.lenarsalimov.ru'].includes(location.origin) || location.pathname !== '/home/') return;
+      const home = ['https://luchone.com','https://luch.lenarsalimov.ru'].includes(location.origin) && location.pathname === '/home/';
+      const p = new URLSearchParams(location.search);
+      const entries = p.getAll('entry');
+      const consent = location.origin === 'https://luchone.com' && location.pathname === '/browser-bridge-v1/oauth/consent' && entries.length === 1 && entries[0] === 'home' && !p.has('authorization_id');
+      if (!home && !consent) return;
       const root = document.documentElement;
       let previous;
       const sync = () => {

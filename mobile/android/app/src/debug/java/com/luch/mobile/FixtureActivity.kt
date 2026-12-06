@@ -558,6 +558,8 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
     fun replaceFirstExample(request: FirstIntentExampleRequest) = firstIntent.replaceExample(request, currentFirstIntentOwner())
     fun dismissFirstExample(request: FirstIntentExampleRequest) = firstIntent.dismissExample(request)
     fun firstExamplePending() = firstIntent.exampleRequest.value != null
+    fun firstExampleReviewCurrent(review: FirstIntentExampleReview) = firstIntent.reviewCurrent(review, currentFirstIntentOwner())
+    fun finishFirstExampleReview(review: FirstIntentExampleReview) { firstIntent.finishReview(review, currentFirstIntentOwner()) }
     fun beginFixtureSignIn() = session.start()?.also(firstIntent::started)
     fun cancelFixtureSignIn() { firstIntent.cancel(); session.cancel() }
 
@@ -773,6 +775,7 @@ private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewMode
     val sessionState = native?.session?.state?.collectAsStateWithLifecycle()?.value
     val firstDraft = native?.firstIntent?.text?.collectAsStateWithLifecycle()?.value.orEmpty()
     val firstExampleRequest = native?.firstIntent?.exampleRequest?.collectAsStateWithLifecycle()?.value
+    val firstExampleReview = native?.firstIntent?.exampleReview?.collectAsStateWithLifecycle()?.value
     val noticeAccess = native?.noticeAccess?.collectAsStateWithLifecycle()?.value ?: NoticeAccess()
     val staleNotice = native?.staleNotice?.collectAsStateWithLifecycle()?.value ?: false
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -796,6 +799,8 @@ private fun FixtureSurface(model: FixtureWorkspaceModel, native: SessionViewMode
             native.chooseFirstExample(firstIntentEntryOwner(sessionState, state), firstDraft)
         }, onReplaceExample = native::replaceFirstExample, onDismissExample = native::dismissFirstExample,
         examplePending = native::firstExamplePending,
+        exampleReview = firstExampleReview, exampleReviewCurrent = native::firstExampleReviewCurrent,
+        onExampleReviewPresented = native::finishFirstExampleReview,
         onOpenGuest = { copy -> webUnavailable = runCatching {
             if (copy) copyFirstIntent(context, native.firstIntent.text.value)
             context.startActivity(publicEntryIntent(existingGuestEntry(sessionState.selection.locale)))

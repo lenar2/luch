@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,10 +38,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
@@ -72,7 +77,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.math.ceil
+import kotlin.math.floor
 
 private val LocalExplicitLocale = compositionLocalOf<HomeLocale?> { null }
 
@@ -87,6 +96,9 @@ internal data class SessionControls(
     val exampleRequest: FirstIntentExampleRequest? = null, val onChooseExample: () -> Unit = {},
     val onReplaceExample: (FirstIntentExampleRequest) -> Boolean = { false },
     val onDismissExample: (FirstIntentExampleRequest) -> Unit = {}, val examplePending: () -> Boolean = { false },
+    val exampleReview: FirstIntentExampleReview? = null,
+    val exampleReviewCurrent: (FirstIntentExampleReview) -> Boolean = { false },
+    val onExampleReviewPresented: (FirstIntentExampleReview) -> Unit = {},
 )
 internal data class VoiceControls(
     val dictation: DictationPhase, val playback: PlaybackState,
@@ -320,9 +332,14 @@ internal fun MobileScreen(
             // A retained request can survive rotation, but callbacks from its destroyed Activity
             // or any earlier opening cannot. The ViewModel rechecks live owner and draft revision.
             if (!shellAlive || latestExample !== request) return
-            if (replace) latestSession?.onReplaceExample?.invoke(request)
-            else latestSession?.onDismissExample?.invoke(request)
-            restoreExampleFocus = request
+            if (replace && latestSession?.onReplaceExample?.invoke(request) == true) {
+                // A successful replace owns a new review presentation; do not scroll back
+                // to the old, now offscreen example trigger as on dismissal.
+                restoreExampleFocus = null
+            } else {
+                if (!replace) latestSession?.onDismissExample?.invoke(request)
+                restoreExampleFocus = request
+            }
         }
         LaunchedEffect(activeExample) {
             if (activeExample != null) { keyboardController?.hide(); focusManager.clearFocus(force = true) }
@@ -373,7 +390,10 @@ internal fun MobileScreen(
             onSignOut = guarded(session.onSignOut), onReset = guarded(session.onReset), onOpenWeb = guarded(session.onOpenWeb),
             onFirstDraft = { text -> if (backgroundAllowed()) session.onFirstDraft(text) },
             onOpenGuest = { copy -> if (backgroundAllowed()) session.onOpenGuest(copy) },
-            onOpenGuestBrowser = guarded(session.onOpenGuestBrowser), onChooseExample = guarded(session.onChooseExample),
+            onOpenGuestBrowser = guarded(session.onOpenGuestBrowser),
+            onChooseExample = { if (backgroundAllowed()) { restoreExampleFocus = null; session.onChooseExample() } },
+            exampleReviewCurrent = { review -> backgroundAllowed() && session.exampleReviewCurrent(review) },
+            onExampleReviewPresented = { review -> if (backgroundAllowed()) session.onExampleReviewPresented(review) },
         )
         val choose: (MobileDestination) -> Unit = { p ->
             if (backgroundAllowed()) {
@@ -632,16 +652,81 @@ internal fun MobileScreen(
     SessionNotice.STORAGE -> t("Private session storage is unavailable. Reset it before signing in.", "Защищённое хранилище сессии недоступно. Сбросьте его перед входом.")
 }
 
+private data class FirstReviewRange(val top: Float, val height: Int) {
+    val bottom get() = top + height
+}
+private fun LayoutCoordinates.firstReviewRange() = FirstReviewRange(positionInRoot().y, size.height)
+private data class FirstReviewGeometry(val viewport: FirstReviewRange, val editor: FirstReviewRange, val action: FirstReviewRange) {
+    /** The union of the two actual control bounds, not a guessed screen coordinate.
+     * If an active IME makes both physically impossible, keep the editor reachable without hiding it. */
+    fun scrollDelta(): Int {
+        val top = minOf(editor.top, action.top)
+        val bottom = maxOf(editor.bottom, action.bottom)
+        val topDelta = top - viewport.top
+        val bottomDelta = bottom - viewport.bottom
+        return when {
+            bottom - top > viewport.height + .5f -> floor(topDelta).toInt()
+            topDelta < -.5f -> floor(topDelta).toInt()
+            bottomDelta > .5f -> ceil(bottomDelta).toInt()
+            else -> 0
+        }
+    }
+}
+
 @Composable private fun SessionSignInPage(controls: SessionControls, enabled: Boolean, exampleFocus: FocusRequester) {
     val s = controls.state
     val copy = firstUseCopy(s.selection.locale)
+    val reviewLabel = t("Review your draft", "Проверьте черновик")
+    val entryScroll = rememberScrollState()
+    val reviewFocus = remember { FocusRequester() }
+    var viewportRange by remember { mutableStateOf<FirstReviewRange?>(null) }
+    var editorRange by remember { mutableStateOf<FirstReviewRange?>(null) }
+    var actionRange by remember { mutableStateOf<FirstReviewRange?>(null) }
+    fun geometry(): FirstReviewGeometry? {
+        val viewport = viewportRange ?: return null
+        val editor = editorRange ?: return null
+        val action = actionRange ?: return null
+        return FirstReviewGeometry(viewport, editor, action).takeIf { viewport.height > 0 && editor.height > 0 && action.height > 0 }
+    }
+    var editorFocused by remember { mutableStateOf(false) }
+    val latestControls by rememberUpdatedState(controls)
+    val imeVisible by rememberUpdatedState(WindowInsets.ime.getBottom(LocalDensity.current) > 0)
+    val review = controls.exampleReview
+    // The sample and request are distinct model flows; wait for the exact filled editor
+    // and enabled layout (including actual dialog detachment) before presenting anything.
+    LaunchedEffect(review, enabled, controls.firstDraft) {
+        if (review == null || !enabled || controls.firstDraft != review.example) return@LaunchedEffect
+        snapshotFlow { geometry() }.filterNotNull().first()
+        withFrameNanos { }
+        if (!latestControls.exampleReviewCurrent(review)) return@LaunchedEffect
+        // A non-editing review anchor is the safe focus destination. Never request the
+        // text field/launch button, or change an already active editor/IME.
+        if (!editorFocused && !imeVisible) reviewFocus.requestFocus()
+        withFrameNanos { }
+        if (!latestControls.exampleReviewCurrent(review)) return@LaunchedEffect
+        // Use the measured scroll viewport and full child positions. In a recreated
+        // short window a focus/relocation request can return while the card is still
+        // entirely outside the viewport. Acknowledge only after actual placement.
+        while (latestControls.exampleReviewCurrent(review)) {
+            val measured = snapshotFlow { geometry() }.filterNotNull().first()
+            if (!latestControls.exampleReviewCurrent(review)) return@LaunchedEffect
+            val target = (entryScroll.value + measured.scrollDelta()).coerceIn(0, entryScroll.maxValue)
+            if (target == entryScroll.value) {
+                latestControls.onExampleReviewPresented(review)
+                return@LaunchedEffect
+            }
+            entryScroll.scrollTo(target)
+            // Wait for the real new layout, not an arbitrary delay or a presumed scroll.
+            snapshotFlow { geometry() }.filterNotNull().first { it != measured }
+        }
+    }
     // At large system text on a narrow phone, the redundant introductory lines used to
     // push the actual editor/website action past the initial viewport. Reorder secondary
     // copy, not text size or the approved full mark. Other stages and larger layouts stay intact.
     val compactLargeEntry = s.stage in setOf(SessionStage.GUEST, SessionStage.SIGN_IN_REQUIRED) &&
         LocalConfiguration.current.screenWidthDp < 400 && LocalDensity.current.fontScale > 1.2f
     val introduction = t("Describe what you need done. You choose where to continue.", "Опишите, что нужно сделать. Вы сами решите, где продолжить.")
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxSize().onGloballyPositioned { viewportRange = it.firstReviewRange() }.verticalScroll(entryScroll)
         .padding(horizontal = 8.dp, vertical = if (compactLargeEntry) 8.dp else 12.dp).testTag("first-use"),
         verticalArrangement = Arrangement.spacedBy(if (compactLargeEntry) 8.dp else 12.dp)) {
         LuchWordmark(108.dp)
@@ -659,13 +744,19 @@ internal fun MobileScreen(
             SessionStage.GUEST, SessionStage.SIGN_IN_REQUIRED -> {
                 if (!compactLargeEntry) Text(introduction, style = MaterialTheme.typography.bodyMedium)
                 Surface(color = LuchBrand.white, shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.fillMaxWidth().border(1.dp, LuchBrand.line, RoundedCornerShape(24.dp))) {
+                    modifier = Modifier.fillMaxWidth().border(1.dp, LuchBrand.line, RoundedCornerShape(24.dp))
+                        .then(if (enabled && controls.firstDraft.isNotBlank()) Modifier
+                            .focusProperties { canFocus = true }.focusRequester(reviewFocus).focusable()
+                            .semantics { contentDescription = reviewLabel } else Modifier)
+                        .testTag("first-intent-review")) {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = if (compactLargeEntry) 10.dp else 14.dp),
                         verticalArrangement = Arrangement.spacedBy(if (compactLargeEntry) 6.dp else 10.dp)) {
                         IntentEditor(controls.firstDraft, controls.onFirstDraft, t("Describe your task…", "Опишите задачу…"),
-                            enabled, "first-intent-editor", 3)
+                            enabled, "first-intent-editor", 3, Modifier.onFocusChanged { editorFocused = it.hasFocus }
+                                .onGloballyPositioned { editorRange = it.firstReviewRange() })
                         Button(onClick = { controls.onOpenGuest(controls.firstDraft.isNotBlank()) }, enabled = enabled,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("guest-web-entry")) {
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .onGloballyPositioned { actionRange = it.firstReviewRange() }.testTag("guest-web-entry")) {
                             Text(if (controls.firstDraft.isNotBlank()) {
                                 if (compactLargeEntry) t("Copy draft & open site", "Скопировать и открыть сайт")
                                 else t("Copy draft & open guest", "Скопировать и открыть гостевой режим")
@@ -776,11 +867,11 @@ internal fun MobileScreen(
 }
 
 @Composable private fun IntentEditor(value: String, edit: (String) -> Unit, placeholder: String, enabled: Boolean,
-                                    tag: String, maxLines: Int = 4) {
+                                    tag: String, maxLines: Int = 4, editorModifier: Modifier = Modifier) {
     BasicTextField(value, edit, enabled = enabled, minLines = 1, maxLines = maxLines,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = LuchBrand.ink),
         cursorBrush = SolidColor(LuchBrand.accent),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp).testTag(tag)
+        modifier = editorModifier.fillMaxWidth().heightIn(min = 58.dp).testTag(tag)
             .semantics { contentDescription = placeholder },
         decorationBox = { inner ->
             Box(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {

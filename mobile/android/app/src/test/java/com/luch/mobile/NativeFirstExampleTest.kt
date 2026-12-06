@@ -206,11 +206,17 @@ class NativeCompactExampleRotationTest : FirstExampleHarness() {
             back.waitFor("portrait exact retained draft") { back.editable("first-intent-editor") == draft }
             back.scrollBy(-2000f); back.raster("m12-preserved-ru-320x720-font200")
             open(back); back.clickTag("replace-first-draft")
-            back.waitFor("intentional RU replacement") { back.editable("first-intent-editor") == firstUseCopy(HomeLocale.RU).example }
+            back.waitFor("intentional RU replacement and M13 actual review") {
+                back.editable("first-intent-editor") == firstUseCopy(HomeLocale.RU).example &&
+                    model.firstIntent.exampleReview.value == null &&
+                    listOf("first-intent-editor", "guest-web-entry").all { tag ->
+                        back.tag(tag)?.let { it.boundsInRoot.height + .5f >= it.size.height } == true
+                    }
+            }
             val editor = back.tag("first-intent-editor")!!
-            println("M12_POST_REPLACE editorVisibleHeight=" + editor.boundsInRoot.height + " editorFullHeight=" + editor.size.height +
+            println("M13_POST_REPLACE editorVisibleHeight=" + editor.boundsInRoot.height + " editorFullHeight=" + editor.size.height +
                 " actionVisibleHeight=" + back.tag("guest-web-entry")!!.boundsInRoot.height)
-            back.scrollBy(-2000f); back.raster("m12-replaced-ru-320x720-font200")
+            back.raster("m13-post-m12-rotation-replace-ru-320x720-font200")
             assertEquals(0, app.home.sends); assertEquals(0, app.authority.exchangeCount); assertNull(app.vault.read().saved)
         } finally { parent.pause().stop().destroy(); app.vault.erase() }
     }

@@ -14,8 +14,8 @@ android {
         applicationId = "com.luch.mobile.fixture"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "M12-fixture"
+        versionCode = 13
+        versionName = "M13-fixture"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
@@ -46,6 +46,7 @@ android {
             System.getenv("LUCH_M10_VISUAL_DIR")?.let { path -> it.environment("LUCH_M10_VISUAL_DIR", path) }
             System.getenv("LUCH_M11_VISUAL_DIR")?.let { path -> it.environment("LUCH_M11_VISUAL_DIR", path) }
             System.getenv("LUCH_M12_VISUAL_DIR")?.let { path -> it.environment("LUCH_M12_VISUAL_DIR", path) }
+            System.getenv("LUCH_M13_VISUAL_DIR")?.let { path -> it.environment("LUCH_M13_VISUAL_DIR", path) }
         }
     }
     sourceSets {

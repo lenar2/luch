@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeTabletRouteCaptureContextTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-06T13:13:34" hostname="2c8495a54780" time="9.949">
+  <properties/>
+  <testcase name="delayedVideoAfterRouteChangeMustKeepOnlyPreexistingAttachmentAndItsSendFence" classname="com.luch.mobile.NativeTabletRouteCaptureContextTest" time="9.949"/>
+  <system-out><![CDATA[M21_PICKER_LAUNCH origin=DOCUMENT_PICKER action=android.intent.action.OPEN_DOCUMENT requestCode=2146997292 registry=actual-host testRegistration=true
+M22_CAPTURE_LAUNCH origin=CAMERA_VIDEO action=android.media.action.VIDEO_CAPTURE requestCode=1467397746 grants=3 remaining=20971508 exactOutputBytes=15 hash=0ffcba66a886c5951be49c12d811ca112c6b8a0c35b93ed29633f842e67932a0 registry=actual-host testRegistration=true
+M22_CAPTURE_RETURN case=route-with-existing sameOwner=true currentRoute=true draftChars=56 exactDraft=true journalEqual=true expectedRows=1 rows=1 stored=1 preexistingPreserved=true providerDelta=[0, 0, 0, 0] newRefs=[] tempGone=true revokeFlags=[3] mediaPending=true canSend=false sends=0
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.MediaStageStoreTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-06T13:13:57" hostname="2c8495a54780" time="0.316">
+  <properties/>
+  <testcase name="durableRevokeMarkerSurvivesInterruptionAndRemovesOnlyOriginalScope" classname="com.luch.mobile.MediaStageStoreTest" time="0.113"/>
+  <testcase name="explicitCancellationClosesInputAndCannotCommit" classname="com.luch.mobile.MediaStageStoreTest" time="0.015"/>
+  <testcase name="changedSnapshotIsNeverExportedAndScopePurgeIsIsolated" classname="com.luch.mobile.MediaStageStoreTest" time="0.006"/>
+  <testcase name="actualTwentyMiBBoundAndSixItems" classname="com.luch.mobile.MediaStageStoreTest" time="0.148"/>
+  <testcase name="interruptedCopyIsRecoveredAsReselectionNotAsComplete" classname="com.luch.mobile.MediaStageStoreTest" time="0.003"/>
+  <testcase name="incorrectDeclaredSizeAndActualOverflowLeaveNoPartialBytes" classname="com.luch.mobile.MediaStageStoreTest" time="0.004"/>
+  <testcase name="sharedPhotoVideoDocumentFixtureRecoversExactSnapshotsInOrder" classname="com.luch.mobile.MediaStageStoreTest" time="0.011"/>
+  <testcase name="permissionDenialAndRevocationMidReadAreNotReady" classname="com.luch.mobile.MediaStageStoreTest" time="0.005"/>
+  <testcase name="aggregateLimitUsesActualBytesAndRejectsKnownOversizeBeforeOpen" classname="com.luch.mobile.MediaStageStoreTest" time="0.005"/>
+  <testcase name="oneActiveCopyPerScopeAndCancellationUnblocksProvider" classname="com.luch.mobile.MediaStageStoreTest" time="0.005"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

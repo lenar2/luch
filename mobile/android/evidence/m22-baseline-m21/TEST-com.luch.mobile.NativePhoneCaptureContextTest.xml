@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativePhoneCaptureContextTest" tests="1" skipped="0" failures="1" errors="0" timestamp="2026-12-06T13:09:35" hostname="2c8495a54780" time="11.131">
+  <properties/>
+  <testcase name="delayedPhotoCaptureAfterChatHistoryChatCannotAttachToCurrentDraft" classname="com.luch.mobile.NativePhoneCaptureContextTest" time="11.131">
+    <failure message="java.lang.AssertionError: outgoing capture must not add selected bytes to the current editor expected:&lt;[]&gt; but was:&lt;[StagedMedia(id=93e03d7c71c54024b905e1ca538ee011, scopeKey=73a6a77f4fc42dffababa74633516b21a8d4b162f13f265ca9c8a22a27da7299, meta=MediaMetadata(name=photo.jpg, mime=application/octet-stream, expectedBytes=6, origin=CAMERA_PHOTO), phase=READY, createdMillis=1796562585985, ordinal=1, bytes=6, sha256=775f827a2fd46df9e10b01af0f2a538103cbc7864c186fda0ae722570d6cf122)]&gt;" type="java.lang.AssertionError">java.lang.AssertionError: outgoing capture must not add selected bytes to the current editor expected:&lt;[]&gt; but was:&lt;[StagedMedia(id=93e03d7c71c54024b905e1ca538ee011, scopeKey=73a6a77f4fc42dffababa74633516b21a8d4b162f13f265ca9c8a22a27da7299, meta=MediaMetadata(name=photo.jpg, mime=application/octet-stream, expectedBytes=6, origin=CAMERA_PHOTO), phase=READY, createdMillis=1796562585985, ordinal=1, bytes=6, sha256=775f827a2fd46df9e10b01af0f2a538103cbc7864c186fda0ae722570d6cf122)]&gt;
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.failNotEquals(Assert.java:835)
+	at org.junit.Assert.assertEquals(Assert.java:120)
+	at com.luch.mobile.NativeCaptureContextHarness.observeStale(NativeCaptureContextTest.kt:213)
+	at com.luch.mobile.NativeCaptureContextHarness.observeStale$default(NativeCaptureContextTest.kt:205)
+	at com.luch.mobile.NativePhoneCaptureContextTest.delayedPhotoCaptureAfterChatHistoryChatCannotAttachToCurrentDraft(NativeCaptureContextTest.kt:249)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:502)
+	at org.robolectric.internal.SandboxTestRunner$2.lambda$evaluate$2(SandboxTestRunner.java:285)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThread$0(Sandbox.java:104)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+	Suppressed: org.robolectric.android.internal.AndroidTestEnvironment$UnExecutedRunnablesException: Main looper has queued unexecuted runnables. This might be the cause of the test failure. You might need a shadowOf(Looper.getMainLooper()).idle() call.
+</failure>
+  </testcase>
+  <system-out><![CDATA[M22_CAPTURE_LAUNCH origin=CAMERA_PHOTO action=android.media.action.IMAGE_CAPTURE requestCode=552632018 grants=3 remaining=20971520 exactOutputBytes=6 hash=775f827a2fd46df9e10b01af0f2a538103cbc7864c186fda0ae722570d6cf122 registry=actual-host testRegistration=true
+M22_CAPTURE_CONTEXT case=page-aba oldNode=42 currentNode=130 sameAccount=true sameRoute=true
+M22_CAPTURE_RETURN case=page-aba sameOwner=true currentRoute=true draftChars=42 exactDraft=true journalEqual=true expectedRows=0 rows=1 stored=1 preexistingPreserved=true providerDelta=[1, 1, 1, 0] newRefs=[775f827a2fd46df9e10b01af0f2a538103cbc7864c186fda0ae722570d6cf122] tempGone=true revokeFlags=[3] mediaPending=true canSend=false sends=0
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

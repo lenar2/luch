@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeTabletRouteCaptureContextTest" tests="1" skipped="0" failures="1" errors="0" timestamp="2026-12-06T13:10:09" hostname="2c8495a54780" time="10.494">
+  <properties/>
+  <testcase name="delayedVideoAfterRouteChangeMustKeepOnlyPreexistingAttachmentAndItsSendFence" classname="com.luch.mobile.NativeTabletRouteCaptureContextTest" time="10.494">
+    <failure message="java.lang.AssertionError: outgoing capture must not add selected bytes to the current editor expected:&lt;[StagedMedia(id=3387e08c0ec34fc08e0db89d9c21d6ab, scopeKey=73a6a77f4fc42dffababa74633516b21a8d4b162f13f265ca9c8a22a27da7299, meta=MediaMetadata(name=Документ.pdf, mime=application/pdf, expectedBytes=12, origin=DOCUMENT_PICKER), phase=READY, createdMillis=1796562618938, ordinal=1, bytes=12, sha256=d81741b76c8aef9b5c86bc92681fd77c31ac29c26993cc59811f61a0b80cd55d)]&gt; but was:&lt;[StagedMedia(id=3387e08c0ec34fc08e0db89d9c21d6ab, scopeKey=73a6a77f4fc42dffababa74633516b21a8d4b162f13f265ca9c8a22a27da7299, meta=MediaMetadata(name=Документ.pdf, mime=application/pdf, expectedBytes=12, origin=DOCUMENT_PICKER), phase=READY, createdMillis=1796562618938, ordinal=1, bytes=12, sha256=d81741b76c8aef9b5c86bc92681fd77c31ac29c26993cc59811f61a0b80cd55d), StagedMedia(id=7d02757bc5d94324ab7e548de9f9e47a, scopeKey=73a6a77f4fc42dffababa74633516b21a8d4b162f13f265ca9c8a22a27da7299, meta=MediaMetadata(name=video.mp4, mime=application/octet-stream, expectedBytes=15, origin=CAMERA_VIDEO), phase=READY, createdMillis=1796562619656, ordinal=2, bytes=15, sha256=0ffcba66a886c5951be49c12d811ca112c6b8a0c35b93ed29633f842e67932a0)]&gt;" type="java.lang.AssertionError">java.lang.AssertionError: outgoing capture must not add selected bytes to the current editor expected:&lt;[StagedMedia(id=3387e08c0ec34fc08e0db89d9c21d6ab, scopeKey=73a6a77f4fc42dffababa74633516b21a8d4b162f13f265ca9c8a22a27da7299, meta=MediaMetadata(name=Документ.pdf, mime=application/pdf, expectedBytes=12, origin=DOCUMENT_PICKER), phase=READY, createdMillis=1796562618938, ordinal=1, bytes=12, sha256=d81741b76c8aef9b5c86bc92681fd77c31ac29c26993cc59811f61a0b80cd55d)]&gt; but was:&lt;[StagedMedia(id=3387e08c0ec34fc08e0db89d9c21d6ab, scopeKey=73a6a77f4fc42dffababa74633516b21a8d4b162f13f265ca9c8a22a27da7299, meta=MediaMetadata(name=Документ.pdf, mime=application/pdf, expectedBytes=12, origin=DOCUMENT_PICKER), phase=READY, createdMillis=1796562618938, ordinal=1, bytes=12, sha256=d81741b76c8aef9b5c86bc92681fd77c31ac29c26993cc59811f61a0b80cd55d), StagedMedia(id=7d02757bc5d94324ab7e548de9f9e47a, scopeKey=73a6a77f4fc42dffababa74633516b21a8d4b162f13f265ca9c8a22a27da7299, meta=MediaMetadata(name=video.mp4, mime=application/octet-stream, expectedBytes=15, origin=CAMERA_VIDEO), phase=READY, createdMillis=1796562619656, ordinal=2, bytes=15, sha256=0ffcba66a886c5951be49c12d811ca112c6b8a0c35b93ed29633f842e67932a0)]&gt;
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.failNotEquals(Assert.java:835)
+	at org.junit.Assert.assertEquals(Assert.java:120)
+	at com.luch.mobile.NativeCaptureContextHarness.observeStale(NativeCaptureContextTest.kt:213)
+	at com.luch.mobile.NativeCaptureContextHarness.observeStale$default(NativeCaptureContextTest.kt:205)
+	at com.luch.mobile.NativeTabletRouteCaptureContextTest.delayedVideoAfterRouteChangeMustKeepOnlyPreexistingAttachmentAndItsSendFence(NativeCaptureContextTest.kt:279)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:502)
+	at org.robolectric.internal.SandboxTestRunner$2.lambda$evaluate$2(SandboxTestRunner.java:285)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThread$0(Sandbox.java:104)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+	Suppressed: org.robolectric.android.internal.AndroidTestEnvironment$UnExecutedRunnablesException: Main looper has queued unexecuted runnables. This might be the cause of the test failure. You might need a shadowOf(Looper.getMainLooper()).idle() call.
+</failure>
+  </testcase>
+  <system-out><![CDATA[M21_PICKER_LAUNCH origin=DOCUMENT_PICKER action=android.intent.action.OPEN_DOCUMENT requestCode=1634358288 registry=actual-host testRegistration=true
+M22_CAPTURE_LAUNCH origin=CAMERA_VIDEO action=android.media.action.VIDEO_CAPTURE requestCode=309073324 grants=3 remaining=20971508 exactOutputBytes=15 hash=0ffcba66a886c5951be49c12d811ca112c6b8a0c35b93ed29633f842e67932a0 registry=actual-host testRegistration=true
+M22_CAPTURE_RETURN case=route-with-existing sameOwner=true currentRoute=true draftChars=56 exactDraft=true journalEqual=true expectedRows=1 rows=2 stored=2 preexistingPreserved=true providerDelta=[1, 1, 1, 0] newRefs=[0ffcba66a886c5951be49c12d811ca112c6b8a0c35b93ed29633f842e67932a0] tempGone=true revokeFlags=[3] mediaPending=true canSend=false sends=0
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

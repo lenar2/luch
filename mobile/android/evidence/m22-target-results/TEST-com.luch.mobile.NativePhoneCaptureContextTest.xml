@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativePhoneCaptureContextTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-06T13:13:22" hostname="2c8495a54780" time="10.315">
+  <properties/>
+  <testcase name="delayedPhotoCaptureAfterChatHistoryChatCannotAttachToCurrentDraft" classname="com.luch.mobile.NativePhoneCaptureContextTest" time="10.315"/>
+  <system-out><![CDATA[M22_CAPTURE_LAUNCH origin=CAMERA_PHOTO action=android.media.action.IMAGE_CAPTURE requestCode=1394146776 grants=3 remaining=20971520 exactOutputBytes=6 hash=775f827a2fd46df9e10b01af0f2a538103cbc7864c186fda0ae722570d6cf122 registry=actual-host testRegistration=true
+M22_CAPTURE_CONTEXT case=page-aba oldNode=42 currentNode=130 sameAccount=true sameRoute=true
+M22_CAPTURE_RETURN case=page-aba sameOwner=true currentRoute=true draftChars=42 exactDraft=true journalEqual=true expectedRows=0 rows=0 stored=0 preexistingPreserved=true providerDelta=[0, 0, 0, 0] newRefs=[] tempGone=true revokeFlags=[3] mediaPending=false canSend=true sends=0
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

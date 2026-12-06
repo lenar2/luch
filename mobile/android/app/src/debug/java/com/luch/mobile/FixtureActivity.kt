@@ -44,7 +44,7 @@ private class AndroidJournal(context: Context) : PendingJournal {
 internal enum class DeviceNotice { NONE, SAVED, SAVE_UNAVAILABLE, SHARE_UNAVAILABLE, OPEN_UNAVAILABLE, DICTATION_UNAVAILABLE, CAPTURE_UNAVAILABLE }
 internal data class ImportTicket(val epoch: Long, val offer: ShareOffer)
 private data class PickerTicket(val editor: SignedInEditorAnchor, val scope: MediaScope, val origin: MediaOrigin)
-private data class CaptureTicket(val epoch: Long, val capture: NativeCapture)
+private data class CaptureTicket(val editor: SignedInEditorAnchor, val scope: MediaScope, val capture: NativeCapture)
 
 /** Injectable only in synthetic acceptance Applications. The installed APK uses AndroidKeyStore
  * and Android's actual speech APIs, never a fixture transcript/read-aloud success. */
@@ -222,13 +222,15 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
 
     fun prepareCapture(origin: MediaOrigin): Intent? {
         val local = media.state.value
-        if (picker != null || capture != null || local.scope == null || local.busy || local.unavailable ||
-            local.epoch != workspace.currentEpoch()) return null
+        val scope = local.scope ?: return null
+        val editor = pickerEditor() ?: return null
+        if (picker != null || capture != null || local.busy || local.unavailable ||
+            local.epoch != workspace.currentEpoch() || editor.epoch != local.epoch) return null
         val remaining = stageStore.limits.bytes - local.items.sumOf { it.ref?.bytes ?: 0L }
         if (remaining <= 0L || local.items.size >= stageStore.limits.files) return null
         val prepared = runCatching { prepareNativeCapture(getApplication(), origin, remaining) }.getOrNull()
         if (prepared == null) { deviceNotice.value = DeviceNotice.CAPTURE_UNAVAILABLE; return null }
-        capture = CaptureTicket(local.epoch, prepared.first)
+        capture = CaptureTicket(editor, scope, prepared.first)
         workspace.setMediaPending(local.epoch, true)
         return prepared.second
     }
@@ -237,10 +239,17 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
         val ticket = capture ?: return
         capture = null
         val clean = { ticket.capture.clean(getApplication<Application>()) }
-        if (success && ticket.epoch == workspace.currentEpoch() &&
-            stage(ticket.epoch, listOf(ticket.capture.uri), ticket.capture.origin, clean)) return
+        val epoch = ticket.editor.epoch
+        // A camera's output belongs to the same launching Chat as a pending picker.
+        // Consume an outgoing ticket and clean its own temporary file/grant without
+        // reading that URI. Ordinary edits/Activity return keep the existing anchor.
+        if (success && epoch == workspace.currentEpoch() && ticket.editor == pickerEditor() &&
+            ticket.scope == media.state.value.scope &&
+            stage(epoch, listOf(ticket.capture.uri), ticket.capture.origin, clean)) return
         viewModelScope.launch(Dispatchers.IO) { clean() }
-        workspace.setMediaPending(ticket.epoch, media.state.value.blocksSend)
+        // The epoch fence ignores an old account. On the current epoch, retain any
+        // already-admitted attachments and their actual media/send fence.
+        workspace.setMediaPending(epoch, media.state.value.blocksSend)
     }
 
     fun captureUnavailable() {

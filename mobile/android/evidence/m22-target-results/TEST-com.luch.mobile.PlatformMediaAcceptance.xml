@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.PlatformMediaAcceptance" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-06T13:15:00" hostname="2c8495a54780" time="4.575">
+  <properties/>
+  <testcase name="actualContentUriBytesFromCameraAndShareAreStagedAndSurviveSourceRemoval" classname="com.luch.mobile.PlatformMediaAcceptance" time="4.512"/>
+  <testcase name="multiPhotoPickerAndDocumentPickerRemainSystemIntents" classname="com.luch.mobile.PlatformMediaAcceptance" time="0.063"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

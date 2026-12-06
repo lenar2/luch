@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.MediaDraftControllerTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-06T13:13:57" hostname="2c8495a54780" time="0.254">
+  <properties/>
+  <testcase name="textSendIsFencedDuringStagingAndUntilExplicitRemoval" classname="com.luch.mobile.MediaDraftControllerTest" time="0.234"/>
+  <testcase name="sameAccountRecoveryAndDifferentAccountIsolationIncludingStalePicker" classname="com.luch.mobile.MediaDraftControllerTest" time="0.015"/>
+  <testcase name="cancelledBeforeWorkerStartsAndFailedSelectionDoNotSilentlySend" classname="com.luch.mobile.MediaDraftControllerTest" time="0.005"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

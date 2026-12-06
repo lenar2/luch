@@ -156,3 +156,36 @@ def verify_for_fenced_write(admitted, current, job_id, reply):
                 "binding_sha256":binding_digest,"bytes":len(checked.data),"sha256":checked.sha256}
     except (AttributeError,KeyError,TypeError,ValueError,RecursionError):
         raise UnverifiedPrivateResult("PRIVATE_RESULT_NOT_VERIFIED") from None
+
+
+def complete_trusted_native_read(c, *, issuer, admitted, job_id, native_reply,
+                                 handoff, recipient_subject, verified_claims,
+                                 operation, authorize_native, grant_check,
+                                 save_in_existing_transaction):
+    """Existing native result writer hook. No public input or new result store.
+
+    The writer loads the admission scope and untagged result from the exact
+    native job. It resolves the current install under the same authoritative
+    fence and passes its transaction and trusted transactional saver here.
+    The saver receives verification metadata only and must not commit, use a
+    separate connection, or call a remote writer. The caller owns commit and
+    rollback. Without proven same-fence ordering, leave this hook unused.
+    """
+    require(c.in_transaction)
+    require(type(admitted) is Scope)
+    current = scope_from_authority(c, issuer, handoff=handoff,
+        recipient_subject=recipient_subject, verified_claims=verified_claims,
+        operation=operation, authorize_native=authorize_native,
+        grant_check=grant_check, expected_generation=admitted.generation)
+    try:
+        job = native_reply["job"]
+        # The existing native writer, not a component supplying the result,
+        # binds its stored admission identity to this exact verified job.
+        require(type(native_reply) is dict and type(job) is dict and "privateBinding" not in job)
+        binding = _identity(admitted) | {"schema": ATTESTATION_SCHEMA, "job_id": job_id}
+        candidate = {**native_reply, "job": {**job, "privateBinding": binding}}
+        receipt = verify_for_fenced_write(admitted, current, job_id, candidate)
+    except (AttributeError, KeyError, TypeError, ValueError, RecursionError):
+        raise UnverifiedPrivateResult("PRIVATE_RESULT_NOT_VERIFIED") from None
+    require(c.in_transaction)
+    return save_in_existing_transaction(c, receipt)

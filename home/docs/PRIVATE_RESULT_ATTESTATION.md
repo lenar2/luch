@@ -76,3 +76,28 @@ PR35 fixture inputs are the unchanged files from
 SHA-256 `d60b82ec2884a3f97e802037de4105a40207aa0aaf1ad022e710b9a39de21f37`;
 `platform_issuer_session.py` SHA-256
 `c5a4e15990603f34f32580a02bf4550897429ddc25fab6a4367308e50222df96`.
+
+## Completion inside the existing native result writer
+
+`complete_trusted_native_read` finishes the producer/consumer seam in one
+synchronous call. The native writer loads the immutable admission scope
+from the exact job, resolves the current server-owned install and freshly
+verifies the job's claims under the existing transaction. The completion
+helper refuses already-tagged replies, constructs the binding from the
+stored scope, verifies the existing native job byte receipt, and calls the
+existing saver with bounded metadata only. It never calls a public API,
+starts or commits a transaction, adds a ledger, or returns file contents.
+Keep the hook disabled unless the actual writer guarantees that install
+replacement and revoke order against its commit. If the Home source of
+truth and Core cannot provide a common fence, do not infer one from this
+test or call the saver over HTTP.
+
+The test-only harness attaches the disposable Home SQLite file to an
+isolated Authority fixture on the same connection. It exercises normal
+transaction ordering in the fixture, not cross-database crash consistency
+or any guarantee about live stores. It runs actual Home installation and
+history HTTP routes. Issuer and native provider responses are controlled
+fixtures.
+
+    PYTHONPATH="<PR38>/home/app:<PR35>/home/app" python3 -m unittest discover \
+        -s "<PR38>/home/tests" -p test_studio_private_native_completion.py -v

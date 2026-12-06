@@ -162,4 +162,13 @@ check(consentSelection.take(at: RoutePolicy.home) == nil, "departure/failure cle
 check(consentSelection.selectDuringHomeConsent(.section(.activity, nil), at: consentRU), "retain new History")
 check(consentSelection.take(at: consentRU) == nil, "consent cannot execute workspace action")
 check(consentSelection.take(at: RoutePolicy.home) == nil, "invalid direct consumption never replays")
+// HEA A6: ordinary saved files use the existing result list, not the UUID form.
+let savedFilesScript = RoutePolicy.homeSectionScript(.assistants, focus: .savedJobs)
+check(savedFilesScript.contains("home-core-jobs-refresh"), "saved files focus existing recent-job control")
+check(savedFilesScript.contains("home-core-panel"), "saved files focus connection panel when list is unavailable")
+check(!savedFilesScript.contains("home-core-artifact-id") && !savedFilesScript.contains("home-core-artifact-download"), "no automatic file operation or UUID form")
+var fileSelection = RoutePolicy.InitialHomeSelection()
+check(fileSelection.selectDuringHomeConsent(.section(.assistants, .savedJobs), at: consentRU), "saved files navigation retained across consent")
+check(fileSelection.take(at: RoutePolicy.home) == .section(.assistants, .savedJobs), "same saved files intent after Home return")
+check(fileSelection.take(at: RoutePolicy.home) == nil, "saved files navigation consumed once")
 print("\(count)/\(count) passed")

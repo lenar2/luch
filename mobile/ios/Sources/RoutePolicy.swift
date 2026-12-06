@@ -88,7 +88,10 @@ enum RoutePolicy {
     """
 
     enum HomeSection: String { case overview, browser, assistants, activity, check, permissions }
-    enum HomeFocus: String { case accountChat = "account-chat-panel" }
+    enum HomeFocus: String {
+        case accountChat = "account-chat-panel"
+        case savedJobs = "home-core-jobs-refresh"
+    }
 
     // One explicit, latest navigation choice during a native Home load.
     // No task, download, cloud-control or Send action can be retained here.
@@ -117,6 +120,7 @@ enum RoutePolicy {
     // Never click Open browser, give control, Send, or any task operation here.
     static func homeSectionScript(_ section: HomeSection, focus: HomeFocus? = nil) -> String {
         let focusID = focus?.rawValue ?? ""
+        let fallbackID = focus == .savedJobs ? "home-core-panel" : ""
         // The guest Home landing stays visible for Home itself. Other explicit
         // workspace choices reveal the existing login, not a second auth flow.
         let guestSignIn = section == .overview ? "" : """
@@ -139,7 +143,11 @@ enum RoutePolicy {
           const focusID = '\(focusID)';
           if (focusID) {
             const target = document.getElementById(focusID);
-            if (!visible(target) || !pane.contains(target)) return 'section-only';
+            if (!visible(target) || !pane.contains(target)) {
+              const fallback = '\(fallbackID)' ? document.getElementById('\(fallbackID)') : null;
+              if (visible(fallback) && pane.contains(fallback)) fallback.scrollIntoView({block:'start'});
+              return 'section-only';
+            }
             target.scrollIntoView({block:'start'});
           }
           return 'ready';

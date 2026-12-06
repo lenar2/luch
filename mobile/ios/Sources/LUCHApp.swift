@@ -266,7 +266,11 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
                     return
                 }
                 if outcome == "section-only" {
-                    self.status = (en: "The section is open. The requested panel is not available yet.", ru: "Раздел открыт. Нужная панель пока недоступна.")
+                    if focus == .savedJobs {
+                        self.status = (en: "Saved files aren’t available yet. Check your account connection below.", ru: "Сохранённые файлы пока недоступны. Проверьте подключение аккаунта в этом разделе.")
+                    } else {
+                        self.status = (en: "The section is open. The requested panel is not available yet.", ru: "Раздел открыт. Нужная панель пока недоступна.")
+                    }
                     return
                 }
             }
@@ -558,8 +562,9 @@ struct WorkspaceView: View {
                     Button(tr("Permissions", "Разрешения")) { home(.permissions) }
                     Button(tr("Activity & results", "История и результаты")) { home(.activity) }
                     Button(tr("Read my devices", "Мои устройства")) { showingCompanion = false; session.performCoreAction(.readDevices) }
-                    Button(tr("Recent Core jobs", "Недавние задачи Core")) { showingCompanion = false; session.performCoreAction(.recentJobs) }
-                    Button(tr("Saved file", "Сохранённый файл")) {
+                    Button(tr("Saved files", "Сохранённые файлы")) { home(.assistants, focus: .savedJobs) }
+                    Button(tr("Refresh recent tasks", "Обновить недавние задачи")) { showingCompanion = false; session.performCoreAction(.recentJobs) }
+                    Button(tr("Download by task ID", "Скачать по ID задачи")) {
                         showingCompanion = false
                         if let url = session.web.url, RoutePolicy.isHomeWorkspace(url) {
                             // The explicit download action will reveal the pane, without a separate race.

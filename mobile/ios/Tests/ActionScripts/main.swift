@@ -4,6 +4,7 @@ scripts["media"] = RoutePolicy.companionMediaScript
 scripts["artifact"] = RoutePolicy.artifactAction("00112233-4455-6677-8899-aabbccddeeff")!
 scripts["browser-section"] = RoutePolicy.homeSectionScript(.browser)
 scripts["conversation-section"] = RoutePolicy.homeSectionScript(.assistants, focus: .accountChat)
+scripts["saved-files"] = RoutePolicy.homeSectionScript(.assistants, focus: .savedJobs)
 scripts["ready"] = RoutePolicy.homeReadyScript
 scripts["account"] = RoutePolicy.accountOverviewScript
 scripts["browser"] = RoutePolicy.homeSectionScript(.browser)

@@ -69,6 +69,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -200,7 +202,7 @@ private fun t(en: String, ru: String): String =
 }
 
 @Composable private fun MainDestination(page: MobileDestination, target: MobileDestination, onChoose: (MobileDestination) -> Unit,
-                                       modifier: Modifier = Modifier, enabled: Boolean = true) {
+                                       label: String, labelWidth: Dp, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val selected = page == target
     val color = if (selected) LuchBrand.primary else LuchBrand.muted
     Column(modifier.heightIn(min = 60.dp).clip(RoundedCornerShape(18.dp))
@@ -210,20 +212,38 @@ private fun t(en: String, ru: String): String =
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Icon(if (target == MobileDestination.CHAT) Icons.Default.Edit else Icons.Default.List, null,
             tint = color, modifier = Modifier.size(22.dp))
-        Text(destinationLabel(target), style = MaterialTheme.typography.labelLarge, color = color)
+        Text(label, modifier = Modifier.width(labelWidth), style = MaterialTheme.typography.labelLarge,
+            color = color, textAlign = TextAlign.Center)
     }
 }
 @Composable private fun MainDestinations(page: MobileDestination, onChoose: (MobileDestination) -> Unit, wide: Boolean, enabled: Boolean = true) {
+    val chat = destinationLabel(MobileDestination.CHAT)
+    val history = destinationLabel(MobileDestination.TASKS)
+    val style = MaterialTheme.typography.labelLarge
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    fun widthFor(label: String): Dp {
+        val px = textMeasurer.measure(AnnotatedString(label), style = style, softWrap = false, maxLines = 1).size.width
+        return with(density) { px.toDp() } + 1.dp // keep glyph rounding room at the actual system scale
+    }
+    val chatWidth = widthFor(chat)
+    val historyWidth = widthFor(history)
+    // Keep the approved baseline rail/wordmark, but admit the whole longer localized word.
+    // 32dp = both edges of the existing 8dp rail padding + 8dp tab padding.
+    // This is a layout measurement, not a smaller text style or a destination/state change.
+    val railWidth = maxOf(126.dp, maxOf(chatWidth, historyWidth) + 32.dp)
     Surface(color = LuchBrand.paper) {
-        if (wide) Column(Modifier.width(126.dp).fillMaxHeight().navigationBarsPadding().selectableGroup().padding(8.dp),
+        if (wide) Column(Modifier.width(railWidth).fillMaxHeight().navigationBarsPadding().selectableGroup()
+            .testTag("main-navigation-rail").padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             LuchWordmark(100.dp)
-            MainDestination(page, MobileDestination.CHAT, onChoose, Modifier.fillMaxWidth(), enabled)
-            MainDestination(page, MobileDestination.TASKS, onChoose, Modifier.fillMaxWidth(), enabled)
-        } else Row(Modifier.fillMaxWidth().navigationBarsPadding().selectableGroup().padding(horizontal = 12.dp, vertical = 4.dp),
+            MainDestination(page, MobileDestination.CHAT, onChoose, chat, chatWidth, Modifier.fillMaxWidth(), enabled)
+            MainDestination(page, MobileDestination.TASKS, onChoose, history, historyWidth, Modifier.fillMaxWidth(), enabled)
+        } else Row(Modifier.fillMaxWidth().navigationBarsPadding().selectableGroup().testTag("main-navigation-bottom")
+            .padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MainDestination(page, MobileDestination.CHAT, onChoose, Modifier.weight(1f), enabled)
-            MainDestination(page, MobileDestination.TASKS, onChoose, Modifier.weight(1f), enabled)
+            MainDestination(page, MobileDestination.CHAT, onChoose, chat, chatWidth, Modifier.weight(1f), enabled)
+            MainDestination(page, MobileDestination.TASKS, onChoose, history, historyWidth, Modifier.weight(1f), enabled)
         }
     }
 }

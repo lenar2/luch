@@ -1,4 +1,10 @@
-# Luch Mobile M1–M15 — native Android source and acceptance fixture
+# Luch Mobile M1–M16 — native Android source and acceptance fixture
+
+## M16 — full localized tablet navigation labels at actual system scale
+
+[M16 tablet navigation contract](../contracts/TABLET_NAVIGATION_SCALE_V16.md): keep the existing two-destination rail, approved 100dp mark, Pearl/Inter labelLarge and original 126dp minimum. Measure the actual localized Chat/History labels with their full system-scaled typography and give the rail enough width for the wider full word plus its existing padding. Reserve the actual complete text width; no font shrink, ellipsis, broken word or new navigation behavior. Phone retains its existing two-tab bottom layout, selected destination, conversation, draft and account scope. Existing wide threshold, canonical browser handoff and all prior runtime contracts unchanged.
+
+Actual API35 native host tests check complete one-line label geometry, scaled font, selected/tab semantics and tap targets on 900×1000 tablet, 720×480 existing wide threshold and 320×720/200% phone in RU/EN, retained account/route/draft across Activity configuration change and locale, and no submit. `LUCH_M16_VISUAL_DIR` captures actual native rasters. Physical Android, installed accessibility and live authentication are separate.
 
 ## M15 — compact labeled native actions on the exact saved answer
 

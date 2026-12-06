@@ -10,7 +10,7 @@ function normalized(s){return s.normalize("NFKC").toLowerCase()}
 
 function validId(s){return typeof s==="string"&&/^[A-Za-z0-9._~-]{1,512}$/.test(s)&&s!=="."&&s!==".."}
 
-function emptySource(source,status,reason){return {source,operation:OPS[source],coverage:COVER[source],status,reason,examined:0,has_more:null,matches:[]}}
+function emptySource(source,status,reason){return {source,operation:OPS[source],coverage:COVER[source],status,reason,examined:0,searchable_fields:0,unavailable_fields:0,has_more:null,matches:[]}}
 
 async function sharedWorkSearch(input,authority){
   // The host supplies request-bound readers, never caller input. No grants, provider SDK, cache, or credentials.
@@ -38,7 +38,9 @@ async function sharedWorkSearch(input,authority){
     function add(id,field,value,date,thread_id=null){
       if(!validId(id))throw Error("invalid_source_record");
       result.examined++;
-      if(typeof value!=="string"||!normalized(value).includes(needle))return;
+      if(typeof value!=="string"){result.unavailable_fields++;return;}
+      result.searchable_fields++;
+      if(!normalized(value).includes(needle))return;
       const key=JSON.stringify([id,thread_id,field]);
       if(matched.has(key))return;
       matched.add(key);
@@ -85,8 +87,8 @@ async function sharedWorkSearch(input,authority){
           if(page===maxPages-1)result.has_more=true;
         }
       }
-      result.status=result.has_more?"partial":result.matches.length?"matched":"empty";
-      result.reason=result.has_more?"bounded_or_incomplete_coverage":null;
+      result.status=(result.has_more||result.unavailable_fields>0)?"partial":result.matches.length?"matched":"empty";
+      result.reason=result.unavailable_fields>0?(result.has_more?"bounded_and_missing_search_fields":"missing_search_fields"):result.has_more?"bounded_or_incomplete_coverage":null;
     }catch(e){
       if(e?.message==="authority_changed")return {result:emptySource(source,"denied","authority_changed")};
       // Never return stale or partially parsed evidence on transport/shape failure.

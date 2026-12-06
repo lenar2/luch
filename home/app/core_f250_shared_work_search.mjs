@@ -26,7 +26,7 @@ async function sharedWorkSearch(input,authority){
     if(!scoped)return {state:"not_configured"};
     try{
       const b=await authority.currentBinding(op);
-      if(b?.state==="authorized"&&typeof b.epoch==="string"&&b.epoch.length>0&&b.epoch.length<=1024)return b;
+      if(b?.state==="authorized"&&typeof b.epoch==="string"&&b.epoch.length>0&&b.epoch.length<=1024)return {state:"authorized",epoch:b.epoch};
       return {state:["denied","not_configured","unavailable"].includes(b?.state)?b.state:"unavailable"};
     }catch{return {state:"unavailable"}}
   }

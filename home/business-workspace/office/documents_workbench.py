@@ -47,6 +47,10 @@ from school_customer_access_records import known_school_customer_record_view, sc
 from local_voice_message import supplied_voice_transcription_draft
 from selected_business_evidence_search import selected_business_text_evidence_search
 from ordinary_task_cost_choice import ordinary_task_total_cost_choice
+from commercial_inquiry_company import (inbound_business_inquiry_record, inbound_business_inquiry_fit_score,
+                                       supplied_company_criteria_match, supplied_company_fact_evidence_merge)
+from creator_portfolio_review import supplied_creator_portfolio_match
+from crm_identity_cleanup import local_company_duplicate_review_merge, local_case_contact_link_remove
 
 # No arbitrary input path, provider retrieval or executable document format.
 # For binary processing the operator supplies explicit base64 bytes of supported types.
@@ -131,6 +135,12 @@ SCHOOL_ORDER = {"order_ref": "order-1", "currency": "USD", "created_on": "2026-1
     "additional_fee_minor": 0, "declared_total_minor": 2500, "source_ref": "supplied-order-record-1"}
 ORDER_BOOK = {"schema": "luch.local-order-book.v1", "workspace_ref": "school-1", "revision": 0, "orders": [SCHOOL_ORDER]}
 
+LOCAL_INQUIRY = {"schema": "luch.local-inbound-business-inquiry.v1", "workspace_ref": "business-1",
+    "inquiry_ref": "inquiry-1", "revision": 1, "company_ref": "company-1",
+    "received_at": "2026-12-08T09:00:00+07:00", "scope_summary": "Supplied service request",
+    "requested_service_refs": ["service-1"], "budget_min_minor": 25000, "budget_max_minor": 50000,
+    "currency": "USD", "required_by": "2026-12-20", "source_ref": "supplied-inquiry-1"}
+
 def workbook(data):
     return data, create_xlsx(data), "xlsx"
 
@@ -159,6 +169,61 @@ def document_edit(data):
     return updated, artifact, "docx"
 
 MENU = (
+    ("F233", "Record a supplied inbound business inquiry", "Записать предоставленную входящую заявку", inbound_business_inquiry_record, {
+        "previous": None, "expected_revision": 0, "workspace_ref": "business-1", "inquiry_ref": "inquiry-1",
+        "company_ref": "company-1", "received_at": "2026-12-08T09:00:00+07:00",
+        "scope_summary": "Supplied service request", "requested_service_refs": ["service-1"],
+        "budget_min_minor": 25000, "budget_max_minor": 50000, "currency": "USD",
+        "required_by": "2026-12-20", "source_ref": "supplied-inquiry-1",
+    }),
+    ("F327", "Compare supplied inquiries against business terms", "Квалифицировать заявки по деловым критериям", inbound_business_inquiry_fit_score, {
+        "workspace_ref": "business-1", "as_of": "2026-12-08T12:00:00+07:00", "inquiries": [LOCAL_INQUIRY],
+        "supported_service_refs": ["service-1"], "minimum_fee_minor": 25000, "currency": "USD",
+        "earliest_feasible_date": "2026-12-18",
+        "weights": {"services": 4, "budget": 3, "delivery_date": 2, "terms_completeness": 1},
+    }),
+    ("F328", "Find matching companies in a supplied inventory", "Отобрать компании в предоставленном перечне", supplied_company_criteria_match, {
+        "workspace_ref": "business-1", "as_of": "2026-12-08T12:00:00+07:00",
+        "criteria": {"industry_refs": ["education"], "market_refs": ["market-1"], "size_bands": ["small", "medium"],
+                     "required_business_need_refs": ["service-1"]},
+        "companies": [{"workspace_ref": "business-1", "company_ref": "company-1", "revision_ref": "revision-1",
+                       "name": "Example company", "industry_ref": "education", "market_ref": "market-1",
+                       "size_band": "small", "business_need_refs": ["service-1"],
+                       "observed_at": "2026-12-08T10:00:00+07:00", "source_ref": "supplied-company-1"}],
+    }),
+    ("F329", "Reconcile supplied organization facts and sources", "Сопоставить сведения о компании и источники", supplied_company_fact_evidence_merge, {
+        "notebook": {"schema": "luch.local-company-facts.v1", "workspace_ref": "business-1",
+                     "company_ref": "company-1", "revision": 0, "facts": []},
+        "expected_revision": 0, "as_of": "2026-12-08T12:00:00+07:00",
+        "append_facts": [{"fact_ref": "fact-1", "field": "industry", "value": "Education",
+                          "observed_at": "2026-12-08T10:00:00+07:00", "source_ref": "supplied-company-fact-1"}],
+    }),
+    ("F300", "Match supplied creator portfolios for a collaboration", "Отобрать предоставленные портфолио для сотрудничества", supplied_creator_portfolio_match, {
+        "workspace_ref": "business-1", "campaign_ref": "campaign-1", "as_of": "2026-12-08T12:00:00+07:00",
+        "criteria": {"topic_refs": ["education"], "required_formats": ["short_video"], "language": "en",
+                     "fee_currency": "USD", "maximum_fee_minor": 25000, "minimum_examples": 1},
+        "portfolios": [{"workspace_ref": "business-1", "portfolio_ref": "portfolio-1", "revision_ref": "revision-1",
+                        "display_label": "Supplied professional portfolio", "topic_refs": ["education"], "formats": ["short_video"],
+                        "language": "en", "fee_minor": 20000, "currency": "USD", "period_start": "2026-11-01",
+                        "period_end": "2026-11-30", "media_examples": [{"media_ref": "example-1", "views": 1000,
+                        "engagements": 60, "source_ref": "supplied-media-report-1"}],
+                        "observed_at": "2026-12-08T10:00:00+07:00", "source_ref": "supplied-portfolio-1"}],
+    }),
+    ("F330", "Review or consolidate exact duplicate company records", "Разобрать или объединить точные дубли компаний", local_company_duplicate_review_merge, {
+        "snapshot": {**CRM_SNAPSHOT, "companies": [CRM_COMPANY, {**CRM_COMPANY, "company_ref": "company-2", "source_ref": "company-export-2"}]},
+        "expected_revision": 0, "mode": "review", "identity_observations": [
+            {"company_ref": "company-1", "registry_ref": "supplied-business-registry", "registration_ref": "example-organization-id",
+             "source_ref": "supplied-registration-1"},
+            {"company_ref": "company-2", "registry_ref": "supplied-business-registry", "registration_ref": "example-organization-id",
+             "source_ref": "supplied-registration-2"}],
+        "keep_company_ref": None, "duplicate_company_ref": None,
+    }),
+    ("F301", "Remove an exact erroneous case/contact association", "Удалить конкретную ошибочную связь контакта с обращением", local_case_contact_link_remove, {
+        "snapshot": {**CRM_SNAPSHOT, "case_links": [{"case_ref": "case-1", "company_ref": "company-1", "deal_ref": "deal-1",
+            "known_contact_ref": "known-contact-1", "confirmation_source_ref": "supplied-link-1"}]},
+        "expected_revision": 0, "case_ref": "case-1", "expected_known_contact_ref": "known-contact-1",
+        "reason_source_ref": "supplied-correction-1",
+    }),
     ("F273", "Transcribe supplied PCM voice message locally", "Распознать предоставленное голосовое сообщение локально", supplied_voice_transcription_draft, {
         "workspace_ref": "business-1", "case_ref": "case-1", "voice_message_ref": "voice-message-1",
         "file": {"format": "wav", "content_base64": "PASTE_YOUR_FILE_BASE64"}, "language": "auto", "reply_text": None,

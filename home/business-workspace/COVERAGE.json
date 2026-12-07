@@ -1,12 +1,12 @@
 {
   "schema": "luch.business-workspace.coverage.v1",
   "kind": "offline_human_interface_source_manifest_not_agent_registry",
-  "source_tree": "a7e4b08cd0c9edfd402065258ad12de10641b52f",
+  "source_tree": "f3f1fa253074b0045b2782a9eb756f3a9c0d312f",
   "scope": "Explicitly supplied business data and human-selected local operations. No general agent tool registry, provider grants, network listener or automatic dispatch.",
   "counts": {
-    "local_menu_entries": 259,
-    "distinct_partial_catalog_positions": 246,
-    "new_local_partial_positions": 94,
+    "local_menu_entries": 266,
+    "distinct_partial_catalog_positions": 253,
+    "new_local_partial_positions": 101,
     "existing_source_positions": 152
   },
   "status": {
@@ -2868,6 +2868,76 @@
       "source_module": "home/business-workspace/office/ordinary_task_cost_choice.py",
       "entrypoint": "home/business-workspace/office/documents_workbench.py",
       "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:inbound_business_inquiry_record",
+      "operation": "inbound_business_inquiry_record",
+      "requirements": [
+        "F233"
+      ],
+      "source_module": "home/business-workspace/office/commercial_inquiry_company.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:inbound_business_inquiry_fit_score",
+      "operation": "inbound_business_inquiry_fit_score",
+      "requirements": [
+        "F327"
+      ],
+      "source_module": "home/business-workspace/office/commercial_inquiry_company.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:supplied_company_criteria_match",
+      "operation": "supplied_company_criteria_match",
+      "requirements": [
+        "F328"
+      ],
+      "source_module": "home/business-workspace/office/commercial_inquiry_company.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:supplied_company_fact_evidence_merge",
+      "operation": "supplied_company_fact_evidence_merge",
+      "requirements": [
+        "F329"
+      ],
+      "source_module": "home/business-workspace/office/commercial_inquiry_company.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:supplied_creator_portfolio_match",
+      "operation": "supplied_creator_portfolio_match",
+      "requirements": [
+        "F300"
+      ],
+      "source_module": "home/business-workspace/office/creator_portfolio_review.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:local_company_duplicate_review_merge",
+      "operation": "local_company_duplicate_review_merge",
+      "requirements": [
+        "F330"
+      ],
+      "source_module": "home/business-workspace/office/crm_identity_cleanup.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:local_case_contact_link_remove",
+      "operation": "local_case_contact_link_remove",
+      "requirements": [
+        "F301"
+      ],
+      "source_module": "home/business-workspace/office/crm_identity_cleanup.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
     }
   ],
   "catalog_reconciliation": {
@@ -2875,7 +2945,7 @@
     "catalog_blob": "4399f2743244929f5c25be06364877e91008c093",
     "extension_range": "F167-F435",
     "extension_position_count": 269,
-    "local_partial_position_count": 246,
+    "local_partial_position_count": 253,
     "positions_not_represented_in_this_local_workspace": [
       "F172",
       "F180",
@@ -2884,18 +2954,11 @@
       "F220",
       "F230",
       "F231",
-      "F233",
       "F245",
       "F246",
       "F265",
       "F270",
-      "F300",
-      "F301",
       "F319",
-      "F327",
-      "F328",
-      "F329",
-      "F330",
       "F337",
       "F417",
       "F429",

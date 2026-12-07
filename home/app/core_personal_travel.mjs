@@ -155,6 +155,7 @@ function localServices(input){
     else if(freshness!=="within_supplied_freshness_window")status=freshness;
     else if(q.availability!=="available")status="availability_not_confirmed";
     else if(input.must_be_open_now&&q.operating_state!=="open")status="open_now_not_confirmed";
+    else if(requested===null&&slot.end!==null&&slot.end<=asOf)status="supplied_slot_elapsed";
     else if(requested!==null&&(requested<asOf||slot.start===null||slot.end===null||requested<slot.start||requested>=slot.end))status="requested_slot_not_evidenced";
     else if(input.party_size>1&&(q.party_capacity===null||q.party_capacity<input.party_size))status="party_capacity_not_confirmed";
     else status="comparable_supplied_service";

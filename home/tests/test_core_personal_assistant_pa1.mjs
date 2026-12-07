@@ -173,6 +173,18 @@ test("F238 local service opening, time, capacity, distance and current source",(
   assert.deepEqual(r.rows.map(x=>x.status),["comparable_supplied_service","open_now_not_confirmed","party_capacity_not_confirmed","requested_slot_not_evidenced"]);
   assert.equal(r.distance_ranking[0].option_ref,"a");assert.equal(r.rows[0].rating_count,123);assert.equal(r.provider_search_performed,false);
 });
+test("F238 elapsed service slots never rank as current when no exact start is requested",()=>{
+  const r=run(local,localArgs({requested_start_at:null,quotes:[
+    service("elapsed",{slot_start_at:t("07","08:00"),slot_end_at:t("07","09:30"),base_minor_units:1,distance_m:1}),
+    service("boundary",{slot_start_at:t("07","09:00"),slot_end_at:as_of,base_minor_units:2,distance_m:2}),
+    service("open-ended",{slot_start_at:null,slot_end_at:null}),service("future")]})).result;
+  assert.deepEqual(r.rows.map(x=>x.status),["supplied_slot_elapsed","supplied_slot_elapsed","comparable_supplied_service","comparable_supplied_service"]);
+  assert.deepEqual(r.price_rankings[0].ranked_options.map(x=>x.option_ref),["future","open-ended"]);
+  assert.deepEqual(r.distance_ranking.map(x=>x.option_ref),["future","open-ended"]);
+  assert.equal(r.provider_search_performed,false);
+  const live=run(local,localArgs({requested_start_at:null,quotes:[service("active",{slot_start_at:t("07","09:30"),slot_end_at:t("07","10:30")})]})).result;
+  assert.equal(live.rows[0].status,"comparable_supplied_service");
+});
 test("F239 exact booking change draft, provider terms bound to the selected quote, no actual action",()=>{
   const r=run(book,bookingArgs()).result;assert.equal(r.status,"draft_candidate");assert.equal(r.route_evidence_status,"existing_route_evidenced");assert.equal(r.reservation_changed,false);
   const a=artifactCheck(r.artifact);assert.equal(a.expected_revision_ref,"rev1");assert.equal(a.action_terms.explicit_additional_charge_minor_units,500);assert.equal(a.selected_price.comparable_total_minor_units,8500);

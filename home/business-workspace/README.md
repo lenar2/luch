@@ -17,3 +17,13 @@ Choose a business section and operation, then provide one JSON object in the dis
 Initial scope: 113 fixed business operation names in 20 prepared source packages, corresponding to 106 partially implemented catalog positions. These are the supplied-data parts of those positions, not complete live integrations or additional F-IDs. The menu deliberately does not discover or register the other exports of the existing modules.
 
 The workspace is a separate local interface. Its addition to the repository does not establish a deployed service or live availability on Core or Telegram.
+
+## Marketplace calculations (six further supplied-data operations)
+
+```sh
+python3 -B home/business-workspace/marketplace_workbench.py --ru
+```
+
+The local menu covers F385, F386, F394, F400, F401 and F402: unit economics, procurement scenarios, price corridor, ABC/XYZ, inventory forecast and replenishment scenario. It reuses the owner's exact calculation source from the existing Factory repository (blob [2ef370ad…](https://github.com/lenar2/ai-factory-evidence/blob/main/ops/p029/20261207-luch-435-expansion/marketplace-calculations/marketplace_calculations.py)). No marketplace account, connection, price update, advertising or order mutation. These are modeled calculations on user-supplied data, not marketplace receipts.
+
+Total local menu entries: 119 (113 Node and six Python). The added six reuse existing source; they are not six newly authored global F-IDs.

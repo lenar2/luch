@@ -54,4 +54,8 @@ python3 -B home/business-workspace/support/answer_workbench.py --ru
 
 The support menu reuses the existing exact F232 supplied-policy response draft. Existing retrieval is not exposed, and the draft is not sent to any customer.
 
-Total local menu entries: 160, covering supplied-data portions of 154 distinct catalog positions. Six new partial seller functions were authored for this isolated workspace; remaining added entries reuse existing source. No claim is made about shared Core, production deployment or full F-ID closure.
+## Seller analytics (seven additional menu entries)
+
+The local marketplace menu also implements F381 (same-period seller summary), F392 (supplied visibility comparison), F393 (supplied experiment evidence), F396 (promotion profit scenario using F385), F397 (advertising ratios), F410 (exact supplied product-issue reasons), and F415 (shared-stock evidence). Their data is never fetched, monitored, published or used to change campaigns, prices, orders or inventory.
+
+Total local menu entries: 167, covering supplied-data portions of 161 distinct catalog positions. Thirteen new partial seller functions were authored for this isolated workspace; remaining added entries reuse existing source. No claim is made about shared Core, production deployment or full F-ID closure.

@@ -14,6 +14,10 @@ from marketplace_evidence import (
     sku_mapping_review, fulfillment_model_compare, packing_list_draft,
     shipment_deadline_review, settlement_reconciliation, charge_discrepancy_review,
 )
+from marketplace_analytics import (
+    seller_summary_review, visibility_snapshot_review, listing_experiment_review,
+    promotion_margin_review, advertising_metrics_review, product_issue_review, shared_stock_review,
+)
 
 def obj(value, required, optional=()):
     if not isinstance(value, dict):
@@ -153,6 +157,60 @@ MENU = (
         "charges": [{"charge_ref": "charge-1", "kind": "commission", "currency": "USD",
                      "charged_amount": "12", "observed_on": "2026-12-07", "rule_ref": "rule-1",
                      "basis_amount": "100", "basis_units": None, "source_ref": "charge-report-1"}],
+    }),
+    ("F381", "Seller summary review", "Сводка продавца", seller_summary_review, {
+        "period_start": "2026-12-01", "period_end": "2026-12-07", "currency": "USD",
+        "shops": [{"platform": "market-a", "shop_ref": "shop-1", "period_start": "2026-12-01",
+                   "period_end": "2026-12-07", "currency": "USD", "orders": 50, "units": 52,
+                   "gross_sales": "1000", "refunds": "50", "goods_cost": "400", "commission": "100",
+                   "logistics": "80", "ads": "50", "other_cost": "20",
+                   "coverage_complete": True, "source_ref": "seller-report-1"}],
+    }),
+    ("F392", "Listing visibility comparison", "Сравнение видимости карточек", visibility_snapshot_review, {
+        "baseline_on": "2026-12-01", "current_on": "2026-12-07", "rows": [
+            {"platform": "market-a", "shop_ref": "shop-1", "seller_sku": "SKU-1", "query": "coffee cup",
+             "observed_on": "2026-12-01", "rank": 12, "indexed": True, "source_ref": "snapshot-1"},
+            {"platform": "market-a", "shop_ref": "shop-1", "seller_sku": "SKU-1", "query": "coffee cup",
+             "observed_on": "2026-12-07", "rank": 8, "indexed": True, "source_ref": "snapshot-2"},
+        ],
+    }),
+    ("F393", "Listing experiment review", "Сравнение вариантов карточек", listing_experiment_review, {
+        "experiments": [{"experiment_ref": "experiment-1", "platform": "market-a", "seller_sku": "SKU-1",
+                         "period_start": "2026-12-01", "period_end": "2026-12-07",
+                         "comparable": True, "randomized": True, "variants": [
+                             {"variant_ref": "a", "role": "control", "impressions": 1000, "clicks": 80,
+                              "click_attributed_orders": 10, "source_ref": "variant-a-report"},
+                             {"variant_ref": "b", "role": "candidate", "impressions": 980, "clicks": 90,
+                              "click_attributed_orders": 12, "source_ref": "variant-b-report"},
+                         ]}],
+    }),
+    ("F396", "Promotion margin scenario", "Маржа акции", promotion_margin_review, {
+        "baseline": ORDER, "promotion": {**ORDER, "sale_price": "90"}, "planned_placed_orders": 100,
+    }),
+    ("F397", "Advertising metrics review", "Рекламные метрики", advertising_metrics_review, {
+        "currency": "USD", "rows": [{"platform": "market-a", "shop_ref": "shop-1", "campaign_ref": "campaign-1",
+                                     "period_start": "2026-12-01", "period_end": "2026-12-07", "currency": "USD",
+                                     "impressions": 1000, "clicks": 90, "click_attributed_orders": 10, "spend": "50",
+                                     "attributed_sales": "400", "attribution_basis": "supplied click-attributed",
+                                     "source_ref": "campaign-report-1", "query": "coffee cup"}],
+    }),
+    ("F410", "Product issue review", "Причины проблем товара", product_issue_review, {
+        "records": [{"platform": "market-a", "shop_ref": "shop-1", "record_ref": "review-1",
+                     "seller_sku": "SKU-1", "kind": "review", "reason_code": "packaging",
+                     "observed_on": "2026-12-07", "source_ref": "review-export-1"}],
+        "correction_catalog": [{"reason_code": "packaging", "area": "packaging",
+                                "review_note": "Review supplied packaging specification", "source_ref": "quality-policy-1"}],
+    }),
+    ("F415", "Shared inventory review", "Сверка общих остатков", shared_stock_review, {
+        "as_of": "2026-12-07T12:00:00Z", "allocations_complete": True, "open_orders_complete": True,
+        "stock": [{"pool_ref": "warehouse-1", "canonical_sku_ref": "SKU-1", "on_hand": 20, "reserved": 3,
+                   "coverage_complete": True, "source_ref": "stock-export-1"}],
+        "allocations": [{"platform": "market-a", "shop_ref": "shop-1", "record_ref": "listing-1",
+                         "pool_ref": "warehouse-1", "canonical_sku_ref": "SKU-1", "published_available": 10,
+                         "source_ref": "listing-export-1"}],
+        "open_orders": [{"platform": "market-a", "shop_ref": "shop-1", "order_ref": "order-1",
+                         "line_ref": "line-1", "pool_ref": "warehouse-1", "canonical_sku_ref": "SKU-1",
+                         "quantity": 2, "already_reserved": False, "source_ref": "order-export-1"}],
     }),
 )
 

@@ -42,13 +42,20 @@ function read(x,input,keys,asOf,p){scope(x,input,keys,p);return observed(x.obser
 function cashflow(input){
   const asOf=instant(input.as_of,"as_of"),start=instant(input.period_start,"period_start"),end=instant(input.period_end,"period_end");if(end<=start)fail("invalid_period","period_end");
   unique(input.budgets,keyCategory,"budgets");unique(input.subscription_charges,x=>x.occurrence_ref,"subscription_charges");
-  const groups=new Map(),conflicts=[],outside=[],dedup=[];
+  const groups=new Map(),conflicts=[],outside=[],dedup=[],conflictDenominations=new Map();
   for(const x of input.transactions){const at=read(x,input,["account_ref"],asOf,"transactions"),when=instant(x.occurred_at,"transactions.occurred_at");if(when>at)fail("transaction_after_observation","transactions");
     if((x.classification==="internal_transfer")!==(x.transfer_ref!==null))fail("transfer_classification_mismatch","transactions");
     if(!groups.has(x.entry_ref))groups.set(x.entry_ref,[]);groups.get(x.entry_ref).push(x);}
   for(const [entry_ref,rs] of groups){const identities=new Set(rs.map(x=>canonicalText([x.currency,x.minor_unit_exponent,x.occurred_at,x.direction,x.amount_minor_units,x.classification,x.category_ref,x.transfer_ref])));
     const time=Math.max(...rs.map(x=>Date.parse(x.observed_at))),newest=rs.filter(x=>Date.parse(x.observed_at)===time),states=new Set(newest.map(x=>x.state));
-    if(identities.size!==1||states.size!==1){conflicts.push({entry_ref,source_ids:[...new Set(rs.map(x=>x.source_id))]});continue;}
+    const regression=rs.some(x=>x.state==="posted")&&!states.has("posted");
+    if(identities.size!==1||states.size!==1||regression){
+      conflicts.push({entry_ref,source_ids:[...new Set(rs.map(x=>x.source_id))].sort(cmp),
+        reason:identities.size!==1||states.size!==1?"entry_identity_or_latest_state_conflict":"posted_state_regression_requires_review"});
+      for(const row of rs)if(Date.parse(row.occurred_at)>=start&&Date.parse(row.occurred_at)<end)
+        conflictDenominations.set(keyDenom(row),denomOf(row));
+      continue;
+    }
     const x=newest[0],when=Date.parse(x.occurred_at);if(when<start||when>=end){outside.push(entry_ref);continue;}dedup.push(x);}
   const transfers=new Map(),external=[],pending=[],unclassified=[];
   for(const x of dedup){if(x.state!=="posted"){pending.push(x);continue;}if(x.classification==="external")external.push(x);
@@ -59,7 +66,7 @@ function cashflow(input){
   const scheduled=[],unknownSchedule=[];for(const x of input.subscription_charges){read(x,input,["account_ref"],asOf,"subscription_charges");const due=instant(x.due_at,"subscription_charges.due_at");
     if(due<Math.max(start,asOf)||due>=end||x.state==="cancelled")continue;
     if(x.state==="scheduled"&&x.amount_minor_units!==null)scheduled.push(x);else unknownSchedule.push(x);}
-  const denominations=new Map();for(const x of [...dedup,...input.budgets,...scheduled,...unknownSchedule])denominations.set(keyDenom(x),denomOf(x));
+  const denominations=new Map(conflictDenominations);for(const x of [...dedup,...input.budgets,...scheduled,...unknownSchedule])denominations.set(keyDenom(x),denomOf(x));
   const groupOut=[];for(const [key,d] of denominations){const rows=external.filter(x=>keyDenom(x)===key),inside=rows.filter(x=>x.direction==="in"),out=rows.filter(x=>x.direction==="out");
     const inAmount=inside.reduce((n,x)=>n+x.amount_minor_units,0),outAmount=out.reduce((n,x)=>n+x.amount_minor_units,0);
     const complete=asOf>=start&&input.observed_period_coverage_complete&&!conflicts.length&&!unresolvedTransfers.length&&!unclassified.some(x=>keyDenom(x)===key);

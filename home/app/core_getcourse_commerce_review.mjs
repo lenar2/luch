@@ -82,8 +82,13 @@ function ledgerRows(items,asOf,scopeValue,field,identityFields){
     const maxTime=Math.max(...group.map(x=>x.time));
     const rows=group.filter(x=>x.time===maxTime).map(x=>x.row);
     const state=new Set(rows.map(r=>r.state));
-    if(identities.size>1||state.size>1){
-      conflicts.push({entry_id,records:group.map(x=>x.row),reason:identities.size>1?"entry_identity_conflict":"latest_state_conflict"});
+    // A later non-posted observation cannot settle the fate of a previously
+    // posted immutable entry. Reconcile the contradiction rather than erase
+    // money; independent refund or signed adjustment entries stay separate.
+    const postedRegression=!state.has("posted")&&group.some(x=>x.row.state==="posted");
+    if(identities.size>1||state.size>1||postedRegression){
+      conflicts.push({entry_id,records:group.map(x=>x.row),reason:identities.size>1?"entry_identity_conflict":
+        state.size>1?"latest_state_conflict":"posted_state_regression_requires_review"});
       continue;
     }
     latest.push({...rows[0],source_ids:[...new Set(rows.map(r=>r.source_id))].sort(cmp)});

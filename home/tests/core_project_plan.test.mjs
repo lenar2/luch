@@ -18,6 +18,8 @@ function projectFixtures(execute){
   eq(run([task("a",{unexpected:true})]).error,"unknown_argument");
   eq(run([]).result.tasks,[]);
   eq(run([task("a",{state:"done",depends_on:["a"]}),task("b",{depends_on:["a"]})]).result.actionable_task_ids,["b"]);
+  const scc=run([task("a",{depends_on:["b","c"]}),task("b",{depends_on:["a"]}),task("c",{depends_on:["b"]})]).result;
+  eq(scc.critical_blockers,[{reason:"cycle:a",affected_tasks:3},{reason:"cycle:b",affected_tasks:3},{reason:"cycle:c",affected_tasks:3}]);
   return count;
 }
 console.log('PASS '+projectFixtures(executeProjectPlan)+' assertions');

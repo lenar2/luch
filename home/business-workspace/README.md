@@ -62,4 +62,8 @@ The local marketplace menu also implements F381 (same-period seller summary), F3
 
 The local marketplace menu also implements F382 (supplied niche-period observations), F383 (comparable product metrics), F384 (explicit keyword clusters), F387 (supplied listing attributes and rule review), F390 (rejection evidence and exact duplicate identifiers), and F391 (literal keyword and approved-claim text drafts). These do not search the internet, inspect competitor accounts, publish, mutate listings, invent marketplace policies, or claim unobserved metrics.
 
-Total local menu entries: 173, covering supplied-data portions of 167 distinct catalog positions. Nineteen new partial seller functions were authored for this isolated workspace; remaining added entries reuse existing source. No claim is made about shared Core, production deployment or full F-ID closure.
+## Seller policy and receipt reviews (eight additional menu entries)
+
+The local marketplace menu also includes new source-only partial F395/F398/F399 (supplied price/ad proposals and observed spend exceptions), F404/F405/F408 (supply/slot, order-state and seller return evidence), F413 (quality snapshot) and F414 (exact supplied traffic/sale associations). These are manual reviews; no prices, bids, budgets, shipments, orders, returns, notifications or account records are changed, and no new tracking or automatic action is created.
+
+Total local menu entries: 181, covering supplied-data portions of 175 distinct catalog positions. Twenty-seven new partial seller functions were authored for this isolated workspace; remaining added entries reuse existing source. No claim is made about shared Core, production deployment or full F-ID closure.

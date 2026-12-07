@@ -22,6 +22,11 @@ from marketplace_catalog import (
     niche_observation_review, product_comparison_review, keyword_cluster_review,
     listing_draft_review, listing_rejection_review, listing_keyword_review,
 )
+from marketplace_policy_evidence import (
+    price_proposal_review, ad_budget_proposal_review, ad_spend_exception_review,
+    supply_slot_preview, seller_order_status_review, seller_return_case_review,
+    seller_health_snapshot_review, traffic_sales_evidence_review,
+)
 
 def obj(value, required, optional=()):
     if not isinstance(value, dict):
@@ -266,6 +271,60 @@ MENU = (
         "queries": [{"phrase": "coffee cup", "search_volume": 1000,
                      "supported_by_product_fact": True, "source_ref": "keyword-report-1"}],
         "forbidden_claims": [{"phrase": "guaranteed best", "source_ref": "copy-policy-1"}],
+    }),
+    ("F395", "Price proposal review", "Проверка проекта изменения цены", price_proposal_review, {
+        "economics": ORDER, "proposed_price": "95", "minimum_price": "80", "maximum_price": "110",
+        "minimum_margin": "0.20", "available_stock": 50, "minimum_stock": 5, "policy_source_ref": "price-policy-1",
+    }),
+    ("F398", "Advertising budget proposal", "Проверка проекта рекламного бюджета", ad_budget_proposal_review, {
+        "currency": "USD", "campaigns": [{"campaign_ref": "campaign-1", "current_spend": "50",
+                                          "proposed_incremental_budget": "20", "total_budget_limit": "100",
+                                          "proposed_bid": "0.80", "bid_limit": "1.00",
+                                          "expected_net_margin": "0.25", "minimum_margin": "0.20",
+                                          "policy_source_ref": "ad-policy-1", "source_ref": "ad-report-1"}],
+    }),
+    ("F399", "Observed advertising spend exception", "Отклонения расхода рекламы", ad_spend_exception_review, {
+        "currency": "USD", "rows": [{"campaign_ref": "campaign-1", "period_start": "2026-12-01",
+                                     "period_end": "2026-12-07", "observed_spend": "110", "window_limit": "100",
+                                     "source_ref": "ad-report-1", "policy_source_ref": "ad-policy-1",
+                                     "stop_receipt_ref": None}],
+    }),
+    ("F404", "Supply slot draft review", "Черновик поставки и слота склада", supply_slot_preview, {
+        "supply_ref": "supply-1", "planned_date": "2026-12-10",
+        "lines": [{"line_ref": "line-1", "seller_sku": "SKU-1", "quantity": 30}],
+        "warehouse_options": [{"warehouse_ref": "warehouse-1", "slot_ref": "slot-1", "slot_date": "2026-12-10",
+                               "capacity_units": 50, "available": True, "source_ref": "slot-report-1"}],
+    }),
+    ("F405", "Seller order status review", "История состояния заказов", seller_order_status_review, {
+        "as_of": "2026-12-07T12:00:00Z",
+        "orders": [{"platform": "market-a", "shop_ref": "shop-1", "order_ref": "order-1",
+                    "expected_quantity": 2, "source_ref": "order-report-1"}],
+        "events": [{"platform": "market-a", "shop_ref": "shop-1", "order_ref": "order-1",
+                    "event_ref": "event-1", "observed_at": "2026-12-07T10:00:00Z",
+                    "status": "packed", "quantity": 2, "source_ref": "status-report-1"}],
+    }),
+    ("F408", "Seller return evidence review", "Возвраты и документы продавца", seller_return_case_review, {
+        "as_of": "2026-12-07", "cases": [{"case_ref": "return-1", "order_ref": "order-1", "seller_sku": "SKU-1",
+                                          "opened_on": "2026-12-02", "status": "open", "deadline": "2026-12-10",
+                                          "currency": "USD", "refund_amount": None, "refund_receipt_ref": None,
+                                          "source_ref": "return-report-1",
+                                          "required_documents": [{"kind": "return-evidence", "provided_ref": None}]}],
+    }),
+    ("F413", "Seller quality snapshot", "Состояние и уведомления продавца", seller_health_snapshot_review, {
+        "as_of": "2026-12-07", "shops": [{"platform": "market-a", "shop_ref": "shop-1", "observed_on": "2026-12-07",
+                                         "metrics": [{"metric_ref": "on-time-rate", "value": "0.92", "threshold": "0.95",
+                                                      "direction": "at_least", "unit": "fraction", "source_ref": "quality-report-1",
+                                                      "policy_source_ref": "quality-policy-1"}],
+                                         "notices": [{"notice_ref": "notice-1", "status": "open", "due_on": "2026-12-10",
+                                                      "source_ref": "notice-report-1"}]}],
+    }),
+    ("F414", "Traffic and sales evidence", "Связь трафика и продаж", traffic_sales_evidence_review, {
+        "currency": "USD", "period_start": "2026-12-01", "period_end": "2026-12-07", "sales_coverage_complete": True,
+        "channels": [{"channel_ref": "channel-1", "period_start": "2026-12-01", "period_end": "2026-12-07",
+                      "clicks": 100, "spend": "50", "source_ref": "traffic-report-1"}],
+        "sales": [{"sale_receipt_ref": "sale-1", "order_ref": "order-1", "currency": "USD", "observed_on": "2026-12-07",
+                   "net_sales": "90", "explicit_channel_ref": "channel-1",
+                   "attribution_evidence_ref": "association-1", "source_ref": "sales-report-1"}],
     }),
 )
 

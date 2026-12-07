@@ -118,19 +118,21 @@ function contentOutcomeMap(args){
     if(instant(o.occurred_at,"outcome.occurred_at")<instant(c.published_at,"content.published_at"))fail("outcome_before_content",`links[${i}]`);
     return {...l,outcome_kind:o.kind,outcome_status:o.status,amount_minor:o.amount_minor,currency:o.currency,observed_relation:l.relation==="explicit_id"};
   });
-  // Revenue is counted once per payment outcome in each evidence class, never once per link.
+  // Count each confirmed payment once. Keep modeled links for inspection,
+  // but do not add their amount again if an explicit link already exists.
   const paymentBuckets=new Map();
   for(const row of rows)if(row.outcome_kind==="payment"&&row.outcome_status==="confirmed"){
     const bucket=row.relation==="explicit_id"?"observed":"modeled",key=bucket+"|"+row.outcome_id;
     const prior=paymentBuckets.get(key);paymentBuckets.set(key,prior?{...prior,link_count:prior.link_count+1}:{...row,bucket,link_count:1});
   }
-  const totals={},ambiguous=[];
+  const totals={},ambiguous=[],modeledOverlap=[];
   for(const row of paymentBuckets.values()){
     totals[row.currency]??={observed_confirmed_revenue_minor:0,modeled_confirmed_revenue_minor:0};
-    totals[row.currency][row.bucket+"_confirmed_revenue_minor"]+=row.amount_minor;
+    if(row.bucket==="modeled"&&paymentBuckets.has("observed|"+row.outcome_id))modeledOverlap.push(row.outcome_id);
+    else totals[row.currency][row.bucket+"_confirmed_revenue_minor"]+=row.amount_minor;
     if(row.link_count>1)ambiguous.push({outcome_id:row.outcome_id,relation:row.relation,link_count:row.link_count});
   }
-  return {as_of:args.as_of,links:rows,totals_by_currency:totals,ambiguous_multi_links:ambiguous,identity_inference_performed:false};
+  return {as_of:args.as_of,links:rows,totals_by_currency:totals,ambiguous_multi_links:ambiguous,modeled_overlap_outcome_ids:modeledOverlap.sort(),identity_inference_performed:false};
 }
 
 function lostMoneyRadar(args){
@@ -171,8 +173,10 @@ function experimentReview(args){
 function ownerBrief(args){
   instant(args.as_of,"as_of");unique(args.items,x=>x.item_id,"items");
   const rows=args.items.map(x=>({...x,net_value_minor:String(BigInt(x.expected_benefit_minor)-BigInt(x.execution_cost_minor)),_net:BigInt(x.expected_benefit_minor)-BigInt(x.execution_cost_minor)}));
-  rows.sort((a,b)=>evidenceRank[b.evidence_status]-evidenceRank[a.evidence_status]||({info:0,warning:1,critical:2}[b.severity]-{info:0,warning:1,critical:2}[a.severity])||cmpBig(a._net,b._net)||a.item_id.localeCompare(b.item_id));
-  return {as_of:args.as_of,items:rows.slice(0,args.max_items).map(x=>{const {_net,...r}=x;return r;}),omitted_count:Math.max(0,rows.length-args.max_items),actions_executed:0};
+  // Evidence and severity are comparable across currencies; raw monetary
+  // amounts are not. Currency code is a deterministic non-value grouping.
+  rows.sort((a,b)=>evidenceRank[b.evidence_status]-evidenceRank[a.evidence_status]||({info:0,warning:1,critical:2}[b.severity]-{info:0,warning:1,critical:2}[a.severity])||a.currency.localeCompare(b.currency)||cmpBig(a._net,b._net)||a.item_id.localeCompare(b.item_id));
+  return {as_of:args.as_of,items:rows.slice(0,args.max_items).map(x=>{const {_net,...r}=x;return r;}),omitted_count:Math.max(0,rows.length-args.max_items),cross_currency_value_comparison:false,actions_executed:0};
 }
 
 function economicLedger(args){

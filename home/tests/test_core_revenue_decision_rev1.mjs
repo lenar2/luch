@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import test from "node:test";
 import {REVENUE_REV1_DESCRIPTORS,REVENUE_REV1_NAMES,REVENUE_REV1_SKILLS,executeRevenueREV1} from "../app/core_revenue_decision_rev1.mjs";
 const as_of="2026-12-07T07:00:00Z";
 const run=(name,args)=>{const r=executeRevenueREV1(name,args);assert.equal(r.ok,true,JSON.stringify(r));assert.equal(r.provider_action,"none");return r.result;};
@@ -21,5 +22,14 @@ assert.equal(brief.items[0].item_id,"b1");assert.equal(brief.omitted_count,1);as
 
 const ledger=run("execution_economic_result_ledger",{as_of,entries:[{entry_id:"r1",kind:"revenue",occurred_at:"2026-12-06T00:00:00Z",evidence_status:"confirmed",amount_minor:10000,currency:"USD",minutes:null,source_ref:"bank-entry"},{entry_id:"c1",kind:"cost",occurred_at:"2026-12-06T00:00:00Z",evidence_status:"confirmed",amount_minor:2000,currency:"USD",minutes:null,source_ref:"provider-invoice"},{entry_id:"t1",kind:"time_saved",occurred_at:"2026-12-06T00:00:00Z",evidence_status:"estimated",amount_minor:null,currency:null,minutes:45,source_ref:"benchmark"}]});
 assert.equal(ledger.by_currency.USD.confirmed.net_minor,8000);assert.equal(ledger.time_saved.estimated_minutes,45);assert.equal(ledger.time_monetized,false);
+test("F421: an exact payment is counted once across explicit and modeled attribution",()=>{
+const overlap=run("revenue_content_outcome_map",{as_of,content:[{content_id:"c1",revision:"r1",channel:"telegram",published_at:"2026-12-01T00:00:00Z",source_ref:"content-log"},{content_id:"c2",revision:"r1",channel:"instagram",published_at:"2026-12-01T00:00:00Z",source_ref:"content-log2"}],outcomes:[{outcome_id:"p1",kind:"payment",occurred_at:"2026-12-02T00:00:00Z",status:"confirmed",amount_minor:25000,currency:"USD",source_ref:"payment-log"},{outcome_id:"p2",kind:"payment",occurred_at:"2026-12-03T00:00:00Z",status:"confirmed",amount_minor:10000,currency:"USD",source_ref:"payment-log2"}],links:[{link_id:"l1",content_id:"c1",outcome_id:"p1",relation:"explicit_id",confidence_bps:10000,source_ref:"utm-order-link"},{link_id:"l2",content_id:"c2",outcome_id:"p1",relation:"model_estimate",confidence_bps:5000,source_ref:"estimate"},{link_id:"l3",content_id:"c2",outcome_id:"p2",relation:"model_estimate",confidence_bps:5000,source_ref:"estimate2"}]});
+assert.equal(overlap.links.length,3);assert.equal(overlap.totals_by_currency.USD.observed_confirmed_revenue_minor,25000);assert.equal(overlap.totals_by_currency.USD.modeled_confirmed_revenue_minor,10000);assert.deepEqual(overlap.modeled_overlap_outcome_ids,["p1"]);
+});
+test("F428: evidence and severity first, monetary order only within currency",()=>{
+const baseBrief={kind:"opportunity",title:"Compare",evidence_status:"confirmed",severity:"warning",execution_cost_minor:0,next_action:"Review",source_ref:"supplied"};
+const mixed=run("revenue_owner_priority_brief",{as_of,max_items:4,items:[{...baseBrief,item_id:"rub",currency:"RUB",expected_benefit_minor:1},{...baseBrief,item_id:"usd-low",currency:"USD",expected_benefit_minor:10},{...baseBrief,item_id:"usd-high",currency:"USD",expected_benefit_minor:100},{...baseBrief,item_id:"eur-critical",currency:"EUR",severity:"critical",expected_benefit_minor:1}]});
+assert.deepEqual(mixed.items.map(x=>x.item_id),["eur-critical","rub","usd-high","usd-low"]);assert.equal(mixed.cross_currency_value_comparison,false);
+});
 console.log("REV1 positive fixtures: 6 passed");
 

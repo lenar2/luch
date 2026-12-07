@@ -215,7 +215,7 @@ def _event_instant(value, calendar_zone):
         raise ProviderError(error) from None
 
 
-def _events_in_range(response, calendar_id, start, end, limit):
+def _events_in_range(response, calendar_id, start, end, limit, *, include_uncertain_end=False):
     zone_name = response.get("timeZone")
     calendar_zone = _time_zone(zone_name) if zone_name is not None else None
     events = []
@@ -234,7 +234,11 @@ def _events_in_range(response, calendar_id, start, end, limit):
         event_end = _event_instant(event["end"], calendar_zone)
         if event_end < event_start or (all_day and event_end == event_start):
             raise ProviderError("calendar_invalid_event_time")
-        if event_start < end and start < event_end:
+        # Availability must see observed uncertain ends even when the compatibility
+        # end falls just before the exact lower bound. Keep legacy range filtering.
+        uncertain = (include_uncertain_end and event["transparency"] != "transparent"
+                     and event["end_time_unspecified"] is not False)
+        if event_start < end and (start < event_end or uncertain):
             events.append(event)
     token = response.get("nextPageToken")
     return {"calendar_id": calendar_id, "time_min": _utc_timestamp(start), "time_max": _utc_timestamp(end),
@@ -246,7 +250,8 @@ def _utc_now():
     return datetime.now(timezone.utc)
 
 
-def execute(subject, client, operation, args, *, resolve, get=_get, now=_utc_now):
+def execute(subject, client, operation, args, *, resolve, get=_get, now=_utc_now,
+            include_uncertain_end=False):
     """Use the dispatcher's current subject/client and verified Google identity."""
     if not all(isinstance(value, str) and value for value in (subject, client)):
         raise ProviderError("calendar_not_authorized")
@@ -320,6 +325,7 @@ def execute(subject, client, operation, args, *, resolve, get=_get, now=_utc_now
         raise ProviderError("calendar_not_owned")
     check_secondary_owner()
     if ranged:
-        return _events_in_range(response, calendar_id, range_start, range_end, limit)
+        return _events_in_range(response, calendar_id, range_start, range_end, limit,
+                                include_uncertain_end=include_uncertain_end)
     return {"calendar_id": calendar_id, "time_min": start, "has_more": bool(response.get("nextPageToken")),
             "events": [_event(row) for row in _items(response, limit) if row.get("status") != "cancelled"]}

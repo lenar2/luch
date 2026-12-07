@@ -72,3 +72,16 @@ test("six exact typed source requirements",()=>{
   assert.equal(IG3_DESCRIPTORS.length,6);assert.equal(new Set(IG3_NAMES).size,6);
   assert.deepEqual(Object.values(IG3_REQUIREMENTS).flat(),["F266","F267","F271","F277","F298","F299"]);
 });
+test("F299 delegates valid large products to exact shared campaign arithmetic",()=>{
+  const paid={account_ref,content_id:"p1",revision:"r1",basis_id:"basis",window,currency:"USD",attribution:"direct",completeness:"complete",source_ref:"supplied-insight",
+    campaign_id:"c1",name:"Campaign",spend_minor:100,impressions:999999999999,clicks:999899999999,conversions:1,attributed_revenue_minor:100};
+  const args={account_ref,content_id:"p1",revision:"r1",basis_id:"basis",window,organic:null,paid_campaigns:[paid],
+    thresholds:{min_ctr_bps:9999,max_cpa_minor:100,min_roas_milli:1000},paid_attribution_partition:"verified_disjoint",partition_source_ref:"partition"};
+  const r=run("instagram_organic_paid_review",args);
+  assert.equal(r.paid[0].status,"ready_shared_calculation");
+  assert.equal(r.paid[0].existing_MKT1_review.evaluations[0].status,"below");
+  assert.equal(r.paid[0].existing_MKT1_review.ratios.ctr_bps.numerator,"9998999999990000");
+  const incomplete=run("instagram_organic_paid_review",{...args,paid_campaigns:[{...paid,clicks:null}]});
+  assert.equal(incomplete.paid[0].status,"incomplete_metrics");
+  assert.equal(incomplete.paid[0].existing_MKT1_review,null);
+});

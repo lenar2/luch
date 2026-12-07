@@ -136,7 +136,6 @@ function experiment(a){
   return {...doc,artifact:artifact("instagram-content-experiment.json","application/json",doc)};
 }
 function exactRatio(n,d){return n===null||d===null||d===0?null:{numerator:String(n),denominator:String(d)};}
-const safeProduct=(x,y)=>BigInt(x)*BigInt(y)<=BigInt(Number.MAX_SAFE_INTEGER);
 function organicPaid(a){
   const now=instant(a.as_of,"as_of");checkWindow(a.window,now,"window",true);
   unique(a.paid_campaigns,x=>x.campaign_id,"paid_campaigns");
@@ -149,11 +148,9 @@ function organicPaid(a){
     compatible(c,"paid_campaigns["+i+"]");
     const known=[c.spend_minor,c.impressions,c.clicks,c.conversions,c.attributed_revenue_minor].every(x=>x!==null);
     const nested=known&&c.clicks<=c.impressions&&c.conversions<=c.clicks;
-    const precise=known&&safeProduct(c.clicks,10000)&&safeProduct(c.attributed_revenue_minor,1000)&&
-      safeProduct(a.thresholds.min_ctr_bps,c.impressions)&&safeProduct(a.thresholds.max_cpa_minor,c.conversions)&&
-      safeProduct(a.thresholds.min_roas_milli,c.spend_minor);
+    // The shared MKT1 calculation compares scaled integer products with BigInt.
     const status=!known||c.completeness!=="complete"?"incomplete_metrics":
-      c.attribution==="unknown"?"unknown_attribution":!nested?"metric_definition_not_nested":!precise?"shared_threshold_precision_unavailable":"ready_shared_calculation";
+      c.attribution==="unknown"?"unknown_attribution":!nested?"metric_definition_not_nested":"ready_shared_calculation";
     if(status==="ready_shared_calculation")eligible.push({
       campaign_id:c.campaign_id,name:c.name,currency:c.currency,window:c.window,attribution:c.attribution,
       spend_minor:c.spend_minor,impressions:c.impressions,clicks:c.clicks,conversions:c.conversions,

@@ -1,12 +1,12 @@
 {
   "schema": "luch.business-workspace.coverage.v1",
   "kind": "offline_human_interface_source_manifest_not_agent_registry",
-  "source_tree": "0ffbb717bc8d3f6641d56999f1521fd2faf853b1",
+  "source_tree": "551296e132503b330b921f4a0cfab6490881b296",
   "scope": "Explicitly supplied business data and human-selected local operations. No general agent tool registry, provider grants, network listener or automatic dispatch.",
   "counts": {
-    "local_menu_entries": 228,
-    "distinct_partial_catalog_positions": 215,
-    "new_local_partial_positions": 63,
+    "local_menu_entries": 233,
+    "distinct_partial_catalog_positions": 220,
+    "new_local_partial_positions": 68,
     "existing_source_positions": 152
   },
   "status": {
@@ -2553,6 +2553,56 @@
         "F216"
       ],
       "source_module": "home/business-workspace/office/document_bundle.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:school_catalog_structure_edit",
+      "operation": "school_catalog_structure_edit",
+      "requirements": [
+        "F188"
+      ],
+      "source_module": "home/business-workspace/office/school_catalog_records.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:school_offer_definition_edit",
+      "operation": "school_offer_definition_edit",
+      "requirements": [
+        "F189"
+      ],
+      "source_module": "home/business-workspace/office/school_catalog_records.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:school_promotion_definition_edit",
+      "operation": "school_promotion_definition_edit",
+      "requirements": [
+        "F190"
+      ],
+      "source_module": "home/business-workspace/office/school_catalog_records.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:business_opportunity_proposal_draft",
+      "operation": "business_opportunity_proposal_draft",
+      "requirements": [
+        "F203"
+      ],
+      "source_module": "home/business-workspace/office/proposal_return_documents.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:retail_return_credit_review",
+      "operation": "retail_return_credit_review",
+      "requirements": [
+        "F252"
+      ],
+      "source_module": "home/business-workspace/office/proposal_return_documents.py",
       "entrypoint": "home/business-workspace/office/documents_workbench.py",
       "source_kind": "new_local_partial"
     }

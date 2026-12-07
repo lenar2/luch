@@ -29,6 +29,8 @@ from business_records import (company_record_edit, deal_record_edit, customer_ta
 from case_queue_records import case_queue_handoff_record, case_queue_snooze_record, case_workspace_view_export
 from appointment_product_review import manager_appointment_choice, product_question_answer_document
 from document_bundle import business_document_bundle_export
+from school_catalog_records import school_catalog_structure_edit, school_offer_definition_edit, school_promotion_definition_edit
+from proposal_return_documents import business_opportunity_proposal_draft, retail_return_credit_review
 
 # No arbitrary input path, provider retrieval or executable document format.
 # For binary processing the operator supplies explicit base64 bytes of supported types.
@@ -80,6 +82,15 @@ CASE_QUEUE = {"schema": "luch.local-case-queue.v1", "workspace_ref": "business-1
                          "snoozed_until": None, "source_ref": "supplied-case-1"}],
               "handoff_history": [], "snooze_history": []}
 
+SCHOOL_PROGRAM = {"program_ref": "program-1", "title": "Course program", "summary": None, "state": "draft"}
+SCHOOL_PRODUCT = {"product_ref": "product-1", "title": "Course product", "summary": None,
+                  "program_refs": ["program-1"], "state": "draft"}
+SCHOOL_OFFER = {"offer_ref": "offer-1", "product_ref": "product-1", "title": "Standard",
+                "currency": "USD", "price_minor": 2500, "access_days": 30, "state": "draft"}
+SCHOOL_CATALOG = {"schema": "luch.local-school-catalog.v1", "workspace_ref": "school-1", "revision": 0,
+                  "programs": [SCHOOL_PROGRAM], "lessons": [], "products": [SCHOOL_PRODUCT],
+                  "offers": [SCHOOL_OFFER], "promotions": []}
+
 def workbook(data):
     return data, create_xlsx(data), "xlsx"
 
@@ -108,6 +119,40 @@ def document_edit(data):
     return updated, artifact, "docx"
 
 MENU = (
+    ("F188", "Edit local course structure", "Редактировать структуру учебного каталога", school_catalog_structure_edit, {
+        "catalog": SCHOOL_CATALOG, "expected_revision": 0, "kind": "lesson", "mode": "create",
+        "record": {"lesson_ref": "lesson-1", "program_ref": "program-1", "title": "Introduction",
+                   "position": 1, "content_ref": None, "state": "draft"},
+    }),
+    ("F189", "Edit local course offer", "Редактировать черновик тарифа курса", school_offer_definition_edit, {
+        "catalog": SCHOOL_CATALOG, "expected_revision": 0, "mode": "replace",
+        "offer": {**SCHOOL_OFFER, "price_minor": 3000},
+    }),
+    ("F190", "Edit local promotion definition", "Редактировать черновик акции или промокода", school_promotion_definition_edit, {
+        "catalog": SCHOOL_CATALOG, "expected_revision": 0, "mode": "create",
+        "promotion": {"promotion_ref": "promotion-1", "title": "Example sale", "code": "EXAMPLE",
+                      "offer_refs": ["offer-1"], "discount_mode": "percent_bps", "discount_value": 1000,
+                      "currency": None, "valid_from": "2026-12-10", "valid_through": "2026-12-15", "state": "draft"},
+    }),
+    ("F203", "Draft response to supplied business opportunity", "Подготовить черновик отклика на предоставленный заказ", business_opportunity_proposal_draft, {
+        "workspace_ref": "business-1", "opportunity_ref": "opportunity-1", "brief_revision_ref": "brief-1",
+        "opportunity_title": "Business implementation proposal", "locale": "en", "intro": "Proposed scope and terms.",
+        "currency": "USD", "currency_minor_exponent": 2,
+        "requirements": [{"requirement_ref": "requirement-1", "text": "Prepare a report", "mandatory": True, "source_ref": "supplied-brief-1"}],
+        "deliverables": [{"deliverable_ref": "deliverable-1", "title": "Report", "scope": "Editable report from supplied data",
+                          "quantity": 1, "unit_price_minor": 10000}],
+        "responses": [{"requirement_ref": "requirement-1", "status": "included", "response_text": "The specified report is included.",
+                       "deliverable_refs": ["deliverable-1"]}],
+        "delivery_terms": "Delivery in five business days after receipt of the required inputs.", "payment_terms": "Agreed terms only.",
+        "valid_through": None, "negotiation_history": [],
+    }),
+    ("F252", "Review supplied retail return and posted credit", "Сверить возврат и предоставленные зачисления", retail_return_credit_review, {
+        "workspace_ref": "business-1", "case_ref": "return-1", "order_ref": "order-1",
+        "as_of": "2026-12-08T12:00:00+07:00", "currency": "USD", "currency_minor_exponent": 2,
+        "paid_minor": 2500, "payment_source_ref": "supplied-order-payment-1", "requested_refund_minor": 2500,
+        "request_summary": "Review supplied retail return records.", "seller_decision": None,
+        "ledger_coverage_complete": False, "refund_observations": [], "locale": "en",
+    }),
     ("F303", "Record local case handoff", "Записать передачу локального обращения", case_queue_handoff_record, {
         "snapshot": CASE_QUEUE, "expected_revision": 0, "case_ref": "case-1", "event_ref": "handoff-1",
         "expected_owner_ref": "manager-1", "new_owner_ref": "manager-2",

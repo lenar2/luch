@@ -151,3 +151,66 @@ def school_payment_ledger_document(request):
                "conflicting_receipts": conflicts, "unknown_order_receipts": unknown, "other_scope_or_future_records_excluded": excluded,
                "note": "Supplied payment records only. XLSX amounts are text in exact minor units; no provider read, payment/refund, reminder, entitlement or financial verification."}
     return summary, create_xlsx({"sheets": sheets}), "xlsx"
+
+
+def local_order_total_discrepancy_repair(request):
+    """F426 — diagnose and repair one stale local order total using exact supplied terms.
+
+    The operation can only change a named record's declared total when its
+    original lines/fees/currency agree with a separately supplied authoritative
+    record. It never writes a provider order, changes a price, or runs a workflow.
+    """
+    data = _object(request, ("book", "expected_revision", "order_ref", "confirmed_terms"))
+    raw = _object(data["book"], ("schema", "workspace_ref", "revision", "orders"))
+    if raw["schema"] != SCHEMA or _revision(raw["revision"]) != _revision(data["expected_revision"]):
+        raise ValueError("Expected revision does not match local order book")
+    workspace = _text(raw["workspace_ref"], "workspace_ref")
+    ref = _text(data["order_ref"], "order_ref")
+    candidates = _array(raw["orders"])
+    ids = [_text(_object(row, ("order_ref", "currency", "created_on", "record_state", "lines", "additional_fee_minor",
+                                "declared_total_minor", "source_ref"))["order_ref"], "order_ref") for row in candidates]
+    if len(set(ids)) != len(ids) or ref not in ids:
+        raise ValueError("Select one exact, unique local order record")
+    index = ids.index(ref)
+    target = candidates[index]
+    lines = _unique(target["lines"], "line_ref", _line)
+    fees = _minor(target["additional_fee_minor"])
+    prior_total = _minor(target["declared_total_minor"])
+    calculated = _minor(_total(lines, fees))
+    # Validate every other field in the target without hiding its original discrepancy.
+    normalized = _order({**target, "declared_total_minor": calculated})
+    others = [_order(row) for i, row in enumerate(candidates) if i != index]
+    terms = _object(data["confirmed_terms"], ("workspace_ref", "order_ref", "currency", "lines", "additional_fee_minor", "declared_total_minor", "source_ref"))
+    if (_text(terms["workspace_ref"], "confirmed workspace_ref"), _text(terms["order_ref"], "confirmed order_ref")) != (workspace, ref):
+        raise ValueError("Confirmed terms must identify the exact same workspace and order")
+    witness_lines = _unique(terms["lines"], "line_ref", _line)
+    witness_fees, witness_total = _minor(terms["additional_fee_minor"]), _minor(terms["declared_total_minor"])
+    witness_source = _text(terms["source_ref"], "confirmed terms source_ref")
+    witness_currency = _currency(terms["currency"])
+    witness_valid = bool(witness_lines) and _total(witness_lines, witness_fees) == witness_total
+    same_terms = (witness_currency == normalized["currency"] and witness_fees == fees
+                  and {row["line_ref"]: row for row in lines} == {row["line_ref"]: row for row in witness_lines})
+    diagnosis = {"order_ref": ref, "workspace_ref": workspace, "original_declared_total_minor": prior_total,
+                 "calculated_total_minor": calculated, "confirmed_terms_total_minor": witness_total,
+                 "confirmed_terms_source_ref": witness_source, "confirmed_terms_arithmetic_consistent": witness_valid,
+                 "same_lines_fees_and_currency": same_terms, "original_difference_minor": prior_total - calculated}
+    if not witness_valid or not same_terms or witness_total != calculated:
+        return {"ok": False, "diagnosis": diagnosis, "status": "supplied_terms_do_not_establish_a_stale_total_only",
+                "note": "The conflicting terms remain for manual review; no local or external correction occurred."}
+    if prior_total == calculated:
+        return {"ok": True, "diagnosis": diagnosis, "status": "no_local_total_discrepancy",
+                "note": "The supplied local total already matches the confirmed terms. No edit occurred."}
+    repaired = {**normalized, "source_ref": witness_source}
+    repaired_rows = list(others)
+    repaired_rows.insert(index, repaired)
+    updated = _book({"schema": SCHEMA, "workspace_ref": workspace, "revision": raw["revision"] + 1, "orders": repaired_rows})
+    final = next(row for row in updated["orders"] if row["order_ref"] == ref)
+    after = _total(final["lines"], final["additional_fee_minor"])
+    if after != final["declared_total_minor"] or after != witness_total:
+        raise ValueError("Local corrected record does not reconcile")
+    summary = {"ok": True, "status": "local_stale_declared_total_corrected", "diagnosis": diagnosis,
+               "previous_source_ref": normalized["source_ref"], "book": updated,
+               "after_declared_total_minor": final["declared_total_minor"], "after_calculated_total_minor": after,
+               "after_difference_minor": 0,
+               "note": "The returned local record reconciles to explicitly supplied terms. No provider, payment, entitlement, task or external workflow is touched."}
+    return _artifact(summary, (json.dumps(updated, ensure_ascii=True, indent=2) + "\n").encode("utf-8"), "json")

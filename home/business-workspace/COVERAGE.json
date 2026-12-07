@@ -1,12 +1,12 @@
 {
   "schema": "luch.business-workspace.coverage.v1",
   "kind": "offline_human_interface_source_manifest_not_agent_registry",
-  "source_tree": "af82533bb3061ede0544826047151f74f185df3f",
+  "source_tree": "087aa61551df86ea8c5a05a1d9284cef7a184246",
   "scope": "Explicitly supplied business data and human-selected local operations. No general agent tool registry, provider grants, network listener or automatic dispatch.",
   "counts": {
-    "local_menu_entries": 251,
-    "distinct_partial_catalog_positions": 238,
-    "new_local_partial_positions": 86,
+    "local_menu_entries": 252,
+    "distinct_partial_catalog_positions": 239,
+    "new_local_partial_positions": 87,
     "existing_source_positions": 152
   },
   "status": {
@@ -2785,6 +2785,57 @@
       "source_module": "home/business-workspace/office/local_business_organizer.py",
       "entrypoint": "home/business-workspace/office/documents_workbench.py",
       "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:local_order_total_discrepancy_repair",
+      "operation": "local_order_total_discrepancy_repair",
+      "requirements": [
+        "F426"
+      ],
+      "source_module": "home/business-workspace/office/school_order_records.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
     }
-  ]
+  ],
+  "catalog_reconciliation": {
+    "catalog_repository": "lenar2/ai-factory-evidence",
+    "catalog_blob": "4399f2743244929f5c25be06364877e91008c093",
+    "extension_range": "F167-F435",
+    "extension_position_count": 269,
+    "local_partial_position_count": 239,
+    "positions_not_represented_in_this_local_workspace": [
+      "F172",
+      "F173",
+      "F180",
+      "F182",
+      "F184",
+      "F187",
+      "F205",
+      "F220",
+      "F230",
+      "F231",
+      "F233",
+      "F245",
+      "F246",
+      "F250",
+      "F265",
+      "F268",
+      "F270",
+      "F273",
+      "F300",
+      "F301",
+      "F319",
+      "F327",
+      "F328",
+      "F329",
+      "F330",
+      "F337",
+      "F417",
+      "F427",
+      "F429",
+      "F435"
+    ],
+    "core_166_accounted_separately": true,
+    "interpretation": "This is the pinned product catalog's local supplied-data coverage, not a count of globally implemented or deployed functions. Absent positions may have separate provider/owner contributions."
+  }
 }

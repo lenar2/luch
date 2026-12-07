@@ -37,7 +37,8 @@ from conversation_archive import (supplied_conversation_index, supplied_conversa
 from professional_account_archive import (professional_account_snapshot_review, professional_media_inventory_review,
                                           professional_publication_comment_review, professional_comment_reply_draft,
                                           professional_comment_moderation_record, professional_account_period_document)
-from school_order_records import school_order_record_workbench, school_payment_ledger_document
+from school_order_records import (school_order_record_workbench, school_payment_ledger_document,
+                                  local_order_total_discrepancy_repair)
 from local_business_organizer import (local_human_reminder_series_export, supplied_document_manifest_lookup,
                                       project_notebook_snapshot_edit)
 from retail_variant_review import supplied_product_variant_comparison
@@ -153,6 +154,13 @@ def document_edit(data):
     return updated, artifact, "docx"
 
 MENU = (
+    ("F426", "Repair a stale local order total", "Исправить расхождение суммы локального заказа", local_order_total_discrepancy_repair, {
+        "book": {**ORDER_BOOK, "orders": [{**SCHOOL_ORDER, "declared_total_minor": 2600}]},
+        "expected_revision": 0, "order_ref": "order-1",
+        "confirmed_terms": {"workspace_ref": "school-1", "order_ref": "order-1", "currency": "USD",
+                            "lines": SCHOOL_ORDER["lines"], "additional_fee_minor": 0, "declared_total_minor": 2500,
+                            "source_ref": "supplied-confirmed-order-terms-1"},
+    }),
     ("F185", "View or edit exact local school order", "Просмотреть или изменить локальную запись заказа", school_order_record_workbench, {
         "book": ORDER_BOOK, "expected_revision": 0, "mode": "view", "order_ref": "order-1", "order": None,
     }),

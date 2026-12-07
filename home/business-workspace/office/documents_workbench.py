@@ -52,6 +52,7 @@ from commercial_inquiry_company import (inbound_business_inquiry_record, inbound
 from creator_portfolio_review import supplied_creator_portfolio_match
 from crm_identity_cleanup import local_company_duplicate_review_merge, local_case_contact_link_remove
 from business_quote_apps import business_quote_calculator_web_export, business_quote_calculator_ios_source_export
+from inventory_event_workflow import local_inventory_event_workflow_apply
 
 # No arbitrary input path, provider retrieval or executable document format.
 # For binary processing the operator supplies explicit base64 bytes of supported types.
@@ -174,6 +175,17 @@ def document_edit(data):
     return updated, artifact, "docx"
 
 MENU = (
+    ("F205", "Apply supplied inventory events to a local branching review workflow", "Обработать события об остатках по локальному бизнес-процессу", local_inventory_event_workflow_apply, {
+        "snapshot": {"schema": "luch.local-inventory-event-workflow.v1", "workspace_ref": "business-1",
+                     "workflow_ref": "inventory-workflow-1", "revision": 0,
+                     "item_policies": [{"item_ref": "item-1", "label": "Example inventory item",
+                         "reorder_at_available_units": 5, "excess_at_available_units": 60, "source_ref": "supplied-inventory-policy-1"}],
+                     "event_history": []},
+        "expected_revision": 0, "as_of": "2026-12-08T12:00:00+07:00",
+        "received_events": [{"workspace_ref": "business-1", "event_ref": "inventory-event-1", "item_ref": "item-1",
+            "kind": "supplied_inventory_count_observed", "observed_at": "2026-12-08T10:00:00+07:00",
+            "physical_units": 8, "committed_units": 4, "source_ref": "supplied-inventory-count-1"}],
+    }),
     ("F245", "Create an interactive local business estimate website", "Создать интерактивное веб-приложение расчёта сметы", business_quote_calculator_web_export, QUOTE_APP),
     ("F246", "Create a native iOS quote-calculator project", "Создать исходники нативного приложения расчёта сметы для iPhone", business_quote_calculator_ios_source_export, QUOTE_APP),
     ("F233", "Record a supplied inbound business inquiry", "Записать предоставленную входящую заявку", inbound_business_inquiry_record, {

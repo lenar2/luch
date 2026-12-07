@@ -1,12 +1,12 @@
 {
   "schema": "luch.business-workspace.coverage.v1",
   "kind": "offline_human_interface_source_manifest_not_agent_registry",
-  "source_tree": "1329d7fd5e5e91069810e0e39b7af1e4b28c480a",
+  "source_tree": "7d0866e7bff9776a1f49dee9f758a6b465aa25d9",
   "scope": "Explicitly supplied business data and human-selected local operations. No general agent tool registry, provider grants, network listener or automatic dispatch.",
   "counts": {
-    "local_menu_entries": 268,
-    "distinct_partial_catalog_positions": 255,
-    "new_local_partial_positions": 103,
+    "local_menu_entries": 269,
+    "distinct_partial_catalog_positions": 256,
+    "new_local_partial_positions": 104,
     "existing_source_positions": 152
   },
   "status": {
@@ -2962,6 +2962,18 @@
       "source_kind": "new_local_partial",
       "artifact_kind": "native_ios_source_project",
       "runtime_readiness": "source_generation_not_invoked_built_or_deployed_in_this_session"
+    },
+    {
+      "id": "office:local_inventory_event_workflow_apply",
+      "operation": "local_inventory_event_workflow_apply",
+      "requirements": [
+        "F205"
+      ],
+      "source_module": "home/business-workspace/office/inventory_event_workflow.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial",
+      "artifact_kind": "revisioned_local_inventory_review_workflow",
+      "runtime_readiness": "source_only_no_event_listener_scheduler_or_external_dispatch"
     }
   ],
   "catalog_reconciliation": {
@@ -2969,12 +2981,11 @@
     "catalog_blob": "4399f2743244929f5c25be06364877e91008c093",
     "extension_range": "F167-F435",
     "extension_position_count": 269,
-    "local_partial_position_count": 255,
+    "local_partial_position_count": 256,
     "positions_not_represented_in_this_local_workspace": [
       "F172",
       "F180",
       "F182",
-      "F205",
       "F220",
       "F230",
       "F231",

@@ -1,12 +1,12 @@
 {
   "schema": "luch.business-workspace.coverage.v1",
   "kind": "offline_human_interface_source_manifest_not_agent_registry",
-  "source_tree": "5e2be318baf4a00f2786d4c00c33914349c0a31a",
+  "source_tree": "9fef08c72b7b7679109db3a127dd8becd3ab9782",
   "scope": "Explicitly supplied business data and human-selected local operations. No general agent tool registry, provider grants, network listener or automatic dispatch.",
   "counts": {
-    "local_menu_entries": 216,
-    "distinct_partial_catalog_positions": 203,
-    "new_local_partial_positions": 51,
+    "local_menu_entries": 222,
+    "distinct_partial_catalog_positions": 209,
+    "new_local_partial_positions": 57,
     "existing_source_positions": 152
   },
   "status": {
@@ -2433,6 +2433,66 @@
         "F432"
       ],
       "source_module": "home/business-workspace/office/business_provenance.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:company_record_edit",
+      "operation": "company_record_edit",
+      "requirements": [
+        "F194"
+      ],
+      "source_module": "home/business-workspace/office/business_records.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:deal_record_edit",
+      "operation": "deal_record_edit",
+      "requirements": [
+        "F195"
+      ],
+      "source_module": "home/business-workspace/office/business_records.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:customer_task_record_edit",
+      "operation": "customer_task_record_edit",
+      "requirements": [
+        "F196"
+      ],
+      "source_module": "home/business-workspace/office/business_records.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:pipeline_stage_definition_replace",
+      "operation": "pipeline_stage_definition_replace",
+      "requirements": [
+        "F197"
+      ],
+      "source_module": "home/business-workspace/office/business_records.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:customer_interaction_append",
+      "operation": "customer_interaction_append",
+      "requirements": [
+        "F198"
+      ],
+      "source_module": "home/business-workspace/office/business_records.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:conversation_deal_link_record",
+      "operation": "conversation_deal_link_record",
+      "requirements": [
+        "F199"
+      ],
+      "source_module": "home/business-workspace/office/business_records.py",
       "entrypoint": "home/business-workspace/office/documents_workbench.py",
       "source_kind": "new_local_partial"
     }

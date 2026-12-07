@@ -23,6 +23,9 @@ from business_progress import goal_progress_review, business_case_timeline_revie
 from business_sale_review import digital_sale_completion_review
 from static_business_page import business_information_page_export
 from business_provenance import cross_source_business_state_review, business_provenance_journal_export
+from business_records import (company_record_edit, deal_record_edit, customer_task_record_edit,
+                              pipeline_stage_definition_replace, customer_interaction_append,
+                              conversation_deal_link_record)
 
 # No arbitrary input path, provider retrieval or executable document format.
 # For binary processing the operator supplies explicit base64 bytes of supported types.
@@ -57,6 +60,16 @@ SALE_RECORD = {"workspace_ref": "business-1", "sale_ref": "sale-1", "observed_at
 PAYMENT_RECORD = {"workspace_ref": "business-1", "subject_kind": "invoice_payment", "subject_ref": "invoice-1",
                   "revision_ref": "settlement-1", "state": "posted", "reported_amount_minor": 2500, "currency": "USD"}
 
+CRM_COMPANY = {"company_ref": "company-1", "name": "Example company",
+               "source_ref": "company-export-1", "note": None}
+CRM_STAGE = {"stage_ref": "stage-1", "label": "Discussion", "position": 1, "kind": "open"}
+CRM_DEAL = {"deal_ref": "deal-1", "company_ref": "company-1", "stage_ref": "stage-1",
+            "title": "Business service", "currency": "USD", "amount_minor": 25000,
+            "expected_close_on": "2026-12-20", "source_ref": "deal-export-1"}
+CRM_SNAPSHOT = {"schema": "luch.local-crm.snapshot.v1", "workspace_ref": "business-1",
+                "revision": 0, "companies": [CRM_COMPANY], "stages": [CRM_STAGE],
+                "deals": [CRM_DEAL], "tasks": [], "interactions": [], "case_links": []}
+
 def workbook(data):
     return data, create_xlsx(data), "xlsx"
 
@@ -85,6 +98,34 @@ def document_edit(data):
     return updated, artifact, "docx"
 
 MENU = (
+    ("F194", "Local company card edit", "Создать или изменить локальную карточку компании", company_record_edit, {
+        "snapshot": CRM_SNAPSHOT, "expected_revision": 0, "mode": "create",
+        "company": {"company_ref": "company-2", "name": "Second company", "source_ref": "provided-company-2", "note": None},
+    }),
+    ("F195", "Local deal edit", "Создать или изменить запись сделки", deal_record_edit, {
+        "snapshot": CRM_SNAPSHOT, "expected_revision": 0, "mode": "replace",
+        "deal": {**CRM_DEAL, "title": "Updated service scope", "amount_minor": 30000},
+    }),
+    ("F196", "Local deal task edit", "Создать или изменить задачу по сделке", customer_task_record_edit, {
+        "snapshot": CRM_SNAPSHOT, "expected_revision": 0, "mode": "create",
+        "task": {"task_ref": "task-1", "deal_ref": "deal-1", "title": "Prepare requested document",
+                 "due_on": "2026-12-10", "assignee_ref": None, "state": "open", "note": None},
+    }),
+    ("F197", "Edit local pipeline stages", "Редактировать стадии локальной воронки", pipeline_stage_definition_replace, {
+        "snapshot": CRM_SNAPSHOT, "expected_revision": 0,
+        "stages": [CRM_STAGE, {"stage_ref": "stage-2", "label": "Completed", "position": 2, "kind": "won"}],
+    }),
+    ("F198", "Append observed interaction note", "Добавить предоставленную запись взаимодействия", customer_interaction_append, {
+        "snapshot": CRM_SNAPSHOT, "expected_revision": 0,
+        "interaction": {"interaction_ref": "interaction-1", "deal_ref": "deal-1", "kind": "meeting_note",
+                        "occurred_at": "2026-12-08T10:00:00+07:00", "summary": "Scope discussed.",
+                        "source_ref": "meeting-minutes-1"},
+    }),
+    ("F199", "Record an already confirmed case link", "Записать уже подтверждённую связь обращения", conversation_deal_link_record, {
+        "snapshot": CRM_SNAPSHOT, "expected_revision": 0, "mode": "create",
+        "link": {"case_ref": "case-1", "company_ref": "company-1", "deal_ref": "deal-1",
+                 "known_contact_ref": "known-contact-1", "confirmation_source_ref": "supplied-confirmation-1"},
+    }),
     ("F425", "Cross-source business evidence", "Сверка результата по независимым бизнес-источникам", cross_source_business_state_review, {
         "workspace_ref": "business-1", "subject_kind": "invoice_payment", "subject_ref": "invoice-1",
         "revision_ref": "settlement-1", "as_of": "2026-12-08T12:00:00+07:00",
@@ -258,7 +299,7 @@ def display(value):
     print(json.dumps(value, ensure_ascii=True, indent=2))
 
 def save_artifact(artifact, extension, basename):
-    if extension not in {"xlsx", "pptx", "docx", "ics", "svg", "pdf", "srt", "vtt", "png", "wav", "html"}:
+    if extension not in {"xlsx", "pptx", "docx", "ics", "svg", "pdf", "srt", "vtt", "png", "wav", "html", "json"}:
         raise ValueError("Unsupported local artifact extension")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,80}", basename):
         raise ValueError("Use a filename stem with letters, digits, underscores or hyphens")

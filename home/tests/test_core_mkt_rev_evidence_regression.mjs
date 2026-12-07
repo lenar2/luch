@@ -25,6 +25,17 @@ test('F254: valid page and canonical with same normalized URL preserve compariso
   assert.equal(r.ok,true); assert.equal(r.result.pages[0].issues.some(i=>i.code==='canonical_differs'),false);
 });
 const content={content_id:'c',revision:'r',sha256:sha,authored_at:observed_at,title:'Content'};
+test('F254: repeated monthly observations contribute only their current exact query value',()=>{
+  const row={keyword_id:'old',query:'ai assistant',topic_id:'assistant',country:'US',language:'en-US',observed_at,monthly_volume:700,competition:'medium',current_rank:null,landing_page_url:null,source_ref:'prior-export'};
+  const current={...row,keyword_id:'current',observed_at:as_of,monthly_volume:900,current_rank:4,source_ref:'latest-export'};
+  const conflicting={...current,keyword_id:'conflict-a',query:'ai tools',monthly_volume:1000};
+  const r=mkt('marketing_keyword_evidence_review',{as_of,keywords:[current,row,{...current,keyword_id:'copy'},conflicting,{...conflicting,keyword_id:'conflict-b',monthly_volume:2000},{...current,keyword_id:'gb',country:'GB',monthly_volume:100}]});
+  assert.equal(r.ok,true);const us=r.result.topics.find(x=>x.country==='US');
+  assert.equal(us.monthly_volume,900);assert.equal(us.keyword_count,1);assert.equal(us.ranked_count,1);assert.deepEqual(us.keyword_ids,['copy']);
+  assert.deepEqual(r.result.keyword_conflicts[0].keyword_ids,['conflict-a','conflict-b']);
+  assert.deepEqual(r.result.superseded_keyword_ids,['current','old']);
+  assert.equal(r.result.topics.find(x=>x.country==='GB').monthly_volume,100);
+});
 const capability={capability_ref:'cap',channel:'web',account_ref:'acct',observed_at,publish_available:true,valid_until:null,source_ref:'capability'};
 const consent={consent_ref:'con',channel:'web',account_ref:'acct',observed_at,publish_allowed:true,valid_until:null,source_ref:'consent'};
 const target={target_id:'t',content_id:'c',channel:'web',account_ref:'acct',planned_at:'2026-12-05T00:00:00Z',capability_ref:'cap',consent_ref:'con'};

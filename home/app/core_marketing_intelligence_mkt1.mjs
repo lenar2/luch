@@ -165,16 +165,38 @@ function seoPageAudit(args){
 function keywordReview(args){
   const asOf=instant(args.as_of,"as_of");
   unique(args.keywords,x=>x.keyword_id,"keywords");
-  const groups=new Map();
+  const groups=new Map(),observations=new Map();
   args.keywords.forEach((k,i)=>{
     nonFuture(k.observed_at,asOf,`keywords[${i}].observed_at`);
-    suppliedHttps(k.landing_page_url,`keywords[${i}].landing_page_url`);
-    const key=[k.topic_id,k.country,k.language].join("|");
-    const g=groups.get(key)||{topic_id:k.topic_id,country:k.country,language:k.language,keyword_count:0,monthly_volume:0,ranked_count:0,landing_coverage_count:0,keyword_ids:[]};
-    g.keyword_count++;g.monthly_volume+=k.monthly_volume;g.ranked_count+=k.current_rank===null?0:1;g.landing_coverage_count+=k.landing_page_url===null?0:1;g.keyword_ids.push(k.keyword_id);groups.set(key,g);
+    const landing=suppliedHttps(k.landing_page_url,`keywords[${i}].landing_page_url`);
+    const scope=[k.topic_id,k.country,k.language];
+    const key=JSON.stringify([...scope,k.query]);
+    if(!observations.has(key))observations.set(key,[]);
+    observations.get(key).push({...k,landing});
   });
+  const conflicts=[],superseded=[];
+  for(const rows of observations.values()){
+    rows.sort((a,b)=>b.observed_at.localeCompare(a.observed_at)||a.keyword_id.localeCompare(b.keyword_id));
+    const k=rows[0],latest=rows.filter(row=>row.observed_at===k.observed_at);
+    const key=JSON.stringify([k.topic_id,k.country,k.language]);
+    const g=groups.get(key)||{topic_id:k.topic_id,country:k.country,language:k.language,keyword_count:0,monthly_volume:0,ranked_count:0,landing_coverage_count:0,keyword_ids:[],monthly_volume_complete:true};
+    groups.set(key,g);
+    const measurement=row=>JSON.stringify([row.monthly_volume,row.competition,row.current_rank,row.landing]);
+    if(latest.some(row=>measurement(row)!==measurement(k))){
+      conflicts.push({topic_id:k.topic_id,country:k.country,language:k.language,query:k.query,observed_at:k.observed_at,keyword_ids:latest.map(row=>row.keyword_id),source_refs:latest.map(row=>row.source_ref)});
+      superseded.push(...rows.slice(latest.length).map(row=>row.keyword_id));
+      g.monthly_volume_complete=false;
+      continue;
+    }
+    superseded.push(...rows.slice(1).map(row=>row.keyword_id));
+    g.keyword_count++;
+    g.monthly_volume+=k.monthly_volume;
+    g.ranked_count+=k.current_rank===null?0:1;
+    g.landing_coverage_count+=k.landing===null?0:1;
+    g.keyword_ids.push(k.keyword_id);
+  }
   const topics=[...groups.values()].sort((a,b)=>a.topic_id.localeCompare(b.topic_id)||a.country.localeCompare(b.country)||a.language.localeCompare(b.language));
-  return {as_of:args.as_of,topics,recommendations:topics.filter(x=>x.landing_coverage_count<x.keyword_count).map(x=>({topic_id:x.topic_id,country:x.country,language:x.language,kind:"review_missing_landing_mapping"})),provider_lookup_performed:false};
+  return {as_of:args.as_of,topics,keyword_conflicts:conflicts,superseded_keyword_ids:superseded.sort(),recommendations:topics.filter(x=>x.landing_coverage_count<x.keyword_count).map(x=>({topic_id:x.topic_id,country:x.country,language:x.language,kind:"review_missing_landing_mapping"})),provider_lookup_performed:false};
 }
 
 function witnessValid(w,plannedAt){

@@ -143,7 +143,8 @@ def edit_row(spec, sheet_name, row_number, cells):
     raise WorkbookError("workbook_sheet_not_found")
 
 def _xml(root):
-    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+    # Preserve literal carriage returns through XML 1.0 line-ending normalization.
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True).replace(b"\r", b"&#13;")
 
 def _sub(root, tag, **attrs):
     return ET.SubElement(root, tag, {k: str(v) for k,v in attrs.items()})

@@ -1,4 +1,4 @@
-"""Manual local workbook and presentation editing for operator-owned typed data."""
+"""Manual local office documents and calendar evidence for operator-owned typed data."""
 from __future__ import annotations
 
 import json
@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 from workbook_xlsx import create_xlsx, edit_row
 from presentation_pptx import create_pptx, edit_slide
+from document_docx import create_docx, edit_docx_block
+from office_evidence import workbook_summary, calendar_snapshot_view, availability_review, meeting_draft
 
 # No input path, arbitrary file import, provider connection or executable document format.
 # A generated document may be saved by explicit operator choice to one new file.
@@ -19,6 +21,14 @@ SLIDE = {"background": "FFFFFF", "shapes": [
      "text": "Business review", "size": 28, "color": "143C43"}
 ]}
 PRESENTATION = {"slides": [SLIDE]}
+DOCUMENT = {"title": "Business review", "blocks": [
+    {"kind": "heading", "level": 1, "text": "Summary"},
+    {"kind": "paragraph", "text": "Supplied business results."},
+    {"kind": "table", "rows": [["Metric", "Value"], ["Revenue", "100 USD"]]},
+]}
+SAMPLE_EVENTS = [{"calendar_ref": "calendar-1", "event_ref": "meeting-1", "title": "Team meeting",
+                  "start": "2026-12-07T10:00:00+07:00", "end": "2026-12-07T11:00:00+07:00",
+                  "status": "confirmed", "blocking": True, "source_ref": "calendar-export-1"}]
 
 def workbook(data):
     return data, create_xlsx(data), "xlsx"
@@ -38,6 +48,15 @@ def presentation_edit(data):
     updated, artifact = edit_slide(data["spec"], data["index"], data["slide"])
     return updated, artifact, "pptx"
 
+def document(data):
+    return data, create_docx(data), "docx"
+
+def document_edit(data):
+    if set(data) != {"spec", "index", "block"}:
+        raise ValueError("Expected spec, zero-based block index and block")
+    updated, artifact = edit_docx_block(data["spec"], data["index"], data["block"])
+    return updated, artifact, "docx"
+
 MENU = (
     ("F219", "Create editable workbook", "Создать редактируемую таблицу", workbook, SHEET),
     ("F219", "Replace workbook row", "Изменить строку таблицы", workbook_edit, {
@@ -48,12 +67,33 @@ MENU = (
     ("F224", "Replace presentation slide", "Изменить слайд презентации", presentation_edit, {
         "spec": PRESENTATION, "index": 0, "slide": SLIDE,
     }),
+    ("F217", "Create editable document", "Создать редактируемый DOCX", document, DOCUMENT),
+    ("F217", "Replace document block", "Изменить блок DOCX", document_edit, {
+        "spec": DOCUMENT, "index": 1, "block": {"kind": "paragraph", "text": "Updated business summary."},
+    }),
+    ("F218", "Summarize typed workbook", "Анализ предоставленной таблицы", workbook_summary, SHEET),
+    ("F212", "Supplied calendar snapshot", "Обзор предоставленного календаря", calendar_snapshot_view, {
+        "window_start": "2026-12-07T09:00:00+07:00", "window_end": "2026-12-07T18:00:00+07:00",
+        "events": SAMPLE_EVENTS,
+    }),
+    ("F213", "Common availability review", "Свободное время по предоставленным данным", availability_review, {
+        "window_start": "2026-12-07T09:00:00+07:00", "window_end": "2026-12-07T18:00:00+07:00",
+        "duration_minutes": 60, "calendars": [{"calendar_ref": "calendar-1", "coverage_complete": True,
+                                              "source_ref": "calendar-export-1"}], "events": SAMPLE_EVENTS,
+    }),
+    ("F214", "Local meeting draft", "Локальный черновик встречи", meeting_draft, {
+        "event_ref": "meeting-2", "title": "Business review", "description": "Review supplied results.",
+        "location": "Office", "start": "2026-12-10T10:00:00+07:00",
+        "end": "2026-12-10T11:00:00+07:00", "as_of": "2026-12-07T12:00:00+07:00",
+    }),
 )
 
 def display(value):
     print(json.dumps(value, ensure_ascii=True, indent=2))
 
 def save_artifact(artifact, extension, basename):
+    if extension not in {"xlsx", "pptx", "docx", "ics"}:
+        raise ValueError("Unsupported local artifact extension")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,80}", basename):
         raise ValueError("Use a filename stem with letters, digits, underscores or hyphens")
     directory = ROOT / "exports"
@@ -79,7 +119,7 @@ def main():
         print(tr("Open this workspace in an interactive local terminal.",
                  "Откройте рабочее пространство в локальном интерактивном терминале."))
         return
-    print(tr("LUCH Document Workspace · typed local XLSX/PPTX", "LUCH · локальные XLSX/PPTX"))
+    print(tr("LUCH Office Workspace · typed documents and calendar evidence", "LUCH · документы и календарные данные"))
     while True:
         try:
             for index, (fid, en, russian, _, _) in enumerate(MENU, 1):
@@ -101,7 +141,11 @@ def main():
                 value = json.loads(raw)
                 if not isinstance(value, dict):
                     raise ValueError("Expected a JSON object")
-                updated, artifact, extension = handler(value)
+                result = handler(value)
+                if isinstance(result, dict):
+                    display(result)
+                    continue
+                updated, artifact, extension = result
                 display({"ok": True, "format": extension, "bytes": len(artifact.data),
                          "sha256": artifact.sha256, "editable_source": updated})
                 name = input(tr("Optional new filename stem, blank to discard: ",

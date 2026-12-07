@@ -18,6 +18,8 @@ from business_receipt_review import (message_quote_review, message_receipt_histo
 from supplied_binary_review import (attachment_metadata_review, pdf_supplied_text_review,
                                     docx_supplied_text_review, xlsx_supplied_cell_review,
                                     pptx_supplied_slide_review, image_crop_resize_export, wav_clip_export)
+from meeting_minutes_local import meeting_minutes_docx
+from business_progress import goal_progress_review, business_case_timeline_review
 
 # No arbitrary input path, provider retrieval or executable document format.
 # For binary processing the operator supplies explicit base64 bytes of supported types.
@@ -76,6 +78,27 @@ def document_edit(data):
     return updated, artifact, "docx"
 
 MENU = (
+    ("F237", "Meeting minutes from supplied transcript", "Протокол встречи из предоставленной расшифровки", meeting_minutes_docx, {
+        "mode": "supplied", "locale": "en", "title": "Business review", "meeting_date": "2026-12-08",
+        "transcript": {"source_id": "transcript-1", "segments": [
+            {"id": "segment-1", "kind": "decision", "text": "Retain the approved budget.", "start_ms": 1000, "end_ms": 3000},
+            {"id": "segment-2", "kind": "action", "text": "Prepare the updated report.", "assignee": "Finance lead",
+             "due_on": "2026-12-10", "start_ms": 3100, "end_ms": 6000},
+        ]},
+    }),
+    ("F228", "Goal milestone progress review", "Сверка прогресса цели и контрольных точек", goal_progress_review, {
+        "goal_ref": "goal-1", "title": "Monthly paid orders", "unit": "orders", "as_of": "2026-12-08",
+        "baseline": {"on": "2026-12-01", "value": "0", "source_ref": "report-1"},
+        "target": {"on": "2026-12-31", "value": "80"},
+        "milestones": [{"milestone_ref": "week-1", "on": "2026-12-08", "value": "20"}],
+        "observations": [{"on": "2026-12-08", "value": "18", "source_ref": "report-2"}],
+    }),
+    ("F302", "Already linked business case timeline", "Хронология уже связанного бизнес-обращения", business_case_timeline_review, {
+        "workspace_ref": "business-1", "case_ref": "case-1", "as_of": "2026-12-08T12:00:00+07:00",
+        "events": [{"workspace_ref": "business-1", "case_ref": "case-1", "kind": "order",
+                    "record_ref": "order-1", "occurred_at": "2026-12-08T09:00:00+07:00",
+                    "summary": "Order received", "source_ref": "order-summary-1"}],
+    }),
     ("F174", "Supplied attachment metadata", "Метаданные предоставленного вложения", attachment_metadata_review, {
         "file": {"format": "pdf", "content_base64": "PASTE_YOUR_FILE_BASE64"},
     }),

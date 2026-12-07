@@ -1,13 +1,13 @@
 {
   "schema": "luch.business-workspace.coverage.v1",
   "kind": "offline_human_interface_source_manifest_not_agent_registry",
-  "source_tree": "12393c52537a4724425f7873a94562367a9ccadf",
+  "source_tree": "3fbc607035b8d84254667ef0e62cd2c80b06f653",
   "scope": "Explicitly supplied business data and human-selected local operations. No general agent tool registry, provider grants, network listener or automatic dispatch.",
   "counts": {
-    "local_menu_entries": 209,
-    "distinct_partial_catalog_positions": 196,
-    "new_local_partial_positions": 45,
-    "existing_source_positions": 151
+    "local_menu_entries": 212,
+    "distinct_partial_catalog_positions": 199,
+    "new_local_partial_positions": 47,
+    "existing_source_positions": 152
   },
   "status": {
     "source": "committed_local_workspace",
@@ -2360,6 +2360,39 @@
         "F248"
       ],
       "source_module": "home/business-workspace/office/document_media.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:meeting_minutes_docx",
+      "operation": "meeting_minutes_docx",
+      "requirements": [
+        "F237"
+      ],
+      "source_module": "home/business-workspace/office/meeting_minutes_local.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fefc6c634db33d56043ef158bc487696538d660c",
+      "upstream_blob": "d444a38654723994a9e6fab487b86c3d88efd56e",
+      "derivative": "supplied_only_no_result_lookup_or_delivery_route_local_docx"
+    },
+    {
+      "id": "office:goal_progress_review",
+      "operation": "goal_progress_review",
+      "requirements": [
+        "F228"
+      ],
+      "source_module": "home/business-workspace/office/business_progress.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:business_case_timeline_review",
+      "operation": "business_case_timeline_review",
+      "requirements": [
+        "F302"
+      ],
+      "source_module": "home/business-workspace/office/business_progress.py",
       "entrypoint": "home/business-workspace/office/documents_workbench.py",
       "source_kind": "new_local_partial"
     }

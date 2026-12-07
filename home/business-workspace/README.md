@@ -34,4 +34,14 @@ The Node menu also includes the existing GC1–4 source contributions: funnel/ma
 
 Reuses the existing E1–E6 business source contributions: editorial content plans, drafts and metadata (F278–F287), revenue forecast and target-gap review (F335–F336), deal-health and feedback evidence (F333/F334/F345), quote calculations and drafts (F339–F341), observed retention/repeat-sales/cohort analytics (F346–F348), allocation recommendations and explicit source reconciliation (F349–F350). The supplied business data and outputs remain local. No contact search, unsolicited outreach, customer or lead action, price change, assignment, provider call, publication or CRM mutation occurs.
 
-Total local menu entries: 146 (140 Node and six Python), covering supplied-data portions of 143 distinct catalog positions. The added 33 reuse existing source; they are not 33 newly authored global F-IDs.
+## Forms, project reviews and editable documents (seven additional menu entries)
+
+The Node menu includes the existing F247 form definition/response analysis and F251 review of supplied project tasks/dependencies. These do not publish forms, assign tasks, change projects or create persistent workflows.
+
+```sh
+python3 -B home/business-workspace/office/documents_workbench.py --ru
+```
+
+This separate manual local menu uses the exact F219 and F224 typed workbook/presentation compilers: create and edit rows/slides. The operator supplies the typed source and may explicitly save a new XLSX/PPTX in the local `office/exports` subdirectory. Existing files are never overwritten; no arbitrary file input, cloud storage, provider calls or external document execution.
+
+Total local menu entries: 153 (143 Node, six marketplace and four document menu entries), covering supplied-data portions of 147 distinct catalog positions. Added entries reuse existing source, not additional globally authored F-IDs.

@@ -33,6 +33,9 @@ import { CRM_QUOTE_DESCRIPTORS, executeCrmQuote } from "./content-crm/core_crm_q
 import { CRM_CUSTOMER_RETENTION_DESCRIPTORS, executeCrmCustomerRetention } from "./content-crm/core_crm_customer_retention.mjs";
 import { CRM_ALLOCATION_RECONCILIATION_DESCRIPTORS, executeCrmAllocationReconciliation } from "./content-crm/core_crm_allocation_reconciliation.mjs";
 
+import { FORM_INTELLIGENCE_DESCRIPTORS, executeFormIntelligence } from "./office/core_form_intelligence.mjs";
+import { PROJECT_PLAN_DESCRIPTORS, executeProjectPlan } from "./office/core_project_plan.mjs";
+
 // This is an offline, operator-driven business workspace.
 // No server, listener, tool registry, external provider, automation or agent API.
 const domains = new Map([
@@ -271,6 +274,13 @@ addBusinessSection("crm", CRM_CUSTOMER_RETENTION_DESCRIPTORS, executeCrmCustomer
 addBusinessSection("crm", CRM_ALLOCATION_RECONCILIATION_DESCRIPTORS, executeCrmAllocationReconciliation, [
   "crm_lead_allocation_recommendations",
   "crm_cross_source_reconciliation"
+]);
+addBusinessSection("knowledge", FORM_INTELLIGENCE_DESCRIPTORS, executeFormIntelligence, [
+  "form_prepare_definition",
+  "form_analyze_responses"
+]);
+addBusinessSection("knowledge", PROJECT_PLAN_DESCRIPTORS, executeProjectPlan, [
+  "project_plan_review"
 ]);
 for (const value of domains.values()) Object.freeze(value.items);
 

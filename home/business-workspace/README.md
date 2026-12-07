@@ -58,4 +58,8 @@ The support menu reuses the existing exact F232 supplied-policy response draft. 
 
 The local marketplace menu also implements F381 (same-period seller summary), F392 (supplied visibility comparison), F393 (supplied experiment evidence), F396 (promotion profit scenario using F385), F397 (advertising ratios), F410 (exact supplied product-issue reasons), and F415 (shared-stock evidence). Their data is never fetched, monitored, published or used to change campaigns, prices, orders or inventory.
 
-Total local menu entries: 167, covering supplied-data portions of 161 distinct catalog positions. Thirteen new partial seller functions were authored for this isolated workspace; remaining added entries reuse existing source. No claim is made about shared Core, production deployment or full F-ID closure.
+## Seller catalog and demand (six additional menu entries)
+
+The local marketplace menu also implements F382 (supplied niche-period observations), F383 (comparable product metrics), F384 (explicit keyword clusters), F387 (supplied listing attributes and rule review), F390 (rejection evidence and exact duplicate identifiers), and F391 (literal keyword and approved-claim text drafts). These do not search the internet, inspect competitor accounts, publish, mutate listings, invent marketplace policies, or claim unobserved metrics.
+
+Total local menu entries: 173, covering supplied-data portions of 167 distinct catalog positions. Nineteen new partial seller functions were authored for this isolated workspace; remaining added entries reuse existing source. No claim is made about shared Core, production deployment or full F-ID closure.

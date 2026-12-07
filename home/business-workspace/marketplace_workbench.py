@@ -18,6 +18,10 @@ from marketplace_analytics import (
     seller_summary_review, visibility_snapshot_review, listing_experiment_review,
     promotion_margin_review, advertising_metrics_review, product_issue_review, shared_stock_review,
 )
+from marketplace_catalog import (
+    niche_observation_review, product_comparison_review, keyword_cluster_review,
+    listing_draft_review, listing_rejection_review, listing_keyword_review,
+)
 
 def obj(value, required, optional=()):
     if not isinstance(value, dict):
@@ -211,6 +215,57 @@ MENU = (
         "open_orders": [{"platform": "market-a", "shop_ref": "shop-1", "order_ref": "order-1",
                          "line_ref": "line-1", "pool_ref": "warehouse-1", "canonical_sku_ref": "SKU-1",
                          "quantity": 2, "already_reserved": False, "source_ref": "order-export-1"}],
+    }),
+    ("F382", "Niche observations", "Спрос и конкуренция ниши", niche_observation_review, {
+        "rows": [
+            {"platform": "market-a", "niche_ref": "cups", "period_start": "2026-11-01", "period_end": "2026-11-30",
+             "demand_basis": "supplied searches", "observed_demand": 3000, "active_offers": 150,
+             "coverage_complete": True, "source_ref": "niche-report-1"},
+            {"platform": "market-a", "niche_ref": "cups", "period_start": "2026-12-01", "period_end": "2026-12-07",
+             "demand_basis": "supplied searches", "observed_demand": 840, "active_offers": 155,
+             "coverage_complete": True, "source_ref": "niche-report-2"},
+        ],
+    }),
+    ("F383", "Product metric comparison", "Сравнение товарных метрик", product_comparison_review, {
+        "currency": "USD", "observed_on": "2026-12-07", "products": [
+            {"platform": "market-a", "listing_ref": "listing-1", "product_ref": "product-1",
+             "comparison_group": "cups-300ml", "currency": "USD", "observed_on": "2026-12-07",
+             "price": "12", "visible_rank": 8, "rating": "4.6", "review_count": 40,
+             "variant_count": 2, "source_ref": "product-report-1"},
+        ],
+    }),
+    ("F384", "Keyword cluster review", "Кластеры товарных запросов", keyword_cluster_review, {
+        "period_start": "2026-12-01", "period_end": "2026-12-07", "queries_nonoverlapping": True,
+        "rows": [{"platform": "market-a", "query": "coffee cup", "cluster_ref": "cups",
+                  "period_start": "2026-12-01", "period_end": "2026-12-07", "search_volume": 1000,
+                  "competition_count": 80, "coverage_complete": True, "source_ref": "keyword-report-1"}],
+    }),
+    ("F387", "Listing draft and attribute review", "Черновик и характеристики карточки", listing_draft_review, {
+        "platform": "market-a", "category_ref": "cups", "rules_ref": "category-rules-1",
+        "title_max": 80, "description_max": 1000,
+        "rules": [{"attribute_key": "color", "kind": "enum", "required": True,
+                   "allowed_values": ["white", "blue"]}],
+        "facts": [{"attribute_key": "color", "value": "white", "source_ref": "product-spec-1"}],
+        "listing": {"seller_sku": "SKU-1", "title": "White cup", "description": "White cup.",
+                    "attributes": {"color": "white"}},
+    }),
+    ("F390", "Listing rejection evidence", "Ошибки и дубли карточек", listing_rejection_review, {
+        "listings": [{"platform": "market-a", "shop_ref": "shop-1", "listing_ref": "listing-1",
+                      "seller_sku": "SKU-1", "source_ref": "catalog-export-1"}],
+        "rejections": [{"platform": "market-a", "shop_ref": "shop-1", "listing_ref": "listing-1",
+                        "receipt_ref": "rejection-1", "reason_code": "attribute_missing",
+                        "attribute_key": "capacity", "source_ref": "rejection-report-1"}],
+        "rule_notes": [{"platform": "market-a", "reason_code": "attribute_missing",
+                        "review_note": "Review the supplied required-attribute rules", "rule_ref": "category-rules-1"}],
+    }),
+    ("F391", "Listing keyword and claim review", "Релевантность и достоверность текста", listing_keyword_review, {
+        "platform": "market-a", "seller_sku": "SKU-1", "title": "White cup", "description": "A white cup.",
+        "title_max": 80, "description_max": 1000,
+        "approved_title_fragments": [{"text": "White coffee cup", "source_ref": "product-spec-1"}],
+        "approved_description_fragments": [{"text": "White ceramic cup.", "source_ref": "product-spec-1"}],
+        "queries": [{"phrase": "coffee cup", "search_volume": 1000,
+                     "supported_by_product_fact": True, "source_ref": "keyword-report-1"}],
+        "forbidden_claims": [{"phrase": "guaranteed best", "source_ref": "copy-policy-1"}],
     }),
 )
 

@@ -89,7 +89,8 @@ def find_free_slots(subject, client, args, *, resolve, get=cal._get, now=cal._ut
             if token is not None:
                 query["page_token"] = token
             try:
-                page = cal.execute(subject, client, op, query, resolve=resolve, get=get, now=now)
+                page = cal.execute(subject, client, op, query, resolve=resolve, get=get, now=now,
+                                   include_uncertain_end=True)
                 if not check():
                     return revoked()
                 if page["calendar_id"] != cid or page["time_min"] != query["time_min"] or page["time_max"] != query["time_max"]:

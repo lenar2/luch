@@ -62,6 +62,16 @@ test("mailing rejects impossible or duplicate counts and unknown fields",()=>{
   assert.equal(executeGetcourseDiagnostics(mail,{current:m({error_groups:[{code:"x",recipients:1},{code:"x",recipients:1}]})}).error,"duplicate_id");
   assert.equal(executeGetcourseDiagnostics(mail,{current:m({email:"no"})}).error,"unknown_argument");
 });
+test("mailing failure groups cannot exceed remaining recipients even with failed count unknown",()=>{
+  const c={targeted:100,attempted:100,delivered:95,failed:null,unsubscribed:null,
+    matched_registered:null,matched_purchased:null,error_groups:[{code:"bounce",recipients:90}]};
+  assert.equal(executeGetcourseDiagnostics(mail,{current:m(c)}).error,"inconsistent_error_groups");
+  assert.equal(executeGetcourseDiagnostics(mail,{current:m({...c,attempted:null})}).error,"inconsistent_error_groups");
+  assert.equal(executeGetcourseDiagnostics(mail,{current:m({...c,targeted:null})}).error,"inconsistent_error_groups");
+  assert.equal(executeGetcourseDiagnostics(mail,{current:m({...c,error_groups:[{code:"bounce",recipients:5}]})}).ok,true);
+  assert.equal(executeGetcourseDiagnostics(mail,{current:m({...c,attempted:null,targeted:null})}).ok,true);
+  assert.equal(executeGetcourseDiagnostics(mail,{current:m({...c,delivered:null})}).ok,true);
+});
 test("descriptor and existing skill scope stay read only; register both handlers",async()=>{
   const chain=()=>({min:chain,max:chain,int:chain,regex:chain,optional:chain});
   const z={string:chain,number:chain,null:chain,enum:chain,union:chain,array:chain,object:shape=>({...chain(),shape,strict(){return this;}})};

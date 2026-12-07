@@ -44,6 +44,9 @@ from local_business_organizer import (local_human_reminder_series_export, suppli
 from retail_variant_review import supplied_product_variant_comparison
 from receipt_resource_records import exact_message_delivery_evidence, resource_delivery_consent_record
 from school_customer_access_records import known_school_customer_record_view, school_local_access_record_edit
+from local_voice_message import supplied_voice_transcription_draft
+from selected_business_evidence_search import selected_business_text_evidence_search
+from ordinary_task_cost_choice import ordinary_task_total_cost_choice
 
 # No arbitrary input path, provider retrieval or executable document format.
 # For binary processing the operator supplies explicit base64 bytes of supported types.
@@ -156,6 +159,29 @@ def document_edit(data):
     return updated, artifact, "docx"
 
 MENU = (
+    ("F273", "Transcribe supplied PCM voice message locally", "Распознать предоставленное голосовое сообщение локально", supplied_voice_transcription_draft, {
+        "workspace_ref": "business-1", "case_ref": "case-1", "voice_message_ref": "voice-message-1",
+        "file": {"format": "wav", "content_base64": "PASTE_YOUR_FILE_BASE64"}, "language": "auto", "reply_text": None,
+    }),
+    ("F250", "Find text in explicitly selected supplied business records", "Найти текст в явно выбранных предоставленных материалах", selected_business_text_evidence_search, {
+        "workspace_ref": "business-1", "project_ref": "project-1", "as_of": "2026-12-08T12:00:00+07:00",
+        "selected_revisions": [{"record_ref": "document-1", "revision_ref": "revision-1"}], "query": "delivery", "case_sensitive": False,
+        "records": [{"workspace_ref": "business-1", "project_ref": "project-1", "record_ref": "document-1",
+                     "revision_ref": "revision-1", "kind": "document_excerpt", "title": "Supplied service terms",
+                     "text": "The supplied delivery terms are in this excerpt.", "observed_at": "2026-12-08T10:00:00+07:00",
+                     "source_ref": "supplied-document-1"}],
+    }),
+    ("F427", "Compare full supplied ordinary-task costs", "Сопоставить полную стоимость обычной бизнес-задачи", ordinary_task_total_cost_choice, {
+        "workspace_ref": "business-1", "task_ref": "task-1", "measurement_ref": "comparison-1",
+        "task_kind": "document_edit", "currency": "USD", "as_of": "2026-12-08T12:00:00+07:00", "human_hourly_cost_minor": 2500,
+        "policy": {"minimum_trials": 2, "minimum_verified_success_rate_bps": 8000, "minimum_quality_bps": 8000,
+                   "maximum_cost_per_success_minor": None, "maximum_elapsed_per_success_ms": None, "preference": "cost_first"},
+        "candidates": [{"candidate_ref": "candidate-1", "service_label": "First supplied service", "model_label": None,
+                        "supported_in_supplied_record": True, "support_source_ref": "supplied-service-1"},
+                       {"candidate_ref": "candidate-2", "service_label": "Second supplied service", "model_label": None,
+                        "supported_in_supplied_record": True, "support_source_ref": "supplied-service-2"}],
+        "trials": [],
+    }),
     ("F173", "Correlate exact supplied message delivery evidence", "Сверить точную квитанцию сообщения с предоставленным диалогом", exact_message_delivery_evidence, {
         "workspace_ref": "business-1", "channel_ref": "channel-1", "thread_ref": "thread-1", "action_ref": "action-1",
         "requested_at": "2026-12-08T10:00:00+07:00", "as_of": "2026-12-08T12:00:00+07:00",

@@ -6,9 +6,13 @@ targeting, comment reply, moderation action, publication or network request.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from hashlib import sha256
+import json
 
 from business_records import _optional_text
 from business_sale_review import _state, _flag
+from document_docx import create_docx
+from document_media import _artifact
 from office_evidence import _object, _array, _text, _instant, _window
 
 
@@ -185,3 +189,125 @@ def professional_publication_comment_review(request):
             "conflicting_comments": conflicts, "broken_parent_links": broken, "supplied_coverage_without_conflicts": declared_complete and not conflicts and not broken,
             "out_of_scope_or_future_records_excluded": excluded,
             "note": "Only supplied comments on the exact publication; no participant identities, external lookup, reply, moderation or real comment state changes."}
+
+
+def _comment_anchor(row):
+    return {"comment_ref": row["comment_ref"], "parent_comment_ref": row["parent_comment_ref"], "observed_state": row["state"],
+            "latest_observation_at": row["latest_observation_at"], "supplied_text_sha256": sha256(row["text"].encode("utf-8")).hexdigest(),
+            "source_refs": row["source_refs"]}
+
+
+def professional_comment_reply_draft(request):
+    """F179 — prepare an explicit local reply draft tied to one supplied owned-publication comment."""
+    data = _object(request, ("publication_snapshot", "target_comment_ref", "draft_ref", "reply_text"))
+    review = professional_publication_comment_review(data["publication_snapshot"])
+    ref = _text(data["target_comment_ref"], "exact target comment_ref")
+    target = next((row for row in review["known_comments"] if row["comment_ref"] == ref), None)
+    if target is None or target["state"] != "visible":
+        raise ValueError("Select a visible unambiguous comment from the supplied publication")
+    document = {"schema": "luch.local-comment-reply.v1", "workspace_ref": review["workspace_ref"],
+                "account_ref": review["account_ref"], "media_ref": review["media_ref"], "draft_ref": _text(data["draft_ref"], "draft_ref"),
+                "as_of": review["as_of"], "target": _comment_anchor(target), "reply_text": _text(data["reply_text"], "explicit reply draft text"),
+                "note": "Editable local reply text. No external route, delivery or provider permission is established."}
+    return _artifact(document, (json.dumps(document, ensure_ascii=True, indent=2) + "\n").encode("utf-8"), "json")
+
+
+def professional_comment_moderation_record(request):
+    """F181 — record explicit human moderation decisions for a supplied owned publication, without applying them."""
+    data = _object(request, ("publication_snapshot", "record_ref", "decisions"))
+    review = professional_publication_comment_review(data["publication_snapshot"])
+    comments = {row["comment_ref"]: row for row in review["known_comments"]}
+    seen, recorded, unresolved = set(), [], []
+    for raw in _array(data["decisions"]):
+        row = _object(raw, ("comment_ref", "expected_state", "decision", "reason"))
+        ref = _text(row["comment_ref"], "comment_ref")
+        if ref in seen:
+            raise ValueError("Duplicate explicit moderation decision for a comment")
+        seen.add(ref)
+        expected = _state(row["expected_state"], {"visible", "hidden", "deleted", "unknown"})
+        choice = _state(row["decision"], {"keep", "hide", "show", "remove"})
+        reason = _text(row["reason"], "explicit review reason")
+        existing = comments.get(ref)
+        allowed = {"keep": {"visible", "hidden"}, "hide": {"visible"}, "show": {"hidden"}, "remove": {"visible", "hidden"}}
+        if existing is None or existing["state"] != expected or expected not in allowed[choice]:
+            unresolved.append({"comment_ref": ref, "decision": choice, "reason": "supplied_comment_or_expected_state_unresolved"})
+            continue
+        recorded.append({"target": _comment_anchor(existing), "human_decision": choice, "stated_reason": reason,
+                         "proposed_state": {"keep": expected, "hide": "hidden", "show": "visible", "remove": "deleted"}[choice]})
+    document = {"schema": "luch.local-comment-moderation.v1", "workspace_ref": review["workspace_ref"], "account_ref": review["account_ref"],
+                "media_ref": review["media_ref"], "record_ref": _text(data["record_ref"], "record_ref"), "as_of": review["as_of"],
+                "recorded_human_decisions": recorded, "unresolved_decisions": unresolved,
+                "note": "A local review record only; no comment is hidden, shown, deleted, published or otherwise changed."}
+    return _artifact(document, (json.dumps(document, ensure_ascii=True, indent=2) + "\n").encode("utf-8"), "json")
+
+
+def professional_account_period_document(request):
+    """F183 — editable aggregate period report for supplied professional account and content metrics."""
+    data = _object(request, ("workspace_ref", "account_ref", "locale", "title", "periods"))
+    workspace, account = _scope(data)
+    ru = _state(data["locale"], {"ru", "en"}) == "ru"
+    title = _text(data["title"], "report title")
+    metrics = ("views", "impressions", "engagements", "link_clicks")
+    periods, seen_periods = [], set()
+    for raw in _array(data["periods"]):
+        row = _object(raw, ("period_ref", "start", "end", "followers_start", "followers_end", "unique_reached_accounts",
+                            "aggregate_source_ref", "content_coverage_complete", "content"))
+        ref = _text(row["period_ref"], "period_ref")
+        if ref in seen_periods:
+            raise ValueError("Duplicate period_ref")
+        seen_periods.add(ref)
+        start, end = _window(row["start"], row["end"])
+        followers_start = _count(row["followers_start"], "followers_start")
+        followers_end = _count(row["followers_end"], "followers_end")
+        audience = _count(row["unique_reached_accounts"], "unique_reached_accounts")
+        complete = _flag(row["content_coverage_complete"], "content_coverage_complete")
+        grouped, identities = defaultdict(list), set()
+        for raw_item in _array(row["content"]):
+            item = _object(raw_item, ("media_ref", "media_kind", "source_ref") + metrics)
+            media = _text(item["media_ref"], "media_ref")
+            if media in identities:
+                raise ValueError("Duplicate media metric row in a supplied period")
+            identities.add(media)
+            kind = _state(item["media_kind"], {"post", "carousel", "reel", "story"})
+            grouped[kind].append({"media_ref": media, "source_ref": _text(item["source_ref"], "source_ref"),
+                                  **{field: _count(item[field], field) for field in metrics}})
+        kind_rows = []
+        for kind, items in sorted(grouped.items()):
+            kind_rows.append({"media_kind": kind, "supplied_media_count": len(items),
+                              "metric_totals": {field: sum(item[field] for item in items) if all(item[field] is not None for item in items) else None for field in metrics},
+                              "supplied_records": items})
+        period = {"period_ref": ref, "start": start.isoformat(), "end": end.isoformat(), "duration_seconds": int((end-start).total_seconds()),
+                  "followers_start": followers_start, "followers_end": followers_end,
+                  "followers_net_change": None if followers_start is None or followers_end is None else followers_end - followers_start,
+                  "supplied_unique_reached_accounts": audience, "aggregate_source_ref": _text(row["aggregate_source_ref"], "aggregate_source_ref"),
+                  "content_coverage_complete": complete, "content_by_kind": kind_rows, "supplied_media_count": len(identities)}
+        periods.append(period)
+    if not periods:
+        raise ValueError("Supply at least one measured period")
+    periods.sort(key=lambda p: (p["start"], p["period_ref"]))
+    deltas = []
+    for old, new in zip(periods, periods[1:]):
+        comparable = old["duration_seconds"] == new["duration_seconds"] and old["end"] <= new["start"]
+        fields = ("followers_net_change", "supplied_unique_reached_accounts")
+        changes = {field: None if old[field] is None or new[field] is None else new[field] - old[field] for field in fields} if comparable else None
+        deltas.append({"baseline_ref": old["period_ref"], "current_ref": new["period_ref"], "equal_duration_nonoverlapping": comparable, "changes": changes})
+    def show(value):
+        return ("Не установлено" if ru else "Not supplied") if value is None else str(value)
+    blocks = [{"kind": "paragraph", "text": "Сводка предоставленных данных аккаунта. Уникальный охват не суммируется из отдельных публикаций." if ru else "Supplied account metrics. Unique audience is not derived by summing publication figures."}]
+    for period in periods:
+        blocks.append({"kind": "heading", "level": 1, "text": f"{period['period_ref']} · {period['start']} — {period['end']}"})
+        blocks.append({"kind": "table", "rows": [["Показатель", "Значение"] if ru else ["Metric", "Value"],
+            ["Подписчики в начале" if ru else "Followers at start", show(period["followers_start"])],
+            ["Подписчики в конце" if ru else "Followers at end", show(period["followers_end"])],
+            ["Изменение подписчиков" if ru else "Follower change", show(period["followers_net_change"])],
+            ["Предоставленный уникальный охват" if ru else "Supplied unique reached accounts", show(period["supplied_unique_reached_accounts"])],
+            ["Полнота контента" if ru else "Content coverage complete", str(period["content_coverage_complete"])]]})
+        if period["content_by_kind"]:
+            rows = [["Формат", "Публикации", "Просмотры", "Показы", "Взаимодействия", "Клики"] if ru else ["Kind", "Items", "Views", "Impressions", "Engagements", "Clicks"]]
+            rows += [[item["media_kind"], str(item["supplied_media_count"]), *[show(item["metric_totals"][field]) for field in metrics]] for item in period["content_by_kind"]]
+            blocks.append({"kind": "table", "rows": rows})
+        blocks.append({"kind": "paragraph", "text": ("Источник: " if ru else "Source: ") + period["aggregate_source_ref"]})
+    report = {"workspace_ref": workspace, "account_ref": account, "periods": periods, "period_comparisons": deltas,
+              "note": "Supplied aggregate period report, not a provider analytics API, audience identification or campaign action. Item totals describe supplied rows only."}
+    artifact = create_docx({"title": title, "blocks": blocks})
+    return report, artifact, "docx"

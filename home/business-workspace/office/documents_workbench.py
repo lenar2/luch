@@ -32,9 +32,11 @@ from document_bundle import business_document_bundle_export
 from school_catalog_records import school_catalog_structure_edit, school_offer_definition_edit, school_promotion_definition_edit
 from proposal_return_documents import business_opportunity_proposal_draft, retail_return_credit_review
 from conversation_archive import (supplied_conversation_index, supplied_conversation_history,
-                                  conversation_draft_version_edit, conversation_local_metadata_edit)
+                                  conversation_draft_version_edit, conversation_local_metadata_edit,
+                                  supplied_thread_literal_search, supplied_thread_inbound_delta)
 from professional_account_archive import (professional_account_snapshot_review, professional_media_inventory_review,
-                                          professional_publication_comment_review)
+                                          professional_publication_comment_review, professional_comment_reply_draft,
+                                          professional_comment_moderation_record, professional_account_period_document)
 
 # No arbitrary input path, provider retrieval or executable document format.
 # For binary processing the operator supplies explicit base64 bytes of supported types.
@@ -107,6 +109,12 @@ CONVERSATION_ARCHIVE = {"schema": "luch.local-conversation-archive.v1", "workspa
     "draft_versions": []}
 PRO_ACCOUNT = {"workspace_ref": "business-1", "account_ref": "owned-professional-account-1"}
 
+PRO_COMMENT_SNAPSHOT = {**PRO_ACCOUNT, "media_ref": "media-1", "as_of": "2026-12-08T12:00:00+07:00",
+    "coverage_complete": False,
+    "comments": [{**PRO_ACCOUNT, "media_ref": "media-1", "comment_ref": "comment-1", "parent_comment_ref": None,
+        "created_at": "2026-12-08T09:00:00+07:00", "observed_at": "2026-12-08T10:00:00+07:00",
+        "text": "Supplied comment text", "state": "visible", "source_ref": "supplied-comment-1"}]}
+
 def workbook(data):
     return data, create_xlsx(data), "xlsx"
 
@@ -135,6 +143,35 @@ def document_edit(data):
     return updated, artifact, "docx"
 
 MENU = (
+    ("F169", "Find literal text in supplied selected thread", "Найти точный текст в выбранной предоставленной переписке", supplied_thread_literal_search, {
+        "archive": CONVERSATION_ARCHIVE, "channel_ref": "channel-1", "thread_ref": "thread-1", "query": "service", "case_sensitive": False,
+    }),
+    ("F170", "Compare supplied inbound message snapshots", "Сверить новые сообщения двух предоставленных снимков", supplied_thread_inbound_delta, {
+        "baseline_archive": CONVERSATION_ARCHIVE,
+        "current_archive": {**CONVERSATION_ARCHIVE, "revision": 1,
+            "threads": [{**CONVERSATION_THREAD, "history_observed_at": "2026-12-08T12:00:00+07:00"}],
+            "messages": CONVERSATION_ARCHIVE["messages"] + [
+                {"channel_ref": "channel-1", "thread_ref": "thread-1", "message_ref": "message-2", "revision_ref": "message-revision-1",
+                 "sent_at": "2026-12-08T11:00:00+07:00", "direction": "inbound", "text": "Additional supplied question.",
+                 "source_ref": "supplied-message-2"}]},
+        "channel_ref": "channel-1", "thread_ref": "thread-1",
+    }),
+    ("F179", "Prepare local comment reply draft", "Подготовить черновик ответа на предоставленный комментарий", professional_comment_reply_draft, {
+        "publication_snapshot": PRO_COMMENT_SNAPSHOT, "target_comment_ref": "comment-1", "draft_ref": "comment-reply-1",
+        "reply_text": "Explicit reply draft for review.",
+    }),
+    ("F181", "Record explicit local moderation decisions", "Записать явные решения по модерации комментария", professional_comment_moderation_record, {
+        "publication_snapshot": PRO_COMMENT_SNAPSHOT, "record_ref": "moderation-review-1",
+        "decisions": [{"comment_ref": "comment-1", "expected_state": "visible", "decision": "keep", "reason": "Explicit review decision"}],
+    }),
+    ("F183", "Create supplied account period report", "Создать отчёт аккаунта по предоставленным метрикам", professional_account_period_document, {
+        **PRO_ACCOUNT, "locale": "en", "title": "Account period review",
+        "periods": [{"period_ref": "period-1", "start": "2026-12-01T00:00:00+07:00", "end": "2026-12-08T00:00:00+07:00",
+                     "followers_start": 100, "followers_end": 110, "unique_reached_accounts": 200,
+                     "aggregate_source_ref": "supplied-aggregate-1", "content_coverage_complete": False,
+                     "content": [{"media_ref": "media-1", "media_kind": "reel", "source_ref": "supplied-content-metric-1",
+                                  "views": 250, "impressions": 300, "engagements": 15, "link_clicks": 2}]}],
+    }),
     ("F167", "List supplied conversations", "Список предоставленных переписок", supplied_conversation_index, {
         "archive": CONVERSATION_ARCHIVE,
     }),

@@ -1,12 +1,12 @@
 {
   "schema": "luch.business-workspace.coverage.v1",
   "kind": "offline_human_interface_source_manifest_not_agent_registry",
-  "source_tree": "d5c2bc547a02e3b8044377dbf398a8b91e202e89",
+  "source_tree": "b5a9be6c7dff422085393dda152e0a91fb7612ea",
   "scope": "Explicitly supplied business data and human-selected local operations. No general agent tool registry, provider grants, network listener or automatic dispatch.",
   "counts": {
-    "local_menu_entries": 240,
-    "distinct_partial_catalog_positions": 227,
-    "new_local_partial_positions": 75,
+    "local_menu_entries": 245,
+    "distinct_partial_catalog_positions": 232,
+    "new_local_partial_positions": 80,
     "existing_source_positions": 152
   },
   "status": {
@@ -2671,6 +2671,56 @@
       "operation": "professional_publication_comment_review",
       "requirements": [
         "F178"
+      ],
+      "source_module": "home/business-workspace/office/professional_account_archive.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:supplied_thread_literal_search",
+      "operation": "supplied_thread_literal_search",
+      "requirements": [
+        "F169"
+      ],
+      "source_module": "home/business-workspace/office/conversation_archive.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:supplied_thread_inbound_delta",
+      "operation": "supplied_thread_inbound_delta",
+      "requirements": [
+        "F170"
+      ],
+      "source_module": "home/business-workspace/office/conversation_archive.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:professional_comment_reply_draft",
+      "operation": "professional_comment_reply_draft",
+      "requirements": [
+        "F179"
+      ],
+      "source_module": "home/business-workspace/office/professional_account_archive.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:professional_comment_moderation_record",
+      "operation": "professional_comment_moderation_record",
+      "requirements": [
+        "F181"
+      ],
+      "source_module": "home/business-workspace/office/professional_account_archive.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:professional_account_period_document",
+      "operation": "professional_account_period_document",
+      "requirements": [
+        "F183"
       ],
       "source_module": "home/business-workspace/office/professional_account_archive.py",
       "entrypoint": "home/business-workspace/office/documents_workbench.py",

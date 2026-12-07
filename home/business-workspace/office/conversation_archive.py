@@ -7,9 +7,10 @@ from __future__ import annotations
 
 from collections import defaultdict, Counter
 import json
+import re
 
 from business_records import _revision, _optional_text
-from business_sale_review import _state
+from business_sale_review import _state, _flag
 from document_media import _artifact
 from office_evidence import _object, _array, _text, _instant
 
@@ -205,3 +206,70 @@ def conversation_local_metadata_edit(request):
     updated = _thread({**thread, **{k: data[k] for k in ("state", "category_ref", "priority", "unread_count", "metadata_source_ref")}})
     archive["threads"] = [updated if _key(t) == _key(thread) else t for t in archive["threads"]]
     return _export(archive, {"operation": "conversation_local_metadata_edit", "before": before, "after": updated})
+
+
+def supplied_thread_literal_search(request):
+    """F169 — literal text search inside one explicitly selected supplied thread only."""
+    data = _object(request, ("archive", "channel_ref", "thread_ref", "query", "case_sensitive"))
+    archive = _archive(data["archive"])
+    thread = _selected(data, archive)
+    query = _text(data["query"], "literal search text")
+    sensitive = _flag(data["case_sensitive"], "case_sensitive")
+    pattern = re.compile(re.escape(query), 0 if sensitive else re.IGNORECASE)
+    known, conflicts = _message_groups(m for m in archive["messages"] if _key(m) == _key(thread))
+    matches = []
+    for row in sorted(known, key=lambda m: (m["sent_at"], m["message_ref"], m["revision_ref"])):
+        hits = [{"start": hit.start(), "end": hit.end(), "exact_quote": hit.group(0),
+                 "context": row["text"][max(0, hit.start() - 50):hit.end() + 50]} for hit in pattern.finditer(row["text"])]
+        if hits:
+            matches.append({"message_ref": row["message_ref"], "revision_ref": row["revision_ref"], "sent_at": row["sent_at"],
+                            "source_refs": row["source_refs"], "matches": hits})
+    return {"ok": True, "workspace_ref": archive["workspace_ref"], "channel_ref": thread["channel_ref"], "thread_ref": thread["thread_ref"],
+            "history_coverage": thread["history_coverage"], "matches": matches, "offset_basis": "Unicode code points",
+            "conflicting_revisions_not_searched": [{"message_ref": c["message_ref"], "revision_ref": c["revision_ref"]} for c in conflicts],
+            "note": "Literal search of one supplied thread. No identity/contact search, remote history retrieval or provider query."}
+
+
+def supplied_thread_inbound_delta(request):
+    """F170 — compare two supplied observations to distinguish new inbound messages and edits."""
+    data = _object(request, ("baseline_archive", "current_archive", "channel_ref", "thread_ref"))
+    baseline, current = _archive(data["baseline_archive"]), _archive(data["current_archive"])
+    if baseline["workspace_ref"] != current["workspace_ref"]:
+        raise ValueError("Compare archives of the same explicitly named workspace")
+    old_thread, new_thread = _selected(data, baseline), _selected(data, current)
+    cutoff = _instant(old_thread["history_observed_at"])
+    if _instant(new_thread["history_observed_at"]) <= cutoff:
+        raise ValueError("Current supplied history observation must follow the baseline")
+    old, old_conflicts = _message_groups(m for m in baseline["messages"] if _key(m) == _key(old_thread))
+    new, new_conflicts = _message_groups(m for m in current["messages"] if _key(m) == _key(new_thread))
+    old_ids = {m["message_ref"] for m in old} | {m["message_ref"] for m in old_conflicts}
+    bad_ids = {m["message_ref"] for m in old_conflicts + new_conflicts}
+    key = lambda m: (m["message_ref"], m["revision_ref"])
+    old_map, new_map = {key(m): m for m in old}, {key(m): m for m in new}
+    new_inbound, new_revisions, historical_observations, changed_same_revision = [], [], [], []
+    for row in sorted(new, key=lambda m: (m["sent_at"], m["message_ref"], m["revision_ref"])):
+        if row["message_ref"] in bad_ids:
+            continue
+        previous = old_map.get(key(row))
+        if previous is not None:
+            if ("inbound" in {previous["direction"], row["direction"]}
+                    and any(previous[field] != row[field] for field in ("text", "direction", "sent_at"))):
+                changed_same_revision.append({"baseline": previous, "current": row})
+            continue
+        if row["direction"] != "inbound":
+            continue
+        if row["message_ref"] in old_ids:
+            new_revisions.append(row)
+        elif _instant(row["sent_at"]) > cutoff:
+            new_inbound.append(row)
+        else:
+            historical_observations.append(row)
+    missing = [{"message_ref": m["message_ref"], "revision_ref": m["revision_ref"]} for m in old
+               if key(m) not in new_map and m["direction"] == "inbound"]
+    return {"ok": True, "workspace_ref": current["workspace_ref"], "channel_ref": new_thread["channel_ref"], "thread_ref": new_thread["thread_ref"],
+            "baseline_observed_at": old_thread["history_observed_at"], "current_observed_at": new_thread["history_observed_at"],
+            "new_inbound_after_baseline": new_inbound, "new_inbound_message_count": len({m["message_ref"] for m in new_inbound}),
+            "new_known_revisions_of_previous_messages": new_revisions,
+            "older_newly_supplied_observations": historical_observations, "same_revision_conflicts": changed_same_revision,
+            "baseline_revisions_not_present_in_current_export": missing, "conflicting_message_refs": sorted(bad_ids),
+            "note": "Manual comparison of two supplied exports. No live receiving, polling, subscription, deletion inference or notification."}

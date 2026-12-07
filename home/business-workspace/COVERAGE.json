@@ -1,7 +1,7 @@
 {
   "schema": "luch.business-workspace.coverage.v1",
   "kind": "offline_human_interface_source_manifest_not_agent_registry",
-  "source_tree": "62f89c0902f13523ca01c6c5bd84b6994ad42b01",
+  "source_tree": "a7e4b08cd0c9edfd402065258ad12de10641b52f",
   "scope": "Explicitly supplied business data and human-selected local operations. No general agent tool registry, provider grants, network listener or automatic dispatch.",
   "counts": {
     "local_menu_entries": 259,
@@ -2903,5 +2903,37 @@
     ],
     "core_166_accounted_separately": true,
     "interpretation": "This is the pinned product catalog's local supplied-data coverage, not a count of globally implemented or deployed functions. Absent positions may have separate provider/owner contributions."
+  },
+  "separate_manual_provider_source": {
+    "kind": "source_only_human_operated_provider_handlers_not_agent_registry",
+    "count": 3,
+    "entries": [
+      {
+        "requirement": "F172",
+        "operation": "reply_selected_inbox_thread",
+        "source_module": "home/app/manual_instagram_business_actions.py",
+        "existing_implementation": "home/app/unified_inbox.py",
+        "existing_source_blob": "5f911305cf12b3c6474f2936b0359babffb71173",
+        "source_status": "existing_inbox_operation_reused_with_manual_action_binding",
+        "live_status": "not_activated_in_this_session"
+      },
+      {
+        "requirement": "F180",
+        "operation": "reply_privately_to_selected_comment",
+        "source_module": "home/app/manual_instagram_business_actions.py",
+        "source_status": "new_fixed_manual_private_reply_source",
+        "live_status": "not_activated_in_this_session"
+      },
+      {
+        "requirement": "F182",
+        "operation": "publish_selected_prepared_container",
+        "source_module": "home/app/manual_instagram_business_actions.py",
+        "source_status": "new_fixed_manual_final_publish_stage_source",
+        "runtime_prerequisite": "existing trusted account/connection-bound prepared upload receipt and already granted content-publish scope",
+        "live_status": "not_activated_in_this_session"
+      }
+    ],
+    "host_contract": "home/docs/P029_MANUAL_INSTAGRAM_ACTIONS.md",
+    "interpretation": "Three separate source handlers outside the offline local menu, not production coverage. Host human-click verification, existing provider authority and durable single-action receipt boundary must be provided; not registered with any agent or workflow."
   }
 }

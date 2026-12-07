@@ -60,7 +60,9 @@ function dedup(items,key,identity,input,asOf,p){
     if(!groups.has(x[key]))groups.set(x[key],[]);groups.get(x[key]).push(x);}
   const rows=[],conflicts=[];for(const [ref,rs] of groups){const identities=new Set(rs.map(x=>canonicalText(identity.map(k=>x[k]))));
     const time=Math.max(...rs.map(x=>Date.parse(x.observed_at))),newest=rs.filter(x=>Date.parse(x.observed_at)===time),states=new Set(newest.map(x=>x.state));
-    if(identities.size!==1||states.size!==1){conflicts.push({ref,records:rs,reason:"entry_identity_or_latest_state_conflict"});continue;}
+    const regression=rs.some(x=>x.state==="posted")&&!states.has("posted");
+    if(identities.size!==1||states.size!==1||regression){conflicts.push({ref,records:rs,
+      reason:identities.size!==1||states.size!==1?"entry_identity_or_latest_state_conflict":"posted_state_regression_requires_review"});continue;}
     rows.push({...newest[0],source_ids:[...new Set(newest.map(x=>x.source_id))].sort(cmp)});}
   return {rows,conflicts};
 }
@@ -83,10 +85,10 @@ function reconciliation(input){
   for(const x of b.rows){const pay=postedByRef.get(x.payment_ref);const same=pay&&x.state==="posted"&&sameDenom(x,pay)&&x.amount_minor_units===pay.amount_minor_units&&x.direction===(pay.kind==="receipt"?"credit":"debit")&&x.occurred_at>=pay.occurred_at;
     if(!same){unmatchedBank.push({bank_entry_ref:x.bank_entry_ref,payment_ref:x.payment_ref,reason:"no_exact_posted_payment_match"});continue;}
     if(!bankMatches.has(pay.payment_ref))bankMatches.set(pay.payment_ref,[]);bankMatches.get(pay.payment_ref).push(x);}
-  for(const c of b.conflicts)for(const x of c.records)unmatchedBank.push({bank_entry_ref:x.bank_entry_ref,payment_ref:x.payment_ref,reason:"conflicting_bank_receipt"});
+  for(const c of b.conflicts)for(const x of c.records)unmatchedBank.push({bank_entry_ref:x.bank_entry_ref,payment_ref:x.payment_ref,reason:"conflicting_bank_receipt",conflict_reason:c.reason,source_id:x.source_id});
   const bankConflictRefs=new Set([...b.conflicts.flatMap(x=>x.records.map(r=>r.payment_ref)),...unmatchedBank.map(x=>x.payment_ref)]);
   const rows=[];for(const i of input.invoices){const current=posted.filter(x=>x.invoice_ref===i.invoice_ref),pending=valid.filter(x=>x.invoice_ref===i.invoice_ref&&["pending","unknown"].includes(x.state));
-    const errors=problems.filter(x=>x.invoice_ref===i.invoice_ref);for(const c of p.conflicts.filter(c=>c.records.some(x=>x.invoice_ref===i.invoice_ref)))errors.push({payment_ref:c.ref,reason:c.reason});
+    const errors=problems.filter(x=>x.invoice_ref===i.invoice_ref);for(const c of p.conflicts.filter(c=>c.records.some(x=>x.invoice_ref===i.invoice_ref)))errors.push({payment_ref:c.ref,reason:c.reason,source_ids:[...new Set(c.records.map(x=>x.source_id))].sort(cmp)});
     const net=current.reduce((n,x)=>n+(x.kind==="receipt"?x.amount_minor_units:-x.amount_minor_units),0),reconciled=i.payment_coverage_complete&&!errors.length?net:null;
     const outstanding=reconciled!==null&&!pending.length&&i.total_minor_units!==null?Math.max(0,i.total_minor_units-reconciled):null;
     const settled=[],unmatched=[];for(const x of current){const ms=bankMatches.get(x.payment_ref)||[];if(ms.length===1&&!bankConflictRefs.has(x.payment_ref))settled.push({payment_ref:x.payment_ref,bank_entry_ref:ms[0].bank_entry_ref,source_ids:ms[0].source_ids,signed_minor_units:x.kind==="receipt"?x.amount_minor_units:-x.amount_minor_units});

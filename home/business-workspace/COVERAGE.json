@@ -1,0 +1,2138 @@
+{
+  "schema": "luch.business-workspace.coverage.v1",
+  "kind": "offline_human_interface_source_manifest_not_agent_registry",
+  "source_tree": "1e6b4bcc3851ce4d619b5b7ae5c8eab9fd045900",
+  "scope": "Explicitly supplied business data and human-selected local operations. No general agent tool registry, provider grants, network listener or automatic dispatch.",
+  "counts": {
+    "local_menu_entries": 187,
+    "distinct_partial_catalog_positions": 180,
+    "new_local_partial_positions": 32,
+    "existing_source_positions": 148
+  },
+  "status": {
+    "source": "committed_local_workspace",
+    "runtime_execution": "not_run_in_this_session_by_user_request",
+    "shared_core": "not_deployed",
+    "telegram": "not_deployed"
+  },
+  "remaining_boundary": "Do not interpret local partial operations as full F-ID closure or evidence of provider permissions/live behavior.",
+  "entries": [
+    {
+      "id": "node:getcourse_lesson_content_draft",
+      "operation": "getcourse_lesson_content_draft",
+      "requirements": [
+        "F375"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_lesson_view_review",
+      "operation": "getcourse_lesson_view_review",
+      "requirements": [
+        "F375"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_certificate_record_review",
+      "operation": "getcourse_certificate_record_review",
+      "requirements": [
+        "F376"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_lesson_question_evidence",
+      "operation": "getcourse_lesson_question_evidence",
+      "requirements": [
+        "F377"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_school_comment_inbox_review",
+      "operation": "getcourse_school_comment_inbox_review",
+      "requirements": [
+        "F378"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_unpaid_order_review",
+      "operation": "getcourse_unpaid_order_review",
+      "requirements": [
+        "F351"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_checkout_diagnostics",
+      "operation": "getcourse_checkout_diagnostics",
+      "requirements": [
+        "F352"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_duplicate_order_review",
+      "operation": "getcourse_duplicate_order_review",
+      "requirements": [
+        "F353"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_installment_schedule_review",
+      "operation": "getcourse_installment_schedule_review",
+      "requirements": [
+        "F354"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_partner_commission_review",
+      "operation": "getcourse_partner_commission_review",
+      "requirements": [
+        "F379"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_subscription_renewal_review",
+      "operation": "getcourse_subscription_renewal_review",
+      "requirements": [
+        "F355"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_failed_renewal_review",
+      "operation": "getcourse_failed_renewal_review",
+      "requirements": [
+        "F356"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_subscription_continuity_review",
+      "operation": "getcourse_subscription_continuity_review",
+      "requirements": [
+        "F357"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_subscription_self_service_draft",
+      "operation": "getcourse_subscription_self_service_draft",
+      "requirements": [
+        "F358"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_subscription_plan_transition_draft",
+      "operation": "getcourse_subscription_plan_transition_draft",
+      "requirements": [
+        "F359"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_bundle_price_review",
+      "operation": "getcourse_bundle_price_review",
+      "requirements": [
+        "F360"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_personal_promotion_review",
+      "operation": "getcourse_personal_promotion_review",
+      "requirements": [
+        "F361"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_prelaunch_checkout_review",
+      "operation": "getcourse_prelaunch_checkout_review",
+      "requirements": [
+        "F362"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_paid_access_gap_review",
+      "operation": "getcourse_paid_access_gap_review",
+      "requirements": [
+        "F363"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_refund_cancellation_review",
+      "operation": "getcourse_refund_cancellation_review",
+      "requirements": [
+        "F364"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_group_membership_draft",
+      "operation": "getcourse_group_membership_draft",
+      "requirements": [
+        "F191"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_mailing_draft_review",
+      "operation": "getcourse_mailing_draft_review",
+      "requirements": [
+        "F192"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_channel_customer_link_review",
+      "operation": "getcourse_channel_customer_link_review",
+      "requirements": [
+        "F365"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_native_funnel_draft",
+      "operation": "getcourse_native_funnel_draft",
+      "requirements": [
+        "F366"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_native_process_draft",
+      "operation": "getcourse_native_process_draft",
+      "requirements": [
+        "F367"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_process_task_error_review",
+      "operation": "getcourse_process_task_error_review",
+      "requirements": [
+        "F367"
+      ],
+      "source_module": "home/app/core_getcourse_gc5_gc8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:personal_purchase_total_compare",
+      "operation": "personal_purchase_total_compare",
+      "requirements": [
+        "F208"
+      ],
+      "source_module": "home/app/core_personal_assistant_pa1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:personal_cart_change_draft",
+      "operation": "personal_cart_change_draft",
+      "requirements": [
+        "F209"
+      ],
+      "source_module": "home/app/core_personal_assistant_pa1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:personal_checkout_handoff_review",
+      "operation": "personal_checkout_handoff_review",
+      "requirements": [
+        "F210"
+      ],
+      "source_module": "home/app/core_personal_assistant_pa1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:personal_order_delivery_review",
+      "operation": "personal_order_delivery_review",
+      "requirements": [
+        "F211"
+      ],
+      "source_module": "home/app/core_personal_assistant_pa1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:personal_route_transport_compare",
+      "operation": "personal_route_transport_compare",
+      "requirements": [
+        "F238"
+      ],
+      "source_module": "home/app/core_personal_assistant_pa1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:personal_lodging_stay_compare",
+      "operation": "personal_lodging_stay_compare",
+      "requirements": [
+        "F238"
+      ],
+      "source_module": "home/app/core_personal_assistant_pa1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:personal_local_service_compare",
+      "operation": "personal_local_service_compare",
+      "requirements": [
+        "F238"
+      ],
+      "source_module": "home/app/core_personal_assistant_pa1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:personal_booking_change_draft",
+      "operation": "personal_booking_change_draft",
+      "requirements": [
+        "F239"
+      ],
+      "source_module": "home/app/core_personal_assistant_pa1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:personal_booking_receipt_review",
+      "operation": "personal_booking_receipt_review",
+      "requirements": [
+        "F239"
+      ],
+      "source_module": "home/app/core_personal_assistant_pa1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:financial_invoice_draft",
+      "operation": "financial_invoice_draft",
+      "requirements": [
+        "F240"
+      ],
+      "source_module": "home/app/core_financial_intelligence_fin1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:financial_invoice_bank_reconciliation",
+      "operation": "financial_invoice_bank_reconciliation",
+      "requirements": [
+        "F241"
+      ],
+      "source_module": "home/app/core_financial_intelligence_fin1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:financial_invoice_reminder_draft",
+      "operation": "financial_invoice_reminder_draft",
+      "requirements": [
+        "F240"
+      ],
+      "source_module": "home/app/core_financial_intelligence_fin1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:financial_cashflow_budget_review",
+      "operation": "financial_cashflow_budget_review",
+      "requirements": [
+        "F242"
+      ],
+      "source_module": "home/app/core_financial_intelligence_fin1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:financial_tariff_savings_compare",
+      "operation": "financial_tariff_savings_compare",
+      "requirements": [
+        "F253"
+      ],
+      "source_module": "home/app/core_financial_intelligence_fin1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:financial_tariff_change_draft",
+      "operation": "financial_tariff_change_draft",
+      "requirements": [
+        "F253"
+      ],
+      "source_module": "home/app/core_financial_intelligence_fin1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:marketing_campaign_effectiveness_review",
+      "operation": "marketing_campaign_effectiveness_review",
+      "requirements": [
+        "F243"
+      ],
+      "source_module": "home/app/core_marketing_intelligence_mkt1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:marketing_seo_page_audit",
+      "operation": "marketing_seo_page_audit",
+      "requirements": [
+        "F254"
+      ],
+      "source_module": "home/app/core_marketing_intelligence_mkt1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:marketing_keyword_evidence_review",
+      "operation": "marketing_keyword_evidence_review",
+      "requirements": [
+        "F254"
+      ],
+      "source_module": "home/app/core_marketing_intelligence_mkt1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:marketing_multichannel_publication_manifest",
+      "operation": "marketing_multichannel_publication_manifest",
+      "requirements": [
+        "F255"
+      ],
+      "source_module": "home/app/core_marketing_intelligence_mkt1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:marketing_multichannel_receipt_review",
+      "operation": "marketing_multichannel_receipt_review",
+      "requirements": [
+        "F255"
+      ],
+      "source_module": "home/app/core_marketing_intelligence_mkt1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:revenue_money_opportunity_radar",
+      "operation": "revenue_money_opportunity_radar",
+      "requirements": [
+        "F418"
+      ],
+      "source_module": "home/app/core_revenue_decision_rev1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:revenue_content_outcome_map",
+      "operation": "revenue_content_outcome_map",
+      "requirements": [
+        "F421"
+      ],
+      "source_module": "home/app/core_revenue_decision_rev1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:revenue_lost_money_radar",
+      "operation": "revenue_lost_money_radar",
+      "requirements": [
+        "F422"
+      ],
+      "source_module": "home/app/core_revenue_decision_rev1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:revenue_experiment_review",
+      "operation": "revenue_experiment_review",
+      "requirements": [
+        "F423"
+      ],
+      "source_module": "home/app/core_revenue_decision_rev1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:revenue_owner_priority_brief",
+      "operation": "revenue_owner_priority_brief",
+      "requirements": [
+        "F428"
+      ],
+      "source_module": "home/app/core_revenue_decision_rev1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:execution_economic_result_ledger",
+      "operation": "execution_economic_result_ledger",
+      "requirements": [
+        "F433"
+      ],
+      "source_module": "home/app/core_revenue_decision_rev1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:revenue_customer_evidence_map",
+      "operation": "revenue_customer_evidence_map",
+      "requirements": [
+        "F416"
+      ],
+      "source_module": "home/app/core_revenue_policy_rev2.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:revenue_business_policy_review",
+      "operation": "revenue_business_policy_review",
+      "requirements": [
+        "F419"
+      ],
+      "source_module": "home/app/core_revenue_policy_rev2.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:revenue_next_offer_draft",
+      "operation": "revenue_next_offer_draft",
+      "requirements": [
+        "F424"
+      ],
+      "source_module": "home/app/core_revenue_policy_rev2.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_publication_link_manifest",
+      "operation": "instagram_publication_link_manifest",
+      "requirements": [
+        "F288"
+      ],
+      "source_module": "home/app/core_instagram_analytics_ig1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_public_account_comparison",
+      "operation": "instagram_public_account_comparison",
+      "requirements": [
+        "F291"
+      ],
+      "source_module": "home/app/core_instagram_analytics_ig1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_hashtag_topic_review",
+      "operation": "instagram_hashtag_topic_review",
+      "requirements": [
+        "F292"
+      ],
+      "source_module": "home/app/core_instagram_analytics_ig1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_trend_evidence_review",
+      "operation": "instagram_trend_evidence_review",
+      "requirements": [
+        "F293"
+      ],
+      "source_module": "home/app/core_instagram_analytics_ig1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_audience_aggregate_review",
+      "operation": "instagram_audience_aggregate_review",
+      "requirements": [
+        "F294"
+      ],
+      "source_module": "home/app/core_instagram_analytics_ig1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_engagement_funnel_review",
+      "operation": "instagram_engagement_funnel_review",
+      "requirements": [
+        "F295"
+      ],
+      "source_module": "home/app/core_instagram_analytics_ig1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_reel_retention_review",
+      "operation": "instagram_reel_retention_review",
+      "requirements": [
+        "F296"
+      ],
+      "source_module": "home/app/core_instagram_analytics_ig1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_story_sequence_review",
+      "operation": "instagram_story_sequence_review",
+      "requirements": [
+        "F297"
+      ],
+      "source_module": "home/app/core_instagram_analytics_ig1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_incoming_content_context",
+      "operation": "instagram_incoming_content_context",
+      "requirements": [
+        "F272"
+      ],
+      "source_module": "home/app/core_instagram_context_ig2.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_comment_classification_review",
+      "operation": "instagram_comment_classification_review",
+      "requirements": [
+        "F274"
+      ],
+      "source_module": "home/app/core_instagram_context_ig2.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_complaint_priority_review",
+      "operation": "instagram_complaint_priority_review",
+      "requirements": [
+        "F275"
+      ],
+      "source_module": "home/app/core_instagram_context_ig2.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_ugc_permission_review",
+      "operation": "instagram_ugc_permission_review",
+      "requirements": [
+        "F276"
+      ],
+      "source_module": "home/app/core_instagram_context_ig2.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_draft_revision_review",
+      "operation": "instagram_draft_revision_review",
+      "requirements": [
+        "F290"
+      ],
+      "source_module": "home/app/core_instagram_context_ig2.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:learning_method_card_capture",
+      "operation": "learning_method_card_capture",
+      "requirements": [
+        "F430"
+      ],
+      "source_module": "home/app/core_knowledge_intelligence_know1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:learning_method_card_instantiate",
+      "operation": "learning_method_card_instantiate",
+      "requirements": [
+        "F431"
+      ],
+      "source_module": "home/app/core_knowledge_intelligence_know1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:research_supplied_table_query",
+      "operation": "research_supplied_table_query",
+      "requirements": [
+        "F249"
+      ],
+      "source_module": "home/app/core_knowledge_intelligence_know1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:research_supplied_table_aggregate",
+      "operation": "research_supplied_table_aggregate",
+      "requirements": [
+        "F249"
+      ],
+      "source_module": "home/app/core_knowledge_intelligence_know1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:execution_same_task_benchmark",
+      "operation": "execution_same_task_benchmark",
+      "requirements": [
+        "F434"
+      ],
+      "source_module": "home/app/core_knowledge_intelligence_know1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_conversation_entry_draft",
+      "operation": "instagram_conversation_entry_draft",
+      "requirements": [
+        "F266"
+      ],
+      "source_module": "home/app/core_instagram_ig3.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_interactive_reply_draft",
+      "operation": "instagram_interactive_reply_draft",
+      "requirements": [
+        "F267"
+      ],
+      "source_module": "home/app/core_instagram_ig3.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_conversation_goal_review",
+      "operation": "instagram_conversation_goal_review",
+      "requirements": [
+        "F271"
+      ],
+      "source_module": "home/app/core_instagram_ig3.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_brand_workspace_review",
+      "operation": "instagram_brand_workspace_review",
+      "requirements": [
+        "F277"
+      ],
+      "source_module": "home/app/core_instagram_ig3.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_content_experiment_review",
+      "operation": "instagram_content_experiment_review",
+      "requirements": [
+        "F298"
+      ],
+      "source_module": "home/app/core_instagram_ig3.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_organic_paid_review",
+      "operation": "instagram_organic_paid_review",
+      "requirements": [
+        "F299"
+      ],
+      "source_module": "home/app/core_instagram_ig3.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:lead_supplied_opportunity_search",
+      "operation": "lead_supplied_opportunity_search",
+      "requirements": [
+        "F201"
+      ],
+      "source_module": "home/app/core_ordinary_intelligence_ord1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:lead_opportunity_fit_review",
+      "operation": "lead_opportunity_fit_review",
+      "requirements": [
+        "F202"
+      ],
+      "source_module": "home/app/core_ordinary_intelligence_ord1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:automation_supplied_snapshot_monitor",
+      "operation": "automation_supplied_snapshot_monitor",
+      "requirements": [
+        "F206"
+      ],
+      "source_module": "home/app/core_ordinary_intelligence_ord1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:personal_call_intent_review",
+      "operation": "personal_call_intent_review",
+      "requirements": [
+        "F236"
+      ],
+      "source_module": "home/app/core_ordinary_intelligence_ord1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:personal_call_receipt_review",
+      "operation": "personal_call_receipt_review",
+      "requirements": [
+        "F236"
+      ],
+      "source_module": "home/app/core_ordinary_intelligence_ord1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_owned_media_trigger_review",
+      "operation": "instagram_owned_media_trigger_review",
+      "requirements": [
+        "F256"
+      ],
+      "source_module": "home/app/core_instagram_ig4.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_keyword_condition_review",
+      "operation": "instagram_keyword_condition_review",
+      "requirements": [
+        "F257"
+      ],
+      "source_module": "home/app/core_instagram_ig4.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_business_intent_review",
+      "operation": "instagram_business_intent_review",
+      "requirements": [
+        "F258"
+      ],
+      "source_module": "home/app/core_instagram_ig4.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_inbound_event_context_review",
+      "operation": "instagram_inbound_event_context_review",
+      "requirements": [
+        "F259",
+        "F260",
+        "F261",
+        "F262",
+        "F264"
+      ],
+      "source_module": "home/app/core_instagram_ig4.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:inbox_business_availability_review",
+      "operation": "inbox_business_availability_review",
+      "requirements": [
+        "F309"
+      ],
+      "source_module": "home/app/core_inbox_intelligence_inb1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:inbox_sla_policy_review",
+      "operation": "inbox_sla_policy_review",
+      "requirements": [
+        "F305"
+      ],
+      "source_module": "home/app/core_inbox_intelligence_inb1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:inbox_sla_escalation_review",
+      "operation": "inbox_sla_escalation_review",
+      "requirements": [
+        "F307"
+      ],
+      "source_module": "home/app/core_inbox_intelligence_inb1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:inbox_satisfaction_review",
+      "operation": "inbox_satisfaction_review",
+      "requirements": [
+        "F322"
+      ],
+      "source_module": "home/app/core_inbox_intelligence_inb1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:inbox_repeated_knowledge_gap_review",
+      "operation": "inbox_repeated_knowledge_gap_review",
+      "requirements": [
+        "F323"
+      ],
+      "source_module": "home/app/core_inbox_intelligence_inb1.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:inbox_repeated_issue_review",
+      "operation": "inbox_repeated_issue_review",
+      "requirements": [
+        "F310"
+      ],
+      "source_module": "home/app/core_inbox_intelligence_inb2.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:inbox_draft_continuity_preview",
+      "operation": "inbox_draft_continuity_preview",
+      "requirements": [
+        "F311"
+      ],
+      "source_module": "home/app/core_inbox_intelligence_inb2.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:inbox_verified_snippet_draft",
+      "operation": "inbox_verified_snippet_draft",
+      "requirements": [
+        "F316"
+      ],
+      "source_module": "home/app/core_inbox_intelligence_inb2.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:inbox_missed_call_followup_review",
+      "operation": "inbox_missed_call_followup_review",
+      "requirements": [
+        "F321"
+      ],
+      "source_module": "home/app/core_inbox_intelligence_inb2.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:inbox_queue_rule_review",
+      "operation": "inbox_queue_rule_review",
+      "requirements": [
+        "F304"
+      ],
+      "source_module": "home/app/core_inbox_policy_inb3.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:inbox_case_priority_review",
+      "operation": "inbox_case_priority_review",
+      "requirements": [
+        "F306"
+      ],
+      "source_module": "home/app/core_inbox_policy_inb3.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:inbox_style_correction_card",
+      "operation": "inbox_style_correction_card",
+      "requirements": [
+        "F317"
+      ],
+      "source_module": "home/app/core_inbox_policy_inb3.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:inbox_case_next_action_review",
+      "operation": "inbox_case_next_action_review",
+      "requirements": [
+        "F320"
+      ],
+      "source_module": "home/app/core_inbox_policy_inb3.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:inbox_translation_pair_review",
+      "operation": "inbox_translation_pair_review",
+      "requirements": [
+        "F312"
+      ],
+      "source_module": "home/app/core_inbox_media_evidence_inb4.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:inbox_transcript_revision_review",
+      "operation": "inbox_transcript_revision_review",
+      "requirements": [
+        "F313"
+      ],
+      "source_module": "home/app/core_inbox_media_evidence_inb4.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:inbox_attachment_context_review",
+      "operation": "inbox_attachment_context_review",
+      "requirements": [
+        "F314"
+      ],
+      "source_module": "home/app/core_inbox_media_evidence_inb4.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:crm_support_sales_cohort_review",
+      "operation": "crm_support_sales_cohort_review",
+      "requirements": [
+        "F235"
+      ],
+      "source_module": "home/app/core_crm_evidence_crm7.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:crm_signature_receipt_review",
+      "operation": "crm_signature_receipt_review",
+      "requirements": [
+        "F342"
+      ],
+      "source_module": "home/app/core_crm_evidence_crm7.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:crm_meeting_evidence_brief",
+      "operation": "crm_meeting_evidence_brief",
+      "requirements": [
+        "F343"
+      ],
+      "source_module": "home/app/core_crm_evidence_crm7.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:crm_meeting_commitment_review",
+      "operation": "crm_meeting_commitment_review",
+      "requirements": [
+        "F344"
+      ],
+      "source_module": "home/app/core_crm_evidence_crm7.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:crm_stage_snapshot_report",
+      "operation": "crm_stage_snapshot_report",
+      "requirements": [
+        "F200"
+      ],
+      "source_module": "home/app/core_crm_stage_crm8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:crm_literal_field_review",
+      "operation": "crm_literal_field_review",
+      "requirements": [
+        "F331"
+      ],
+      "source_module": "home/app/core_crm_stage_crm8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:crm_stage_event_review",
+      "operation": "crm_stage_event_review",
+      "requirements": [
+        "F332"
+      ],
+      "source_module": "home/app/core_crm_stage_crm8.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:crm_inbound_origin_review",
+      "operation": "crm_inbound_origin_review",
+      "requirements": [
+        "F326"
+      ],
+      "source_module": "home/app/core_crm_intake_crm9.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:instagram_direct_referral_asset_draft",
+      "operation": "instagram_direct_referral_asset_draft",
+      "requirements": [
+        "F263"
+      ],
+      "source_module": "home/app/core_instagram_referral_ig5.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "fc6674b0ab65ffa466624d5b262116a6c36eda1c"
+    },
+    {
+      "id": "node:getcourse_funnel_diagnostics",
+      "operation": "getcourse_funnel_diagnostics",
+      "requirements": [
+        "F368"
+      ],
+      "source_module": "home/business-workspace/education/core_getcourse_diagnostics.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "e34252bceca848ba20560b2c356beb8c37663a54",
+      "source_blob": "5df2d5b4a4280d8b2060de86da1da0dc10d651a5"
+    },
+    {
+      "id": "node:getcourse_mailing_diagnostics",
+      "operation": "getcourse_mailing_diagnostics",
+      "requirements": [
+        "F380"
+      ],
+      "source_module": "home/business-workspace/education/core_getcourse_diagnostics.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "e34252bceca848ba20560b2c356beb8c37663a54",
+      "source_blob": "5df2d5b4a4280d8b2060de86da1da0dc10d651a5"
+    },
+    {
+      "id": "node:getcourse_learning_progress",
+      "operation": "getcourse_learning_progress",
+      "requirements": [
+        "F371"
+      ],
+      "source_module": "home/business-workspace/education/core_getcourse_learning.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "798d5fe614c20721004ca3913453f516a3c3248e",
+      "source_blob": "ebb940a1695bd65e7b586c92cd06c4d0d8372970"
+    },
+    {
+      "id": "node:getcourse_learning_inactivity_review",
+      "operation": "getcourse_learning_inactivity_review",
+      "requirements": [
+        "F372"
+      ],
+      "source_module": "home/business-workspace/education/core_getcourse_learning.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "798d5fe614c20721004ca3913453f516a3c3248e",
+      "source_blob": "ebb940a1695bd65e7b586c92cd06c4d0d8372970"
+    },
+    {
+      "id": "node:getcourse_webinar_funnel_draft",
+      "operation": "getcourse_webinar_funnel_draft",
+      "requirements": [
+        "F369"
+      ],
+      "source_module": "home/business-workspace/education/core_getcourse_webinar.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "9fb1c1cdcc818fc34a52c04c3e95749f9640c58e",
+      "source_blob": "859f0cc6812927d95019f09c40505c2c5f4e6fe3"
+    },
+    {
+      "id": "node:getcourse_webinar_reminder_draft",
+      "operation": "getcourse_webinar_reminder_draft",
+      "requirements": [
+        "F370"
+      ],
+      "source_module": "home/business-workspace/education/core_getcourse_webinar.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "9fb1c1cdcc818fc34a52c04c3e95749f9640c58e",
+      "source_blob": "859f0cc6812927d95019f09c40505c2c5f4e6fe3"
+    },
+    {
+      "id": "node:getcourse_curator_queue_review",
+      "operation": "getcourse_curator_queue_review",
+      "requirements": [
+        "F373"
+      ],
+      "source_module": "home/business-workspace/education/core_getcourse_curator.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "4d51bb6224c402727329818b39a20fc4c088c896",
+      "source_blob": "d5a413f63749065bc40ca4b5d5e439006c04aa06"
+    },
+    {
+      "id": "node:getcourse_assignment_feedback_draft",
+      "operation": "getcourse_assignment_feedback_draft",
+      "requirements": [
+        "F374"
+      ],
+      "source_module": "home/business-workspace/education/core_getcourse_curator.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "4d51bb6224c402727329818b39a20fc4c088c896",
+      "source_blob": "d5a413f63749065bc40ca4b5d5e439006c04aa06"
+    },
+    {
+      "id": "node:instagram_content_brand",
+      "operation": "instagram_content_brand",
+      "requirements": [
+        "F278"
+      ],
+      "source_module": "home/business-workspace/content-crm/core_content_workflow.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "55b9850c1f92989ce7ff9e7e223cb570954da00a",
+      "source_blob": "db6fdc24330108f3bbd435169b07b716473dc09d"
+    },
+    {
+      "id": "node:instagram_content_audit",
+      "operation": "instagram_content_audit",
+      "requirements": [
+        "F279"
+      ],
+      "source_module": "home/business-workspace/content-crm/core_content_workflow.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "55b9850c1f92989ce7ff9e7e223cb570954da00a",
+      "source_blob": "db6fdc24330108f3bbd435169b07b716473dc09d"
+    },
+    {
+      "id": "node:instagram_content_plan",
+      "operation": "instagram_content_plan",
+      "requirements": [
+        "F280",
+        "F281"
+      ],
+      "source_module": "home/business-workspace/content-crm/core_content_workflow.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "55b9850c1f92989ce7ff9e7e223cb570954da00a",
+      "source_blob": "db6fdc24330108f3bbd435169b07b716473dc09d"
+    },
+    {
+      "id": "node:instagram_content_draft",
+      "operation": "instagram_content_draft",
+      "requirements": [
+        "F282",
+        "F283",
+        "F284",
+        "F285"
+      ],
+      "source_module": "home/business-workspace/content-crm/core_content_workflow.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "55b9850c1f92989ce7ff9e7e223cb570954da00a",
+      "source_blob": "db6fdc24330108f3bbd435169b07b716473dc09d"
+    },
+    {
+      "id": "node:instagram_content_preflight",
+      "operation": "instagram_content_preflight",
+      "requirements": [
+        "F286",
+        "F287"
+      ],
+      "source_module": "home/business-workspace/content-crm/core_content_workflow.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "55b9850c1f92989ce7ff9e7e223cb570954da00a",
+      "source_blob": "db6fdc24330108f3bbd435169b07b716473dc09d"
+    },
+    {
+      "id": "node:instagram_content_export",
+      "operation": "instagram_content_export",
+      "requirements": [
+        "F278",
+        "F279",
+        "F280",
+        "F281",
+        "F282",
+        "F283",
+        "F284",
+        "F285",
+        "F286",
+        "F287"
+      ],
+      "source_module": "home/business-workspace/content-crm/core_content_workflow.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "55b9850c1f92989ce7ff9e7e223cb570954da00a",
+      "source_blob": "db6fdc24330108f3bbd435169b07b716473dc09d"
+    },
+    {
+      "id": "node:crm_revenue_forecast",
+      "operation": "crm_revenue_forecast",
+      "requirements": [
+        "F335"
+      ],
+      "source_module": "home/business-workspace/content-crm/core_crm_forecast.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "732644ba5af0379a1450f8f438d0804d679d2e20",
+      "source_blob": "8c06f0ae0432593370a673639807a12d90d0dcd9"
+    },
+    {
+      "id": "node:crm_plan_risk",
+      "operation": "crm_plan_risk",
+      "requirements": [
+        "F335",
+        "F336"
+      ],
+      "source_module": "home/business-workspace/content-crm/core_crm_forecast.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "732644ba5af0379a1450f8f438d0804d679d2e20",
+      "source_blob": "8c06f0ae0432593370a673639807a12d90d0dcd9"
+    },
+    {
+      "id": "node:crm_next_actions",
+      "operation": "crm_next_actions",
+      "requirements": [
+        "F333"
+      ],
+      "source_module": "home/business-workspace/content-crm/core_crm_deal_intelligence.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "6d2b07ede35ec916df3fec23b2e25af70679d129",
+      "source_blob": "d4ab4a6098f28c99a1df6d57630c6b7023b5065a"
+    },
+    {
+      "id": "node:crm_deal_health",
+      "operation": "crm_deal_health",
+      "requirements": [
+        "F334"
+      ],
+      "source_module": "home/business-workspace/content-crm/core_crm_deal_intelligence.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "6d2b07ede35ec916df3fec23b2e25af70679d129",
+      "source_blob": "d4ab4a6098f28c99a1df6d57630c6b7023b5065a"
+    },
+    {
+      "id": "node:crm_feedback_analytics",
+      "operation": "crm_feedback_analytics",
+      "requirements": [
+        "F345"
+      ],
+      "source_module": "home/business-workspace/content-crm/core_crm_deal_intelligence.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "6d2b07ede35ec916df3fec23b2e25af70679d129",
+      "source_blob": "d4ab4a6098f28c99a1df6d57630c6b7023b5065a"
+    },
+    {
+      "id": "node:crm_quote_calculate",
+      "operation": "crm_quote_calculate",
+      "requirements": [
+        "F339"
+      ],
+      "source_module": "home/business-workspace/content-crm/core_crm_quote.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "17146d3ae9aa8b36086f37b775d88cf7c9ded843",
+      "source_blob": "c23cd46aecf76cd5ed6ae9c56608e431e477e17a"
+    },
+    {
+      "id": "node:crm_quote_policy_check",
+      "operation": "crm_quote_policy_check",
+      "requirements": [
+        "F341"
+      ],
+      "source_module": "home/business-workspace/content-crm/core_crm_quote.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "17146d3ae9aa8b36086f37b775d88cf7c9ded843",
+      "source_blob": "c23cd46aecf76cd5ed6ae9c56608e431e477e17a"
+    },
+    {
+      "id": "node:crm_quote_draft",
+      "operation": "crm_quote_draft",
+      "requirements": [
+        "F340"
+      ],
+      "source_module": "home/business-workspace/content-crm/core_crm_quote.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "17146d3ae9aa8b36086f37b775d88cf7c9ded843",
+      "source_blob": "c23cd46aecf76cd5ed6ae9c56608e431e477e17a"
+    },
+    {
+      "id": "node:crm_customer_retention_risk",
+      "operation": "crm_customer_retention_risk",
+      "requirements": [
+        "F346"
+      ],
+      "source_module": "home/business-workspace/content-crm/core_crm_customer_retention.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "3a7aae7824250cd5a04a0065331de527588ca2f0",
+      "source_blob": "9269abf655ea4dd3984fe173ffedbf88eeffb2f5"
+    },
+    {
+      "id": "node:crm_repeat_purchase_suggestions",
+      "operation": "crm_repeat_purchase_suggestions",
+      "requirements": [
+        "F347"
+      ],
+      "source_module": "home/business-workspace/content-crm/core_crm_customer_retention.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "3a7aae7824250cd5a04a0065331de527588ca2f0",
+      "source_blob": "9269abf655ea4dd3984fe173ffedbf88eeffb2f5"
+    },
+    {
+      "id": "node:crm_cohort_retention_ltv",
+      "operation": "crm_cohort_retention_ltv",
+      "requirements": [
+        "F348"
+      ],
+      "source_module": "home/business-workspace/content-crm/core_crm_customer_retention.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "3a7aae7824250cd5a04a0065331de527588ca2f0",
+      "source_blob": "9269abf655ea4dd3984fe173ffedbf88eeffb2f5"
+    },
+    {
+      "id": "node:crm_lead_allocation_recommendations",
+      "operation": "crm_lead_allocation_recommendations",
+      "requirements": [
+        "F349"
+      ],
+      "source_module": "home/business-workspace/content-crm/core_crm_allocation_reconciliation.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "4fbe6aacd161d3eab56523beb9e3e0cb7ebd4a41",
+      "source_blob": "2e9dacc12768f25c946890766e89b44a6f7a3036"
+    },
+    {
+      "id": "node:crm_cross_source_reconciliation",
+      "operation": "crm_cross_source_reconciliation",
+      "requirements": [
+        "F350"
+      ],
+      "source_module": "home/business-workspace/content-crm/core_crm_allocation_reconciliation.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "4fbe6aacd161d3eab56523beb9e3e0cb7ebd4a41",
+      "source_blob": "2e9dacc12768f25c946890766e89b44a6f7a3036"
+    },
+    {
+      "id": "node:form_prepare_definition",
+      "operation": "form_prepare_definition",
+      "requirements": [
+        "F247"
+      ],
+      "source_module": "home/business-workspace/office/core_form_intelligence.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "cad699a480ed51c95d8614cbcb358b6e4fa00051",
+      "source_blob": "354d8bc49a14bbb9e5f4f43a757610d0e35251f1"
+    },
+    {
+      "id": "node:form_analyze_responses",
+      "operation": "form_analyze_responses",
+      "requirements": [
+        "F247"
+      ],
+      "source_module": "home/business-workspace/office/core_form_intelligence.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "cad699a480ed51c95d8614cbcb358b6e4fa00051",
+      "source_blob": "354d8bc49a14bbb9e5f4f43a757610d0e35251f1"
+    },
+    {
+      "id": "node:project_plan_review",
+      "operation": "project_plan_review",
+      "requirements": [
+        "F251"
+      ],
+      "source_module": "home/business-workspace/office/core_project_plan.mjs",
+      "entrypoint": "home/business-workspace/workbench.mjs",
+      "source_kind": "existing_source_reused",
+      "source_ref": "99f21aa07dcb3bdc312dfaf5a5e7e51e3c218ff4",
+      "source_blob": "a870bb39af5c375c1dc000399b7fe9be4265efff"
+    },
+    {
+      "id": "marketplace:unit_economics",
+      "operation": "unit_economics",
+      "requirements": [
+        "F385"
+      ],
+      "source_module": "home/business-workspace/marketplace_calculations.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "existing_source_reused",
+      "source_ref": "lenar2/ai-factory-evidence:ops/p029/20261207-luch-435-expansion/marketplace-calculations/marketplace_calculations.py",
+      "source_blob": "2ef370adcca9579ce5d92a7bf48cba00f31305e5"
+    },
+    {
+      "id": "marketplace:procurement_scenarios",
+      "operation": "procurement_scenarios",
+      "requirements": [
+        "F386"
+      ],
+      "source_module": "home/business-workspace/marketplace_calculations.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "existing_source_reused",
+      "source_ref": "lenar2/ai-factory-evidence:ops/p029/20261207-luch-435-expansion/marketplace-calculations/marketplace_calculations.py",
+      "source_blob": "2ef370adcca9579ce5d92a7bf48cba00f31305e5"
+    },
+    {
+      "id": "marketplace:price_corridor",
+      "operation": "price_corridor",
+      "requirements": [
+        "F394"
+      ],
+      "source_module": "home/business-workspace/marketplace_calculations.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "existing_source_reused",
+      "source_ref": "lenar2/ai-factory-evidence:ops/p029/20261207-luch-435-expansion/marketplace-calculations/marketplace_calculations.py",
+      "source_blob": "2ef370adcca9579ce5d92a7bf48cba00f31305e5"
+    },
+    {
+      "id": "marketplace:assortment_abc_xyz",
+      "operation": "assortment_abc_xyz",
+      "requirements": [
+        "F400"
+      ],
+      "source_module": "home/business-workspace/marketplace_calculations.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "existing_source_reused",
+      "source_ref": "lenar2/ai-factory-evidence:ops/p029/20261207-luch-435-expansion/marketplace-calculations/marketplace_calculations.py",
+      "source_blob": "2ef370adcca9579ce5d92a7bf48cba00f31305e5"
+    },
+    {
+      "id": "marketplace:inventory_forecast",
+      "operation": "inventory_forecast",
+      "requirements": [
+        "F401"
+      ],
+      "source_module": "home/business-workspace/marketplace_calculations.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "existing_source_reused",
+      "source_ref": "lenar2/ai-factory-evidence:ops/p029/20261207-luch-435-expansion/marketplace-calculations/marketplace_calculations.py",
+      "source_blob": "2ef370adcca9579ce5d92a7bf48cba00f31305e5"
+    },
+    {
+      "id": "marketplace:replenishment_scenario",
+      "operation": "replenishment_scenario",
+      "requirements": [
+        "F402"
+      ],
+      "source_module": "home/business-workspace/marketplace_calculations.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "existing_source_reused",
+      "source_ref": "lenar2/ai-factory-evidence:ops/p029/20261207-luch-435-expansion/marketplace-calculations/marketplace_calculations.py",
+      "source_blob": "2ef370adcca9579ce5d92a7bf48cba00f31305e5"
+    },
+    {
+      "id": "marketplace:sku_mapping_review",
+      "operation": "sku_mapping_review",
+      "requirements": [
+        "F389"
+      ],
+      "source_module": "home/business-workspace/marketplace_evidence.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "284527dde945530029e505d32ea5fdb1cd05123b"
+    },
+    {
+      "id": "marketplace:fulfillment_model_compare",
+      "operation": "fulfillment_model_compare",
+      "requirements": [
+        "F403"
+      ],
+      "source_module": "home/business-workspace/marketplace_evidence.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "284527dde945530029e505d32ea5fdb1cd05123b"
+    },
+    {
+      "id": "marketplace:packing_list_draft",
+      "operation": "packing_list_draft",
+      "requirements": [
+        "F406"
+      ],
+      "source_module": "home/business-workspace/marketplace_evidence.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "284527dde945530029e505d32ea5fdb1cd05123b"
+    },
+    {
+      "id": "marketplace:shipment_deadline_review",
+      "operation": "shipment_deadline_review",
+      "requirements": [
+        "F407"
+      ],
+      "source_module": "home/business-workspace/marketplace_evidence.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "284527dde945530029e505d32ea5fdb1cd05123b"
+    },
+    {
+      "id": "marketplace:settlement_reconciliation",
+      "operation": "settlement_reconciliation",
+      "requirements": [
+        "F411"
+      ],
+      "source_module": "home/business-workspace/marketplace_evidence.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "284527dde945530029e505d32ea5fdb1cd05123b"
+    },
+    {
+      "id": "marketplace:charge_discrepancy_review",
+      "operation": "charge_discrepancy_review",
+      "requirements": [
+        "F412"
+      ],
+      "source_module": "home/business-workspace/marketplace_evidence.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "284527dde945530029e505d32ea5fdb1cd05123b"
+    },
+    {
+      "id": "marketplace:seller_summary_review",
+      "operation": "seller_summary_review",
+      "requirements": [
+        "F381"
+      ],
+      "source_module": "home/business-workspace/marketplace_analytics.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "d14b8028ee8f618f5e3a821128fadb64098c3b93"
+    },
+    {
+      "id": "marketplace:visibility_snapshot_review",
+      "operation": "visibility_snapshot_review",
+      "requirements": [
+        "F392"
+      ],
+      "source_module": "home/business-workspace/marketplace_analytics.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "d14b8028ee8f618f5e3a821128fadb64098c3b93"
+    },
+    {
+      "id": "marketplace:listing_experiment_review",
+      "operation": "listing_experiment_review",
+      "requirements": [
+        "F393"
+      ],
+      "source_module": "home/business-workspace/marketplace_analytics.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "d14b8028ee8f618f5e3a821128fadb64098c3b93"
+    },
+    {
+      "id": "marketplace:promotion_margin_review",
+      "operation": "promotion_margin_review",
+      "requirements": [
+        "F396"
+      ],
+      "source_module": "home/business-workspace/marketplace_analytics.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "d14b8028ee8f618f5e3a821128fadb64098c3b93"
+    },
+    {
+      "id": "marketplace:advertising_metrics_review",
+      "operation": "advertising_metrics_review",
+      "requirements": [
+        "F397"
+      ],
+      "source_module": "home/business-workspace/marketplace_analytics.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "d14b8028ee8f618f5e3a821128fadb64098c3b93"
+    },
+    {
+      "id": "marketplace:product_issue_review",
+      "operation": "product_issue_review",
+      "requirements": [
+        "F410"
+      ],
+      "source_module": "home/business-workspace/marketplace_analytics.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "d14b8028ee8f618f5e3a821128fadb64098c3b93"
+    },
+    {
+      "id": "marketplace:shared_stock_review",
+      "operation": "shared_stock_review",
+      "requirements": [
+        "F415"
+      ],
+      "source_module": "home/business-workspace/marketplace_analytics.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "d14b8028ee8f618f5e3a821128fadb64098c3b93"
+    },
+    {
+      "id": "marketplace:niche_observation_review",
+      "operation": "niche_observation_review",
+      "requirements": [
+        "F382"
+      ],
+      "source_module": "home/business-workspace/marketplace_catalog.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "1fad1bbcfb0e4f4ffb9f07819a7b646e5f88b0f1"
+    },
+    {
+      "id": "marketplace:product_comparison_review",
+      "operation": "product_comparison_review",
+      "requirements": [
+        "F383"
+      ],
+      "source_module": "home/business-workspace/marketplace_catalog.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "1fad1bbcfb0e4f4ffb9f07819a7b646e5f88b0f1"
+    },
+    {
+      "id": "marketplace:keyword_cluster_review",
+      "operation": "keyword_cluster_review",
+      "requirements": [
+        "F384"
+      ],
+      "source_module": "home/business-workspace/marketplace_catalog.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "1fad1bbcfb0e4f4ffb9f07819a7b646e5f88b0f1"
+    },
+    {
+      "id": "marketplace:listing_draft_review",
+      "operation": "listing_draft_review",
+      "requirements": [
+        "F387"
+      ],
+      "source_module": "home/business-workspace/marketplace_catalog.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "1fad1bbcfb0e4f4ffb9f07819a7b646e5f88b0f1"
+    },
+    {
+      "id": "marketplace:listing_rejection_review",
+      "operation": "listing_rejection_review",
+      "requirements": [
+        "F390"
+      ],
+      "source_module": "home/business-workspace/marketplace_catalog.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "1fad1bbcfb0e4f4ffb9f07819a7b646e5f88b0f1"
+    },
+    {
+      "id": "marketplace:listing_keyword_review",
+      "operation": "listing_keyword_review",
+      "requirements": [
+        "F391"
+      ],
+      "source_module": "home/business-workspace/marketplace_catalog.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "1fad1bbcfb0e4f4ffb9f07819a7b646e5f88b0f1"
+    },
+    {
+      "id": "marketplace:price_proposal_review",
+      "operation": "price_proposal_review",
+      "requirements": [
+        "F395"
+      ],
+      "source_module": "home/business-workspace/marketplace_policy_evidence.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "073365eee53537d9ba4d863b9c9165cb7606c53a"
+    },
+    {
+      "id": "marketplace:ad_budget_proposal_review",
+      "operation": "ad_budget_proposal_review",
+      "requirements": [
+        "F398"
+      ],
+      "source_module": "home/business-workspace/marketplace_policy_evidence.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "073365eee53537d9ba4d863b9c9165cb7606c53a"
+    },
+    {
+      "id": "marketplace:ad_spend_exception_review",
+      "operation": "ad_spend_exception_review",
+      "requirements": [
+        "F399"
+      ],
+      "source_module": "home/business-workspace/marketplace_policy_evidence.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "073365eee53537d9ba4d863b9c9165cb7606c53a"
+    },
+    {
+      "id": "marketplace:supply_slot_preview",
+      "operation": "supply_slot_preview",
+      "requirements": [
+        "F404"
+      ],
+      "source_module": "home/business-workspace/marketplace_policy_evidence.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "073365eee53537d9ba4d863b9c9165cb7606c53a"
+    },
+    {
+      "id": "marketplace:seller_order_status_review",
+      "operation": "seller_order_status_review",
+      "requirements": [
+        "F405"
+      ],
+      "source_module": "home/business-workspace/marketplace_policy_evidence.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "073365eee53537d9ba4d863b9c9165cb7606c53a"
+    },
+    {
+      "id": "marketplace:seller_return_case_review",
+      "operation": "seller_return_case_review",
+      "requirements": [
+        "F408"
+      ],
+      "source_module": "home/business-workspace/marketplace_policy_evidence.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "073365eee53537d9ba4d863b9c9165cb7606c53a"
+    },
+    {
+      "id": "marketplace:seller_health_snapshot_review",
+      "operation": "seller_health_snapshot_review",
+      "requirements": [
+        "F413"
+      ],
+      "source_module": "home/business-workspace/marketplace_policy_evidence.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "073365eee53537d9ba4d863b9c9165cb7606c53a"
+    },
+    {
+      "id": "marketplace:traffic_sales_evidence_review",
+      "operation": "traffic_sales_evidence_review",
+      "requirements": [
+        "F414"
+      ],
+      "source_module": "home/business-workspace/marketplace_policy_evidence.py",
+      "entrypoint": "home/business-workspace/marketplace_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "073365eee53537d9ba4d863b9c9165cb7606c53a"
+    },
+    {
+      "id": "office:workbook",
+      "operation": "workbook",
+      "requirements": [
+        "F219"
+      ],
+      "source_module": "home/business-workspace/office/workbook_xlsx.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "existing_source_reused",
+      "source_ref": "2828af1df24397b7c02eee8122ea12d684baa63a",
+      "source_blob": "93806e6c9b17661d961e9a2abb2d10fe5500be80"
+    },
+    {
+      "id": "office:workbook_edit",
+      "operation": "workbook_edit",
+      "requirements": [
+        "F219"
+      ],
+      "source_module": "home/business-workspace/office/workbook_xlsx.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "existing_source_reused",
+      "source_ref": "2828af1df24397b7c02eee8122ea12d684baa63a",
+      "source_blob": "93806e6c9b17661d961e9a2abb2d10fe5500be80"
+    },
+    {
+      "id": "office:presentation",
+      "operation": "presentation",
+      "requirements": [
+        "F224"
+      ],
+      "source_module": "home/business-workspace/office/presentation_pptx.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "existing_source_reused",
+      "source_ref": "625f48825a8c48f6d129bba523077bcbb4a9ae85",
+      "source_blob": "f338133c9aac27581837594aaed4c47c433a9d70"
+    },
+    {
+      "id": "office:presentation_edit",
+      "operation": "presentation_edit",
+      "requirements": [
+        "F224"
+      ],
+      "source_module": "home/business-workspace/office/presentation_pptx.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "existing_source_reused",
+      "source_ref": "625f48825a8c48f6d129bba523077bcbb4a9ae85",
+      "source_blob": "f338133c9aac27581837594aaed4c47c433a9d70"
+    },
+    {
+      "id": "office:document",
+      "operation": "document",
+      "requirements": [
+        "F217"
+      ],
+      "source_module": "home/business-workspace/office/document_docx.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "1e6b4bcc3851ce4d619b5b7ae5c8eab9fd045900"
+    },
+    {
+      "id": "office:document_edit",
+      "operation": "document_edit",
+      "requirements": [
+        "F217"
+      ],
+      "source_module": "home/business-workspace/office/document_docx.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "1e6b4bcc3851ce4d619b5b7ae5c8eab9fd045900"
+    },
+    {
+      "id": "office:workbook_summary",
+      "operation": "workbook_summary",
+      "requirements": [
+        "F218"
+      ],
+      "source_module": "home/business-workspace/office/office_evidence.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "1e6b4bcc3851ce4d619b5b7ae5c8eab9fd045900"
+    },
+    {
+      "id": "office:calendar_snapshot_view",
+      "operation": "calendar_snapshot_view",
+      "requirements": [
+        "F212"
+      ],
+      "source_module": "home/business-workspace/office/office_evidence.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "1e6b4bcc3851ce4d619b5b7ae5c8eab9fd045900"
+    },
+    {
+      "id": "office:availability_review",
+      "operation": "availability_review",
+      "requirements": [
+        "F213"
+      ],
+      "source_module": "home/business-workspace/office/office_evidence.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "1e6b4bcc3851ce4d619b5b7ae5c8eab9fd045900"
+    },
+    {
+      "id": "office:meeting_draft",
+      "operation": "meeting_draft",
+      "requirements": [
+        "F214"
+      ],
+      "source_module": "home/business-workspace/office/office_evidence.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial",
+      "source_ref": "1e6b4bcc3851ce4d619b5b7ae5c8eab9fd045900"
+    },
+    {
+      "id": "support:prepare_support_answer",
+      "operation": "prepare_support_answer",
+      "requirements": [
+        "F232"
+      ],
+      "source_module": "home/business-workspace/support/support_answer.py",
+      "entrypoint": "home/business-workspace/support/answer_workbench.py",
+      "source_kind": "existing_source_reused",
+      "source_ref": "48f0018fda70b9c5ca00e0b88708e6fa90a5ac8a",
+      "source_blob": "e9ad171e3aa446767d557811a19722c01013a8bb"
+    }
+  ]
+}

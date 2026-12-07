@@ -71,3 +71,5 @@ The local marketplace menu also includes new source-only partial F395/F398/F399 
 The local document menu now adds new partial F217 typed editable DOCX creation and block replacement, F218 typed spreadsheet analysis (numeric values only; formulas are not executed), F212 supplied calendar snapshot, F213 common availability under complete supplied coverage, and F214 local editable ICS meeting draft. The calendar provider or any real meeting/task is not accessed or changed; no invitation is sent. DOCX and ICS exports, like the existing XLSX/PPTX exports, are explicit new local files only.
 
 Total local menu entries: 187, covering supplied-data portions of 180 distinct catalog positions. Thirty-two new partial functions (27 seller and five office/calendar positions) were authored for this isolated workspace; remaining added entries reuse existing source. No claim is made about shared Core, production deployment or full F-ID closure.
+
+See [COVERAGE.json](COVERAGE.json) for the exact menu entries, catalog position mapping and provenance. This is documentation for the local workspace, not a Core/agent registry.

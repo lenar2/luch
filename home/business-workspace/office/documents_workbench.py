@@ -13,6 +13,8 @@ from local_business_drafts import product_visual_draft, consent_history_review, 
 from document_media import pdf_document_export, business_bar_chart, subtitle_file_export
 from research_supplied_evidence import (business_source_evidence_normalize,
                                        business_object_evidence_review, business_metric_comparison)
+from business_receipt_review import (message_quote_review, message_receipt_history_review,
+                                     publication_queue_evidence_review, school_period_summary)
 
 # No input path, arbitrary file import, provider connection or executable document format.
 # A generated document may be saved by explicit operator choice to one new file.
@@ -70,6 +72,34 @@ def document_edit(data):
     return updated, artifact, "docx"
 
 MENU = (
+    ("F315", "Exact supplied quotation", "Цитата из предоставленного сообщения", message_quote_review, {
+        "message_ref": "message-1", "revision_ref": "revision-1", "quote_start": 0, "quote_end": 5,
+        "messages": [{"message_ref": "message-1", "revision_ref": "revision-1",
+                      "text": "Order received", "source_ref": "message-export-1"}],
+    }),
+    ("F318", "Supplied receipt history", "История квитанций сообщения", message_receipt_history_review, {
+        "action_ref": "action-1", "as_of": "2026-12-08T12:00:00+07:00",
+        "receipts": [{"action_ref": "action-1", "attempt_ref": "attempt-1", "receipt_ref": "receipt-1",
+                      "state": "accepted", "observed_at": "2026-12-08T10:00:00+07:00", "source_ref": "export-1"}],
+    }),
+    ("F289", "Manual publication queue review", "Ручной обзор очереди публикаций", publication_queue_evidence_review, {
+        "as_of": "2026-12-08T12:00:00+07:00",
+        "entries": [{"account_ref": "account-1", "entry_ref": "draft-1", "content_ref": "content-1",
+                     "intended_at": "2026-12-10T12:00:00+07:00", "media_state": "ready",
+                     "publication_state": "draft", "publication_receipt_ref": None,
+                     "observed_at": "2026-12-08T10:00:00+07:00", "source_ref": "export-1"}],
+    }),
+    ("F193", "School period scorecard", "Сводка обучения, продаж и удержания", school_period_summary, {
+        "period_start": "2026-12-01", "period_end": "2026-12-07", "currency": "USD",
+        "programs_nonoverlapping": True, "programs": [
+            {"program_ref": "course-1", "period_start": "2026-12-01", "period_end": "2026-12-07",
+             "currency": "USD", "source_ref": "school-summary-1", "coverage_complete": True,
+             "orders": 25, "paid_orders": 20, "learners_in_completion_cohort": 18, "completed_in_cohort": 12,
+             "visitors_in_conversion_cohort": 100, "converted_in_cohort": 20,
+             "learners_in_retention_cohort": 21, "retained_in_cohort": 19,
+             "gross_received": "500", "refunds": "20"},
+        ],
+    }),
     ("F248", "Create typed PDF", "Создать PDF из предоставленного документа", pdf_document_export, DOCUMENT),
     ("F225", "Editable business chart", "Редактируемая бизнес-диаграмма", business_bar_chart, {
         "title": "Monthly contribution", "unit": "USD",

@@ -76,6 +76,8 @@ Additional document/media operations: F248 Unicode PDF export from retained type
 
 The three A75 F221–223 research-evidence steps now reuse the supplied-data normalization, grouping and comparison logic as an offline derivative. External search/read callbacks and file-delivery route handoffs were removed: only operator-provided records are processed. F220 external search is not included.
 
-Total local menu entries: 196, covering supplied-data portions of 189 distinct catalog positions. Thirty-eight new partial functions were authored for this isolated workspace; remaining added entries reuse existing source. No claim is made about shared Core, production deployment or full F-ID closure.
+Additional human-only evidence operations: F315 exact quote from a supplied message revision, F318 chronology of supplied attempt/receipt states, F289 manual multi-account publication queue evidence (no scheduler), F193 same-period school commerce/learning/retention scorecard, and F324 separate policy-answer drafts for explicitly provided inbound cases. No provider lookup, delivery decision, retry, publication or sending.
+
+Total local menu entries: 201, covering supplied-data portions of 194 distinct catalog positions. Forty-three new partial functions were authored for this isolated workspace; remaining added entries reuse existing source. No claim is made about shared Core, production deployment or full F-ID closure.
 
 See [COVERAGE.json](COVERAGE.json) for the exact menu entries, catalog position mapping and provenance. This is documentation for the local workspace, not a Core/agent registry.

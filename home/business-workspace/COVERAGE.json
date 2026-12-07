@@ -1,12 +1,12 @@
 {
   "schema": "luch.business-workspace.coverage.v1",
   "kind": "offline_human_interface_source_manifest_not_agent_registry",
-  "source_tree": "d7e97d6f250f5506ec6859521b5a1066ea6c4325",
+  "source_tree": "d9b0dd7edc0d299e8c3a142d65ebda51a59b0117",
   "scope": "Explicitly supplied business data and human-selected local operations. No general agent tool registry, provider grants, network listener or automatic dispatch.",
   "counts": {
-    "local_menu_entries": 196,
-    "distinct_partial_catalog_positions": 189,
-    "new_local_partial_positions": 38,
+    "local_menu_entries": 201,
+    "distinct_partial_catalog_positions": 194,
+    "new_local_partial_positions": 43,
     "existing_source_positions": 151
   },
   "status": {
@@ -2232,6 +2232,56 @@
       "source_ref": "69f8afb50c5f29459e47e6d594fa4267c6f57fde",
       "upstream_blob": "4b9d2fa46cdef85aed728356a353a1eb478a7aa0",
       "derivative": "supplied_only_no_external_adapter_or_delivery_route"
+    },
+    {
+      "id": "office:message_quote_review",
+      "operation": "message_quote_review",
+      "requirements": [
+        "F315"
+      ],
+      "source_module": "home/business-workspace/office/business_receipt_review.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:message_receipt_history_review",
+      "operation": "message_receipt_history_review",
+      "requirements": [
+        "F318"
+      ],
+      "source_module": "home/business-workspace/office/business_receipt_review.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:publication_queue_evidence_review",
+      "operation": "publication_queue_evidence_review",
+      "requirements": [
+        "F289"
+      ],
+      "source_module": "home/business-workspace/office/business_receipt_review.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:school_period_summary",
+      "operation": "school_period_summary",
+      "requirements": [
+        "F193"
+      ],
+      "source_module": "home/business-workspace/office/business_receipt_review.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "support:batch_support_policy_review",
+      "operation": "batch_support_policy_review",
+      "requirements": [
+        "F324"
+      ],
+      "source_module": "home/business-workspace/support/answer_workbench.py",
+      "entrypoint": "home/business-workspace/support/answer_workbench.py",
+      "source_kind": "new_local_partial"
     }
   ]
 }

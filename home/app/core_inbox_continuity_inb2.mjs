@@ -97,10 +97,13 @@ function mergeDraft(a){
     fail("missing_new_message_ref","context_event");
   const actual=digest(canonicalText(a.base.sections)),currentDigest=digest(canonicalText(a.current.sections));
   if(actual!==a.expected_base_digest)fail("base_digest_mismatch","expected_base_digest");
+  if(a.current.revision_ref===a.base.revision_ref&&currentDigest!==actual)
+    fail("current_base_revision_content_conflict","current.revision_ref");
   const currentHasBase=a.current.common_base_ref===a.base.revision_ref||
     a.current.revision_ref===a.base.revision_ref&&currentDigest===actual;
   if(!currentHasBase||a.proposal.common_base_ref!==a.base.revision_ref)fail("common_base_not_established","current_or_proposal");
-  if(a.proposal.revision_ref===a.current.revision_ref)fail("proposal_revision_not_distinct","proposal.revision_ref");
+  if(a.proposal.revision_ref===a.current.revision_ref||a.proposal.revision_ref===a.base.revision_ref)
+    fail("proposal_revision_not_distinct","proposal.revision_ref");
   const maps=[a.base,a.current,a.proposal].map(r=>new Map(r.sections.map(s=>[s.section_id,s.text])));
   const keys=[...new Set([...maps[1].keys(),...maps[2].keys(),...maps[0].keys()])];
   const merged=new Map(),conflicts=[],changes=[];

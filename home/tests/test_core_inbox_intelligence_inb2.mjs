@@ -34,6 +34,20 @@ test("F316: only current verified same-thread/account fact slots rendered",()=>{
   const conflict=run("inbox_verified_snippet_draft",{thread_ref,snippet,expected_revision:"r1",facts:[name,amount,{...amount,fact_ref:"f3",value:60}]});
   assert.equal(conflict.status,"unresolved_placeholders");assert.match(conflict.draft_text,/\{\{amount\}\}/);
 });
+test("F311: immutable base revision cannot be reused with changed current or proposed contents",()=>{
+  const thread_ref="thread",draft_ref="draft",seed={account_ref,thread_ref,draft_ref,observed_at:at,source_ref:"draft-source"};
+  const base={...seed,revision_ref:"r1",common_base_ref:null,author:"human",sections:[{section_id:"intro",text:"Original"}]};
+  const current={...base,revision_ref:"r2",common_base_ref:"r1"};
+  const proposal={...seed,revision_ref:"r3",common_base_ref:"r1",author:"assistant",sections:[{section_id:"intro",text:"Proposed"}]};
+  const args={as_of,account_ref,thread_ref,draft_ref,base,current,proposal,expected_base_digest:digest(canonicalText(base.sections)),
+    context_event:{event_ref:"new",kind:"new_incoming_message",observed_at:at,new_message_ref:"m2",previous_responsible_ref:null,new_responsible_ref:null,source_ref:"event"},proposal_context_event_ref:"new"};
+  const badCurrent=executeInboxINB2("inbox_draft_continuity_preview",{...args,current:{...current,revision_ref:"r1",sections:[{section_id:"intro",text:"Contradictory"}]}});
+  assert.equal(badCurrent.ok,false);assert.equal(badCurrent.error,"current_base_revision_content_conflict");
+  const badProposal=executeInboxINB2("inbox_draft_continuity_preview",{...args,proposal:{...proposal,revision_ref:"r1"}});
+  assert.equal(badProposal.ok,false);assert.equal(badProposal.error,"proposal_revision_not_distinct");
+  const valid=run("inbox_draft_continuity_preview",{...args,current:base});
+  assert.equal(valid.status,"clean_preview");assert.equal(valid.sections[0].text,"Proposed");assert.equal(valid.draft_saved,false);
+});
 test("F321: exact eligible missed-call channel and prior receipt reconciliation",()=>{
   const purpose_ref="reply-missed-call",followup_ref="f1";
   const call={account_ref,event_ref:"event",call_ref:"call",contact_ref:"contact",provider_ref:"phone",status:"missed",observed_at:at,source_ref:"call-evidence"};

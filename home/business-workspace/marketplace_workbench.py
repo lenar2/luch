@@ -1,4 +1,4 @@
-"""Human-operated, offline workspace for six existing SKU calculation functions."""
+"""Human-operated, offline workspace for seller economics and supplied evidence."""
 from __future__ import annotations
 
 import json
@@ -9,6 +9,10 @@ from marketplace_calculations import (
     OrderEconomics, ProcurementScenario, SkuSeries, InventorySnapshot, InboundReceipt,
     unit_economics, procurement_scenarios, price_corridor, assortment_abc_xyz,
     inventory_forecast, replenishment_scenario,
+)
+from marketplace_evidence import (
+    sku_mapping_review, fulfillment_model_compare, packing_list_draft,
+    shipment_deadline_review, settlement_reconciliation, charge_discrepancy_review,
 )
 
 def obj(value, required, optional=()):
@@ -100,6 +104,55 @@ MENU = (
         "data": INVENTORY, "lead_days": 3, "review_days": 7, "safety_days": 1,
         "pack_size": 5, "minimum_order": 5, "confirmed_inbound": [],
         "cash_budget": "200",
+    }),
+    ("F389", "Seller SKU mapping review", "Сопоставление SKU", sku_mapping_review, {
+        "records": [{"platform": "market-a", "shop_ref": "shop-1", "record_ref": "record-1",
+                     "seller_sku": "SKU-1", "barcode": "1234567890123", "variant_ref": "M",
+                     "canonical_sku_ref": "catalog-1", "source_ref": "seller-report-1"}],
+    }),
+    ("F403", "Fulfillment cost comparison", "Сравнение схем отгрузки", fulfillment_model_compare, {
+        "currency": "USD", "placed_orders": 100,
+        "scenarios": [
+            {"scenario_ref": "fbo-1", "platform": "market-a", "scheme": "FBO",
+             "outbound_per_order": "5", "handling_per_order": "2", "storage_total": "50",
+             "return_rate": "0.10", "return_logistics_per_return": "4", "other_total": "0",
+             "delivery_days": "2", "source_ref": "fee-schedule-1", "risk_notes": ["supplied storage terms"]},
+            {"scenario_ref": "fbs-1", "platform": "market-a", "scheme": "FBS",
+             "outbound_per_order": "6", "handling_per_order": "1", "storage_total": "10",
+             "return_rate": "0.10", "return_logistics_per_return": "3", "other_total": "0",
+             "delivery_days": "3", "source_ref": "fee-schedule-2"},
+        ],
+    }),
+    ("F406", "Packing-list draft", "Черновик упаковочного листа", packing_list_draft, {
+        "shipment_ref": "shipment-1", "warehouse_ref": "warehouse-1", "document_date": "2026-12-07",
+        "lines": [{"line_ref": "line-1", "order_ref": "order-1", "seller_sku": "SKU-1",
+                   "barcode": "1234567890123", "quantity": 2}],
+    }),
+    ("F407", "Shipment deadline review", "Сроки отгрузки и исключения", shipment_deadline_review, {
+        "as_of": "2026-12-07T12:00:00Z",
+        "orders": [{"platform": "market-a", "shop_ref": "shop-1", "order_ref": "order-1",
+                    "ship_by": "2026-12-07T10:00:00Z", "status": "open",
+                    "confirmed_shipped_at": None, "exception_reason": "packing delayed",
+                    "source_ref": "seller-orders-1"}],
+    }),
+    ("F411", "Seller payout reconciliation", "Сверка расходов и выплат", settlement_reconciliation, {
+        "currency": "USD", "entries": [
+            {"entry_ref": "entry-1", "payout_ref": "payout-1", "kind": "sale", "currency": "USD",
+             "amount": "100", "source_ref": "sales-report-1"},
+            {"entry_ref": "entry-2", "payout_ref": "payout-1", "kind": "commission", "currency": "USD",
+             "amount": "10", "source_ref": "commission-report-1"}],
+        "payouts": [{"payout_ref": "payout-1", "currency": "USD", "coverage_complete": True,
+                     "reported_net": "90", "bank_received": "90", "provider_receipt_ref": "receipt-1",
+                     "bank_receipt_ref": "bank-1"}],
+    }),
+    ("F412", "Seller charge discrepancy", "Проверка удержаний и тарифов", charge_discrepancy_review, {
+        "currency": "USD", "tolerance": "0.01",
+        "rules": [{"rule_ref": "rule-1", "kind": "commission", "currency": "USD", "method": "fraction",
+                   "rate": "0.10", "valid_from": "2026-12-01", "valid_through": None,
+                   "source_ref": "seller-terms-1"}],
+        "charges": [{"charge_ref": "charge-1", "kind": "commission", "currency": "USD",
+                     "charged_amount": "12", "observed_on": "2026-12-07", "rule_ref": "rule-1",
+                     "basis_amount": "100", "basis_units": None, "source_ref": "charge-report-1"}],
     }),
 )
 

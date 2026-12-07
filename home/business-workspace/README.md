@@ -44,4 +44,14 @@ python3 -B home/business-workspace/office/documents_workbench.py --ru
 
 This separate manual local menu uses the exact F219 and F224 typed workbook/presentation compilers: create and edit rows/slides. The operator supplies the typed source and may explicitly save a new XLSX/PPTX in the local `office/exports` subdirectory. Existing files are never overwritten; no arbitrary file input, cloud storage, provider calls or external document execution.
 
-Total local menu entries: 153 (143 Node, six marketplace and four document menu entries), covering supplied-data portions of 147 distinct catalog positions. Added entries reuse existing source, not additional globally authored F-IDs.
+## Seller evidence and support (seven additional menu entries)
+
+The marketplace menu now also includes new offline partial source logic for F389 (SKU mapping), F403 (fulfillment cost comparison), F406 (packing-list draft), F407 (shipment deadline review), F411 (settlement and bank evidence reconciliation) and F412 (fee discrepancy review). No marketplace account, price change, booking, shipment, bank operation or claim is executed. All calculations rely on the operator's supplied records and distinguish missing evidence from established amounts.
+
+```sh
+python3 -B home/business-workspace/support/answer_workbench.py --ru
+```
+
+The support menu reuses the existing exact F232 supplied-policy response draft. Existing retrieval is not exposed, and the draft is not sent to any customer.
+
+Total local menu entries: 160, covering supplied-data portions of 154 distinct catalog positions. Six new partial seller functions were authored for this isolated workspace; remaining added entries reuse existing source. No claim is made about shared Core, production deployment or full F-ID closure.

@@ -76,11 +76,12 @@ def _event_rows(values):
         by_ref[(row["calendar_ref"], row["event_ref"])].append(row)
     retained, duplicates, conflicts = [], [], []
     for key, group in by_ref.items():
-        first = group[0]
-        if all(row == first for row in group):
-            retained.append(first)
+        signatures = {(row["title"], row["start"], row["end"], row["status"], row["blocking"]) for row in group}
+        if len(signatures) == 1:
+            retained.append(min(group, key=lambda row: row["source_ref"]))
             if len(group) > 1:
-                duplicates.append({"calendar_ref": key[0], "event_ref": key[1], "copies": len(group)})
+                duplicates.append({"calendar_ref": key[0], "event_ref": key[1], "copies": len(group),
+                                   "source_refs": sorted({row["source_ref"] for row in group})})
         else:
             conflicts.append({"calendar_ref": key[0], "event_ref": key[1], "records": group})
     return retained, duplicates, conflicts
@@ -114,8 +115,13 @@ def availability_review(request):
             raise ValueError("Duplicate calendar or missing coverage declaration")
         coverage[ref] = {"coverage_complete": row["coverage_complete"], "source_ref": _text(row["source_ref"], "source_ref")}
     rows, duplicates, conflicts = _event_rows(data["events"])
+
+    def overlaps_window(row):
+        return _instant(row["start"]) < end and _instant(row["end"]) > start
+
+    conflicts = [group for group in conflicts if any(overlaps_window(row) for row in group["records"])]
     unknown = [ref for ref, row in coverage.items() if not row["coverage_complete"]]
-    undeclared = [row for row in rows if row["calendar_ref"] not in coverage]
+    undeclared = [row for row in rows if row["calendar_ref"] not in coverage and overlaps_window(row)]
     unknown_events, intervals = [], []
     for row in rows:
         if row["calendar_ref"] not in coverage or row["status"] == "cancelled":

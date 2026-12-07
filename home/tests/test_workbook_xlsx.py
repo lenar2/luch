@@ -73,6 +73,18 @@ class TestWorkbook(unittest.TestCase):
         for n,r in [("Unknown",1),("Sales",0),("Sales",True),("Sales",5)]:
             with self.subTest(),self.assertRaises(WorkbookError):
                 edit_row(fixture(),n,r,[])
+    def test_text_line_endings_roundtrip(self):
+        vals = ["A\rB", "A\r\nB", "A\nB", "A\tB", " =1", "Привет & <😀>", "_x000D_"]
+        spec = {"sheets":[{"name":"Data","rows":[[c("text",v)] for v in vals]},
+                          {"name":"Keep","rows":[[c("number",42),c("formula","=A1*2")]]}]}
+        f = unpack(create_xlsx(spec))
+        root = ET.fromstring(f["xl/worksheets/sheet1.xml"])
+        actual = [x.text for x in root.findall(".//{%s}t"%NS)]
+        self.assertEqual(actual,vals[:-1]+["_x005F_x000D_"])
+        self.assertIn(b"&#13;",f["xl/worksheets/sheet1.xml"])
+        edited = unpack(create_xlsx(edit_row(spec,"Data",1,[c("text","C\rD")])))
+        self.assertEqual(f["xl/worksheets/sheet2.xml"],edited["xl/worksheets/sheet2.xml"])
+        self.assertEqual(cell(edited,"A1").findtext(".//{%s}t"%NS),"C\rD")
     def test_no_external_parts(self):
         f=unpack(create_xlsx(fixture()))
         self.assertFalse(any("externalLink" in name or "vba" in name for name in f))

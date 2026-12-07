@@ -1,6 +1,8 @@
 import io
 import posixpath
 import unittest
+from unittest.mock import patch
+from app import presentation_pptx as pptx
 from hashlib import sha256
 from zipfile import ZipFile
 from xml.etree import ElementTree as ET
@@ -50,6 +52,24 @@ class Tests(unittest.TestCase):
                 create_pptx(bad)
         with self.assertRaises(ValueError):
             edit_slide(self.spec,-1,slide("bad"))
+
+    def test_aggregate_xml_rejects_before_remaining_shapes(self):
+        shape={"kind":"text","x":10,"y":10,"w":800,"h":400,"text":"\n"*40}
+        spec={"slides":[{"shapes":[shape]*4} for _ in range(3)]}
+        # Reduced test budget; production limits unchanged.
+        with patch.object(pptx,"MAX_BYTES",2500), patch.object(pptx,"_shape",wraps=pptx._shape) as emitted:
+            with self.assertRaises(ValueError):
+                create_pptx(spec)
+            self.assertEqual(emitted.call_count,3)
+
+    def test_aggregate_xml_budget_spans_slides(self):
+        shape={"kind":"text","x":10,"y":10,"w":800,"h":400,"text":"\n"*40}
+        spec={"slides":[{"shapes":[shape]} for _ in range(5)]}
+        with patch.object(pptx,"MAX_BYTES",2500), patch.object(pptx,"_shape",wraps=pptx._shape) as emitted:
+            with self.assertRaises(ValueError):
+                create_pptx(spec)
+            # Even the third slide wrapper no longer fits.
+            self.assertEqual(emitted.call_count,2)
 
     def test_repeat_and_literal(self):
         self.assertEqual(self.art.data,create_pptx(self.spec).data)

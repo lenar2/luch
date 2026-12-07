@@ -361,11 +361,29 @@ def main():
                     expect(buyer.locator("#detail")).to_have_text(description)
                     if description=="Private v2":
                         list_fault["armed"]=True
+                        buyer.evaluate("""() => {
+                            const actual=window.fetch.bind(window);
+                            window.heldList={};
+                            window.fetch=async (url,options)=>{
+                                const response=await actual(url,options);
+                                if(String(url).endsWith('/studio/private/installs') && response.status===503){
+                                    await new Promise(resolve=>{
+                                        window.heldList.release=resolve;
+                                        document.documentElement.dataset.heldList="waiting";
+                                    });
+                                }
+                                return response;
+                            };
+                        }""")
                     with buyer.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/studio/private/install")) as switch:
                         buyer.get_by_role("button",name="Перейти на эту версию").click()
                     assert switch.value.status==201
-                    expect(buyer.locator("#message")).to_contain_text("Версия изменена")
                     if description=="Private v2":
+                        expect(buyer.locator("html")).to_have_attribute("data-held-list","waiting")
+                        expect(buyer.locator("#message")).to_contain_text("Версия изменена",timeout=600)
+                        expect(buyer.locator("#preview")).to_be_hidden()
+                        expect(buyer.get_by_role("button",name="Скачать настройки согласия")).to_have_count(0)
+                        buyer.evaluate("window.heldList.release()")
                         expect(buyer.locator("#list-status")).to_be_visible()
                         assert list_fault["failures"]==2
                         expect(buyer.locator("#preview")).to_be_hidden()
@@ -378,6 +396,7 @@ def main():
                         expect(buyer.locator("#message")).to_contain_text("Версия изменена")
                         assert not revision_posts,revision_posts
                         buyer.remove_listener("request",count_mutation)
+                    expect(buyer.locator("#message")).to_contain_text("Версия изменена")
                     expect(buyer.get_by_role("button",name="Скачать настройки согласия")).to_have_count(1)
                     expect(buyer.locator("#apps")).to_contain_text("предыдущая установка")
                     expect(buyer.locator("#apps")).to_contain_text(f"{nbytes} байт")
@@ -431,11 +450,43 @@ def main():
                 expect(buyer.locator("#apps")).to_contain_text("Release notes reader")
                 assert buyer.evaluate("history.state.luchPrivateInvite.token")=="z"*43
                 assert install_posts==["POST"],install_posts
+                # A genuinely stalled fetch stops waiting without blocking the
+                # invitation controls. Only the list GET has a deadline.
+                slow=customer.new_page()
+                slow.add_init_script("""(() => {
+                    const actual=window.fetch.bind(window);
+                    let first=true;
+                    window.fetch=(url,options)=>{
+                        if(first && String(url).endsWith('/studio/private/installs')){
+                            first=false;
+                            document.documentElement.dataset.listStarted='true';
+                            return new Promise((resolve,reject)=>{
+                                options.signal.addEventListener('abort',()=>{
+                                    document.documentElement.dataset.listAborted='true';
+                                    reject(new DOMException('Aborted','AbortError'));
+                                },{once:true});
+                            });
+                        }
+                        return actual(url,options);
+                    };
+                })()""")
+                slow.goto(origin+"/home/install")
+                expect(slow.locator("html")).to_have_attribute("data-list-started","true")
+                expect(slow.locator("#message")).to_contain_text("Get a code to share",timeout=600)
+                expect(slow.locator("#apps")).to_have_attribute("aria-busy","true")
+                expect(slow.locator("html")).to_have_attribute("data-list-aborted","true",timeout=9500)
+                expect(slow.locator("#list-status")).to_contain_text("The app list could not load")
+                assert slow.locator("#apps").get_attribute("aria-busy") is None
+                with slow.expect_response(lambda r:r.url.endswith("/studio/private/installs")) as reloaded_list:
+                    slow.get_by_role("button",name="Refresh app list").click()
+                assert reloaded_list.value.request.method=="GET" and reloaded_list.value.ok
+                expect(slow.locator("#apps")).to_contain_text("Release notes reader")
+                slow.close()
                 assert not errors,errors
                 browser.close()
         finally:
             proc.terminate();proc.wait(timeout=10)
-    print("BROWSER_PASS owner Studio -> private link -> other-account denial and explicit account recovery -> signed-out buyer popup + refresh -> explicit install -> confirmed install and version switch despite list outage, GET-only recovery -> lost response readback without replay -> receipt reload and tenant isolation -> active version works during draft -> v2 and rollback -> remove -> old link denied -> stale preview/install responses leave current view intact")
+    print("BROWSER_PASS owner Studio -> private link -> other-account denial and explicit account recovery -> signed-out buyer popup + refresh -> explicit install -> confirmation before stalled list, timeout and GET-only recovery -> lost response readback without replay -> receipt reload and tenant isolation -> active version works during draft -> v2 and rollback -> remove -> old link denied -> stale preview/install responses leave current view intact")
 
 
 if __name__=="__main__":

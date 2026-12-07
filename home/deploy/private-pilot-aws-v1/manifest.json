@@ -51,7 +51,7 @@
     "app/studio_install.py": "24920b00af07593e35a1e4bc64b5b51a592a32e5899025689a98632ffecf9877",
     "app/studio_private_result.py": "2bd0de2c308c84fff2d7f693a820288a0748b5e8646514f98ac7a7e51689f3ce",
     "frontend/install.html": "9ef4fcd7d48e3cc096c0bcce3c779538467487f18f7317ba8344027e5a1709f4",
-    "frontend/install.js": "91f3a5541153367686604e6ded9f2a900138fb356aac2b1c8bd0a73116684507",
+    "frontend/install.js": "ebe38c60675e6fb8075281470b738c3104fa8db16676662b2234a440d490055b",
     "frontend/studio-sdk-check.py": "b6ca58a1d70bccdd1296671af0e5e7e48fd00fd7b10a18f15056e4083a71cf66",
     "frontend/studio.html": "c963f57bcc3142a7c6f55a4c055c05d6c2befb242de97673f01eb74036f495a7",
     "frontend/studio.js": "b3c9501d4995d5a8136c7684b733ca6c2b5d3b2f205fbce611461abf74e5c665"

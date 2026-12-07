@@ -109,3 +109,9 @@ warning and a GET-only refresh, with no automatic resubmission. The browser
 fixture uses real Home and injects one failed list response after a committed
 install and another after a confirmed version switch. Only the two frontend
 overlay hashes changed; existing pilots, Core grants, and ingress are unchanged.
+
+Acknowledgement of a completed change and review of an invitation no longer
+wait for the app-list response. After a confirmed change, the old controls
+are cleared while the list loads; a stalled list read times out independently
+after eight seconds and can be refreshed without another change. No deadline
+or retry behavior was added to mutations.

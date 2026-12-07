@@ -43,10 +43,10 @@ function captureLink(){
 }
 captureLink();
 const tell=(en,rr)=>{$("message").textContent=t(en,rr);};
-async function api(path,body){
+async function api(path,body,signal){
     const headers=body===undefined?{}:{"Content-Type":"application/json","X-LUCH-CSRF":csrf};
     const r=await fetch("/home/api/"+path,{credentials:"same-origin",cache:"no-store",
-        method:body===undefined?"GET":"POST",headers,body:body===undefined?undefined:JSON.stringify(body)});
+        method:body===undefined?"GET":"POST",headers,body:body===undefined?undefined:JSON.stringify(body),signal});
     const x=await r.json();
     if(!r.ok||!x.ok)throw Object.assign(Error(x.error||"request_failed"),{status:r.status});
     return x;
@@ -66,11 +66,22 @@ function listUnavailable(unavailable){
            "Список приложений не загрузился. Обновите список без повторной установки.")
         :"";
 }
-async function list(id,{hideSetup=true}={}){
+async function list(id,{hideSetup=true,clearActions=false}={}){
     const sequence=++listRequest;
+    const container=$("apps");
+    if(clearActions){
+        container.replaceChildren();
+        $("setup-steps").hidden=true;
+        listUnavailable(false);
+    }
+    container.setAttribute("aria-busy","true");
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),8000);
     let x;
-    try{x=await api("studio/private/installs");}
-    catch(e){
+    try{
+        x=await api("studio/private/installs",undefined,controller.signal);
+        if(!Array.isArray(x.installs)||x.installs.some(row=>!row||typeof row!=="object"))throw Error("bad_app_list");
+    }catch(e){
         if(!isCurrent(id)||sequence!==listRequest)return;
         // A failed read does not undo a confirmed install or version switch.
         // Do not display stale account actions while the list is unavailable.
@@ -78,6 +89,9 @@ async function list(id,{hideSetup=true}={}){
         $("setup-steps").hidden=true;
         listUnavailable(true);
         return;
+    }finally{
+        clearTimeout(timeout);
+        if(isCurrent(id)&&sequence===listRequest)container.removeAttribute("aria-busy");
     }
     if(!isCurrent(id)||sequence!==listRequest)return;
     listUnavailable(false);
@@ -90,8 +104,8 @@ async function list(id,{hideSetup=true}={}){
         remove.addEventListener("click",()=>run(remove,async id=>{
             await api("studio/private/remove",{id:a.id});
             if(!isCurrent(id)){refreshCurrentList();return;}
-            await list(id);
-            if(isCurrent(id))tell("Removed from the app list. OAuth permissions are separate.","Удалено из списка приложений. Разрешения OAuth управляются отдельно.");}));
+            tell("Removed from the app list. OAuth permissions are separate.","Удалено из списка приложений. Разрешения OAuth управляются отдельно.");
+            void list(id,{clearActions:true});}));
         prepare.textContent=t("Download consent setup","Скачать настройки согласия");
         prepare.addEventListener("click",()=>run(prepare,async id=>{
             const x=await api("studio/private/handoff",{id:a.id});
@@ -139,6 +153,7 @@ async function load(recovering=false){
     $("signin").textContent=t("Open Home to sign in","Войти в Home");
     $("reload").textContent=t("Check account again","Проверить вход снова");
     $("apps").replaceChildren();
+    $("apps").removeAttribute("aria-busy");
     listUnavailable(false);
     reviewedInvite=null;replacementId=null;$("preview").hidden=true;$("choices").hidden=true;$("setup-steps").hidden=true;$("code-result").value="";$("code-result").hidden=true;
     const s=await api("state");
@@ -146,8 +161,9 @@ async function load(recovering=false){
     csrf=s.authenticated?s.csrf:"";
     $("signin").hidden=!!csrf;$("reload").hidden=!!csrf;$("choices").hidden=!csrf;
     if(!csrf){tell("Sign in in the new tab, then return here.","Войдите в новой вкладке, затем вернитесь сюда.");return;}
-    await list(id);
-    if(!isCurrent(id))return;
+    // Invite review and private-list reads are independent. In particular,
+    // a slow list cannot delay reconciliation of an already accepted invite.
+    void list(id);
     if(!invite){tell("Get a code to share with your developer. No resource access is granted.","Получите код для разработчика. Он не даёт доступ к ресурсам.");return;}
     try{
         const current=invite;
@@ -215,10 +231,10 @@ $("install").addEventListener("click",()=>run($("install"),async id=>{
     }
     if(!isCurrent(id)){refreshCurrentList();return;}
     if(invite===current){invite=null;saveInviteState(null);}
-    reviewedInvite=null;replacementId=null;$("preview").hidden=true;await list(id);
-    if(!isCurrent(id))return;
+    reviewedInvite=null;replacementId=null;$("preview").hidden=true;
     if(switching)tell("Version switched. No OAuth permissions changed.","Версия изменена. Разрешения OAuth не изменились.");
     else tell("App installed. No OAuth permissions were granted.","Приложение установлено. Разрешения OAuth не выданы.");
+    void list(id,{clearActions:true});
 }));
 const reloadState=(recovering=false)=>{
     const task=load(recovering), id=view;

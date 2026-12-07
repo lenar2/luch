@@ -137,7 +137,11 @@ function mailingMetrics(m,p){
   if(errors!==null){
     unique(errors,x=>x.code,p+".error_groups");
     const total=errors.reduce((s,x)=>s+x.recipients,0);
-    if([m.failed,m.attempted,m.targeted].some(n=>n!==null&&total>n))fail("inconsistent_error_groups",p+".error_groups");
+    // Error groups are disjoint subsets of failed, never of delivered.
+    // A missing failed count does not make the remaining recipient bound unknown
+    // when an upstream cohort and delivered count are both known.
+    if([m.failed,m.attempted,m.targeted,diff(m.attempted,m.delivered),diff(m.targeted,m.delivered)]
+      .some(n=>n!==null&&total>n))fail("inconsistent_error_groups",p+".error_groups");
   }
   const metrics={reach_rate:rate(m.attempted,m.targeted),delivery_rate:rate(m.delivered,m.attempted),
     failure_rate:rate(m.failed,m.attempted),opt_out_rate:rate(m.unsubscribed,m.delivered),

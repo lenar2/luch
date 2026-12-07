@@ -178,6 +178,7 @@ function checkoutReview(input){
 }
 function deliveryReview(input){
   const asOf=instant(input.as_of,"as_of"),order=input.order;read(order,input,orderKeys,asOf,"order");unique(order.shipments,x=>x.shipment_ref,"order.shipments");
+  const inventoryFresh=recent(order.observed_at,asOf,input.max_evidence_age_minutes);
   const byShipment=new Map(order.shipments.map(s=>[s.shipment_ref,s])),groups=new Map(),unmapped=[];
   for(const e of input.events){const seenAt=read(e,input,orderKeys,asOf,"events"),eventAt=instant(e.occurred_at,"events.occurred_at");
     if(eventAt>seenAt)fail("event_after_observation","events");
@@ -194,22 +195,32 @@ function deliveryReview(input){
   for(const s of order.shipments){const window=timeWindow(s.delivery_window,"order.shipments.delivery_window"),events=accepted.filter(e=>e.shipment_ref===s.shipment_ref)
       .sort((a,b)=>cmp(a.occurred_at,b.occurred_at)||cmp(a.event_ref,b.event_ref));
     const newest=events.length?events[events.length-1].occurred_at:null,last=events.filter(e=>e.occurred_at===newest),sameTime=new Set(last.map(e=>e.state));
-    const conflict=conflicts.some(c=>c.shipment_refs.includes(s.shipment_ref))||sameTime.size>1;
+    // A pre-delivery scan after a delivered event is not evidence that the
+    // parcel was never delivered. A genuine returned/exception event remains
+    // visible; conflicting chronology needs a current carrier reconciliation.
+    const previousDelivered=events.filter(e=>e.state==="delivered"&&e.occurred_at<newest).at(-1);
+    const transitionConflict=previousDelivered&&sameTime.size===1&&["label_created","in_transit","out_for_delivery","unknown"].includes(last[0].state)?
+      {reason:"post_delivery_state_requires_reconciliation",delivered_event_ref:previousDelivered.event_ref,
+        delivered_event_at:previousDelivered.occurred_at,later_event_refs:last.map(e=>e.event_ref),later_state:last[0].state}:null;
+    const conflict=conflicts.some(c=>c.shipment_refs.includes(s.shipment_ref))||sameTime.size>1||transitionConflict!==null;
     const mostRecentSeen=last.length?Math.max(...last.map(e=>Date.parse(e.observed_at))):null;
     const freshness=mostRecentSeen===null?"not_supplied":asOf-mostRecentSeen>input.max_evidence_age_minutes*60_000?"stale":"within_supplied_freshness_window";
     const current=conflict||freshness!=="within_supplied_freshness_window"||!last.length?"unknown":last[0].state;
     const etaElapsed=window.end!==null&&asOf>window.end&&current!=="delivered";
     rows.push({shipment_ref:s.shipment_ref,carrier_ref:s.carrier_ref,delivery_window:s.delivery_window,timeline:events,
       last_event_at:newest,latest_observed_state:!conflict&&sameTime.size===1?last[0].state:null,current_state:current,freshness,
-      status:conflict?"conflicting_tracking_evidence":freshness==="stale"?"tracking_evidence_stale":!last.length?"tracking_not_supplied":current,
+      status:conflict?"conflicting_tracking_evidence":freshness==="stale"?"tracking_evidence_stale":!last.length?"tracking_not_supplied":current,transition_conflict:transitionConflict,
       eta_elapsed_without_current_delivered_evidence:etaElapsed,
       next_review:conflict?"Reconcile exact carrier event receipts.":etaElapsed?"Refresh existing carrier/merchant tracking before concluding delay or contacting support.":null});
   }
-  const completeDelivered=order.shipments_complete&&rows.length>0&&rows.every(r=>r.current_state==="delivered")&&!unmapped.length;
+  // An old inventory or contradictory references outside it cannot prove that
+  // the currently complete set of shipments has been delivered.
+  const completeDelivered=inventoryFresh&&order.shipments_complete&&rows.length>0&&rows.every(r=>r.current_state==="delivered")&&!unmapped.length&&!conflicts.length;
   const overall=completeDelivered&&order.state==="cancelled"?"merchant_and_tracking_state_conflict":completeDelivered?"all_supplied_shipments_observed_delivered":order.state==="cancelled"?"merchant_order_cancelled_in_supplied_record":
     order.state==="delivered"?"merchant_reports_delivered_tracking_not_reconciled":rows.some(r=>r.current_state==="exception")?"observed_shipping_exception":
       rows.some(r=>r.eta_elapsed_without_current_delivered_evidence)?"eta_elapsed_requires_fresh_tracking":"delivery_state_not_fully_reconciled";
   return {...vals(input,orderKeys),overall_status:overall,merchant_order_state:order.state,order_source_id:order.source_id,shipments_complete:order.shipments_complete,
+    order_inventory_freshness:inventoryFresh?"within_supplied_freshness_window":"stale",
     shipments:rows,conflicting_event_refs:conflicts,events_for_unmapped_shipments:unmapped,provider_read_performed:false,notification_sent:false,
     interpretation:"Existing authorized merchant/carrier/email tracking evidence only. Merchant status and parcel receipts are separate; an elapsed estimate is not proof of actual delay. No delivery, contact or notification performed."};
 }

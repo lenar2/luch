@@ -116,6 +116,39 @@ test("F211 conflicts, missing or stale tracking cannot invent a delivered state"
   const c=run(delivery,deliveryArgs({order:order({state:"cancelled",shipments:[shipment("s1")]}),events:[one]})).result;
   assert.equal(c.overall_status,"merchant_and_tracking_state_conflict");
 });
+test("F211 all-delivered requires a fresh complete parcel inventory and no unresolved outside parcel evidence",()=>{
+  const delivered=ev("e1","s1","delivered",t("05"));
+  const base=deliveryArgs({order:order({shipments:[shipment("s1")]}),events:[delivered]});
+  const ok=run(delivery,base).result;
+  assert.equal(ok.overall_status,"all_supplied_shipments_observed_delivered");
+  const x=ev("outside","s2","in_transit",t("05"));
+  const outside=run(delivery,{...base,events:[delivered,x,{...x,shipment_ref:"s3",source_id:"other"}]}).result;
+  assert.equal(outside.shipments[0].current_state,"delivered");
+  assert.equal(outside.conflicting_event_refs.length,1);
+  assert.notEqual(outside.overall_status,"all_supplied_shipments_observed_delivered");
+  const unmapped=run(delivery,{...base,events:[delivered,x]}).result;
+  assert.equal(unmapped.events_for_unmapped_shipments.length,1);
+  assert.notEqual(unmapped.overall_status,"all_supplied_shipments_observed_delivered");
+});
+test("F211 fresh delivered parcel observation cannot make an old order inventory complete now",()=>{
+  const r=run(delivery,deliveryArgs({order:order({observed_at:t("04"),shipments:[shipment("s1")]}),events:[ev("e1","s1","delivered",t("05"))]})).result;
+  assert.equal(r.shipments[0].current_state,"delivered");
+  assert.equal(r.order_inventory_freshness,"stale");
+  assert.notEqual(r.overall_status,"all_supplied_shipments_observed_delivered");
+});
+test("F211 a later pre-delivery scan contradicting delivery needs reconciliation; explicit return remains distinct",()=>{
+  const first=ev("e1","s1","delivered",t("05"));
+  const base=deliveryArgs({order:order({shipments:[shipment("s1")]}),events:[]});
+  for(const state of ["label_created","in_transit","out_for_delivery","unknown"]){
+    const r=run(delivery,{...base,events:[first,ev("e2","s1",state,t("06"))]}).result.shipments[0];
+    assert.equal(r.current_state,"unknown");
+    assert.equal(r.status,"conflicting_tracking_evidence");
+    assert.equal(r.transition_conflict.reason,"post_delivery_state_requires_reconciliation");
+    assert.equal(r.transition_conflict.delivered_event_ref,"e1");
+  }
+  const returned=run(delivery,{...base,events:[first,ev("e2","s1","returned",t("06"))]}).result.shipments[0];
+  assert.equal(returned.current_state,"returned");assert.equal(returned.transition_conflict,null);
+});
 test("F238 exact route legs, party fares and waiting time",()=>{
   const r=run(route,routeArgs()).result,option=r.rows[0];assert.equal(option.status,"comparable_supplied_route");assert.equal(option.duration_seconds,6300);assert.equal(option.connection_wait_seconds,900);
   assert.equal(option.price.computed_total_minor_units,1000);assert.equal(r.time_ranking[0].route_ref,"r1");assert.equal(r.price_rankings[0].ranked_options[0].total_minor_units,1000);

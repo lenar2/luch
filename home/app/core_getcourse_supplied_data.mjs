@@ -105,7 +105,9 @@ function zodSchema(z,s){
 }
 export function registerSupplied(descriptors,execute,s,{z,jsonText,appToolMeta}){
   for(const d of descriptors)s.registerTool(d.name,{title:d.title,description:d.description,
-    inputSchema:zodSchema(z,d.inputSchema).shape,annotations:d.annotations,_meta:appToolMeta},async args=>{
+    // Keep the strict root object. A raw field map lets the SDK reconstruct
+    // a default object and discard unknown arguments before domain validation.
+    inputSchema:zodSchema(z,d.inputSchema),annotations:d.annotations,_meta:appToolMeta},async args=>{
     const r=execute(d.name,args);
     return r.ok?jsonText(r):{isError:true,content:[{type:"text",text:JSON.stringify(r)}]};
   });

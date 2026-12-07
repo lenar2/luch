@@ -1,12 +1,12 @@
 {
   "schema": "luch.business-workspace.coverage.v1",
   "kind": "offline_human_interface_source_manifest_not_agent_registry",
-  "source_tree": "d9b0dd7edc0d299e8c3a142d65ebda51a59b0117",
+  "source_tree": "12393c52537a4724425f7873a94562367a9ccadf",
   "scope": "Explicitly supplied business data and human-selected local operations. No general agent tool registry, provider grants, network listener or automatic dispatch.",
   "counts": {
-    "local_menu_entries": 201,
-    "distinct_partial_catalog_positions": 194,
-    "new_local_partial_positions": 43,
+    "local_menu_entries": 209,
+    "distinct_partial_catalog_positions": 196,
+    "new_local_partial_positions": 45,
     "existing_source_positions": 151
   },
   "status": {
@@ -2281,6 +2281,86 @@
       ],
       "source_module": "home/business-workspace/support/answer_workbench.py",
       "entrypoint": "home/business-workspace/support/answer_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:attachment_metadata_review",
+      "operation": "attachment_metadata_review",
+      "requirements": [
+        "F174"
+      ],
+      "source_module": "home/business-workspace/office/supplied_binary_review.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:pdf_supplied_text_review",
+      "operation": "pdf_supplied_text_review",
+      "requirements": [
+        "F248"
+      ],
+      "source_module": "home/business-workspace/office/supplied_binary_review.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:docx_supplied_text_review",
+      "operation": "docx_supplied_text_review",
+      "requirements": [
+        "F217"
+      ],
+      "source_module": "home/business-workspace/office/supplied_binary_review.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:xlsx_supplied_cell_review",
+      "operation": "xlsx_supplied_cell_review",
+      "requirements": [
+        "F218"
+      ],
+      "source_module": "home/business-workspace/office/supplied_binary_review.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:pptx_supplied_slide_review",
+      "operation": "pptx_supplied_slide_review",
+      "requirements": [
+        "F224"
+      ],
+      "source_module": "home/business-workspace/office/supplied_binary_review.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:image_crop_resize_export",
+      "operation": "image_crop_resize_export",
+      "requirements": [
+        "F225"
+      ],
+      "source_module": "home/business-workspace/office/supplied_binary_review.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:wav_clip_export",
+      "operation": "wav_clip_export",
+      "requirements": [
+        "F226"
+      ],
+      "source_module": "home/business-workspace/office/supplied_binary_review.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:pdf_fillable_form_export",
+      "operation": "pdf_fillable_form_export",
+      "requirements": [
+        "F248"
+      ],
+      "source_module": "home/business-workspace/office/document_media.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
       "source_kind": "new_local_partial"
     }
   ]

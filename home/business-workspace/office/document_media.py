@@ -9,6 +9,7 @@ from hashlib import sha256
 from html import escape
 from io import BytesIO
 from pathlib import Path
+import re
 from typing import NamedTuple
 
 from document_docx import normalize_document
@@ -32,17 +33,10 @@ def _safe_text(value, *, blank=False):
     return value
 
 
-def pdf_document_export(request):
-    """F248 — create a Unicode PDF from the retained typed business document."""
-    clean = normalize_document(request)
+def _pdf_unicode_font():
     try:
-        from reportlab.lib import colors
-        from reportlab.lib.pagesizes import A4
-        from reportlab.lib.styles import ParagraphStyle
         from reportlab.pdfbase import pdfmetrics
         from reportlab.pdfbase.ttfonts import TTFont
-        from reportlab.platypus import SimpleDocTemplate, Paragraph, LongTable, TableStyle
-        from reportlab.platypus.doctemplate import LayoutError
     except ImportError as error:
         raise ValueError("PDF export requires the optional local ReportLab dependency") from error
 
@@ -65,6 +59,21 @@ def pdf_document_export(request):
                     continue
         if font not in pdfmetrics.getRegisteredFontNames():
             raise ValueError("A trusted local Unicode TrueType font is required for PDF export")
+    return font
+
+
+def pdf_document_export(request):
+    """F248 — create a Unicode PDF from the retained typed business document."""
+    clean = normalize_document(request)
+    try:
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, LongTable, TableStyle
+        from reportlab.platypus.doctemplate import LayoutError
+    except ImportError as error:
+        raise ValueError("PDF export requires the optional local ReportLab dependency") from error
+    font = _pdf_unicode_font()
 
     palette = colors.HexColor("#143C43")
     body = ParagraphStyle("LUCHBody", fontName=font, fontSize=11, leading=16,
@@ -112,6 +121,84 @@ def pdf_document_export(request):
     payload = stream.getvalue()
     if len(payload) > 4 * 1024 * 1024:
         raise ValueError("Generated PDF exceeds the local artifact byte budget")
+    return _artifact(clean, payload, "pdf")
+
+
+def pdf_fillable_form_export(request):
+    """F248 — create new interactive PDF text fields from an explicit local form definition."""
+    if type(request) is not dict or set(request) != {"title", "fields"}:
+        raise ValueError("Expected a title and an explicit field list")
+    title = _safe_text(request["title"])
+    fields = request["fields"]
+    if not isinstance(fields, list) or not 1 <= len(fields) <= 100:
+        raise ValueError("Supply 1–100 editable text fields")
+    try:
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfgen import canvas
+    except ImportError as error:
+        raise ValueError("PDF export requires the optional local ReportLab dependency") from error
+    font = _pdf_unicode_font()
+    width, height = A4
+    usable = width - 96
+    if any(ch in title for ch in "\r\n\t") or pdfmetrics.stringWidth(title, font, 20) > usable:
+        raise ValueError("Use a single-line title fitting the page width")
+    clean, names = {"title": title, "fields": []}, set()
+    for row in fields:
+        if type(row) is not dict or set(row) != {"name", "label", "value", "max_length"}:
+            raise ValueError("Each field requires name, label, value and max_length")
+        name, maximum = row["name"], row["max_length"]
+        label = _safe_text(row["label"])
+        value = _safe_text(row["value"], blank=True)
+        if (not isinstance(name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", name)
+                or name in names):
+            raise ValueError("Use unique simple field identifiers")
+        if type(maximum) is not int or not 1 <= maximum <= 256 or len(value) > maximum:
+            raise ValueError("Invalid editable field length")
+        # ReportLab's standard AcroForm Helvetica appearance does not use embedded
+        # Unicode fonts. Labels use the Unicode font; initial values use printable ASCII.
+        if any(not 32 <= ord(ch) <= 126 for ch in value):
+            raise ValueError("Initial field values must be printable ASCII in this form writer; labels support Unicode")
+        if any(ch in label for ch in "\r\n\t") or pdfmetrics.stringWidth(label, font, 11) > usable:
+            raise ValueError("Use single-line field labels fitting the page width")
+        names.add(name)
+        clean["fields"].append({"name": name, "label": label, "value": value, "max_length": maximum})
+
+    stream = BytesIO()
+    pdf = canvas.Canvas(stream, pagesize=A4, pageCompression=1)
+    pdf.setTitle(title)
+    ink = colors.HexColor("#143C43")
+    border = colors.HexColor("#77A6AA")
+    background = colors.HexColor("#F3F7F5")
+
+    def page_header(number):
+        pdf.setFont(font, 20)
+        pdf.setFillColor(ink)
+        pdf.drawString(48, height - 58, title)
+        pdf.setFont(font, 9)
+        pdf.drawRightString(width - 48, 36, str(number))
+
+    page, y = 1, height - 105
+    page_header(page)
+    for field in clean["fields"]:
+        if y - 28 < 74:
+            pdf.showPage()
+            page += 1
+            y = height - 105
+            page_header(page)
+        pdf.setFillColor(ink)
+        pdf.setFont(font, 11)
+        pdf.drawString(48, y + 7, field["label"])
+        pdf.acroForm.textfield(name=field["name"], tooltip=field["label"],
+                               value=field["value"], maxlen=field["max_length"],
+                               x=48, y=y - 24, width=usable, height=26,
+                               borderColor=border, fillColor=background, textColor=ink,
+                               fontName="Helvetica", fontSize=11, borderWidth=1,
+                               annotationFlags="print", fieldFlags="", forceBorder=True)
+        y -= 57
+    pdf.save()
+    payload = stream.getvalue()
     return _artifact(clean, payload, "pdf")
 
 

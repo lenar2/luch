@@ -10,13 +10,17 @@ from presentation_pptx import create_pptx, edit_slide
 from document_docx import create_docx, edit_docx_block
 from office_evidence import workbook_summary, calendar_snapshot_view, availability_review, meeting_draft
 from local_business_drafts import product_visual_draft, consent_history_review, case_handoff_draft
-from document_media import pdf_document_export, business_bar_chart, subtitle_file_export
+from document_media import pdf_document_export, pdf_fillable_form_export, business_bar_chart, subtitle_file_export
 from research_supplied_evidence import (business_source_evidence_normalize,
                                        business_object_evidence_review, business_metric_comparison)
 from business_receipt_review import (message_quote_review, message_receipt_history_review,
                                      publication_queue_evidence_review, school_period_summary)
+from supplied_binary_review import (attachment_metadata_review, pdf_supplied_text_review,
+                                    docx_supplied_text_review, xlsx_supplied_cell_review,
+                                    pptx_supplied_slide_review, image_crop_resize_export, wav_clip_export)
 
-# No input path, arbitrary file import, provider connection or executable document format.
+# No arbitrary input path, provider retrieval or executable document format.
+# For binary processing the operator supplies explicit base64 bytes of supported types.
 # A generated document may be saved by explicit operator choice to one new file.
 ROOT = Path(__file__).resolve().parent
 SHEET = {"sheets": [{"name": "Budget", "rows": [
@@ -72,6 +76,35 @@ def document_edit(data):
     return updated, artifact, "docx"
 
 MENU = (
+    ("F174", "Supplied attachment metadata", "Метаданные предоставленного вложения", attachment_metadata_review, {
+        "file": {"format": "pdf", "content_base64": "PASTE_YOUR_FILE_BASE64"},
+    }),
+    ("F248", "Read supplied PDF text", "Чтение текста предоставленного PDF", pdf_supplied_text_review, {
+        "file": {"format": "pdf", "content_base64": "PASTE_YOUR_FILE_BASE64"},
+        "first_page": 1, "last_page": 1,
+    }),
+    ("F217", "Read supplied DOCX text", "Чтение предоставленного DOCX", docx_supplied_text_review, {
+        "file": {"format": "docx", "content_base64": "PASTE_YOUR_FILE_BASE64"},
+    }),
+    ("F218", "Read supplied XLSX cells", "Чтение ячеек предоставленного XLSX", xlsx_supplied_cell_review, {
+        "file": {"format": "xlsx", "content_base64": "PASTE_YOUR_FILE_BASE64"},
+        "sheet_name": "Budget", "row_limit": 10, "column_limit": 8,
+    }),
+    ("F224", "Read supplied PPTX slides", "Чтение текста предоставленной презентации", pptx_supplied_slide_review, {
+        "file": {"format": "pptx", "content_base64": "PASTE_YOUR_FILE_BASE64"},
+        "first_slide": 1, "last_slide": 1,
+    }),
+    ("F225", "Crop or resize supplied raster", "Кадрировать или изменить размер изображения", image_crop_resize_export, {
+        "file": {"format": "png", "content_base64": "PASTE_YOUR_FILE_BASE64"},
+        "crop": None, "resize": {"width": 1200, "height": 800},
+    }),
+    ("F226", "Edit supplied PCM audio clips", "Монтаж предоставленного PCM WAV", wav_clip_export, {
+        "file": {"format": "wav", "content_base64": "PASTE_YOUR_FILE_BASE64"},
+        "segments_ms": [{"start_ms": 0, "end_ms": 1000}],
+    }),
+    ("F248", "Create fillable PDF form", "Создать заполняемую форму PDF", pdf_fillable_form_export, {
+        "title": "Business intake", "fields": [{"name": "reference", "label": "Order reference", "value": "", "max_length": 80}],
+    }),
     ("F315", "Exact supplied quotation", "Цитата из предоставленного сообщения", message_quote_review, {
         "message_ref": "message-1", "revision_ref": "revision-1", "quote_start": 0, "quote_end": 5,
         "messages": [{"message_ref": "message-1", "revision_ref": "revision-1",
@@ -154,7 +187,7 @@ def display(value):
     print(json.dumps(value, ensure_ascii=True, indent=2))
 
 def save_artifact(artifact, extension, basename):
-    if extension not in {"xlsx", "pptx", "docx", "ics", "svg", "pdf", "srt", "vtt"}:
+    if extension not in {"xlsx", "pptx", "docx", "ics", "svg", "pdf", "srt", "vtt", "png", "wav"}:
         raise ValueError("Unsupported local artifact extension")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,80}", basename):
         raise ValueError("Use a filename stem with letters, digits, underscores or hyphens")

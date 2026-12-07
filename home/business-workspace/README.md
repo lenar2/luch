@@ -42,7 +42,7 @@ The Node menu includes the existing F247 form definition/response analysis and F
 python3 -B home/business-workspace/office/documents_workbench.py --ru
 ```
 
-This separate manual local menu uses the exact F219 and F224 typed workbook/presentation compilers: create and edit rows/slides. The operator supplies the typed source and may explicitly save a new XLSX/PPTX in the local `office/exports` subdirectory. Existing files are never overwritten; no arbitrary file input, cloud storage, provider calls or external document execution.
+This separate manual local menu uses the exact F219 and F224 typed workbook/presentation compilers: create and edit rows/slides. The operator supplies the typed source and may explicitly save a new XLSX/PPTX in the local `office/exports` subdirectory. Existing files are never overwritten; no arbitrary input path, cloud storage, provider calls or external document execution.
 
 ## Seller evidence and support (seven additional menu entries)
 
@@ -78,6 +78,8 @@ The three A75 F221–223 research-evidence steps now reuse the supplied-data nor
 
 Additional human-only evidence operations: F315 exact quote from a supplied message revision, F318 chronology of supplied attempt/receipt states, F289 manual multi-account publication queue evidence (no scheduler), F193 same-period school commerce/learning/retention scorecard, and F324 separate policy-answer drafts for explicitly provided inbound cases. No provider lookup, delivery decision, retry, publication or sending.
 
-Total local menu entries: 201, covering supplied-data portions of 194 distinct catalog positions. Forty-three new partial functions were authored for this isolated workspace; remaining added entries reuse existing source. No claim is made about shared Core, production deployment or full F-ID closure.
+Explicitly supplied binary documents and media: F174 format/size/content fingerprint (not an attachment receipt), F248 selectable PDF text and new fillable PDF forms, F217 DOCX body paragraph/table text, F218 read-only XLSX cells without formula evaluation, F224 ordinary PPTX slide text in deck order, F225 static raster crop/resize, F226 explicit PCM WAV interval editing. Binary input is base64 supplied by the operator. PDF reading, raster editing and XLSX reading use optional locally installed pypdf, Pillow and openpyxl respectively; fillable PDF creation uses ReportLab. No automatic installation, provider retrieval, OCR, transcription, audio synthesis, external link retrieval or document action is included. Only newly generated files are optionally saved.
+
+Total local menu entries: 209, covering supplied-data portions of 196 distinct catalog positions. Forty-five positions have newly authored local source without an existing-source menu entry; 151 positions reuse existing source, including additional local F224 slide reading. No claim is made about shared Core, production deployment or full F-ID closure.
 
 See [COVERAGE.json](COVERAGE.json) for the exact menu entries, catalog position mapping and provenance. This is documentation for the local workspace, not a Core/agent registry.

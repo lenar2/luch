@@ -71,13 +71,23 @@ def _shape(s, i):
     return f'<p:sp><p:nvSpPr><p:cNvPr id="{i}" name="Shape {i}"/><p:cNvSpPr{box}/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="{x*WIDTH//1000}" y="{y*HEIGHT//1000}"/><a:ext cx="{w*WIDTH//1000}" cy="{h*HEIGHT//1000}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{f}<a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"/><a:lstStyle/>{paragraphs}</p:txBody></p:sp>'
 
 
-def _slide(s):
+def _slide(s, remaining):
     _require(isinstance(s,dict) and set(s) <= {"background","shapes"})
     shapes = s.get("shapes")
     _require(isinstance(shapes,list) and 1 <= len(shapes) <= 40)
     bg = _color(s.get("background","FFFFFF"))
-    tree = GROUP + ''.join(_shape(sh,i+2) for i,sh in enumerate(shapes))
-    return f'<p:sld {NS}><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="{bg}"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree>{tree}</p:spTree></p:cSld>{OVERRIDE}</p:sld>'
+    prefix = f'<p:sld {NS}><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="{bg}"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree>{GROUP}'
+    suffix = f'</p:spTree></p:cSld>{OVERRIDE}</p:sld>'
+    remaining -= len(prefix.encode("utf-8")) + len(suffix.encode("utf-8"))
+    _require(remaining >= 0)
+    chunks = [prefix]
+    for i, sh in enumerate(shapes, 2):
+        chunk = _shape(sh, i)
+        remaining -= len(chunk.encode("utf-8"))
+        _require(remaining >= 0)
+        chunks.append(chunk)
+    chunks.append(suffix)
+    return ''.join(chunks)
 
 
 def _rels(items):
@@ -100,10 +110,16 @@ def create_pptx(spec):
     _require(isinstance(slides,list) and 1<=len(slides)<=20)
     n=len(slides)
     parts={}
+    remaining=8*MAX_BYTES
     overrides={"ppt/presentation.xml":"presentation.main","ppt/slideMasters/slideMaster1.xml":"slideMaster","ppt/slideLayouts/slideLayout1.xml":"slideLayout"}
     for i,slide in enumerate(slides,1):
-        parts[f"ppt/slides/slide{i}.xml"]=_slide(slide)
-        parts[f"ppt/slides/_rels/slide{i}.xml.rels"]=_rels([("slideLayout","../slideLayouts/slideLayout1.xml")])
+        xml=_slide(slide,remaining)
+        remaining -= len(xml.encode("utf-8"))
+        parts[f"ppt/slides/slide{i}.xml"]=xml
+        rels=_rels([("slideLayout","../slideLayouts/slideLayout1.xml")])
+        remaining -= len(rels.encode("utf-8"))
+        _require(remaining >= 0)
+        parts[f"ppt/slides/_rels/slide{i}.xml.rels"]=rels
         overrides[f"ppt/slides/slide{i}.xml"]="slide"
     types = ''.join(f'<Override PartName="/{p}" ContentType="application/vnd.openxmlformats-officedocument.presentationml.{t}+xml"/>' for p,t in overrides.items())
     parts["[Content_Types].xml"]=f'<Types xmlns="{CT}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>{types}<Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/></Types>'

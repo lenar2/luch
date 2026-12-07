@@ -31,6 +31,10 @@ from appointment_product_review import manager_appointment_choice, product_quest
 from document_bundle import business_document_bundle_export
 from school_catalog_records import school_catalog_structure_edit, school_offer_definition_edit, school_promotion_definition_edit
 from proposal_return_documents import business_opportunity_proposal_draft, retail_return_credit_review
+from conversation_archive import (supplied_conversation_index, supplied_conversation_history,
+                                  conversation_draft_version_edit, conversation_local_metadata_edit)
+from professional_account_archive import (professional_account_snapshot_review, professional_media_inventory_review,
+                                          professional_publication_comment_review)
 
 # No arbitrary input path, provider retrieval or executable document format.
 # For binary processing the operator supplies explicit base64 bytes of supported types.
@@ -91,6 +95,18 @@ SCHOOL_CATALOG = {"schema": "luch.local-school-catalog.v1", "workspace_ref": "sc
                   "programs": [SCHOOL_PROGRAM], "lessons": [], "products": [SCHOOL_PRODUCT],
                   "offers": [SCHOOL_OFFER], "promotions": []}
 
+CONVERSATION_THREAD = {"channel_ref": "channel-1", "thread_ref": "thread-1", "title": "Supplied business discussion",
+    "state": "open", "category_ref": None, "priority": "normal", "unread_count": 1,
+    "history_coverage": "partial_supplied_export", "history_observed_at": "2026-12-08T10:00:00+07:00",
+    "source_ref": "supplied-thread-1", "metadata_source_ref": "supplied-thread-metadata-1"}
+CONVERSATION_ARCHIVE = {"schema": "luch.local-conversation-archive.v1", "workspace_ref": "business-1", "revision": 0,
+    "threads": [CONVERSATION_THREAD],
+    "messages": [{"channel_ref": "channel-1", "thread_ref": "thread-1", "message_ref": "message-1",
+                  "revision_ref": "message-revision-1", "sent_at": "2026-12-08T09:30:00+07:00",
+                  "direction": "inbound", "text": "Question about the service.", "source_ref": "supplied-message-1"}],
+    "draft_versions": []}
+PRO_ACCOUNT = {"workspace_ref": "business-1", "account_ref": "owned-professional-account-1"}
+
 def workbook(data):
     return data, create_xlsx(data), "xlsx"
 
@@ -119,6 +135,42 @@ def document_edit(data):
     return updated, artifact, "docx"
 
 MENU = (
+    ("F167", "List supplied conversations", "Список предоставленных переписок", supplied_conversation_index, {
+        "archive": CONVERSATION_ARCHIVE,
+    }),
+    ("F168", "View supplied conversation history", "История выбранной предоставленной переписки", supplied_conversation_history, {
+        "archive": CONVERSATION_ARCHIVE, "channel_ref": "channel-1", "thread_ref": "thread-1",
+    }),
+    ("F171", "Edit a local message draft version", "Создать или отредактировать версию черновика сообщения", conversation_draft_version_edit, {
+        "archive": CONVERSATION_ARCHIVE, "expected_revision": 0, "channel_ref": "channel-1", "thread_ref": "thread-1",
+        "draft_ref": "draft-1", "expected_draft_version": 0, "text": "Explicit draft text for review.",
+        "input_kind": "typed", "input_source_ref": None, "style_note": None, "base_message_ref": "message-1",
+        "base_revision_ref": "message-revision-1", "edited_at": "2026-12-08T10:00:00+07:00",
+    }),
+    ("F175", "Edit local conversation metadata", "Редактировать статус и метаданные локальной переписки", conversation_local_metadata_edit, {
+        "archive": CONVERSATION_ARCHIVE, "expected_revision": 0, "channel_ref": "channel-1", "thread_ref": "thread-1",
+        "state": "waiting", "category_ref": "business-category-1", "priority": "high", "unread_count": 0,
+        "metadata_source_ref": "explicit-operator-note-1",
+    }),
+    ("F176", "Review supplied professional profile", "Просмотреть предоставленный профиль бизнеса", professional_account_snapshot_review, {
+        **PRO_ACCOUNT, "as_of": "2026-12-08T12:00:00+07:00",
+        "observations": [{**PRO_ACCOUNT, "observed_at": "2026-12-08T10:00:00+07:00", "display_name": "Example business",
+                          "account_type": "business", "category": "Education", "bio": None, "followers_count": 100,
+                          "publication_count": 10, "source_ref": "supplied-profile-1"}],
+    }),
+    ("F177", "Review supplied professional media inventory", "Список предоставленных публикаций аккаунта", professional_media_inventory_review, {
+        **PRO_ACCOUNT, "window_start": "2026-12-01T00:00:00+07:00", "window_end": "2026-12-08T12:00:00+07:00",
+        "as_of": "2026-12-08T12:00:00+07:00", "coverage_complete": False,
+        "observations": [{**PRO_ACCOUNT, "media_ref": "media-1", "media_kind": "reel", "published_at": "2026-12-07T10:00:00+07:00",
+                          "observed_at": "2026-12-08T10:00:00+07:00", "revision_ref": "media-revision-1",
+                          "state": "available", "caption_excerpt": "Supplied caption", "source_ref": "supplied-media-1"}],
+    }),
+    ("F178", "Review supplied owned publication comments", "Просмотреть предоставленные комментарии к публикации", professional_publication_comment_review, {
+        **PRO_ACCOUNT, "media_ref": "media-1", "as_of": "2026-12-08T12:00:00+07:00", "coverage_complete": False,
+        "comments": [{**PRO_ACCOUNT, "media_ref": "media-1", "comment_ref": "comment-1", "parent_comment_ref": None,
+                      "created_at": "2026-12-08T09:00:00+07:00", "observed_at": "2026-12-08T10:00:00+07:00",
+                      "text": "Supplied comment text", "state": "visible", "source_ref": "supplied-comment-1"}],
+    }),
     ("F188", "Edit local course structure", "Редактировать структуру учебного каталога", school_catalog_structure_edit, {
         "catalog": SCHOOL_CATALOG, "expected_revision": 0, "kind": "lesson", "mode": "create",
         "record": {"lesson_ref": "lesson-1", "program_ref": "program-1", "title": "Introduction",

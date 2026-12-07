@@ -1,12 +1,12 @@
 {
   "schema": "luch.business-workspace.coverage.v1",
   "kind": "offline_human_interface_source_manifest_not_agent_registry",
-  "source_tree": "551296e132503b330b921f4a0cfab6490881b296",
+  "source_tree": "d5c2bc547a02e3b8044377dbf398a8b91e202e89",
   "scope": "Explicitly supplied business data and human-selected local operations. No general agent tool registry, provider grants, network listener or automatic dispatch.",
   "counts": {
-    "local_menu_entries": 233,
-    "distinct_partial_catalog_positions": 220,
-    "new_local_partial_positions": 68,
+    "local_menu_entries": 240,
+    "distinct_partial_catalog_positions": 227,
+    "new_local_partial_positions": 75,
     "existing_source_positions": 152
   },
   "status": {
@@ -2603,6 +2603,76 @@
         "F252"
       ],
       "source_module": "home/business-workspace/office/proposal_return_documents.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:supplied_conversation_index",
+      "operation": "supplied_conversation_index",
+      "requirements": [
+        "F167"
+      ],
+      "source_module": "home/business-workspace/office/conversation_archive.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:supplied_conversation_history",
+      "operation": "supplied_conversation_history",
+      "requirements": [
+        "F168"
+      ],
+      "source_module": "home/business-workspace/office/conversation_archive.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:conversation_draft_version_edit",
+      "operation": "conversation_draft_version_edit",
+      "requirements": [
+        "F171"
+      ],
+      "source_module": "home/business-workspace/office/conversation_archive.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:conversation_local_metadata_edit",
+      "operation": "conversation_local_metadata_edit",
+      "requirements": [
+        "F175"
+      ],
+      "source_module": "home/business-workspace/office/conversation_archive.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:professional_account_snapshot_review",
+      "operation": "professional_account_snapshot_review",
+      "requirements": [
+        "F176"
+      ],
+      "source_module": "home/business-workspace/office/professional_account_archive.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:professional_media_inventory_review",
+      "operation": "professional_media_inventory_review",
+      "requirements": [
+        "F177"
+      ],
+      "source_module": "home/business-workspace/office/professional_account_archive.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:professional_publication_comment_review",
+      "operation": "professional_publication_comment_review",
+      "requirements": [
+        "F178"
+      ],
+      "source_module": "home/business-workspace/office/professional_account_archive.py",
       "entrypoint": "home/business-workspace/office/documents_workbench.py",
       "source_kind": "new_local_partial"
     }

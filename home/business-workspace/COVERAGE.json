@@ -1,13 +1,13 @@
 {
   "schema": "luch.business-workspace.coverage.v1",
   "kind": "offline_human_interface_source_manifest_not_agent_registry",
-  "source_tree": "bc4f7420c0dbb49c3e3e6ea4128c690c5ecee017",
+  "source_tree": "d7e97d6f250f5506ec6859521b5a1066ea6c4325",
   "scope": "Explicitly supplied business data and human-selected local operations. No general agent tool registry, provider grants, network listener or automatic dispatch.",
   "counts": {
-    "local_menu_entries": 190,
-    "distinct_partial_catalog_positions": 183,
-    "new_local_partial_positions": 35,
-    "existing_source_positions": 148
+    "local_menu_entries": 196,
+    "distinct_partial_catalog_positions": 189,
+    "new_local_partial_positions": 38,
+    "existing_source_positions": 151
   },
   "status": {
     "source": "committed_local_workspace",
@@ -2163,6 +2163,75 @@
       "source_module": "home/business-workspace/office/local_business_drafts.py",
       "entrypoint": "home/business-workspace/office/documents_workbench.py",
       "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:pdf_document_export",
+      "operation": "pdf_document_export",
+      "requirements": [
+        "F248"
+      ],
+      "source_module": "home/business-workspace/office/document_media.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:business_bar_chart",
+      "operation": "business_bar_chart",
+      "requirements": [
+        "F225"
+      ],
+      "source_module": "home/business-workspace/office/document_media.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:subtitle_file_export",
+      "operation": "subtitle_file_export",
+      "requirements": [
+        "F227"
+      ],
+      "source_module": "home/business-workspace/office/document_media.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:business_source_evidence_normalize",
+      "operation": "business_source_evidence_normalize",
+      "requirements": [
+        "F221"
+      ],
+      "source_module": "home/business-workspace/office/research_supplied_evidence.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "existing_source_reused",
+      "source_ref": "69f8afb50c5f29459e47e6d594fa4267c6f57fde",
+      "upstream_blob": "4b9d2fa46cdef85aed728356a353a1eb478a7aa0",
+      "derivative": "supplied_only_no_external_adapter_or_delivery_route"
+    },
+    {
+      "id": "office:business_object_evidence_review",
+      "operation": "business_object_evidence_review",
+      "requirements": [
+        "F222"
+      ],
+      "source_module": "home/business-workspace/office/research_supplied_evidence.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "existing_source_reused",
+      "source_ref": "69f8afb50c5f29459e47e6d594fa4267c6f57fde",
+      "upstream_blob": "4b9d2fa46cdef85aed728356a353a1eb478a7aa0",
+      "derivative": "supplied_only_no_external_adapter_or_delivery_route"
+    },
+    {
+      "id": "office:business_metric_comparison",
+      "operation": "business_metric_comparison",
+      "requirements": [
+        "F223"
+      ],
+      "source_module": "home/business-workspace/office/research_supplied_evidence.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "existing_source_reused",
+      "source_ref": "69f8afb50c5f29459e47e6d594fa4267c6f57fde",
+      "upstream_blob": "4b9d2fa46cdef85aed728356a353a1eb478a7aa0",
+      "derivative": "supplied_only_no_external_adapter_or_delivery_route"
     }
   ]
 }

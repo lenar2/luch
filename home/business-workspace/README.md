@@ -72,6 +72,10 @@ The local document menu now adds new partial F217 typed editable DOCX creation a
 
 Additional offline drafts: F388 static product infographic, F269 supplied consent history review (no permission decision or messaging), and F234 editable handoff note (no transfer or assignment).
 
-Total local menu entries: 190, covering supplied-data portions of 183 distinct catalog positions. Thirty-five new partial functions were authored for this isolated workspace; remaining added entries reuse existing source. No claim is made about shared Core, production deployment or full F-ID closure.
+Additional document/media operations: F248 Unicode PDF export from retained typed document data (optional local ReportLab 4.4.9 and a trusted system TrueType font; no automatic installation), F225 editable SVG business chart and F227 local SRT/WebVTT export from explicit caption timing. No provider, ASR, recording or video publishing.
+
+The three A75 F221–223 research-evidence steps now reuse the supplied-data normalization, grouping and comparison logic as an offline derivative. External search/read callbacks and file-delivery route handoffs were removed: only operator-provided records are processed. F220 external search is not included.
+
+Total local menu entries: 196, covering supplied-data portions of 189 distinct catalog positions. Thirty-eight new partial functions were authored for this isolated workspace; remaining added entries reuse existing source. No claim is made about shared Core, production deployment or full F-ID closure.
 
 See [COVERAGE.json](COVERAGE.json) for the exact menu entries, catalog position mapping and provenance. This is documentation for the local workspace, not a Core/agent registry.

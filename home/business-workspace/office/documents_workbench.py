@@ -10,6 +10,9 @@ from presentation_pptx import create_pptx, edit_slide
 from document_docx import create_docx, edit_docx_block
 from office_evidence import workbook_summary, calendar_snapshot_view, availability_review, meeting_draft
 from local_business_drafts import product_visual_draft, consent_history_review, case_handoff_draft
+from document_media import pdf_document_export, business_bar_chart, subtitle_file_export
+from research_supplied_evidence import (business_source_evidence_normalize,
+                                       business_object_evidence_review, business_metric_comparison)
 
 # No input path, arbitrary file import, provider connection or executable document format.
 # A generated document may be saved by explicit operator choice to one new file.
@@ -27,6 +30,14 @@ DOCUMENT = {"title": "Business review", "blocks": [
     {"kind": "paragraph", "text": "Supplied business results."},
     {"kind": "table", "rows": [["Metric", "Value"], ["Revenue", "100 USD"]]},
 ]}
+RESEARCH = {
+    "sources": [{"id": "report-a", "url": "https://example.com/report-a", "published_on": "2026-12-01"},
+                {"id": "report-b", "url": "https://example.com/report-b", "published_on": "2026-12-01"}],
+    "rows": [{"source_id": "report-a", "object_id": "product-a", "metric": "orders",
+              "kind": "number", "value": "100", "unit": "orders", "observed_on": "2026-12-01"},
+             {"source_id": "report-b", "object_id": "product-b", "metric": "orders",
+              "kind": "number", "value": "120", "unit": "orders", "observed_on": "2026-12-01"}],
+}
 SAMPLE_EVENTS = [{"calendar_ref": "calendar-1", "event_ref": "meeting-1", "title": "Team meeting",
                   "start": "2026-12-07T10:00:00+07:00", "end": "2026-12-07T11:00:00+07:00",
                   "status": "confirmed", "blocking": True, "source_ref": "calendar-export-1"}]
@@ -59,6 +70,23 @@ def document_edit(data):
     return updated, artifact, "docx"
 
 MENU = (
+    ("F248", "Create typed PDF", "Создать PDF из предоставленного документа", pdf_document_export, DOCUMENT),
+    ("F225", "Editable business chart", "Редактируемая бизнес-диаграмма", business_bar_chart, {
+        "title": "Monthly contribution", "unit": "USD",
+        "series": [{"label": "November", "value": "100", "source_ref": "report-1"},
+                   {"label": "December", "value": "120", "source_ref": "report-2"}],
+    }),
+    ("F227", "Export supplied captions", "Экспорт субтитров SRT/VTT", subtitle_file_export, {
+        "format": "srt", "cues": [{"start_ms": 0, "end_ms": 3500, "text": "Business review"}],
+    }),
+    ("F221", "Normalize source evidence", "Структурировать предоставленные источники", business_source_evidence_normalize, {"records": RESEARCH}),
+    ("F222", "Review multiple business objects", "Свести данные по нескольким бизнес-объектам", business_object_evidence_review, {
+        "records": RESEARCH, "object_ids": ["product-a", "product-b"],
+    }),
+    ("F223", "Comparable metric review", "Сравнение сопоставимых метрик", business_metric_comparison, {
+        "records": RESEARCH, "comparisons": [{"baseline": "product-a", "target": "product-b",
+                                              "metric": "orders", "unit": "orders", "observed_on": "2026-12-01"}],
+    }),
     ("F388", "Product visual draft", "Черновик инфографики товара", product_visual_draft, {"title": "Product", "subtitle": "Verified facts", "facts": ["300 ml"]}),
     ("F269", "Consent history review", "История согласий и отказов", consent_history_review, {"scope_ref": "case-1", "as_of": "2026-12-08T10:00:00+07:00", "records": []}),
     ("F234", "Case handoff note", "Черновик передачи обращения", case_handoff_draft, {"case_ref": "case-1", "facts": [{"text": "Order received", "source_ref": "receipt-1"}], "open_questions": []}),
@@ -96,7 +124,7 @@ def display(value):
     print(json.dumps(value, ensure_ascii=True, indent=2))
 
 def save_artifact(artifact, extension, basename):
-    if extension not in {"xlsx", "pptx", "docx", "ics", "svg"}:
+    if extension not in {"xlsx", "pptx", "docx", "ics", "svg", "pdf", "srt", "vtt"}:
         raise ValueError("Unsupported local artifact extension")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,80}", basename):
         raise ValueError("Use a filename stem with letters, digits, underscores or hyphens")

@@ -30,4 +30,8 @@ The local menu covers F385, F386, F394, F400, F401 and F402: unit economics, pro
 
 The Node menu also includes the existing GC1–4 source contributions: funnel/mailing diagnostics (F368/F380), learning progress/inactivity (F371/F372), webinar draft/reminder review (F369/F370), and curator/assignment feedback (F373/F374). These reuse the exact original modules copied under `education/`. They process supplied evidence and return reviews or editable drafts; they do not publish, send messages, change assignments or connect to a course provider.
 
-Total local menu entries: 127 (121 Node and six Python). The added fourteen reuse existing source; they are not fourteen newly authored global F-IDs.
+## Content and CRM (nineteen further supplied-data operations)
+
+Reuses the existing E1–E6 business source contributions: editorial content plans, drafts and metadata (F278–F287), revenue forecast and target-gap review (F335–F336), deal-health and feedback evidence (F333/F334/F345), quote calculations and drafts (F339–F341), observed retention/repeat-sales/cohort analytics (F346–F348), allocation recommendations and explicit source reconciliation (F349–F350). The supplied business data and outputs remain local. No contact search, unsolicited outreach, customer or lead action, price change, assignment, provider call, publication or CRM mutation occurs.
+
+Total local menu entries: 146 (140 Node and six Python), covering supplied-data portions of 143 distinct catalog positions. The added 33 reuse existing source; they are not 33 newly authored global F-IDs.

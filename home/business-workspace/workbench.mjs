@@ -26,6 +26,13 @@ import { GETCOURSE_LEARNING_DESCRIPTORS, executeGetcourseLearning } from "./educ
 import { GETCOURSE_WEBINAR_DESCRIPTORS, executeGetcourseWebinar } from "./education/core_getcourse_webinar.mjs";
 import { GETCOURSE_CURATOR_DESCRIPTORS, executeGetcourseCurator } from "./education/core_getcourse_curator.mjs";
 
+import { CONTENT_DESCRIPTORS, executeContent } from "./content-crm/core_content_workflow.mjs";
+import { CRM_FORECAST_DESCRIPTORS, executeCrmForecast } from "./content-crm/core_crm_forecast.mjs";
+import { CRM_DEAL_INTELLIGENCE_DESCRIPTORS, executeCrmDealIntelligence } from "./content-crm/core_crm_deal_intelligence.mjs";
+import { CRM_QUOTE_DESCRIPTORS, executeCrmQuote } from "./content-crm/core_crm_quote.mjs";
+import { CRM_CUSTOMER_RETENTION_DESCRIPTORS, executeCrmCustomerRetention } from "./content-crm/core_crm_customer_retention.mjs";
+import { CRM_ALLOCATION_RECONCILIATION_DESCRIPTORS, executeCrmAllocationReconciliation } from "./content-crm/core_crm_allocation_reconciliation.mjs";
+
 // This is an offline, operator-driven business workspace.
 // No server, listener, tool registry, external provider, automation or agent API.
 const domains = new Map([
@@ -233,6 +240,37 @@ addBusinessSection("education", GETCOURSE_WEBINAR_DESCRIPTORS, executeGetcourseW
 addBusinessSection("education", GETCOURSE_CURATOR_DESCRIPTORS, executeGetcourseCurator, [
   "getcourse_curator_queue_review",
   "getcourse_assignment_feedback_draft"
+]);
+addBusinessSection("instagram", CONTENT_DESCRIPTORS, executeContent, [
+  "instagram_content_brand",
+  "instagram_content_audit",
+  "instagram_content_plan",
+  "instagram_content_draft",
+  "instagram_content_preflight",
+  "instagram_content_export"
+]);
+addBusinessSection("crm", CRM_FORECAST_DESCRIPTORS, executeCrmForecast, [
+  "crm_revenue_forecast",
+  "crm_plan_risk"
+]);
+addBusinessSection("crm", CRM_DEAL_INTELLIGENCE_DESCRIPTORS, executeCrmDealIntelligence, [
+  "crm_next_actions",
+  "crm_deal_health",
+  "crm_feedback_analytics"
+]);
+addBusinessSection("crm", CRM_QUOTE_DESCRIPTORS, executeCrmQuote, [
+  "crm_quote_calculate",
+  "crm_quote_policy_check",
+  "crm_quote_draft"
+]);
+addBusinessSection("crm", CRM_CUSTOMER_RETENTION_DESCRIPTORS, executeCrmCustomerRetention, [
+  "crm_customer_retention_risk",
+  "crm_repeat_purchase_suggestions",
+  "crm_cohort_retention_ltv"
+]);
+addBusinessSection("crm", CRM_ALLOCATION_RECONCILIATION_DESCRIPTORS, executeCrmAllocationReconciliation, [
+  "crm_lead_allocation_recommendations",
+  "crm_cross_source_reconciliation"
 ]);
 for (const value of domains.values()) Object.freeze(value.items);
 

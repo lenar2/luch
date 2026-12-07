@@ -64,6 +64,37 @@ test("F240 overdue consent-scoped reminder draft only, never asks repeated payme
   assert.equal(run(remind,remindArgs({consent:consent({state:"withdrawn"})})).result.artifact,null);
   assert.equal(run(remind,remindArgs({payments:[received,payment("pending",2000,{state:"pending"})]})).result.status,"payment_reconciliation_needed");
 });
+test("F240–241 later non-posted observation cannot erase a supplied prior posted payment or draft a reminder",()=>{
+  const posted=payment("full",10000,{observed_at:t("06"),source_id:"posted"});
+  for(const state of ["failed","pending","unknown"]){
+    const records=[posted,{...posted,state,observed_at:as_of,source_id:"later"}];
+    const x=run(recon,reconArgs({payments:records,bank_entries:[]})).result.rows[0];
+    assert.equal(x.provider_status,"conflicting_payment_evidence");
+    assert.equal(x.outstanding_minor_units,null);
+    assert.equal(x.conflicts[0].reason,"posted_state_regression_requires_review");
+    assert.equal(run(remind,remindArgs({payments:records,bank_entries:[]})).result.artifact,null);
+  }
+});
+test("F241 bank posted-state regression is distinct from valid pending-to-posted settlement",()=>{
+  const p=payment("full",10000),prior=bank("bank_full","full",10000,{observed_at:t("06"),source_id:"posted"});
+  const review=run(recon,reconArgs({payments:[p],bank_entries:[prior,{...prior,state:"unknown",observed_at:as_of,source_id:"later"}]})).result;
+  const conflict=review.rows[0];
+  assert.ok(review.unmatched_bank_entries.every(x=>x.conflict_reason==="posted_state_regression_requires_review"));
+  assert.equal(conflict.bank_status,"partial_or_unresolved_bank_links");
+  assert.equal(conflict.observed_matched_bank_net_minor_units,0);
+  const good=run(recon,reconArgs({payments:[p,{...p,state:"pending",observed_at:t("06"),source_id:"earlier"}],
+    bank_entries:[{...prior,state:"pending"},{...prior,observed_at:as_of,source_id:"final"}]})).result.rows[0];
+  assert.equal(good.outstanding_minor_units,0);assert.equal(good.bank_status,"complete_supplied_links");
+});
+test("F242 later unknown observation of a posted expense cannot inflate remaining budget or report complete cashflow",()=>{
+  const spend=tx("spend","out",3000,{observed_at:t("06"),source_id:"posted"});
+  const result=run(budget,budgetArgs({transactions:[spend,{...spend,state:"unknown",observed_at:as_of,source_id:"later"}]})).result;
+  assert.equal(result.groups[0].coverage_complete_for_observed_external_cashflow,false);
+  assert.equal(result.groups[0].budgets[0].remaining_minor_units,null);
+  assert.equal(result.conflicting_entries[0].reason,"posted_state_regression_requires_review");
+  const onlyConflict=run(budget,budgetArgs({transactions:[spend,{...spend,state:"unknown",observed_at:as_of,source_id:"later"}],budgets:[],subscription_charges:[]})).result;
+  assert.equal(onlyConflict.groups.length,1);assert.equal(onlyConflict.groups[0].coverage_complete_for_observed_external_cashflow,false);
+});
 test("F242 actual cashflow excludes paired internal transfers, pending and planned subscription charges",()=>{
   const r=run(budget,budgetArgs()).result,g=r.groups[0];assert.equal(g.observed_external_in_minor_units,10000);assert.equal(g.observed_external_out_minor_units,3000);assert.equal(g.observed_external_net_minor_units,7000);
   assert.equal(g.budgets[0].remaining_minor_units,2000);assert.equal(r.paired_internal_transfers.length,1);assert.equal(g.known_future_subscription_charges_minor_units,2000);assert.equal(g.future_subscription_amount_unknown,true);

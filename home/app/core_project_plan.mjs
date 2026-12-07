@@ -34,16 +34,24 @@ function buildProjectPlanner(){
       const active=t=>!["done","cancelled"].includes(t.state);
       const ordered=[...by.keys()].sort(cmp);
       // Traverse unresolved dependencies only. A recorded completion satisfies a dependency.
-      const color=new Map(),stack=[],cycles=new Set();
+      // Tarjan SCC: every member of an unresolved dependency cycle is marked.
+      const indices=new Map(), low=new Map(), stack=[], onStack=new Set(), cycles=new Set();
+      let index=0;
       function visit(k){
-        if(color.get(k)===2)return;
-        if(color.get(k)===1){for(const x of stack.slice(stack.indexOf(k)))cycles.add(x);return;}
-        color.set(k,1);stack.push(k);
+        indices.set(k,index);low.set(k,index++);stack.push(k);onStack.add(k);
         const t=by.get(k);
-        if(active(t))for(const d of t.depends_on)if(by.has(d)&&active(by.get(d)))visit(d);
-        stack.pop();color.set(k,2);
+        for(const d of t.depends_on){
+          if(!by.has(d)||!active(by.get(d)))continue;
+          if(!indices.has(d)){visit(d);low.set(k,Math.min(low.get(k),low.get(d)));}
+          else if(onStack.has(d))low.set(k,Math.min(low.get(k),indices.get(d)));
+        }
+        if(low.get(k)===indices.get(k)){
+          const component=[];let d;
+          do{d=stack.pop();onStack.delete(d);component.push(d);}while(d!==k);
+          if(component.length>1||t.depends_on.includes(k))for(const x of component)cycles.add(x);
+        }
       }
-      for(const k of ordered)visit(k);
+      for(const k of ordered)if(active(by.get(k))&&!indices.has(k))visit(k);
       const memo=new Map();
       function issues(k){
         if(memo.has(k))return memo.get(k);

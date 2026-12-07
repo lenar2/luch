@@ -1,12 +1,12 @@
 {
   "schema": "luch.business-workspace.coverage.v1",
   "kind": "offline_human_interface_source_manifest_not_agent_registry",
-  "source_tree": "087aa61551df86ea8c5a05a1d9284cef7a184246",
+  "source_tree": "57697da97caa742a4a00b36fd7bb04568e7418ca",
   "scope": "Explicitly supplied business data and human-selected local operations. No general agent tool registry, provider grants, network listener or automatic dispatch.",
   "counts": {
-    "local_menu_entries": 252,
-    "distinct_partial_catalog_positions": 239,
-    "new_local_partial_positions": 87,
+    "local_menu_entries": 256,
+    "distinct_partial_catalog_positions": 243,
+    "new_local_partial_positions": 91,
     "existing_source_positions": 152
   },
   "status": {
@@ -2795,6 +2795,46 @@
       "source_module": "home/business-workspace/office/school_order_records.py",
       "entrypoint": "home/business-workspace/office/documents_workbench.py",
       "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:exact_message_delivery_evidence",
+      "operation": "exact_message_delivery_evidence",
+      "requirements": [
+        "F173"
+      ],
+      "source_module": "home/business-workspace/office/receipt_resource_records.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:resource_delivery_consent_record",
+      "operation": "resource_delivery_consent_record",
+      "requirements": [
+        "F268"
+      ],
+      "source_module": "home/business-workspace/office/receipt_resource_records.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:known_school_customer_record_view",
+      "operation": "known_school_customer_record_view",
+      "requirements": [
+        "F184"
+      ],
+      "source_module": "home/business-workspace/office/school_customer_access_records.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:school_local_access_record_edit",
+      "operation": "school_local_access_record_edit",
+      "requirements": [
+        "F187"
+      ],
+      "source_module": "home/business-workspace/office/school_customer_access_records.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
     }
   ],
   "catalog_reconciliation": {
@@ -2802,14 +2842,11 @@
     "catalog_blob": "4399f2743244929f5c25be06364877e91008c093",
     "extension_range": "F167-F435",
     "extension_position_count": 269,
-    "local_partial_position_count": 239,
+    "local_partial_position_count": 243,
     "positions_not_represented_in_this_local_workspace": [
       "F172",
-      "F173",
       "F180",
       "F182",
-      "F184",
-      "F187",
       "F205",
       "F220",
       "F230",
@@ -2819,7 +2856,6 @@
       "F246",
       "F250",
       "F265",
-      "F268",
       "F270",
       "F273",
       "F300",

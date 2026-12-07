@@ -42,6 +42,8 @@ from school_order_records import (school_order_record_workbench, school_payment_
 from local_business_organizer import (local_human_reminder_series_export, supplied_document_manifest_lookup,
                                       project_notebook_snapshot_edit)
 from retail_variant_review import supplied_product_variant_comparison
+from receipt_resource_records import exact_message_delivery_evidence, resource_delivery_consent_record
+from school_customer_access_records import known_school_customer_record_view, school_local_access_record_edit
 
 # No arbitrary input path, provider retrieval or executable document format.
 # For binary processing the operator supplies explicit base64 bytes of supported types.
@@ -154,6 +156,31 @@ def document_edit(data):
     return updated, artifact, "docx"
 
 MENU = (
+    ("F173", "Correlate exact supplied message delivery evidence", "Сверить точную квитанцию сообщения с предоставленным диалогом", exact_message_delivery_evidence, {
+        "workspace_ref": "business-1", "channel_ref": "channel-1", "thread_ref": "thread-1", "action_ref": "action-1",
+        "requested_at": "2026-12-08T10:00:00+07:00", "as_of": "2026-12-08T12:00:00+07:00",
+        "expected_text": "The supplied intended reply.", "receipts": [], "message_observations": [],
+    }),
+    ("F268", "Record supplied resource delivery and consent evidence", "Записать предоставленные сведения о выдаче материала и согласиях", resource_delivery_consent_record, {
+        "workspace_ref": "business-1", "case_ref": "case-1", "resource_ref": "resource-1", "revision_ref": "resource-revision-1",
+        "title": "Supplied material", "resource": {"kind": "supplied_link", "file": None, "link": "https://example.com/material"},
+        "consent_scope_ref": "consent-scope-1", "consent_records": [], "deliveries": [], "as_of": "2026-12-08T12:00:00+07:00",
+    }),
+    ("F184", "View one known supplied school customer record", "Просмотреть известную предоставленную карточку клиента", known_school_customer_record_view, {
+        "workspace_ref": "school-1", "customer_ref": "known-customer-1", "as_of": "2026-12-08T12:00:00+07:00",
+        "card_observations": [{"workspace_ref": "school-1", "customer_ref": "known-customer-1", "revision_ref": "card-revision-1",
+                               "observed_at": "2026-12-08T10:00:00+07:00", "record_state": "active",
+                               "display_label": None, "source_ref": "supplied-card-1"}],
+        "history_records": [],
+    }),
+    ("F187", "Edit local access evidence notebook", "Записать ожидаемый доступ и сверить предоставленные сведения", school_local_access_record_edit, {
+        "notebook": {"schema": "luch.local-school-access-notebook.v1", "workspace_ref": "school-1", "revision": 0, "records": []},
+        "expected_revision": 0, "mode": "create",
+        "record": {"entitlement_ref": "access-1", "customer_ref": "known-customer-1", "program_ref": "program-1", "order_ref": "order-1",
+                   "expected_state": "active", "valid_from": "2026-12-08T10:00:00+07:00",
+                   "valid_until": "2027-01-08T10:00:00+07:00", "terms_source_ref": "supplied-terms-1"},
+        "as_of": "2026-12-08T12:00:00+07:00", "access_observations": [],
+    }),
     ("F426", "Repair a stale local order total", "Исправить расхождение суммы локального заказа", local_order_total_discrepancy_repair, {
         "book": {**ORDER_BOOK, "orders": [{**SCHOOL_ORDER, "declared_total_minor": 2600}]},
         "expected_revision": 0, "order_ref": "order-1",

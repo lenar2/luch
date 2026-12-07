@@ -5,7 +5,7 @@
  */
 import {
   str,pattern,id,stamp,sha,en,integer,bool,nullable,list,shape,READ_ONLY,
-  owned,unique,instant,observed,artifact,executeSupplied,registerSupplied,fail
+  owned,unique,instant,observed,artifact,suppliedHttps,executeSupplied,registerSupplied,fail
 } from "./core_getcourse_supplied_data.mjs";
 
 const MAX_COUNT=1_000_000_000_000;
@@ -94,7 +94,7 @@ export const MARKETING_MKT1_INTENT_HINTS=["keyword research","multichannel publi
 function decimalRatio(numerator,denominator,places=4){
   if(denominator===0)return null;
   const scale=10n**BigInt(places);
-  const q=(BigInt(numerator)*scale+BigInt(Math.floor(denominator/2)))/BigInt(denominator);
+  const q=(BigInt(numerator)*scale+BigInt(denominator)/2n)/BigInt(denominator);
   const raw=q.toString().padStart(places+1,"0");
   return raw.slice(0,-places)+"."+raw.slice(-places);
 }
@@ -116,12 +116,13 @@ function campaignReview(args){
     if(w.end>asOf)fail("future_evidence",`campaigns[${i}].window.end_at`);
     if(c.clicks>c.impressions)fail("impossible_metric",`campaigns[${i}].clicks`);
     if(c.conversions>c.clicks)fail("impossible_metric",`campaigns[${i}].conversions`);
-    const ctr=ratio(c.clicks*10000,c.impressions),cpa=ratio(c.spend_minor,c.conversions,2);
-    const roas=ratio(c.attributed_revenue_minor*1000,c.spend_minor,3);
+    const ctrNumerator=BigInt(c.clicks)*10000n,roasNumerator=BigInt(c.attributed_revenue_minor)*1000n;
+    const ctr=ratio(ctrNumerator,c.impressions),cpa=ratio(c.spend_minor,c.conversions,2);
+    const roas=ratio(roasNumerator,c.spend_minor,3);
     const evaluations=[];
-    evaluations.push({metric:"ctr_bps",status:c.impressions===0?"unknown":c.clicks*10000>=args.thresholds.min_ctr_bps*c.impressions?"meets":"below",threshold:String(args.thresholds.min_ctr_bps)});
-    evaluations.push({metric:"cpa_minor",status:c.conversions===0?"unknown":c.spend_minor<=args.thresholds.max_cpa_minor*c.conversions?"meets":"above",threshold:String(args.thresholds.max_cpa_minor)});
-    evaluations.push({metric:"roas_milli",status:c.spend_minor===0?"unknown":c.attributed_revenue_minor*1000>=args.thresholds.min_roas_milli*c.spend_minor?"meets":"below",threshold:String(args.thresholds.min_roas_milli)});
+    evaluations.push({metric:"ctr_bps",status:c.impressions===0?"unknown":ctrNumerator>=BigInt(args.thresholds.min_ctr_bps)*BigInt(c.impressions)?"meets":"below",threshold:String(args.thresholds.min_ctr_bps)});
+    evaluations.push({metric:"cpa_minor",status:c.conversions===0?"unknown":BigInt(c.spend_minor)<=BigInt(args.thresholds.max_cpa_minor)*BigInt(c.conversions)?"meets":"above",threshold:String(args.thresholds.max_cpa_minor)});
+    evaluations.push({metric:"roas_milli",status:c.spend_minor===0?"unknown":roasNumerator>=BigInt(args.thresholds.min_roas_milli)*BigInt(c.spend_minor)?"meets":"below",threshold:String(args.thresholds.min_roas_milli)});
     const actions=evaluations.filter(x=>x.status==="below"||x.status==="above").map(x=>({kind:"recommendation",metric:x.metric,text:`Review ${x.metric} against supplied threshold before any budget decision.`}));
     return {campaign_id:c.campaign_id,name:c.name,currency:c.currency,window:c.window,attribution:c.attribution,
       observations:{spend_minor:c.spend_minor,impressions:c.impressions,clicks:c.clicks,conversions:c.conversions,attributed_revenue_minor:c.attributed_revenue_minor},
@@ -142,6 +143,9 @@ function seoPageAudit(args){
   const rows=args.pages.map((p,i)=>{
     nonFuture(p.snapshot_at,asOf,`pages[${i}].snapshot_at`);
     unique(p.hreflang,x=>x.locale,`pages[${i}].hreflang`);
+    const pageUrl=suppliedHttps(p.url,`pages[${i}].url`);
+    const canonicalUrl=suppliedHttps(p.canonical_url,`pages[${i}].canonical_url`);
+    p.hreflang.forEach((h,j)=>suppliedHttps(h.url,`pages[${i}].hreflang[${j}].url`));
     const issues=[];
     if(p.http_status<200||p.http_status>=300)issues.push({code:"non_success_status",severity:"error"});
     if(!p.indexable||!p.robots_allowed)issues.push({code:"not_indexable",severity:"error"});
@@ -150,7 +154,7 @@ function seoPageAudit(args){
     if(duplicateTitles.has(p.page_id))issues.push({code:"duplicate_title",severity:"warning"});
     if(!p.description)issues.push({code:"missing_description",severity:"warning"});
     if(!p.canonical_url)issues.push({code:"missing_canonical",severity:"warning"});
-    else if(new URL(p.canonical_url).href!==new URL(p.url).href)issues.push({code:"canonical_differs",severity:"info"});
+    else if(canonicalUrl!==pageUrl)issues.push({code:"canonical_differs",severity:"info"});
     if(p.internal_in_links===0)issues.push({code:"orphan_page_evidence",severity:"warning"});
     return {page_id:p.page_id,url:p.url,snapshot_at:p.snapshot_at,issues,source_ref:p.source_ref};
   });
@@ -164,6 +168,7 @@ function keywordReview(args){
   const groups=new Map();
   args.keywords.forEach((k,i)=>{
     nonFuture(k.observed_at,asOf,`keywords[${i}].observed_at`);
+    suppliedHttps(k.landing_page_url,`keywords[${i}].landing_page_url`);
     const key=[k.topic_id,k.country,k.language].join("|");
     const g=groups.get(key)||{topic_id:k.topic_id,country:k.country,language:k.language,keyword_count:0,monthly_volume:0,ranked_count:0,landing_coverage_count:0,keyword_ids:[]};
     g.keyword_count++;g.monthly_volume+=k.monthly_volume;g.ranked_count+=k.current_rank===null?0:1;g.landing_coverage_count+=k.landing_page_url===null?0:1;g.keyword_ids.push(k.keyword_id);groups.set(key,g);
@@ -186,6 +191,7 @@ function publicationManifest(args){
   const rows=args.targets.map((t,i)=>{
     const planned=instant(t.planned_at,`targets[${i}].planned_at`),c=content.get(t.content_id),cap=capabilities.get(t.capability_ref),con=consents.get(t.consent_ref);
     const reasons=[];
+    if(planned<asOf)reasons.push("planned_at_passed");
     if(!c)reasons.push("content_not_supplied");
     if(!cap)reasons.push("capability_not_configured");
     else if(cap.channel!==t.channel||cap.account_ref!==t.account_ref)reasons.push("capability_scope_mismatch");
@@ -208,7 +214,13 @@ function receiptReview(args){
   const rows=args.expected.map(e=>{
     const all=(byTarget.get(e.target_id)||[]).sort((a,b)=>a._at-b._at),latest=all.at(-1);
     if(!latest)return {...e,state:"missing_receipt",provider_receipt_id:null,observed_at:null};
-    const match=latest.content_revision===e.content_revision&&latest.content_sha256===e.content_sha256&&latest.channel===e.channel&&latest.account_ref===e.account_ref;
+    const matches=r=>r.content_revision===e.content_revision&&r.content_sha256===e.content_sha256&&r.channel===e.channel&&r.account_ref===e.account_ref;
+    const simultaneous=all.filter(r=>r._at===latest._at);
+    const signature=r=>JSON.stringify([r.content_revision,r.content_sha256,r.channel,r.account_ref,r.provider_receipt_id,r.status]);
+    const conflicting=simultaneous.some(r=>signature(r)!==signature(latest))||
+      (matches(latest)&&latest.provider_receipt_id!==null&&latest.status!=="published"&&all.some(r=>matches(r)&&r.provider_receipt_id===latest.provider_receipt_id&&r.status==="published"&&r._at<latest._at));
+    if(conflicting)return {...e,state:"receipt_status_conflict",provider_receipt_id:null,observed_at:latest.observed_at};
+    const match=matches(latest);
     return {...e,state:match?latest.status:"receipt_scope_mismatch",provider_receipt_id:latest.provider_receipt_id,observed_at:latest.observed_at,source_ref:latest.source_ref};
   });
   const unexpected=[...byTarget.keys()].filter(k=>!args.expected.some(e=>e.target_id===k));

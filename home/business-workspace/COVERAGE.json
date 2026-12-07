@@ -1,12 +1,12 @@
 {
   "schema": "luch.business-workspace.coverage.v1",
   "kind": "offline_human_interface_source_manifest_not_agent_registry",
-  "source_tree": "f3f1fa253074b0045b2782a9eb756f3a9c0d312f",
+  "source_tree": "1329d7fd5e5e91069810e0e39b7af1e4b28c480a",
   "scope": "Explicitly supplied business data and human-selected local operations. No general agent tool registry, provider grants, network listener or automatic dispatch.",
   "counts": {
-    "local_menu_entries": 266,
-    "distinct_partial_catalog_positions": 253,
-    "new_local_partial_positions": 101,
+    "local_menu_entries": 268,
+    "distinct_partial_catalog_positions": 255,
+    "new_local_partial_positions": 103,
     "existing_source_positions": 152
   },
   "status": {
@@ -2938,6 +2938,30 @@
       "source_module": "home/business-workspace/office/crm_identity_cleanup.py",
       "entrypoint": "home/business-workspace/office/documents_workbench.py",
       "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:business_quote_calculator_web_export",
+      "operation": "business_quote_calculator_web_export",
+      "requirements": [
+        "F245"
+      ],
+      "source_module": "home/business-workspace/office/business_quote_apps.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial",
+      "artifact_kind": "standalone_interactive_html_application",
+      "runtime_readiness": "source_generation_not_invoked_built_or_deployed_in_this_session"
+    },
+    {
+      "id": "office:business_quote_calculator_ios_source_export",
+      "operation": "business_quote_calculator_ios_source_export",
+      "requirements": [
+        "F246"
+      ],
+      "source_module": "home/business-workspace/office/business_quote_apps.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial",
+      "artifact_kind": "native_ios_source_project",
+      "runtime_readiness": "source_generation_not_invoked_built_or_deployed_in_this_session"
     }
   ],
   "catalog_reconciliation": {
@@ -2945,7 +2969,7 @@
     "catalog_blob": "4399f2743244929f5c25be06364877e91008c093",
     "extension_range": "F167-F435",
     "extension_position_count": 269,
-    "local_partial_position_count": 253,
+    "local_partial_position_count": 255,
     "positions_not_represented_in_this_local_workspace": [
       "F172",
       "F180",
@@ -2954,8 +2978,6 @@
       "F220",
       "F230",
       "F231",
-      "F245",
-      "F246",
       "F265",
       "F270",
       "F319",

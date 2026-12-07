@@ -51,6 +51,7 @@ from commercial_inquiry_company import (inbound_business_inquiry_record, inbound
                                        supplied_company_criteria_match, supplied_company_fact_evidence_merge)
 from creator_portfolio_review import supplied_creator_portfolio_match
 from crm_identity_cleanup import local_company_duplicate_review_merge, local_case_contact_link_remove
+from business_quote_apps import business_quote_calculator_web_export, business_quote_calculator_ios_source_export
 
 # No arbitrary input path, provider retrieval or executable document format.
 # For binary processing the operator supplies explicit base64 bytes of supported types.
@@ -141,6 +142,10 @@ LOCAL_INQUIRY = {"schema": "luch.local-inbound-business-inquiry.v1", "workspace_
     "requested_service_refs": ["service-1"], "budget_min_minor": 25000, "budget_max_minor": 50000,
     "currency": "USD", "required_by": "2026-12-20", "source_ref": "supplied-inquiry-1"}
 
+QUOTE_APP = {"locale": "en", "title": "Project estimate", "currency": "USD", "minor_unit_digits": 2,
+    "items": [{"item_ref": "service-1", "label": "Design", "unit_price_minor": 12500, "quantity": 1, "maximum_quantity": 20},
+              {"item_ref": "service-2", "label": "Implementation", "unit_price_minor": 20000, "quantity": 2, "maximum_quantity": 20}]}
+
 def workbook(data):
     return data, create_xlsx(data), "xlsx"
 
@@ -169,6 +174,8 @@ def document_edit(data):
     return updated, artifact, "docx"
 
 MENU = (
+    ("F245", "Create an interactive local business estimate website", "Создать интерактивное веб-приложение расчёта сметы", business_quote_calculator_web_export, QUOTE_APP),
+    ("F246", "Create a native iOS quote-calculator project", "Создать исходники нативного приложения расчёта сметы для iPhone", business_quote_calculator_ios_source_export, QUOTE_APP),
     ("F233", "Record a supplied inbound business inquiry", "Записать предоставленную входящую заявку", inbound_business_inquiry_record, {
         "previous": None, "expected_revision": 0, "workspace_ref": "business-1", "inquiry_ref": "inquiry-1",
         "company_ref": "company-1", "received_at": "2026-12-08T09:00:00+07:00",

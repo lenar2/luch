@@ -21,6 +21,11 @@ import { CRM8_DESCRIPTORS, executeCrmCRM8 } from "../app/core_crm_stage_crm8.mjs
 import { CRM9_DESCRIPTORS, executeCrmCRM9 } from "../app/core_crm_intake_crm9.mjs";
 import { IG5_DESCRIPTORS, executeInstagramIG5 } from "../app/core_instagram_referral_ig5.mjs";
 
+import { GETCOURSE_DIAGNOSTICS_DESCRIPTORS, executeGetcourseDiagnostics } from "./education/core_getcourse_diagnostics.mjs";
+import { GETCOURSE_LEARNING_DESCRIPTORS, executeGetcourseLearning } from "./education/core_getcourse_learning.mjs";
+import { GETCOURSE_WEBINAR_DESCRIPTORS, executeGetcourseWebinar } from "./education/core_getcourse_webinar.mjs";
+import { GETCOURSE_CURATOR_DESCRIPTORS, executeGetcourseCurator } from "./education/core_getcourse_curator.mjs";
+
 // This is an offline, operator-driven business workspace.
 // No server, listener, tool registry, external provider, automation or agent API.
 const domains = new Map([
@@ -212,6 +217,22 @@ addBusinessSection("crm", CRM9_DESCRIPTORS, executeCrmCRM9, [
 ]);
 addBusinessSection("instagram", IG5_DESCRIPTORS, executeInstagramIG5, [
   "instagram_direct_referral_asset_draft"
+]);
+addBusinessSection("education", GETCOURSE_DIAGNOSTICS_DESCRIPTORS, executeGetcourseDiagnostics, [
+  "getcourse_funnel_diagnostics",
+  "getcourse_mailing_diagnostics"
+]);
+addBusinessSection("education", GETCOURSE_LEARNING_DESCRIPTORS, executeGetcourseLearning, [
+  "getcourse_learning_progress",
+  "getcourse_learning_inactivity_review"
+]);
+addBusinessSection("education", GETCOURSE_WEBINAR_DESCRIPTORS, executeGetcourseWebinar, [
+  "getcourse_webinar_funnel_draft",
+  "getcourse_webinar_reminder_draft"
+]);
+addBusinessSection("education", GETCOURSE_CURATOR_DESCRIPTORS, executeGetcourseCurator, [
+  "getcourse_curator_queue_review",
+  "getcourse_assignment_feedback_draft"
 ]);
 for (const value of domains.values()) Object.freeze(value.items);
 

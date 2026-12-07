@@ -26,4 +26,8 @@ python3 -B home/business-workspace/marketplace_workbench.py --ru
 
 The local menu covers F385, F386, F394, F400, F401 and F402: unit economics, procurement scenarios, price corridor, ABC/XYZ, inventory forecast and replenishment scenario. It reuses the owner's exact calculation source from the existing Factory repository (blob [2ef370ad…](https://github.com/lenar2/ai-factory-evidence/blob/main/ops/p029/20261207-luch-435-expansion/marketplace-calculations/marketplace_calculations.py)). No marketplace account, connection, price update, advertising or order mutation. These are modeled calculations on user-supplied data, not marketplace receipts.
 
-Total local menu entries: 119 (113 Node and six Python). The added six reuse existing source; they are not six newly authored global F-IDs.
+## Course operations (eight further supplied-data operations)
+
+The Node menu also includes the existing GC1–4 source contributions: funnel/mailing diagnostics (F368/F380), learning progress/inactivity (F371/F372), webinar draft/reminder review (F369/F370), and curator/assignment feedback (F373/F374). These reuse the exact original modules copied under `education/`. They process supplied evidence and return reviews or editable drafts; they do not publish, send messages, change assignments or connect to a course provider.
+
+Total local menu entries: 127 (121 Node and six Python). The added fourteen reuse existing source; they are not fourteen newly authored global F-IDs.

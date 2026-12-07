@@ -4,6 +4,10 @@
 
 LUCH extends the AI you already use. Setup varies by client. The important distinction is between **a connection shown in real work** and **a self-service path verified for new users**.
 
+## Try LUCH before connecting anything
+
+[Open LUCH](https://luchone.com/) and run your first public-information task free, without signing in or installing an extension. This open alpha-beta does not access your private accounts. For work conversations or personal resources, use the separate connection paths below.
+
 ## Try the Telegram work-conversation pilot
 
 Start with [**LUCH Agent in Telegram**](https://t.me/LuchAgentBot). If you are new to LUCH, use [connection support](https://luchone.com/support/) to check pilot access before installing anything.

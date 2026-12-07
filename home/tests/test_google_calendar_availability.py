@@ -70,5 +70,26 @@ class AvailabilityTests(unittest.TestCase):
         self.assertEqual(r["slots"][0]["start"],"2026-03-29T09:00:00+02:00")
         self.assertEqual(len(r["slots"]),3)
 
+    def test_fractional_lower_bound_uncertain_end(self):
+        args = {"calendar_ids":["one"], "time_min":"2026-03-29T08:00:00.500Z",
+                "time_max":"2026-03-29T12:00:00Z", "time_zone":"UTC",
+                "working_windows":[{"start":"2026-03-29T08:00:00.500Z","end":"2026-03-29T12:00:00Z"}],
+                "duration_minutes":60,"max_slots":10}
+        for extra, expected in (({"endTimeUnspecified":True},"unknown"),
+                                ({"endTimeUnspecified":False},"available"),
+                                ({"endTimeUnspecified":True,"transparency":"transparent"},"available"),
+                                ({"endTimeUnspecified":None},"unknown")):
+            with self.subTest(extra=extra):
+                row=event("edge","2026-03-29T07:00:00Z","2026-03-29T08:00:00.250Z",**extra)
+                r=run({("one",None):{"items":[row]}},args)
+                self.assertEqual(r["status"],expected)
+                self.assertEqual(len(r["slots"]),0 if expected=="unknown" else 3)
+    def test_legacy_range_filter_unchanged(self):
+        lo=cal._instant("2026-03-29T08:00:00.500Z","fixture")
+        hi=cal._instant("2026-03-29T12:00:00Z","fixture")
+        row=event("edge","2026-03-29T07:00:00Z","2026-03-29T08:00:00.250Z",endTimeUnspecified=True)
+        page={"timeZone":"UTC","items":[row]}
+        self.assertEqual(cal._events_in_range(page,"one",lo,hi,100)["events"],[])
+
 if __name__ == "__main__":
     unittest.main()

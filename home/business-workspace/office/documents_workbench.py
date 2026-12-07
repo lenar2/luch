@@ -26,6 +26,9 @@ from business_provenance import cross_source_business_state_review, business_pro
 from business_records import (company_record_edit, deal_record_edit, customer_task_record_edit,
                               pipeline_stage_definition_replace, customer_interaction_append,
                               conversation_deal_link_record)
+from case_queue_records import case_queue_handoff_record, case_queue_snooze_record, case_workspace_view_export
+from appointment_product_review import manager_appointment_choice, product_question_answer_document
+from document_bundle import business_document_bundle_export
 
 # No arbitrary input path, provider retrieval or executable document format.
 # For binary processing the operator supplies explicit base64 bytes of supported types.
@@ -70,6 +73,13 @@ CRM_SNAPSHOT = {"schema": "luch.local-crm.snapshot.v1", "workspace_ref": "busine
                 "revision": 0, "companies": [CRM_COMPANY], "stages": [CRM_STAGE],
                 "deals": [CRM_DEAL], "tasks": [], "interactions": [], "case_links": []}
 
+CASE_QUEUE = {"schema": "luch.local-case-queue.v1", "workspace_ref": "business-1",
+              "workspace_kind": "business", "revision": 0,
+              "cases": [{"case_ref": "case-1", "channel_ref": "channel-1", "thread_ref": "thread-1",
+                         "title": "Business question", "state": "open", "owner_ref": "manager-1",
+                         "snoozed_until": None, "source_ref": "supplied-case-1"}],
+              "handoff_history": [], "snooze_history": []}
+
 def workbook(data):
     return data, create_xlsx(data), "xlsx"
 
@@ -98,6 +108,40 @@ def document_edit(data):
     return updated, artifact, "docx"
 
 MENU = (
+    ("F303", "Record local case handoff", "Записать передачу локального обращения", case_queue_handoff_record, {
+        "snapshot": CASE_QUEUE, "expected_revision": 0, "case_ref": "case-1", "event_ref": "handoff-1",
+        "expected_owner_ref": "manager-1", "new_owner_ref": "manager-2",
+        "recorded_at": "2026-12-08T10:00:00+07:00", "reason": "Explicit team decision",
+    }),
+    ("F308", "Edit local case snooze", "Отложить локальное обращение", case_queue_snooze_record, {
+        "snapshot": CASE_QUEUE, "expected_revision": 0, "case_ref": "case-1", "event_ref": "snooze-1",
+        "until": "2026-12-09T10:00:00+07:00", "as_of": "2026-12-08T10:00:00+07:00",
+        "reason": "Awaiting supplied document",
+    }),
+    ("F325", "Select an explicit local workspace", "Открыть выбранное локальное пространство", case_workspace_view_export, {
+        "workspaces": [CASE_QUEUE, {**CASE_QUEUE, "workspace_ref": "personal-1", "workspace_kind": "personal", "cases": []}],
+        "selected_workspace_ref": "business-1", "as_of": "2026-12-08T10:00:00+07:00",
+    }),
+    ("F338", "Choose manager appointment from supplied calendars", "Выбрать время встречи по предоставленным календарям", manager_appointment_choice, {
+        "window_start": "2026-12-08T10:00:00+07:00", "window_end": "2026-12-08T18:00:00+07:00",
+        "duration_minutes": 30, "required_service_refs": ["service-1"], "requester_calendar": None,
+        "managers": [{"manager_ref": "manager-1", "service_refs": ["service-1"],
+                      "calendar": {"calendar_ref": "calendar-1", "coverage_complete": True, "source_ref": "supplied-calendar-1"},
+                      "qualification_source_ref": "supplied-service-list-1"}],
+        "events": SAMPLE_EVENTS, "selection": None, "as_of": "2026-12-08T09:00:00+07:00",
+    }),
+    ("F409", "Draft product answer from supplied catalog", "Черновик ответа о товаре по данным каталога", product_question_answer_document, {
+        "workspace_ref": "business-1", "case_ref": "case-1", "sku_ref": "sku-1", "revision_ref": "catalog-1",
+        "product_title": "Example product", "question": "What is the volume?", "requested_attributes": ["volume"],
+        "facts": [{"workspace_ref": "business-1", "sku_ref": "sku-1", "revision_ref": "catalog-1", "fact_ref": "fact-1",
+                   "attribute": "volume", "label": "Volume", "value": "300 ml", "source_ref": "supplied-catalog-1"}],
+        "locale": "en",
+    }),
+    ("F216", "Build local document bundle", "Собрать локальный пакет документов", business_document_bundle_export, {
+        "workspace_ref": "business-1", "bundle_title": "Business documents",
+        "entries": [{"folder_parts": ["Reports"], "file_stem": "Summary", "source_ref": "supplied-document-1",
+                     "file": {"format": "txt", "content_base64": "PASTE_YOUR_FILE_BASE64"}}],
+    }),
     ("F194", "Local company card edit", "Создать или изменить локальную карточку компании", company_record_edit, {
         "snapshot": CRM_SNAPSHOT, "expected_revision": 0, "mode": "create",
         "company": {"company_ref": "company-2", "name": "Second company", "source_ref": "provided-company-2", "note": None},
@@ -299,7 +343,7 @@ def display(value):
     print(json.dumps(value, ensure_ascii=True, indent=2))
 
 def save_artifact(artifact, extension, basename):
-    if extension not in {"xlsx", "pptx", "docx", "ics", "svg", "pdf", "srt", "vtt", "png", "wav", "html", "json"}:
+    if extension not in {"xlsx", "pptx", "docx", "ics", "svg", "pdf", "srt", "vtt", "png", "wav", "html", "json", "zip"}:
         raise ValueError("Unsupported local artifact extension")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,80}", basename):
         raise ValueError("Use a filename stem with letters, digits, underscores or hyphens")

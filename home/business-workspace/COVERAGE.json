@@ -1,12 +1,12 @@
 {
   "schema": "luch.business-workspace.coverage.v1",
   "kind": "offline_human_interface_source_manifest_not_agent_registry",
-  "source_tree": "9fef08c72b7b7679109db3a127dd8becd3ab9782",
+  "source_tree": "0ffbb717bc8d3f6641d56999f1521fd2faf853b1",
   "scope": "Explicitly supplied business data and human-selected local operations. No general agent tool registry, provider grants, network listener or automatic dispatch.",
   "counts": {
-    "local_menu_entries": 222,
-    "distinct_partial_catalog_positions": 209,
-    "new_local_partial_positions": 57,
+    "local_menu_entries": 228,
+    "distinct_partial_catalog_positions": 215,
+    "new_local_partial_positions": 63,
     "existing_source_positions": 152
   },
   "status": {
@@ -2493,6 +2493,66 @@
         "F199"
       ],
       "source_module": "home/business-workspace/office/business_records.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:case_queue_handoff_record",
+      "operation": "case_queue_handoff_record",
+      "requirements": [
+        "F303"
+      ],
+      "source_module": "home/business-workspace/office/case_queue_records.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:case_queue_snooze_record",
+      "operation": "case_queue_snooze_record",
+      "requirements": [
+        "F308"
+      ],
+      "source_module": "home/business-workspace/office/case_queue_records.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:case_workspace_view_export",
+      "operation": "case_workspace_view_export",
+      "requirements": [
+        "F325"
+      ],
+      "source_module": "home/business-workspace/office/case_queue_records.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:manager_appointment_choice",
+      "operation": "manager_appointment_choice",
+      "requirements": [
+        "F338"
+      ],
+      "source_module": "home/business-workspace/office/appointment_product_review.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:product_question_answer_document",
+      "operation": "product_question_answer_document",
+      "requirements": [
+        "F409"
+      ],
+      "source_module": "home/business-workspace/office/appointment_product_review.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:business_document_bundle_export",
+      "operation": "business_document_bundle_export",
+      "requirements": [
+        "F216"
+      ],
+      "source_module": "home/business-workspace/office/document_bundle.py",
       "entrypoint": "home/business-workspace/office/documents_workbench.py",
       "source_kind": "new_local_partial"
     }

@@ -37,6 +37,10 @@ from conversation_archive import (supplied_conversation_index, supplied_conversa
 from professional_account_archive import (professional_account_snapshot_review, professional_media_inventory_review,
                                           professional_publication_comment_review, professional_comment_reply_draft,
                                           professional_comment_moderation_record, professional_account_period_document)
+from school_order_records import school_order_record_workbench, school_payment_ledger_document
+from local_business_organizer import (local_human_reminder_series_export, supplied_document_manifest_lookup,
+                                      project_notebook_snapshot_edit)
+from retail_variant_review import supplied_product_variant_comparison
 
 # No arbitrary input path, provider retrieval or executable document format.
 # For binary processing the operator supplies explicit base64 bytes of supported types.
@@ -115,6 +119,12 @@ PRO_COMMENT_SNAPSHOT = {**PRO_ACCOUNT, "media_ref": "media-1", "as_of": "2026-12
         "created_at": "2026-12-08T09:00:00+07:00", "observed_at": "2026-12-08T10:00:00+07:00",
         "text": "Supplied comment text", "state": "visible", "source_ref": "supplied-comment-1"}]}
 
+SCHOOL_ORDER = {"order_ref": "order-1", "currency": "USD", "created_on": "2026-12-08",
+    "record_state": "confirmed_in_supplied_record", "lines": [{"line_ref": "line-1", "offer_ref": "offer-1",
+    "description": "Supplied course order line", "quantity": 1, "unit_price_minor": 2500, "discount_minor": 0}],
+    "additional_fee_minor": 0, "declared_total_minor": 2500, "source_ref": "supplied-order-record-1"}
+ORDER_BOOK = {"schema": "luch.local-order-book.v1", "workspace_ref": "school-1", "revision": 0, "orders": [SCHOOL_ORDER]}
+
 def workbook(data):
     return data, create_xlsx(data), "xlsx"
 
@@ -143,6 +153,40 @@ def document_edit(data):
     return updated, artifact, "docx"
 
 MENU = (
+    ("F185", "View or edit exact local school order", "Просмотреть или изменить локальную запись заказа", school_order_record_workbench, {
+        "book": ORDER_BOOK, "expected_revision": 0, "mode": "view", "order_ref": "order-1", "order": None,
+    }),
+    ("F186", "Create supplied school payment ledger", "Сформировать реестр предоставленных платежей XLSX", school_payment_ledger_document, {
+        "book": ORDER_BOOK, "as_of": "2026-12-08T12:00:00+07:00", "coverage_complete_order_refs": [],
+        "observations": [{"workspace_ref": "school-1", "order_ref": "order-1", "entry_ref": "payment-1", "kind": "charge",
+                          "currency": "USD", "amount_minor": 2500, "state": "posted", "observed_at": "2026-12-08T11:00:00+07:00",
+                          "source_ref": "supplied-payment-1"}],
+    }),
+    ("F204", "Create local recurring human reminder", "Создать календарную серию человеческих напоминаний", local_human_reminder_series_export, {
+        "reminder_ref": "reminder-1", "revision": 0, "title": "Review business report", "description": "Human review of supplied data.",
+        "first_start": "2026-12-09T10:00:00+07:00", "duration_minutes": 30, "frequency": "weekly",
+        "interval": 1, "occurrence_count": 4, "display_alert_minutes": 15, "as_of": "2026-12-08T12:00:00+07:00",
+    }),
+    ("F207", "Compare supplied retail variants", "Сопоставить предоставленные варианты товара", supplied_product_variant_comparison, {
+        "workspace_ref": "business-1", "product_ref": "product-1", "required_attributes": {"color": "white"}, "quantity": 1,
+        "as_of": "2026-12-08T12:00:00+07:00",
+        "offers": [{"workspace_ref": "business-1", "product_ref": "product-1", "merchant_ref": "merchant-1", "offer_ref": "offer-1",
+                    "variant_ref": "variant-1", "title": "Example retail item", "attributes": {"color": "white"},
+                    "currency": "USD", "unit_price_minor": 1000, "unit_discount_minor": 100, "available_quantity": 3,
+                    "observed_at": "2026-12-08T11:00:00+07:00", "valid_until": "2026-12-08T18:00:00+07:00",
+                    "source_ref": "supplied-variant-record-1"}],
+    }),
+    ("F215", "Look up file name in supplied manifest", "Найти имя файла в предоставленном манифесте", supplied_document_manifest_lookup, {
+        "manifest": {"schema": "luch.local-document-bundle.v1", "workspace_ref": "business-1", "title": "Example bundle",
+                     "entries": [], "total_supplied_bytes": 0, "note": "Replace this whole manifest with your supplied bundle manifest."},
+        "query": "Summary", "match_mode": "name_contains", "case_sensitive": False, "format": None,
+    }),
+    ("F229", "Edit local project notebook", "Создать или изменить локальные записи проекта", project_notebook_snapshot_edit, {
+        "previous": None, "expected_revision": 0, "workspace_ref": "business-1", "project_ref": "project-1",
+        "title": "Project notebook", "summary": "Human-owned project notes.", "instructions_note": None, "state": "active",
+        "file_refs": [], "append_notes": [{"entry_ref": "note-1", "kind": "decision", "text": "Decision recorded by the operator.",
+                                        "recorded_at": "2026-12-08T10:00:00+07:00", "source_ref": "supplied-project-note-1"}],
+    }),
     ("F169", "Find literal text in supplied selected thread", "Найти точный текст в выбранной предоставленной переписке", supplied_thread_literal_search, {
         "archive": CONVERSATION_ARCHIVE, "channel_ref": "channel-1", "thread_ref": "thread-1", "query": "service", "case_sensitive": False,
     }),

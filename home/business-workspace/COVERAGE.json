@@ -1,12 +1,12 @@
 {
   "schema": "luch.business-workspace.coverage.v1",
   "kind": "offline_human_interface_source_manifest_not_agent_registry",
-  "source_tree": "b5a9be6c7dff422085393dda152e0a91fb7612ea",
+  "source_tree": "af82533bb3061ede0544826047151f74f185df3f",
   "scope": "Explicitly supplied business data and human-selected local operations. No general agent tool registry, provider grants, network listener or automatic dispatch.",
   "counts": {
-    "local_menu_entries": 245,
-    "distinct_partial_catalog_positions": 232,
-    "new_local_partial_positions": 80,
+    "local_menu_entries": 251,
+    "distinct_partial_catalog_positions": 238,
+    "new_local_partial_positions": 86,
     "existing_source_positions": 152
   },
   "status": {
@@ -2723,6 +2723,66 @@
         "F183"
       ],
       "source_module": "home/business-workspace/office/professional_account_archive.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:school_order_record_workbench",
+      "operation": "school_order_record_workbench",
+      "requirements": [
+        "F185"
+      ],
+      "source_module": "home/business-workspace/office/school_order_records.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:school_payment_ledger_document",
+      "operation": "school_payment_ledger_document",
+      "requirements": [
+        "F186"
+      ],
+      "source_module": "home/business-workspace/office/school_order_records.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:local_human_reminder_series_export",
+      "operation": "local_human_reminder_series_export",
+      "requirements": [
+        "F204"
+      ],
+      "source_module": "home/business-workspace/office/local_business_organizer.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:supplied_product_variant_comparison",
+      "operation": "supplied_product_variant_comparison",
+      "requirements": [
+        "F207"
+      ],
+      "source_module": "home/business-workspace/office/retail_variant_review.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:supplied_document_manifest_lookup",
+      "operation": "supplied_document_manifest_lookup",
+      "requirements": [
+        "F215"
+      ],
+      "source_module": "home/business-workspace/office/local_business_organizer.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:project_notebook_snapshot_edit",
+      "operation": "project_notebook_snapshot_edit",
+      "requirements": [
+        "F229"
+      ],
+      "source_module": "home/business-workspace/office/local_business_organizer.py",
       "entrypoint": "home/business-workspace/office/documents_workbench.py",
       "source_kind": "new_local_partial"
     }

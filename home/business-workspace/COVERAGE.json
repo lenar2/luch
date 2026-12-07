@@ -1,12 +1,12 @@
 {
   "schema": "luch.business-workspace.coverage.v1",
   "kind": "offline_human_interface_source_manifest_not_agent_registry",
-  "source_tree": "3fbc607035b8d84254667ef0e62cd2c80b06f653",
+  "source_tree": "5e2be318baf4a00f2786d4c00c33914349c0a31a",
   "scope": "Explicitly supplied business data and human-selected local operations. No general agent tool registry, provider grants, network listener or automatic dispatch.",
   "counts": {
-    "local_menu_entries": 212,
-    "distinct_partial_catalog_positions": 199,
-    "new_local_partial_positions": 47,
+    "local_menu_entries": 216,
+    "distinct_partial_catalog_positions": 203,
+    "new_local_partial_positions": 51,
     "existing_source_positions": 152
   },
   "status": {
@@ -2393,6 +2393,46 @@
         "F302"
       ],
       "source_module": "home/business-workspace/office/business_progress.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:digital_sale_completion_review",
+      "operation": "digital_sale_completion_review",
+      "requirements": [
+        "F420"
+      ],
+      "source_module": "home/business-workspace/office/business_sale_review.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:business_information_page_export",
+      "operation": "business_information_page_export",
+      "requirements": [
+        "F244"
+      ],
+      "source_module": "home/business-workspace/office/static_business_page.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:cross_source_business_state_review",
+      "operation": "cross_source_business_state_review",
+      "requirements": [
+        "F425"
+      ],
+      "source_module": "home/business-workspace/office/business_provenance.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:business_provenance_journal_export",
+      "operation": "business_provenance_journal_export",
+      "requirements": [
+        "F432"
+      ],
+      "source_module": "home/business-workspace/office/business_provenance.py",
       "entrypoint": "home/business-workspace/office/documents_workbench.py",
       "source_kind": "new_local_partial"
     }

@@ -20,6 +20,9 @@ from supplied_binary_review import (attachment_metadata_review, pdf_supplied_tex
                                     pptx_supplied_slide_review, image_crop_resize_export, wav_clip_export)
 from meeting_minutes_local import meeting_minutes_docx
 from business_progress import goal_progress_review, business_case_timeline_review
+from business_sale_review import digital_sale_completion_review
+from static_business_page import business_information_page_export
+from business_provenance import cross_source_business_state_review, business_provenance_journal_export
 
 # No arbitrary input path, provider retrieval or executable document format.
 # For binary processing the operator supplies explicit base64 bytes of supported types.
@@ -50,6 +53,10 @@ SAMPLE_EVENTS = [{"calendar_ref": "calendar-1", "event_ref": "meeting-1", "title
                   "start": "2026-12-07T10:00:00+07:00", "end": "2026-12-07T11:00:00+07:00",
                   "status": "confirmed", "blocking": True, "source_ref": "calendar-export-1"}]
 
+SALE_RECORD = {"workspace_ref": "business-1", "sale_ref": "sale-1", "observed_at": "2026-12-08T10:00:00+07:00"}
+PAYMENT_RECORD = {"workspace_ref": "business-1", "subject_kind": "invoice_payment", "subject_ref": "invoice-1",
+                  "revision_ref": "settlement-1", "state": "posted", "reported_amount_minor": 2500, "currency": "USD"}
+
 def workbook(data):
     return data, create_xlsx(data), "xlsx"
 
@@ -78,6 +85,47 @@ def document_edit(data):
     return updated, artifact, "docx"
 
 MENU = (
+    ("F425", "Cross-source business evidence", "Сверка результата по независимым бизнес-источникам", cross_source_business_state_review, {
+        "workspace_ref": "business-1", "subject_kind": "invoice_payment", "subject_ref": "invoice-1",
+        "revision_ref": "settlement-1", "as_of": "2026-12-08T12:00:00+07:00",
+        "receipts": [{**PAYMENT_RECORD, "source_system_ref": "checkout", "source_ref": "checkout-receipt-1",
+                      "observed_at": "2026-12-08T10:00:00+07:00"}],
+        "independent_observations": [{**PAYMENT_RECORD, "source_system_ref": "accounting-ledger", "source_ref": "ledger-observation-1",
+                                      "observed_at": "2026-12-08T11:00:00+07:00"}],
+    }),
+    ("F432", "Business provenance journal", "Редактируемый журнал источников и результата", business_provenance_journal_export, {
+        "workspace_ref": "business-1", "title": "Recorded order outcomes", "as_of": "2026-12-08T12:00:00+07:00",
+        "sources": [{"workspace_ref": "business-1", "subject_ref": "order-1", "source_ref": "order-snapshot-1",
+                     "captured_at": "2026-12-08T09:00:00+07:00", "kind": "order", "description": "Supplied order summary"},
+                    {"workspace_ref": "business-1", "subject_ref": "order-1", "source_ref": "delivery-snapshot-1",
+                     "captured_at": "2026-12-08T11:00:00+07:00", "kind": "delivery", "description": "Supplied delivery receipt"}],
+        "events": [{"workspace_ref": "business-1", "subject_ref": "order-1", "event_ref": "event-1",
+                    "occurred_at": "2026-12-08T10:00:00+07:00", "kind": "delivery_observed", "summary": "Recorded dispatch observation",
+                    "input_source_refs": ["order-snapshot-1"]}],
+        "receipts": [{"workspace_ref": "business-1", "subject_ref": "order-1", "receipt_ref": "receipt-1",
+                      "event_ref": "event-1", "source_ref": "delivery-snapshot-1", "observed_at": "2026-12-08T11:00:00+07:00",
+                      "outcome": "confirmed", "summary": "Delivery recorded in supplied evidence"}],
+    }),
+    ("F420", "Digital sale evidence chain", "Сверка цепочки цифровой продажи", digital_sale_completion_review, {
+        "workspace_ref": "business-1", "sale_ref": "sale-1", "as_of": "2026-12-08T12:00:00+07:00",
+        "question": {**SALE_RECORD, "question_ref": "question-1", "state": "received", "source_ref": "inbox-export-1"},
+        "offer": {**SALE_RECORD, "offer_ref": "offer-1", "question_ref": "question-1", "state": "accepted",
+                  "currency": "USD", "amount_minor": 2500, "source_ref": "offer-export-1"},
+        "order": {**SALE_RECORD, "order_ref": "order-1", "offer_ref": "offer-1", "state": "confirmed",
+                  "currency": "USD", "amount_minor": 2500, "required_access_refs": ["access-1"], "source_ref": "order-export-1"},
+        "payment_evidence": {**SALE_RECORD, "order_ref": "order-1", "currency": "USD", "posted_charge_minor": 2500,
+                             "posted_refund_minor": 0, "coverage_complete": True, "unresolved_receipts": False,
+                             "posted_receipt_refs": ["payment-1"], "source_ref": "reconciled-ledger-1"},
+        "access_observations": [{**SALE_RECORD, "order_ref": "order-1", "access_ref": "access-1", "state": "active",
+                                 "source_ref": "access-export-1"}],
+        "crm": {**SALE_RECORD, "order_ref": "order-1", "deal_ref": "deal-1", "state": "won",
+                "recorded_payment_refs": ["payment-1"], "recorded_access_refs": ["access-1"], "source_ref": "crm-export-1"},
+    }),
+    ("F244", "Local information page", "Создать локальную информационную страницу", business_information_page_export, {
+        "locale": "en", "business_name": "My business", "title": "A clear description of your service",
+        "intro": "Replace this with your verified service description.", "facts": [],
+        "sections": [{"heading": "Service details", "body": "Provide your actual terms and deliverables."}], "faq": [],
+    }),
     ("F237", "Meeting minutes from supplied transcript", "Протокол встречи из предоставленной расшифровки", meeting_minutes_docx, {
         "mode": "supplied", "locale": "en", "title": "Business review", "meeting_date": "2026-12-08",
         "transcript": {"source_id": "transcript-1", "segments": [
@@ -210,7 +258,7 @@ def display(value):
     print(json.dumps(value, ensure_ascii=True, indent=2))
 
 def save_artifact(artifact, extension, basename):
-    if extension not in {"xlsx", "pptx", "docx", "ics", "svg", "pdf", "srt", "vtt", "png", "wav"}:
+    if extension not in {"xlsx", "pptx", "docx", "ics", "svg", "pdf", "srt", "vtt", "png", "wav", "html"}:
         raise ValueError("Unsupported local artifact extension")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,80}", basename):
         raise ValueError("Use a filename stem with letters, digits, underscores or hyphens")

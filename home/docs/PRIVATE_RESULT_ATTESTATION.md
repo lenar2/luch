@@ -101,3 +101,21 @@ fixtures.
 
     PYTHONPATH="<PR38>/home/app:<PR35>/home/app" python3 -m unittest discover \
         -s "<PR38>/home/tests" -p test_studio_private_native_completion.py -v
+
+## Project the authorized result in existing Home history
+
+The existing Home result table now accepts the bounded receipt via
+`record_fenced_native`, called only as the destination of
+`complete_trusted_native_read` by the current trusted writer. It rereads
+the active install for the internally mapped recipient, retains an internal
+binding digest, and keeps an exact repeated UUID idempotent. A different
+binding or payload for that UUID is rejected, not overwritten. The caller
+owns rollback, commit, and the same fence as revoke and replacement.
+
+Home shows a saved native receipt distinctly from a staging result and
+does not display binding metadata, path, file bytes, or claim that access
+is still granted. The untrusted browser has no write route. No new store,
+migration, service, or release flag is required. The function is inert
+until the existing writer is integrated. The disposable attached-SQLite
+test proves the contract within one local fixture transaction, not live
+cross-store ordering, SQLite cross-file crash atomicity, or a real grant.

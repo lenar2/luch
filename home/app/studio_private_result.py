@@ -1,7 +1,9 @@
-"""Private Home result custody. The isolated Core worker is the only current writer."""
+"""Private Home result projection. No public client or separate writer."""
 import json
 import re
 import time
+
+from native_file_result import NATIVE_FILE_MAX_BYTES, NATIVE_JOB_ID
 
 HEX32 = re.compile(r"[a-f0-9]{32}")
 HEX64 = re.compile(r"[a-f0-9]{64}")
@@ -65,18 +67,60 @@ def record_isolated(c, *, install_handoff, uid, run_id, sdk_result, exact_handof
         status, current = exact_handoff(c, uid, ident)
         if status != 200 or current != install_handoff:
             raise ValueError("install_changed_or_not_owned")
-        old = c.execute("SELECT install_id,configuration_revision,result FROM studio_private_results WHERE run_id=?",
-                        (run_id,)).fetchone()
-        if old is not None:
-            if tuple(old) != (ident, revision, payload):
-                raise ValueError("reference_run_conflict")
-            return False
-        c.execute("""INSERT INTO studio_private_results
-                     (run_id,install_id,configuration_revision,recorded_at,result,commit_order)
-                     SELECT ?,?,?,?,?,COALESCE(MAX(commit_order),0)+1
-                     FROM studio_private_results WHERE install_id=?""",
-                  (run_id, ident, revision, int(time.time()), payload, ident))
-        return True
+        return _record(c, run_id, ident, revision, payload, "reference_run_conflict")
+
+
+def _record(c, run_id, ident, revision, payload, conflict):
+    old = c.execute("SELECT install_id,configuration_revision,result FROM studio_private_results WHERE run_id=?",
+                    (run_id,)).fetchone()
+    if old is not None:
+        if tuple(old) != (ident, revision, payload):
+            raise ValueError(conflict)
+        return False
+    c.execute("""INSERT INTO studio_private_results
+                 (run_id,install_id,configuration_revision,recorded_at,result,commit_order)
+                 SELECT ?,?,?,?,?,COALESCE(MAX(commit_order),0)+1
+                 FROM studio_private_results WHERE install_id=?""",
+              (run_id, ident, revision, int(time.time()), payload, ident))
+    return True
+
+
+def _hex64(value):
+    return type(value) is str and HEX64.fullmatch(value) is not None
+
+
+def _native_metadata(data):
+    return (type(data["bytes"]) is int and 0 < data["bytes"] <= NATIVE_FILE_MAX_BYTES
+            and _hex64(data["sha256"]) and _hex64(data["native_binding"]))
+
+
+def record_fenced_native(c, *, install_handoff, uid, receipt, exact_handoff):
+    """Existing native writer sink after complete_trusted_native_read only.
+
+    The caller must own the verified shared fence and resolve the recipient
+    internally. This routine does not acquire or test that fence, open another
+    connection, commit, register an HTTP route, or accept an SDK report. The
+    stored binding digest is internal; the recipient sees only bounded metadata.
+    """
+    if not c.in_transaction:
+        raise ValueError("native_result_requires_writer_transaction")
+    if (type(receipt) is not dict or set(receipt) != {
+            "job_id", "install_id", "configuration_revision", "binding_sha256", "bytes", "sha256"}
+            or type(receipt["job_id"]) is not str or not NATIVE_JOB_ID.fullmatch(receipt["job_id"])
+            or not _hex64(receipt["configuration_revision"])):
+        raise ValueError("invalid_native_result")
+    ident = install_handoff["install_id"]
+    revision = install_handoff["configuration_revision"]
+    if (receipt["install_id"], receipt["configuration_revision"]) != (ident, revision):
+        raise ValueError("native_result_install_mismatch")
+    data = {"bytes": receipt["bytes"], "sha256": receipt["sha256"], "native_binding": receipt["binding_sha256"]}
+    if not _native_metadata(data):
+        raise ValueError("invalid_native_result")
+    status, current = exact_handoff(c, uid, ident)
+    if status != 200 or current != install_handoff:
+        raise ValueError("install_changed_or_not_owned")
+    payload = json.dumps(data, sort_keys=True, separators=(",", ":"))
+    return _record(c, receipt["job_id"], ident, revision, payload, "native_run_conflict")
 
 
 def latest(c, uid, ident):
@@ -87,6 +131,13 @@ def latest(c, uid, ident):
         ORDER BY r.commit_order DESC LIMIT 1""", (ident, uid)).fetchone()
     if row is None:
         return None
-    return {"mode": "isolated_reference", "operation": "files_read",
-            "run_id": row["run_id"], "configuration_revision": row["configuration_revision"],
-            "recorded_at": row["recorded_at"], **json.loads(row["result"])}
+    data = json.loads(row["result"])
+    mode = "isolated_reference"
+    if "native_binding" in data:
+        if set(data) != {"bytes", "sha256", "native_binding"} or not _native_metadata(data):
+            return None
+        mode = "authoritative_native"
+        data = {"bytes": data["bytes"], "sha256": data["sha256"]}
+    return {**data, "mode":mode, "operation":"files_read",
+            "run_id":row["run_id"], "configuration_revision":row["configuration_revision"],
+            "recorded_at":row["recorded_at"]}

@@ -482,11 +482,30 @@ def main():
                 assert reloaded_list.value.request.method=="GET" and reloaded_list.value.ok
                 expect(slow.locator("#apps")).to_contain_text("Release notes reader")
                 slow.close()
+
+                # The separate native-writer test verifies the actual SQLite
+                # receipt; here exercise both labels on the stable list contract.
+                saved=customer.new_page()
+                def fixture_native_projection(route):
+                    response=route.fetch()
+                    payload=response.json()
+                    current=next(row for row in payload["installs"] if row["removed"] is None)
+                    current["last_test_result"]={"mode":"authoritative_native","operation":"files_read","bytes":31,
+                        "sha256":"a"*64,"run_id":"9a28d7fc-6955-4895-8c43-765ea1aa1747",
+                        "configuration_revision":current["draft_revision"],"recorded_at":1760000000}
+                    route.fulfill(response=response,json=payload)
+                saved.route(list_route,fixture_native_projection)
+                saved.goto(origin+"/home/install?lang=ru")
+                current=saved.locator("#apps li").filter(has_text="не подключено")
+                expect(current).to_contain_text("Сохранённый результат: прочитан разрешённый файл, 31 байт.")
+                expect(current).not_to_contain_text("Результат на стенде")
+                expect(saved.locator("#apps")).to_contain_text("Результат на стенде")
+                saved.close()
                 assert not errors,errors
                 browser.close()
         finally:
             proc.terminate();proc.wait(timeout=10)
-    print("BROWSER_PASS owner Studio -> private link -> other-account denial and explicit account recovery -> signed-out buyer popup + refresh -> explicit install -> confirmation before stalled list, timeout and GET-only recovery -> lost response readback without replay -> receipt reload and tenant isolation -> active version works during draft -> v2 and rollback -> remove -> old link denied -> stale preview/install responses leave current view intact")
+    print("BROWSER_PASS owner Studio -> private link -> other-account denial and explicit account recovery -> signed-out buyer popup + refresh -> explicit install -> confirmation before stalled list, timeout and GET-only recovery -> lost response readback without replay -> receipt reload, distinct verified/staging labels and tenant isolation -> active version works during draft -> v2 and rollback -> remove -> old link denied -> stale preview/install responses leave current view intact")
 
 
 if __name__=="__main__":

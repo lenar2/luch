@@ -116,6 +116,12 @@ async function list(id,{hideSetup=true,clearActions=false}={}){
             $("setup-steps").hidden=false;
             tell("Setup saved. Core access still requires your separate consent.","Настройки сохранены. Для доступа к Core нужно отдельное согласие.");
         }));
+        if(a.last_test_result?.mode==="authoritative_native"){
+            const result=document.createElement("p");
+            result.textContent=t("Saved result: authorized file read, "+a.last_test_result.bytes+" bytes.",
+                "Сохранённый результат: прочитан разрешённый файл, "+a.last_test_result.bytes+" байт.");
+            li.append(result);
+        }
         if(a.last_test_result?.mode==="isolated_reference"){
             const result=document.createElement("p");
             result.textContent=t("Test result: authorized file read, "+a.last_test_result.bytes+" bytes. This is not a live permission.",

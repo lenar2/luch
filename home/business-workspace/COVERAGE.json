@@ -1,21 +1,21 @@
 {
   "schema": "luch.business-workspace.coverage.v1",
   "kind": "offline_human_interface_source_manifest_not_agent_registry",
-  "source_tree": "7d0866e7bff9776a1f49dee9f758a6b465aa25d9",
+  "source_tree": "3479d962fde8d38ff7c1b92a76a54b2c5e5fab5d",
   "scope": "Explicitly supplied business data and human-selected local operations. No general agent tool registry, provider grants, network listener or automatic dispatch.",
   "counts": {
-    "local_menu_entries": 269,
-    "distinct_partial_catalog_positions": 256,
-    "new_local_partial_positions": 104,
+    "local_menu_entries": 278,
+    "distinct_partial_catalog_positions": 265,
+    "new_local_partial_positions": 113,
     "existing_source_positions": 152
   },
   "status": {
-    "source": "committed_local_workspace",
+    "source": "committed_local_workspace_and_separate_bounded_manual_source",
     "runtime_execution": "not_run_in_this_session_by_user_request",
     "shared_core": "not_deployed",
     "telegram": "not_deployed"
   },
-  "remaining_boundary": "Do not interpret local partial operations as full F-ID closure or evidence of provider permissions/live behavior.",
+  "remaining_boundary": "Do not interpret the source representation of all pinned positions as full F-ID closure. No general cross-service agent execution, new provider grants, automatic outreach/scheduling or live continuity. The separate manual host handlers still need actual existing click/authority/upload binding and release. F265 beta availability and real send not established. CORE-166 separate.",
   "entries": [
     {
       "id": "node:getcourse_lesson_content_draft",
@@ -2974,6 +2974,119 @@
       "source_kind": "new_local_partial",
       "artifact_kind": "revisioned_local_inventory_review_workflow",
       "runtime_readiness": "source_only_no_event_listener_scheduler_or_external_dispatch"
+    },
+    {
+      "id": "office:ordinary_business_calculation_skill",
+      "operation": "ordinary_business_calculation_skill",
+      "requirements": [
+        "F230"
+      ],
+      "source_module": "home/business-workspace/office/ordinary_skill_jobs.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial",
+      "scope_note": "fixed typed local calculation skill; create/revise, evaluate provided examples, apply; no runtime skill",
+      "runtime_readiness": "source_only_not_invoked_in_this_session"
+    },
+    {
+      "id": "office:local_quote_batch_advance",
+      "operation": "local_quote_batch_advance",
+      "requirements": [
+        "F231"
+      ],
+      "source_module": "home/business-workspace/office/ordinary_skill_jobs.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial",
+      "scope_note": "fixed independent quote arithmetic, parallel local processing, revision-bound checkpoints and currency aggregation",
+      "runtime_readiness": "source_only_not_invoked_in_this_session"
+    },
+    {
+      "id": "office:instagram_follow_beta_availability_draft",
+      "operation": "instagram_follow_beta_availability_draft",
+      "requirements": [
+        "F265"
+      ],
+      "source_module": "home/business-workspace/office/selected_conversation_lifecycle.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial",
+      "scope_note": "account-specific beta evidence and opening draft only; no actual new-follower trigger/send",
+      "runtime_readiness": "source_only_not_invoked_in_this_session"
+    },
+    {
+      "id": "office:selected_inbound_case_branch_review",
+      "operation": "selected_inbound_case_branch_review",
+      "requirements": [
+        "F270"
+      ],
+      "source_module": "home/business-workspace/office/selected_conversation_lifecycle.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial",
+      "scope_note": "one explicit inbound case's supplied state branches and internal review times; no outbound funnel",
+      "runtime_readiness": "source_only_not_invoked_in_this_session"
+    },
+    {
+      "id": "office:selected_deferred_reply_readiness",
+      "operation": "selected_deferred_reply_readiness",
+      "requirements": [
+        "F319"
+      ],
+      "source_module": "home/business-workspace/office/selected_conversation_lifecycle.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial",
+      "scope_note": "supplied exact-thread draft freshness and standard-window review, no scheduler/send",
+      "runtime_readiness": "source_only_not_invoked_in_this_session",
+      "separate_manual_read_preflight": {
+        "source_module": "home/app/manual_instagram_authority_bridge.py",
+        "method": "ManualInstagramAuthorityBridge.review_deferred_reply_now",
+        "status": "source_only"
+      }
+    },
+    {
+      "id": "office:selected_requested_check_in_sequence_review",
+      "operation": "selected_requested_check_in_sequence_review",
+      "requirements": [
+        "F337"
+      ],
+      "source_module": "home/business-workspace/office/selected_conversation_lifecycle.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial",
+      "scope_note": "explicitly requested internal review steps and terminal stop evidence; no follow-up sending",
+      "runtime_readiness": "source_only_not_invoked_in_this_session"
+    },
+    {
+      "id": "office:commercial_quote_workflow_plan",
+      "operation": "commercial_quote_workflow_plan",
+      "requirements": [
+        "F417"
+      ],
+      "source_module": "home/business-workspace/office/commercial_document_workflow.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial",
+      "scope_note": "fixed local quote/proposal executable plan derived from supported text/voice-transcript phrase, not cross-service execution",
+      "runtime_readiness": "source_only_not_invoked_in_this_session"
+    },
+    {
+      "id": "office:commercial_quote_workflow_advance",
+      "operation": "commercial_quote_workflow_advance",
+      "requirements": [
+        "F429"
+      ],
+      "source_module": "home/business-workspace/office/commercial_document_workflow.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial",
+      "scope_note": "actual fixed local XLSX/DOCX generation and checkpoint; no multi-service action or agent dispatcher",
+      "runtime_readiness": "source_only_not_invoked_in_this_session"
+    },
+    {
+      "id": "office:portable_commercial_document_state",
+      "operation": "portable_commercial_document_state",
+      "requirements": [
+        "F435"
+      ],
+      "source_module": "home/business-workspace/office/commercial_document_workflow.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial",
+      "scope_note": "manual portable local quote task plan/checkpoint, not actual live surface continuity",
+      "runtime_readiness": "source_only_not_invoked_in_this_session"
     }
   ],
   "catalog_reconciliation": {
@@ -2981,24 +3094,23 @@
     "catalog_blob": "4399f2743244929f5c25be06364877e91008c093",
     "extension_range": "F167-F435",
     "extension_position_count": 269,
-    "local_partial_position_count": 256,
+    "local_partial_position_count": 265,
     "positions_not_represented_in_this_local_workspace": [
       "F172",
       "F180",
       "F182",
-      "F220",
-      "F230",
-      "F231",
-      "F265",
-      "F270",
-      "F319",
-      "F337",
-      "F417",
-      "F429",
-      "F435"
+      "F220"
     ],
     "core_166_accounted_separately": true,
-    "interpretation": "This is the pinned product catalog's local supplied-data coverage, not a count of globally implemented or deployed functions. Absent positions may have separate provider/owner contributions."
+    "interpretation": "Every pinned extension position now has a recorded local supplied-data portion or separately bounded manual source portion; this is source coverage only, not implementation of all required behavior. F265 is beta evidence/draft only; F270/F319/F337 local review only; F417/F429/F435 fixed local document workflow/portable data only. No count of globally implemented, authorized, deployed or tested functions.",
+    "separate_manual_source_position_count": 4,
+    "positions_with_separate_manual_source_outside_local_workspace": [
+      "F172",
+      "F180",
+      "F182",
+      "F220"
+    ],
+    "positions_without_scoped_source_representation": []
   },
   "separate_manual_provider_source": {
     "kind": "source_only_human_operated_provider_handlers_not_agent_registry",
@@ -3011,14 +3123,24 @@
         "existing_implementation": "home/app/unified_inbox.py",
         "existing_source_blob": "5f911305cf12b3c6474f2936b0359babffb71173",
         "source_status": "existing_inbox_operation_reused_with_manual_action_binding",
-        "live_status": "not_activated_in_this_session"
+        "live_status": "not_activated_in_this_session",
+        "authority_bridge_methods": [
+          "ManualInstagramAuthorityBridge.preview_reply",
+          "ManualInstagramAuthorityBridge.reply"
+        ],
+        "host_runtime_status": "genuine_authenticated_ui_click_verifier_and_current_authority_required_not_activated"
       },
       {
         "requirement": "F180",
         "operation": "reply_privately_to_selected_comment",
         "source_module": "home/app/manual_instagram_business_actions.py",
         "source_status": "new_fixed_manual_private_reply_source",
-        "live_status": "not_activated_in_this_session"
+        "live_status": "not_activated_in_this_session",
+        "authority_bridge_methods": [
+          "ManualInstagramAuthorityBridge.preview_private_comment_reply",
+          "ManualInstagramAuthorityBridge.private_comment_reply"
+        ],
+        "host_runtime_status": "genuine_authenticated_ui_click_verifier_and_current_authority_required_not_activated"
       },
       {
         "requirement": "F182",
@@ -3026,10 +3148,34 @@
         "source_module": "home/app/manual_instagram_business_actions.py",
         "source_status": "new_fixed_manual_final_publish_stage_source",
         "runtime_prerequisite": "existing trusted account/connection-bound prepared upload receipt and already granted content-publish scope",
-        "live_status": "not_activated_in_this_session"
+        "live_status": "not_activated_in_this_session",
+        "authority_bridge_methods": [
+          "ManualInstagramAuthorityBridge.preview_publication",
+          "ManualInstagramAuthorityBridge.publish"
+        ],
+        "host_runtime_status": "genuine_authenticated_ui_click_verifier_and_current_authority_required_not_activated"
       }
     ],
     "host_contract": "home/docs/P029_MANUAL_INSTAGRAM_ACTIONS.md",
-    "interpretation": "Three separate source handlers outside the offline local menu, not production coverage. Host human-click verification, existing provider authority and durable single-action receipt boundary must be provided; not registered with any agent or workflow."
+    "interpretation": "Three fixed single-human-action provider handlers outside the offline menu. Source adapter uses the existing Authority, exact preview digests and durable dispatch. Genuine host click verifier is still required; F182 additionally requires its actual prepared upload receipt producer/store. No current grant, runtime or provider result is claimed.",
+    "host_adapter": "home/app/manual_instagram_authority_bridge.py",
+    "host_adapter_status": "existing_authority_seam_adapter_source_only_no_host_activation"
+  },
+  "separate_manual_public_research_source": {
+    "kind": "human_operated_fixed_public_data_route_not_offline_menu_or_agent_registry",
+    "count": 1,
+    "entries": [
+      {
+        "requirement": "F220",
+        "operation": "lookup_public_market_indicator",
+        "source_module": "home/business-workspace/public-research/market_indicator_lookup.py",
+        "entrypoint": "home/business-workspace/public-research/market_indicator_lookup.py",
+        "provider": "World Bank World Development Indicators public API",
+        "source_status": "implemented_fixed_public_indicator_lookup_and_dated_provenance",
+        "live_status": "not_invoked_or_verified_in_this_session",
+        "scope_note": "one fixed indicator and country/year range; not general web search"
+      }
+    ],
+    "documentation": "home/business-workspace/public-research/README.md"
   }
 }

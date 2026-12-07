@@ -53,6 +53,11 @@ from creator_portfolio_review import supplied_creator_portfolio_match
 from crm_identity_cleanup import local_company_duplicate_review_merge, local_case_contact_link_remove
 from business_quote_apps import business_quote_calculator_web_export, business_quote_calculator_ios_source_export
 from inventory_event_workflow import local_inventory_event_workflow_apply
+from ordinary_skill_jobs import ordinary_business_calculation_skill, local_quote_batch_advance
+from selected_conversation_lifecycle import (selected_inbound_case_branch_review, selected_requested_check_in_sequence_review,
+                                             selected_deferred_reply_readiness, instagram_follow_beta_availability_draft)
+from commercial_document_workflow import (commercial_quote_workflow_plan, commercial_quote_workflow_advance,
+                                          portable_commercial_document_state)
 
 # No arbitrary input path, provider retrieval or executable document format.
 # For binary processing the operator supplies explicit base64 bytes of supported types.
@@ -147,6 +152,21 @@ QUOTE_APP = {"locale": "en", "title": "Project estimate", "currency": "USD", "mi
     "items": [{"item_ref": "service-1", "label": "Design", "unit_price_minor": 12500, "quantity": 1, "maximum_quantity": 20},
               {"item_ref": "service-2", "label": "Implementation", "unit_price_minor": 20000, "quantity": 2, "maximum_quantity": 20}]}
 
+SELECTED_CASE_SCOPE = {"workspace_ref": "business-1", "case_ref": "case-1", "channel_ref": "channel-1", "thread_ref": "thread-1"}
+SELECTED_CASE_EVENTS = [
+    {**SELECTED_CASE_SCOPE, "event_ref": "event-1", "kind": "inbound_question",
+     "occurred_at": "2026-12-08T09:00:00+07:00", "source_ref": "supplied-question-1"},
+    {**SELECTED_CASE_SCOPE, "event_ref": "event-2", "kind": "human_response_recorded",
+     "occurred_at": "2026-12-08T09:30:00+07:00", "source_ref": "supplied-response-1"},
+    {**SELECTED_CASE_SCOPE, "event_ref": "event-3", "kind": "customer_requested_check_in",
+     "occurred_at": "2026-12-08T10:00:00+07:00", "source_ref": "supplied-customer-request-1"},
+]
+LOCAL_COMMERCIAL_REQUEST = {"workspace_ref": "business-1", "project_ref": "project-1", "task_ref": "quote-task-1",
+    "intent": {"kind": "text", "text": "prepare quote and proposal", "source_ref": "supplied-request-1"},
+    "company_label": "Example company", "scope_note": "Design and implementation as specified in the quote.", "quote": QUOTE_APP}
+LOCAL_COMMERCIAL_PLAN = {"schema": "luch.local-commercial-document-plan.v1", **LOCAL_COMMERCIAL_REQUEST}
+LOCAL_COMMERCIAL_PLAN_SHA256 = "e38401f3052e1d348673e88cebb0acea142a4e46c6fa3f1b7a05f829ade69e6c"
+
 def workbook(data):
     return data, create_xlsx(data), "xlsx"
 
@@ -175,6 +195,50 @@ def document_edit(data):
     return updated, artifact, "docx"
 
 MENU = (
+    ("F230", "Create, review examples or reuse a fixed ordinary calculation skill", "Создать, проверить примеры или переиспользовать локальный вычислительный навык", ordinary_business_calculation_skill, {
+        "mode": "save", "workspace_ref": "business-1", "skill_ref": "quote-skill-1", "expected_revision": 0,
+        "previous_card": None, "definition": {"kind": "quote_totals", "label": "USD quote calculation",
+            "settings": {"currency": "USD", "minor_unit_digits": 2}},
+    }),
+    ("F231", "Advance a resumable parallel quote calculation batch", "Обработать и возобновить пакет расчётов смет", local_quote_batch_advance, {
+        "workspace_ref": "business-1", "job_ref": "quote-batch-1",
+        "quotes": [{"quote_ref": "quote-1", "revision_ref": "revision-1", "spec": QUOTE_APP},
+                   {"quote_ref": "quote-2", "revision_ref": "revision-1", "spec": QUOTE_APP}],
+        "checkpoint": None, "expected_revision": 0, "items_this_call": None,
+    }),
+    ("F265", "Review supplied Instagram Follow-to-DM beta availability and draft", "Учесть beta-доступность приветствия Instagram и черновик", instagram_follow_beta_availability_draft, {
+        "workspace_ref": "business-1", "account_ref": "owned-professional-account-1", "connection_ref": "connection-1",
+        "as_of": "2026-12-08T12:00:00+07:00", "availability_observations": [],
+        "welcome_draft": {"revision_ref": "draft-revision-1", "text": "Welcome. Thanks for your interest.", "source_ref": "supplied-draft-1"},
+    }),
+    ("F270", "Evaluate selected inbound case branches and internal review times", "Разобрать ветки входящего обращения и время внутреннего разбора", selected_inbound_case_branch_review, {
+        **SELECTED_CASE_SCOPE, "as_of": "2026-12-08T12:00:00+07:00", "history_complete": True,
+        "events": SELECTED_CASE_EVENTS, "review_policy": {"response_review_delay_minutes": 30, "requested_check_in_review_delay_minutes": 120},
+    }),
+    ("F319", "Review a selected deferred reply draft against its supplied thread observation", "Проверить срок и актуальность отложенного черновика ответа", selected_deferred_reply_readiness, {
+        **SELECTED_CASE_SCOPE, "as_of": "2026-12-08T12:00:00+07:00",
+        "draft": {**SELECTED_CASE_SCOPE, "draft_ref": "draft-1", "revision": 1, "message": "Here is the information you requested.",
+                  "created_at": "2026-12-08T10:00:00+07:00", "not_before": "2026-12-08T11:00:00+07:00",
+                  "expected_latest_message_ref": "message-1", "anchor_inbound_ref": "message-1", "source_ref": "supplied-draft-1"},
+        "thread_observation": {**SELECTED_CASE_SCOPE, "provider": "instagram", "observed_at": "2026-12-08T11:30:00+07:00",
+            "coverage_complete": True, "state": "open", "latest_message_ref": "message-1", "latest_inbound_ref": "message-1",
+            "latest_inbound_at": "2026-12-08T09:30:00+07:00", "source_ref": "supplied-thread-observation-1"},
+    }),
+    ("F337", "Review requested check-in steps and stop events", "Разобрать запрошенную клиентом последовательность внутренних проверок", selected_requested_check_in_sequence_review, {
+        **SELECTED_CASE_SCOPE, "as_of": "2026-12-08T12:00:00+07:00", "history_complete": True, "events": SELECTED_CASE_EVENTS,
+        "request_event_ref": "event-3", "requested_review_steps": [{"step_ref": "check-in-1",
+            "requested_review_at": "2026-12-08T12:00:00+07:00", "purpose": "check_service_status", "request_source_ref": "supplied-customer-request-1"}],
+        "completed_reviews": [],
+    }),
+    ("F417", "Compile a fixed quote-and-proposal request to executable local document stages", "Составить исполняемый локальный план сметы и предложения", commercial_quote_workflow_plan, LOCAL_COMMERCIAL_REQUEST),
+    ("F429", "Advance a fixed commercial document workflow and render its actual package", "Выполнить локальный процесс сметы и предложения с сохранением контекста", commercial_quote_workflow_advance, {
+        "plan": LOCAL_COMMERCIAL_PLAN, "expected_plan_sha256": LOCAL_COMMERCIAL_PLAN_SHA256,
+        "checkpoint": None, "expected_revision": 0, "steps_this_call": None,
+    }),
+    ("F435", "Export or import an exact portable local commercial task checkpoint", "Перенести файл состояния конкретной локальной задачи", portable_commercial_document_state, {
+        "mode": "export", "plan": LOCAL_COMMERCIAL_PLAN, "expected_plan_sha256": LOCAL_COMMERCIAL_PLAN_SHA256,
+        "checkpoint": None, "expected_revision": 0, "source_surface": "local_workbench",
+    }),
     ("F205", "Apply supplied inventory events to a local branching review workflow", "Обработать события об остатках по локальному бизнес-процессу", local_inventory_event_workflow_apply, {
         "snapshot": {"schema": "luch.local-inventory-event-workflow.v1", "workspace_ref": "business-1",
                      "workflow_ref": "inventory-workflow-1", "revision": 0,

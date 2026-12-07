@@ -1,12 +1,12 @@
 {
   "schema": "luch.business-workspace.coverage.v1",
   "kind": "offline_human_interface_source_manifest_not_agent_registry",
-  "source_tree": "1e6b4bcc3851ce4d619b5b7ae5c8eab9fd045900",
+  "source_tree": "bc4f7420c0dbb49c3e3e6ea4128c690c5ecee017",
   "scope": "Explicitly supplied business data and human-selected local operations. No general agent tool registry, provider grants, network listener or automatic dispatch.",
   "counts": {
-    "local_menu_entries": 187,
-    "distinct_partial_catalog_positions": 180,
-    "new_local_partial_positions": 32,
+    "local_menu_entries": 190,
+    "distinct_partial_catalog_positions": 183,
+    "new_local_partial_positions": 35,
     "existing_source_positions": 148
   },
   "status": {
@@ -2133,6 +2133,36 @@
       "source_kind": "existing_source_reused",
       "source_ref": "48f0018fda70b9c5ca00e0b88708e6fa90a5ac8a",
       "source_blob": "e9ad171e3aa446767d557811a19722c01013a8bb"
+    },
+    {
+      "id": "office:product_visual_draft",
+      "operation": "product_visual_draft",
+      "requirements": [
+        "F388"
+      ],
+      "source_module": "home/business-workspace/office/local_business_drafts.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:consent_history_review",
+      "operation": "consent_history_review",
+      "requirements": [
+        "F269"
+      ],
+      "source_module": "home/business-workspace/office/local_business_drafts.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
+    },
+    {
+      "id": "office:case_handoff_draft",
+      "operation": "case_handoff_draft",
+      "requirements": [
+        "F234"
+      ],
+      "source_module": "home/business-workspace/office/local_business_drafts.py",
+      "entrypoint": "home/business-workspace/office/documents_workbench.py",
+      "source_kind": "new_local_partial"
     }
   ]
 }

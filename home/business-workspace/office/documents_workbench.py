@@ -9,6 +9,7 @@ from workbook_xlsx import create_xlsx, edit_row
 from presentation_pptx import create_pptx, edit_slide
 from document_docx import create_docx, edit_docx_block
 from office_evidence import workbook_summary, calendar_snapshot_view, availability_review, meeting_draft
+from local_business_drafts import product_visual_draft, consent_history_review, case_handoff_draft
 
 # No input path, arbitrary file import, provider connection or executable document format.
 # A generated document may be saved by explicit operator choice to one new file.
@@ -58,6 +59,9 @@ def document_edit(data):
     return updated, artifact, "docx"
 
 MENU = (
+    ("F388", "Product visual draft", "Черновик инфографики товара", product_visual_draft, {"title": "Product", "subtitle": "Verified facts", "facts": ["300 ml"]}),
+    ("F269", "Consent history review", "История согласий и отказов", consent_history_review, {"scope_ref": "case-1", "as_of": "2026-12-08T10:00:00+07:00", "records": []}),
+    ("F234", "Case handoff note", "Черновик передачи обращения", case_handoff_draft, {"case_ref": "case-1", "facts": [{"text": "Order received", "source_ref": "receipt-1"}], "open_questions": []}),
     ("F219", "Create editable workbook", "Создать редактируемую таблицу", workbook, SHEET),
     ("F219", "Replace workbook row", "Изменить строку таблицы", workbook_edit, {
         "spec": SHEET, "sheet_name": "Budget", "row_number": 1,
@@ -92,7 +96,7 @@ def display(value):
     print(json.dumps(value, ensure_ascii=True, indent=2))
 
 def save_artifact(artifact, extension, basename):
-    if extension not in {"xlsx", "pptx", "docx", "ics"}:
+    if extension not in {"xlsx", "pptx", "docx", "ics", "svg"}:
         raise ValueError("Unsupported local artifact extension")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,80}", basename):
         raise ValueError("Use a filename stem with letters, digits, underscores or hyphens")

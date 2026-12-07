@@ -267,9 +267,13 @@ function funnelReview(a){
 }
 
 /** Drop-off calculation for a verified ordered cohort. A gap does not become an invented sample. */
-function cohortDrops(points,first,enabled,position,field){
+function cohortDrops(points,first,enabled,position,field,origin=null){
   if(!enabled)return {points:points.map(p=>({...p,retention_from_start:null})),drops:[],largest_observed_drop:null};
-  let prev=null;const drops=[];
+  // The explicitly supplied initial Reel cohort is a measured baseline even
+  // when the checkpoint array omits zero or has an unknown zero sample. It
+  // does not become an invented checkpoint, and a real zero is not doubled.
+  let prev=origin!==null&&first!==null&&(!points.length||position(points[0])!==origin||points[0].viewers===null)
+    ?{n:first,pos:origin,index:-1}:null;const drops=[];
   const output=points.map((p,i)=>{
     const n=p.viewers;
     assertNested(n,first,field+"["+i+"].viewers");
@@ -298,7 +302,7 @@ function reelReview(a){
         fail("initial_checkpoint_mismatch",p+".checkpoints");
       return {...c,viewers:c.retained_viewers};
     });
-    const details=cohortDrops(points,x.initial_viewers,x.cohort==="same_cohort_verified",p=>p.offset_ms,p+".checkpoints");
+    const details=cohortDrops(points,x.initial_viewers,x.cohort==="same_cohort_verified",p=>p.offset_ms,p+".checkpoints",0);
     return {account_ref:x.account_ref,media_id:x.media_id,window:x.window,source_ref:x.source_ref,
       duration_ms:x.duration_ms,views:x.views,average_watch_ms:x.average_watch_ms,
       average_watch_to_duration:frac(x.average_watch_ms,x.duration_ms),cohort:x.cohort,initial_viewers:x.initial_viewers,...details,

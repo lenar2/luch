@@ -77,6 +77,25 @@ test("F297: Story order, largest drop and unrelated totals",()=>{
   const independent=run("instagram_story_sequence_review",{...base,cohort:"independent_aggregates"});
   assert.equal(independent.largest_observed_drop,null);assert.equal(independent.independent_changes[0].difference,-10);
 });
+test("F296: verified initial cohort counts the drop before first measured positive offset",()=>{
+  const base={account_ref:"brand",media_id:"r2",window,duration_ms:30000,views:200,average_watch_ms:18000,
+    cohort:"same_cohort_verified",initial_viewers:100,source_ref:"reel-export",checkpoints:[
+      {offset_ms:1000,retained_viewers:30,source_ref:"p1"},{offset_ms:2000,retained_viewers:20,source_ref:"p2"}]};
+  const r=run("instagram_reel_retention_review",{reels:[base]}).reels[0];
+  assert.equal(r.points.length,2);assert.equal(r.largest_observed_drop.from,0);assert.equal(r.largest_observed_drop.to,1000);
+  assert.equal(r.largest_observed_drop.lost,70);assert.equal(r.largest_observed_drop.loss_rate.decimal,"0.700000");
+  const independent=run("instagram_reel_retention_review",{reels:[{...base,cohort:"independent_aggregates"}]}).reels[0];
+  assert.equal(independent.largest_observed_drop,null);assert.equal(independent.drops.length,0);
+});
+test("F296: missing zero checkpoint is preserved, separate supplied origin still used",()=>{
+  const base={account_ref:"brand",media_id:"r3",window,duration_ms:10000,views:100,average_watch_ms:null,
+    cohort:"same_cohort_verified",initial_viewers:100,source_ref:"origin-evidence",checkpoints:[
+      {offset_ms:0,retained_viewers:null,source_ref:"unknown-sample"},{offset_ms:1000,retained_viewers:60,source_ref:"p1"}]};
+  const r=run("instagram_reel_retention_review",{reels:[base]}).reels[0];
+  assert.equal(r.points[0].viewers,null);assert.equal(r.missing_checkpoint_count,1);assert.equal(r.largest_observed_drop.lost,40);
+  const explicit=run("instagram_reel_retention_review",{reels:[{...base,checkpoints:[{...base.checkpoints[0],retained_viewers:100},base.checkpoints[1]]}]}).reels[0];
+  assert.equal(explicit.drops.length,1);assert.equal(explicit.largest_observed_drop.lost,40);
+});
 test("Eight exact source descriptors and canonical F-IDs",()=>{
   assert.equal(IG1_DESCRIPTORS.length,8);assert.equal(new Set(IG1_NAMES).size,8);
   assert.deepEqual(IG1_NAMES,IG1_SKILL.tools);

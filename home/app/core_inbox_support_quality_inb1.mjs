@@ -43,11 +43,18 @@ function satisfaction(a){
     if(["delivered","accepted"].includes(c.survey_delivery)&&c.survey_ref===null)fail("missing_survey_ref","cases["+i+"]");
     return [c.case_ref,c];
   }));
-  const grouped=new Map(),unmatched=[];
+  const grouped=new Map(),deliveryConflicts=new Map(),unmatched=[];
   for(const [i,r] of a.responses.entries()){
     observed(r.observed_at,now,"responses["+i+"].observed_at");
     const c=byId.get(r.case_ref);
     if(!c||c.survey_ref!==r.survey_ref){unmatched.push({response_ref:r.response_ref,reason:!c?"unknown_case":"survey_ref_mismatch"});continue;}
+    // A matched response contradicts a not-sent snapshot, even if its own
+    // chronology also requires review. It cannot establish satisfaction or
+    // justify another survey draft until that evidence is reconciled.
+    if(c.survey_delivery==="not_sent"){
+      if(!deliveryConflicts.has(r.case_ref))deliveryConflicts.set(r.case_ref,[]);
+      deliveryConflicts.get(r.case_ref).push(r.response_ref);
+    }
     if(c.resolved_at!==null&&instant(r.observed_at,"response.observed_at")<instant(c.resolved_at,"case.resolved_at")){
       unmatched.push({response_ref:r.response_ref,reason:"response_before_supplied_resolution"});continue;
     }
@@ -58,12 +65,13 @@ function satisfaction(a){
     const rs=(grouped.get(c.case_ref)||[]).slice().sort((x,y)=>cmp(x.observed_at,y.observed_at)||cmp(x.response_ref,y.response_ref));
     const last=rs.at(-1),latest=last?rs.filter(x=>x.observed_at===last.observed_at):[];
     const signatures=new Set(latest.map(x=>canonicalText([x.score,x.issue_resolved])));
-    const conflict=signatures.size>1;
+    const deliveryConflict=deliveryConflicts.get(c.case_ref);
+    const conflict=signatures.size>1||!!deliveryConflict;
     const score=conflict||!last?null:last.score,resolved=conflict||!last?null:last.issue_resolved;
     return {case_ref:c.case_ref,thread_ref:c.thread_ref,resolution_state:c.resolution_state,
       survey_ref:c.survey_ref,survey_delivery:c.survey_delivery,source_ref:c.source_ref,
-      response_status:!last?"no_supplied_response":conflict?"conflicting_response":score===null&&resolved===null?"supplied_empty_response":"supplied_response",
-      response_refs:latest.map(r=>r.response_ref),score,issue_resolved:resolved,
+      response_status:conflict?"conflicting_response":!last?"no_supplied_response":score===null&&resolved===null?"supplied_empty_response":"supplied_response",
+      response_refs:deliveryConflict?deliveryConflict.slice().sort(cmp):latest.map(r=>r.response_ref),score,issue_resolved:resolved,
       review_reopen_recommended:resolved===false};
   });
   const scores=cases.filter(x=>x.score!==null),answered=cases.filter(x=>x.response_status==="supplied_response");
@@ -72,7 +80,7 @@ function satisfaction(a){
   const drafts=a.prepare_draft_for_case_refs.map(k=>{
     const c=byId.get(k);
     const status=!c?"case_not_supplied":c.resolution_state!=="resolved"||c.resolved_at===null?"resolution_not_established":
-      c.survey_delivery!=="not_sent"?"existing_or_unknown_survey_state":"draft_ready";
+      deliveryConflicts.has(k)?"survey_delivery_conflicts_with_response":c.survey_delivery!=="not_sent"?"existing_or_unknown_survey_state":"draft_ready";
     return {case_ref:k,status,thread_ref:c?.thread_ref??null,
       questions:status==="draft_ready"?[{kind:"rating_1_to_5",text:a.rating_question},{kind:"resolution_yes_no",text:a.resolution_question}]:[]};
   });

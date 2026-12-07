@@ -52,6 +52,24 @@ test("F323: repeat topic only from distinct unresolved supplied cases",()=>{
   assert.deepEqual(r.repeated_topic_refs,["access"]);assert.equal(r.topics[0].unresolved_case_count,2);assert.equal(r.uncertain_cases.length,1);
   assert.equal(r.knowledge_base_changed,false);
 });
+test("F322: exact response contradicts not_sent; no score or duplicate survey draft",()=>{
+  const c={account_ref,case_ref:"c1",thread_ref:"t1",resolution_state:"resolved",resolved_at:"2026-12-06T10:00:00Z",
+    survey_ref:"survey",survey_delivery:"not_sent",source_ref:"case"};
+  const response={response_ref:"r1",case_ref:"c1",survey_ref:"survey",score:5,issue_resolved:true,observed_at:"2026-12-06T12:00:00Z",source_ref:"survey-response"};
+  const args={as_of,account_ref,case_coverage:"complete",cases:[c],responses:[response],satisfied_score_min:4,
+    prepare_draft_for_case_refs:["c1"],rating_question:"Rate the service",resolution_question:"Was it resolved?"};
+  const r=run("inbox_satisfaction_review",args);
+  assert.equal(r.cases[0].response_status,"conflicting_response");assert.equal(r.cases[0].score,null);
+  assert.deepEqual(r.cases[0].response_refs,["r1"]);assert.equal(r.metrics.responded_case_count,0);
+  assert.equal(r.metrics.scored_case_count,0);assert.equal(r.metrics.satisfied_ratio,null);
+  assert.equal(r.survey_drafts[0].status,"survey_delivery_conflicts_with_response");
+  assert.deepEqual(r.survey_drafts[0].questions,[]);assert.equal(r.survey_sent,false);
+  const earlier=run("inbox_satisfaction_review",{...args,responses:[{...response,observed_at:"2026-12-06T09:00:00Z"}]});
+  assert.equal(earlier.unmatched_responses[0].reason,"response_before_supplied_resolution");
+  assert.equal(earlier.survey_drafts[0].status,"survey_delivery_conflicts_with_response");
+  const clean=run("inbox_satisfaction_review",{...args,responses:[{...response,survey_ref:"different"}]});
+  assert.equal(clean.survey_drafts[0].status,"draft_ready");assert.equal(clean.metrics.scored_case_count,0);
+});
 test("five canonical F-IDs and exact shared names",()=>{
   assert.equal(INB1_NAMES.length,5);assert.equal(new Set(INB1_NAMES).size,5);
   assert.deepEqual(Object.values(INB1_REQUIREMENTS).flat(),["F309","F305","F307","F322","F323"]);

@@ -84,7 +84,17 @@ export const REVENUE_REV1_INTENT_HINTS={
 
 const urgencyRank={low:0,normal:1,high:2,critical:3};
 const evidenceRank={unknown:0,estimated:1,confirmed:2};
-function exactRatio(n,d){return {numerator:String(n),denominator:String(d),decimal:d===0?null:(Number(n)/Number(d)).toFixed(6)};}
+function exactRatio(numerator, denominator) {
+  const ratio = { numerator: String(numerator), denominator: String(denominator), decimal: null };
+  if (denominator === 0) return ratio;
+
+  const divisor = BigInt(denominator);
+  const scaled = (BigInt(Math.abs(numerator)) * 1_000_000n + divisor / 2n) / divisor;
+  const digits = scaled.toString().padStart(7, "0");
+  const sign = numerator < 0 ? "-" : "";
+  ratio.decimal = sign + digits.slice(0, -6) + "." + digits.slice(-6);
+  return ratio;
+}
 function validWindow(w,asOf,field){
   const start=instant(w.start_at,field+".start_at"),end=instant(w.end_at,field+".end_at");
   if(start>=end)fail("invalid_window",field);if(end>asOf)fail("future_evidence",field+".end_at");return {start,end};

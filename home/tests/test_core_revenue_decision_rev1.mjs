@@ -26,6 +26,30 @@ test("F421: an exact payment is counted once across explicit and modeled attribu
 const overlap=run("revenue_content_outcome_map",{as_of,content:[{content_id:"c1",revision:"r1",channel:"telegram",published_at:"2026-12-01T00:00:00Z",source_ref:"content-log"},{content_id:"c2",revision:"r1",channel:"instagram",published_at:"2026-12-01T00:00:00Z",source_ref:"content-log2"}],outcomes:[{outcome_id:"p1",kind:"payment",occurred_at:"2026-12-02T00:00:00Z",status:"confirmed",amount_minor:25000,currency:"USD",source_ref:"payment-log"},{outcome_id:"p2",kind:"payment",occurred_at:"2026-12-03T00:00:00Z",status:"confirmed",amount_minor:10000,currency:"USD",source_ref:"payment-log2"}],links:[{link_id:"l1",content_id:"c1",outcome_id:"p1",relation:"explicit_id",confidence_bps:10000,source_ref:"utm-order-link"},{link_id:"l2",content_id:"c2",outcome_id:"p1",relation:"model_estimate",confidence_bps:5000,source_ref:"estimate"},{link_id:"l3",content_id:"c2",outcome_id:"p2",relation:"model_estimate",confidence_bps:5000,source_ref:"estimate2"}]});
 assert.equal(overlap.links.length,3);assert.equal(overlap.totals_by_currency.USD.observed_confirmed_revenue_minor,25000);assert.equal(overlap.totals_by_currency.USD.modeled_confirmed_revenue_minor,10000);assert.deepEqual(overlap.modeled_overlap_outcome_ids,["p1"]);
 });
+test("F423: experiment metrics use exact signed decimal rounding", () => {
+  const group = { label: "Group", successes: 0, currency: "USD" };
+  const review = run("revenue_experiment_review", {
+    as_of,
+    experiment_id: "exact-metrics",
+    hypothesis: "Variant improves net value",
+    window: { start_at: "2026-12-01T00:00:00Z", end_at: "2026-12-06T00:00:00Z" },
+    groups: [
+      { ...group, group_id: "base", exposures: 640, revenue_minor: 3, cost_minor: 0 },
+      { ...group, group_id: "loss", exposures: 640, revenue_minor: 0, cost_minor: 3 },
+      { ...group, group_id: "high", exposures: 5, revenue_minor: 333333333333, cost_minor: 0 },
+      { ...group, group_id: "empty", exposures: 0, revenue_minor: 0, cost_minor: 0 }
+    ],
+    decision_rule: { metric: "net_value_per_exposure", direction: "higher", min_relative_delta_bps: 1000, min_exposures: 1 },
+    constraints: []
+  });
+  assert.deepEqual(review.groups.map(row => row.metric), [
+    { numerator: "3", denominator: "640", decimal: "0.004688" },
+    { numerator: "-3", denominator: "640", decimal: "-0.004688" },
+    { numerator: "333333333333", denominator: "5", decimal: "66666666666.600000" },
+    { numerator: "0", denominator: "0", decimal: null }
+  ]);
+  assert.deepEqual(review.decision_candidates, ["high"]);
+});
 test("F428: evidence and severity first, monetary order only within currency",()=>{
 const baseBrief={kind:"opportunity",title:"Compare",evidence_status:"confirmed",severity:"warning",execution_cost_minor:0,next_action:"Review",source_ref:"supplied"};
 const mixed=run("revenue_owner_priority_brief",{as_of,max_items:4,items:[{...baseBrief,item_id:"rub",currency:"RUB",expected_benefit_minor:1},{...baseBrief,item_id:"usd-low",currency:"USD",expected_benefit_minor:10},{...baseBrief,item_id:"usd-high",currency:"USD",expected_benefit_minor:100},{...baseBrief,item_id:"eur-critical",currency:"EUR",severity:"critical",expected_benefit_minor:1}]});

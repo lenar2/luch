@@ -45,7 +45,7 @@ function snapshot(a){
     snapshot_sources:a.deals.map(({deal_ref,revision_ref,source_ref})=>({deal_ref,revision_ref,source_ref})),coverage_complete:false});
 }
 const literalSegmenter=new Intl.Segmenter(undefined,{granularity:"word"});
-function includesExactLiteral(text,literal){
+export function includesExactLiteral(text,literal){
   if(!literal.trim())return false;
   const segments=literalSegmenter.segment(text),startsWithNumber=/^\p{N}/u.test(literal);
   for(let start=text.indexOf(literal);start!==-1;start=text.indexOf(literal,start+1)){

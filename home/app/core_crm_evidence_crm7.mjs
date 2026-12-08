@@ -2,6 +2,7 @@
 import {str,id,stamp,sha,en,integer,bool,nullable,list,shape,READ_ONLY,unique,scope,
   instant,observed,digest,canonicalText,artifact,fail,executeSupplied,registerSupplied,cmp}
   from "./core_getcourse_supplied_data.mjs";
+import {includesExactLiteral} from "./core_crm_stage_crm8.mjs";
 const ref=str(512),sc={account_ref:id,workspace_ref:id},base={...sc,as_of:stamp};
 const witnessed={...sc,observed_at:stamp,source_ref:ref};
 const caseRow=shape({...witnessed,case_ref:id,cohort_ref:id,deal_ref:nullable(id),
@@ -95,7 +96,7 @@ function commitments(a){
   unique(r.segments,s=>s.segment_ref,"segments");unique(a.commitments,c=>c.commitment_ref,"commitments");
   const segments=new Map();for(const s of r.segments){if(s.start_ms>=s.end_ms)fail("invalid_segment","segments");segments.set(s.segment_ref,s);}
   const reviewed=a.commitments.map(c=>{
-    const s=segments.get(c.segment_ref),literal=!!s&&s.text.includes(c.quote);
+    const s=segments.get(c.segment_ref),literal=!!s&&includesExactLiteral(s.text,c.quote);
     if(c.due_at!==null)instant(c.due_at,"due_at");
     return {...c,status:literal&&c.status==="explicit"?"explicit_supplied_literal_evidence":literal?"candidate_requires_review":"quote_not_matched",
       segment_source:literal?{record_ref:r.record_ref,segment_ref:s.segment_ref,start_ms:s.start_ms,end_ms:s.end_ms,speaker_ref:s.speaker_ref,source_ref:r.source_ref}:null};

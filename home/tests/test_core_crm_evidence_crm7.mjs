@@ -28,3 +28,25 @@ test("F344 quote evidence with original timing; unmatched excluded",()=>{
   const x=get("crm_meeting_commitment_review",{...meet,record,commitments:[c,{...c,commitment_ref:"b",quote:"not there"}]});
   assert.equal(x.reviewed[0].status,"explicit_supplied_literal_evidence");assert.equal(x.reviewed[0].segment_source.end_ms,1000);assert.equal(x.reviewed[1].status,"quote_not_matched");assert.equal(x.tasks_created,false);
 });
+test("F344: only a complete quoted span supports the commitment", () => {
+  const segments = [{ segment_ref: "s", speaker_ref: "p", start_ms: 100, end_ms: 700, text: "Оплачу 500 рублей." }];
+  const record = { ...w, deal_ref: "deal", meeting_ref: "m", record_ref: "r", record_sha256: digest(canonicalText(segments)),
+    authorized: true, segments };
+  const exact = { commitment_ref: "exact", segment_ref: "s", quote: "Оплачу 500", task_text: "Оплатить 500 рублей",
+    responsible_ref: "p", due_at: null, status: "explicit", source_ref: "human-note" };
+  const commitments = [
+    exact,
+    { ...exact, commitment_ref: "short_amount", quote: "Оплачу 50", task_text: "Оплатить 50 рублей" },
+    { ...exact, commitment_ref: "partial_word", quote: "плачу 500" }
+  ];
+  const result = get("crm_meeting_commitment_review", { ...meet, record, commitments });
+
+  assert.equal(result.reviewed[0].status, "explicit_supplied_literal_evidence");
+  assert.deepEqual(result.reviewed[0].segment_source, { record_ref: "r", segment_ref: "s", start_ms: 100,
+    end_ms: 700, speaker_ref: "p", source_ref: record.source_ref });
+  for (const reviewed of result.reviewed.slice(1)) {
+    assert.equal(reviewed.status, "quote_not_matched", reviewed.commitment_ref);
+    assert.equal(reviewed.segment_source, null);
+  }
+  assert.equal(result.tasks_created, false);
+});

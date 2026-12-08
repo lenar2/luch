@@ -39,3 +39,24 @@ test("F331 literal budgets cannot truncate an excerpt or a quoted amount",()=>{
   assert.equal(x.fields[1].proposed_literal,"1200 USD");
   assert.deepEqual(x.fields[1].unmatched.map(r=>r.candidate_ref),["truncated_quote","truncated_value","lost_sign"]);
 });
+test("F331: a budget literal cannot omit groups of digits", () => {
+  for (const separator of [" ", "\u00a0", "\u202f"]) {
+    const amount = ["100", "000"].join(separator);
+    const text = "Бюджет " + amount + " рублей.";
+    const excerpt = { ...w, deal_ref: "d", excerpt_ref: "e", text, text_sha256: digest(text) };
+    const exact = { candidate_ref: "exact", field: "budget", excerpt_ref: "e", quote: "Бюджет " + amount + " рублей",
+      value_literal: amount, source_ref: "review" };
+    const result = get("crm_literal_field_review", { ...base, deal_ref: "d", excerpts: [excerpt], candidates: [
+      exact,
+      { ...exact, candidate_ref: "short_quote", quote: "Бюджет 100", value_literal: "100" },
+      { ...exact, candidate_ref: "short_value", value_literal: "100" },
+      { ...exact, candidate_ref: "tail_value", value_literal: "000" }
+    ] });
+    const budget = result.fields.find(row => row.field === "budget");
+
+    assert.deepEqual(budget.accepted.map(row => row.candidate_ref), ["exact"]);
+    assert.equal(budget.proposed_literal, amount);
+    assert.deepEqual(budget.unmatched.map(row => row.candidate_ref), ["short_quote", "short_value", "tail_value"]);
+    assert.equal(result.crm_written, false);
+  }
+});

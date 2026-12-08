@@ -53,6 +53,9 @@ export function includesExactLiteral(text,literal){
     if(segments.containing(start)?.index!==start)continue;
     if(end<text.length&&segments.containing(end)?.index!==end)continue;
     if(startsWithNumber&&/[+\-−]/u.test(text[start-1]??""))continue;
+    // A grouping space may create a segment boundary inside one amount.
+    if (/^\p{Nd}{3}(?!\p{Nd})/u.test(text.slice(start)) && /\p{Nd}[ \u00a0\u202f]$/u.test(text.slice(0,start))) continue;
+    if (/\p{Nd}$/u.test(literal) && /^[ \u00a0\u202f]\p{Nd}{3}(?!\p{Nd})/u.test(text.slice(end))) continue;
     return true;
   }
   return false;

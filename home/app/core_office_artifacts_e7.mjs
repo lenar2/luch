@@ -14,6 +14,7 @@ const nonnegative = integer(0, Number.MAX_SAFE_INTEGER);
 const documentText = {...text, minLength: 0};
 const manifestName = "supplied_document_manifest_lookup";
 const bundleName = "business_document_bundle_export";
+const xlsxReadName = "xlsx_supplied_cell_review";
 const proposal = shape({
   workspace_ref: text,
   opportunity_ref: text,
@@ -87,6 +88,19 @@ const documentArtifact = {
   filename: "document",
   mediaType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 };
+const workbookCell = (kind, value, format) => shape({type: en(kind), value, format}, ["type", "value"]);
+const workbookNumericFormat = en("general", "integer", "decimal", "percent", "RUB", "USD", "EUR");
+const suppliedCell = {anyOf: [
+  {type: "null"},
+  workbookCell("text", {...documentText, maxLength: 32767}, en("general")),
+  workbookCell("boolean", bool, en("general")),
+  workbookCell("number", {type: "number", minimum: -(10 ** 15), maximum: 10 ** 15}, workbookNumericFormat),
+  workbookCell("date", date, en("date")),
+  workbookCell("formula", pattern(256, "^="), en(...workbookNumericFormat.enum, "date")),
+]};
+const workbookSpec = shape({
+  sheets: list(shape({name: str(31), rows: list(list(suppliedCell, 64), 1000)}), 8, 1),
+});
 
 const meetingName = "meeting_minutes_docx";
 const pdfName = "pdf_document_export";
@@ -196,6 +210,25 @@ const operations = [
     description: "Read supported paragraph and table text from explicitly supplied DOCX bytes. Return the source byte fingerprint and any extraction limits.",
     inputSchema: shape({file: suppliedFile("docx")}),
   },
+  {
+    name: "workbook_summary",
+    requirement: "F218",
+    skill: "luch-office-intelligence",
+    title: "Summarize a supplied typed workbook",
+    description: "Summarize supplied sheets with the existing workbook analyzer. Return numeric statistics by supplied format with source, sheet and cell references.",
+    inputSchema: shape({source_ref: text, workbook: workbookSpec}),
+  },
+  {
+    name: xlsxReadName,
+    requirement: "F218",
+    skill: "luch-office-intelligence",
+    title: "Read a sheet from supplied XLSX bytes",
+    description: "Read an exact sheet and bounded range from supplied XLSX bytes. Return the file fingerprint, source and cell references, supplied values, number formats and unevaluated formulas.",
+    inputSchema: shape({
+      source_ref: text, file: suppliedFile("xlsx"), sheet_name: text,
+      row_limit: integer(1, 1000), column_limit: integer(1, 64),
+    }),
+  },
 ];
 
 export const OFFICE_ARTIFACT_DESCRIPTORS = operations.map(op => ({
@@ -211,10 +244,9 @@ function runOffice(name, args) {
   const request = JSON.stringify({operation: name, arguments: args});
   if (Buffer.byteLength(request, "utf8") > FRAME) return Promise.resolve({ok: false, error: "input_too_large"});
   return new Promise(resolve => {
-    // Only the PDF renderer needs the worker image's installed system packages.
-    // Python ignores environment overrides and user site-packages for this call.
-    const site = name === pdfName ? "-s" : "-S";
-    const child = execFile("python3", ["-B", "-E", site, adapter], {
+    // The XLSX reader and PDF renderer use installed system packages.
+    const siteFlag = name === xlsxReadName || name === pdfName ? "-s" : "-S";
+    const child = execFile("python3", ["-B", "-E", siteFlag, adapter], {
       encoding: "utf8",
       env: {PATH: process.env.PATH ?? "/usr/bin:/bin", LANG: "C.UTF-8"},
       maxBuffer: FRAME,
@@ -327,6 +359,12 @@ function checkOfficeInput(schema, value, path = "$") {
     }
     return;
   }
+  if (schema.type === "number") {
+    if (!Number.isFinite(value) || value < schema.minimum || value > schema.maximum) {
+      throw new SuppliedInputError("invalid_argument", path);
+    }
+    return;
+  }
   checked(schema, value, path);
 }
 
@@ -388,6 +426,7 @@ function zodSchema(z, schema) {
     const field = z.string().min(schema.minLength).max(schema.maxLength);
     return owned(schema, "pattern") ? field.regex(new RegExp(schema.pattern, "u")) : field;
   }
+  if (schema.type === "number") return z.number().min(schema.minimum).max(schema.maximum);
   return z.number().int().min(schema.minimum).max(schema.maximum);
 }
 

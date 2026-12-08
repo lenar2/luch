@@ -159,6 +159,19 @@ test("F238 disconnected or unavailable accessible route separated; unknown price
   const r=run(route,routeArgs({quotes:[wrong,unknown,inaccessible]})).result;assert.deepEqual(r.rows.map(x=>x.status),["route_scope_or_continuity_differs","comparable_supplied_route","required_accessibility_not_confirmed"]);
   assert.deepEqual(r.time_ranking.map(x=>x.route_ref),["unknown"]);assert.equal(r.price_rankings.length,0);
 });
+test("F238 walking between two rides counts as a transfer even on the same service", () => {
+  const first = leg("l1", "origin", "east", "train", t("08", "09:00"), t("08", "09:30"), { service_ref: "line1" });
+  const walk = leg("l2", "east", "west", "walk", t("08", "09:30"), t("08", "09:45"));
+  const last = leg("l3", "west", "destination", "train", t("08", "09:50"), t("08", "10:30"), { service_ref: "line1" });
+  const transfer = routeQuote("transfer", { legs: [first, walk, last], reported_transfers: null });
+  const through = routeQuote("through", { legs: [first, { ...last, from_place_ref: "east", departure_at: first.arrival_at }] });
+  const review = run(route, routeArgs({ quotes: [transfer, through] })).result;
+  assert.equal(review.rows[0].computed_transfers, 1);
+  assert.equal(review.rows[0].status, "transfer_constraint_not_confirmed");
+  assert.deepEqual(review.time_ranking.map(row => row.route_ref), ["through"]);
+  const allowed = run(route, routeArgs({ quotes: [transfer], max_transfers: 1 })).result;
+  assert.equal(allowed.rows[0].status, "comparable_supplied_route");
+});
 test("F238 accommodation exact nights, rooms, full price and distance",()=>{
   const r=run(stay,stayArgs()).result;assert.equal(r.nights,2);assert.equal(r.rows[0].nightly_room_total_minor_units,22000);
   assert.equal(r.rows[0].price.computed_total_minor_units,22500);assert.equal(r.price_rankings[0].ranked_options[0].offer_ref,"s1");assert.equal(r.distance_ranking[0].distance_m,500);
@@ -199,6 +212,19 @@ test("F239 create + cancellation draft still available with pending money, no pr
   const cancel=run(book,bookingArgs({intent:bookIntent({action:"cancel",selected_offer_ref:null,requested_start_at:null,requested_end_at:null,party_size:null}),current_reservation:booking({payment_state:"pending"}),selected_quote:null,
     terms:terms(c),route:bookingRoute(c)})).result;
   assert.equal(cancel.status,"draft_candidate");assert.equal(artifactCheck(cancel.artifact).payment_state,"pending");assert.equal(cancel.reservation_changed,false);
+});
+test("F239 route denials must match the current action and quote", () => {
+  const exact = bookingRoute({ route_state: "denied" });
+  const review = (routeEvidence, selected_quote = target()) =>
+    run(book, bookingArgs({ route: routeEvidence, selected_quote })).result;
+  assert.equal(review(exact).route_evidence_status, "denied");
+  for (const unrelated of [{ expected_revision_ref: "old" }, { selected_quote_source_id: "other" },
+    { valid_until: t("07", "09:30") }]) {
+    assert.equal(review({ ...exact, ...unrelated }).route_evidence_status, "not_configured");
+  }
+  const missingQuote = review(bookingRoute({ selected_quote_source_id: null }), null);
+  assert.equal(missingQuote.route_evidence_status, "not_configured");
+  assert.equal(missingQuote.reservation_changed, false);
 });
 test("F239 supplied provider receipt matches exact revision and target, payment independent",()=>{
   const r=run(receipt,receiptArgs()).result;assert.equal(r.status,"supplied_provider_receipt_matches_request");assert.equal(r.matches_requested_result,true);assert.equal(r.observed_payment_state,"pending");assert.equal(r.booking_performed_by_this_operation,false);

@@ -84,7 +84,7 @@ function routes(input){
   if(earliest!==null&&latest!==null&&latest<=earliest)fail("invalid_requested_route_window","request");
   unique(input.allowed_modes,x=>x,"allowed_modes");unique(input.quotes,x=>x.route_ref,"quotes");const rows=[];
   for(const q of input.quotes){scope(q,input,tripKeys,"quotes");const freshness=quoteFresh(q,asOf,input.max_quote_age_minutes,"quotes");unique(q.legs,x=>x.leg_ref,"quotes.legs");
-    const legs=q.legs.map(l=>({...l,start:instant(l.departure_at,"legs.departure_at"),end:instant(l.arrival_at,"legs.arrival_at")}));
+    const legs=q.legs.map((l,index)=>({...l,index,start:instant(l.departure_at,"legs.departure_at"),end:instant(l.arrival_at,"legs.arrival_at")}));
     const issues=[];let wait=0,rideSeconds=0;
     for(let i=0;i<legs.length;i++){const l=legs[i];if(l.end<l.start)fail("arrival_precedes_departure","legs");rideSeconds+=(l.end-l.start)/1000;
       if(i){const before=legs[i-1];if(before.to_place_ref!==l.from_place_ref)issues.push("disconnected_legs");
@@ -94,7 +94,10 @@ function routes(input){
     if(q.traveler_count!==input.traveler_count)issues.push("party_size_differs");
     const rides=legs.filter(l=>!["walk","bicycle"].includes(l.mode));let computedTransfers=0;
     if(rides.some(l=>l.service_ref===null))computedTransfers=null;
-    else for(let i=1;i<rides.length;i++)if(rides[i].service_ref!==rides[i-1].service_ref||rides[i].mode!==rides[i-1].mode)computedTransfers++;
+    else for(let i=1;i<rides.length;i++){
+      const previous=rides[i-1],next=rides[i];
+      if(next.index>previous.index+1||next.service_ref!==previous.service_ref||next.mode!==previous.mode)computedTransfers++;
+    }
     const transferConflict=q.reported_transfers!==null&&computedTransfers!==null&&q.reported_transfers!==computedTransfers;
     const transfers=transferConflict?null:q.reported_transfers??computedTransfers;
     const access=legs.some(l=>l.step_free==="no")?"no":legs.every(l=>l.step_free==="yes")?"yes":"unknown";
@@ -182,9 +185,15 @@ function bookingDraft(input){
   if(q){scope(q,input,bookingKeys,"selected_quote");qFresh=quoteFresh(q,asOf,input.max_evidence_age_minutes,"selected_quote")==="within_supplied_freshness_window";
     times(q.start_at,q.end_at,"selected_quote");price=quoteTotal(q.base_minor_units,q.price,"selected_quote.price");}
   if(t){scope(t,input,bookingKeys,"terms");tFresh=quoteFresh(t,asOf,input.max_evidence_age_minutes,"terms")==="within_supplied_freshness_window";optionalTime(t.effective_at,"terms.effective_at");}
-  if(route){scope(route,input,bookingKeys,"route");const fr=quoteFresh(route,asOf,input.max_evidence_age_minutes,"route");
-    if(route.route_state==="denied")routeStatus="denied";
-    else if(route.route_state==="available_in_supplied_record"&&route.route_kind!=="unknown"&&matchesAction(route,r)&&route.selected_quote_source_id===(cancel?null:q?.source_id??null)&&fr==="within_supplied_freshness_window")routeStatus="existing_route_evidenced";}
+  if(route){
+    scope(route,input,bookingKeys,"route");
+    const freshness=quoteFresh(route,asOf,input.max_evidence_age_minutes,"route");
+    const quoteMatches=cancel?route.selected_quote_source_id===null:q!==null&&route.selected_quote_source_id===q.source_id;
+    if(matchesAction(route,r)&&quoteMatches&&freshness==="within_supplied_freshness_window"){
+      if(route.route_state==="denied")routeStatus="denied";
+      else if(route.route_state==="available_in_supplied_record"&&route.route_kind!=="unknown")routeStatus="existing_route_evidenced";
+    }
+  }
   let status;
   if(r.state!=="confirmed")status="intent_not_confirmed";
   else if(create&&current!==null)status="existing_reservation_supplied_for_new_booking";

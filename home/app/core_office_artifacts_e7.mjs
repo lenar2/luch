@@ -131,7 +131,42 @@ const minutesInput = shape({
   },
 }, ["mode", "locale", "transcript"]);
 
+
+const slideCoordinates = {x: integer(0, 999), y: integer(0, 999), w: integer(1, 1000), h: integer(1, 1000)};
+const slideGeometry = ["kind", "x", "y", "w", "h"];
+const hexColor = pattern(6, "^[0-9A-Fa-f]{6}$");
+const slideText = {type: "string", minLength: 0, maxLength: 4000};
+const textStyle = {text: slideText, size: integer(8, 72), color: hexColor};
+const chartValue = {type: "number", minimum: -(10 ** 15), maximum: 10 ** 15};
+const chartSeries = shape({name: str(200), values: list(chartValue, 24, 1), color: hexColor}, ["name", "values"]);
+const presentationShape = {anyOf: [
+  shape({kind: en("text"), ...slideCoordinates, ...textStyle, fill: {type: "null"}}, slideGeometry),
+  shape({kind: en("rect"), ...slideCoordinates, ...textStyle, fill: nullable(hexColor)}, slideGeometry),
+  shape({kind: en("chart"), ...slideCoordinates, chart_type: en("column", "line"), categories: list(str(200), 24, 1), series: list(chartSeries, 4, 1), number_format: en("general", "percent")}, [...slideGeometry, "chart_type", "categories", "series"]),
+]};
+const presentationSlide = shape({background: hexColor, shapes: list(presentationShape, 40, 1)}, ["shapes"]);
+const presentationSpec = shape({slides: list(presentationSlide, 20, 1)});
+const presentationArtifact = {extension: "pptx", filename: "presentation", mediaType: "application/vnd.openxmlformats-officedocument.presentationml.presentation"};
+
 const operations = [
+  {
+    name: "office_presentation_create",
+    requirement: "F224",
+    skill: "luch-office-intelligence",
+    title: "Create an editable PowerPoint presentation",
+    description: "Compile supplied slides with editable text, rectangles and native column or line charts with embedded Excel data. Use explicit slide geometry. Return retained editable source and PPTX bytes for the existing verified file route.",
+    inputSchema: presentationSpec,
+    artifact: presentationArtifact,
+  },
+  {
+    name: "office_presentation_edit",
+    requirement: "F224",
+    skill: "luch-office-intelligence",
+    title: "Replace a slide in a retained editable presentation",
+    description: "Replace one zero-based slide in supplied retained editable source, including native charts; preserve other slides. Return updated source and the actual PPTX bytes through the existing file route.",
+    inputSchema: shape({spec: presentationSpec, index: integer(0, 19), slide: presentationSlide}),
+    artifact: presentationArtifact,
+  },
   {
     name: "business_opportunity_proposal_draft",
     requirement: "F203",

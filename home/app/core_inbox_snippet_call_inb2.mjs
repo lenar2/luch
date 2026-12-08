@@ -113,7 +113,18 @@ function missed(a){
     if(exact)matching.push(r);else unmatched.push({receipt_ref:r.receipt_ref,reason:"different_followup_scope"});
   }
   const priorEffect=matching.some(r=>["sent","delivered","read"].includes(r.status));
-  const unresolved=matching.some(r=>["accepted","unknown"].includes(r.status));
+  const latestAttempts = new Map();
+  for (const receipt of matching) {
+    const key = canonicalText([receipt.channel_ref, receipt.attempt_ref]);
+    const prior = latestAttempts.get(key);
+    const pending = receipt.status === "accepted" || receipt.status === "unknown";
+    if (!prior || receipt.observed_at > prior.observedAt) {
+      latestAttempts.set(key, { observedAt: receipt.observed_at, pending });
+    } else if (receipt.observed_at === prior.observedAt && pending) {
+      prior.pending = true;
+    }
+  }
+  const unresolved = [...latestAttempts.values()].some(attempt => attempt.pending);
   const prioritized=a.channel_priority.map(k=>eligible.find(x=>x.channel_ref===k)).filter(Boolean);
   const selected=prioritized[0]??(eligible.length===1?eligible[0]:null);
   const status=!["missed","no_answer"].includes(c.status)?"missed_call_not_established":

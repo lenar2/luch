@@ -60,6 +60,25 @@ test("F321: exact eligible missed-call channel and prior receipt reconciliation"
     receipt_ref:"r1",attempt_ref:"a1",status:"accepted",observed_at:at,source_ref:"prior"}]});
   assert.equal(pending.status,"existing_followup_unresolved");assert.equal(pending.draft_text,null);
 });
+test("F321: later failure resolves only its exact attempt and channel", () => {
+  const purpose_ref = "reply-missed-call", followup_ref = "f1";
+  const call = { account_ref, event_ref: "event", call_ref: "call", contact_ref: "contact", provider_ref: "phone", status: "missed", observed_at: at, source_ref: "call" };
+  const accepted = { account_ref, event_ref: "event", contact_ref: "contact", purpose_ref, followup_ref, channel_ref: "chat",
+    receipt_ref: "accepted", attempt_ref: "a1", status: "accepted", observed_at: at, source_ref: "first" };
+  const failed = { ...accepted, receipt_ref: "failed", status: "failed", observed_at: "2026-12-06T00:01:00Z", source_ref: "second" };
+  const review = prior_receipts => run("inbox_missed_call_followup_review", {
+    purpose_ref, followup_ref, call, channels: [], channel_priority: [], prior_receipts, message_draft: "How can I help?"
+  });
+  const outcome = review([failed, accepted]);
+  assert.equal(outcome.status, "existing_failed_attempt_review");
+  assert.equal(outcome.draft_text, null);
+  assert.equal(review([accepted, { ...failed, attempt_ref: "a2" }]).status, "existing_followup_unresolved");
+  assert.equal(review([accepted, { ...failed, channel_ref: "email" }]).status, "existing_followup_unresolved");
+  assert.equal(review([failed, { ...accepted, observed_at: failed.observed_at }]).status, "existing_followup_unresolved");
+  const sent = review([{ ...accepted, status: "sent" }, failed]);
+  assert.equal(sent.status, "existing_followup_effect_supplied");
+  assert.equal(sent.contact_performed, false);
+});
 test("four exact typed source requirements",()=>{
   assert.equal(INB2_NAMES.length,4);assert.deepEqual(Object.values(INB2_REQUIREMENTS).flat(),["F310","F311","F316","F321"]);
 });

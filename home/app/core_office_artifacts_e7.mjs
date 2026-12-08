@@ -2,7 +2,7 @@ import {execFile} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {
   bool, checked, digest, en, FRAME, integer, list, nullable, owned, pattern,
-  READ_ONLY, shape, str, SuppliedInputError,
+  READ_ONLY, sha, shape, str, suppliedHttps, SuppliedInputError,
 } from "./core_getcourse_supplied_data.mjs";
 
 const adapter = fileURLToPath(new URL("../business-workspace/office/core_supplied_office.py", import.meta.url));
@@ -10,6 +10,8 @@ const text = str(FRAME);
 const rows = (items, min = 0) => list(items, FRAME, min);
 const date = pattern(10, "^\\d{4}-\\d{2}-\\d{2}$");
 const minor = integer(0, 10 ** 15);
+const nonnegative = integer(0, Number.MAX_SAFE_INTEGER);
+const manifestName = "supplied_document_manifest_lookup";
 const proposal = shape({
   workspace_ref: text,
   opportunity_ref: text,
@@ -40,19 +42,45 @@ const proposal = shape({
   })),
 });
 
-const operations = [{
-  name: "business_opportunity_proposal_draft",
-  requirement: "F203",
-  skill: "luch-lead-intelligence",
-  title: "Prepare an editable opportunity proposal",
-  description: "Build a DOCX draft from the supplied brief, exact requirement responses, deliverables, prices and terms. Return source references and an editable file for the existing artifact route.",
-  inputSchema: proposal,
-  artifact: {
-    extension: "docx",
-    filename: "opportunity-proposal",
-    mediaType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+const manifestEntry = shape({
+  path_in_bundle: text, source_ref: text, format: text, bytes: nonnegative, sha256: sha,
+  recognized_format: text, container_entries: nonnegative,
+}, ["path_in_bundle", "source_ref", "format", "bytes", "sha256", "recognized_format"]);
+const manifestLookup = shape({
+  manifest: shape({
+    schema: en("luch.local-document-bundle.v1"),
+    workspace_ref: text, title: text, entries: rows(manifestEntry), total_supplied_bytes: nonnegative, note: text,
+  }),
+  query: text,
+  match_mode: en("exact_name", "name_contains"),
+  case_sensitive: bool,
+  format: nullable(text),
+  source_links: rows(shape({source_ref: text, url: pattern(FRAME, "^https://")})),
+}, ["manifest", "query", "match_mode", "case_sensitive", "format"]);
+
+const operations = [
+  {
+    name: "business_opportunity_proposal_draft",
+    requirement: "F203",
+    skill: "luch-lead-intelligence",
+    title: "Prepare an editable opportunity proposal",
+    description: "Build a DOCX draft from the supplied brief, exact requirement responses, deliverables, prices and terms. Return source references and an editable file for the existing artifact route.",
+    inputSchema: proposal,
+    artifact: {
+      extension: "docx",
+      filename: "opportunity-proposal",
+      mediaType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    },
   },
-}];
+  {
+    name: manifestName,
+    requirement: "F215",
+    skill: "luch-office-intelligence",
+    title: "Find a document in a supplied manifest",
+    description: "Find literal names in the supplied bundle manifest. Return matching metadata and exact source references, with a supplied HTTPS link when one is established.",
+    inputSchema: manifestLookup,
+  },
+];
 
 export const OFFICE_ARTIFACT_DESCRIPTORS = operations.map(op => ({
   name: op.name, title: op.title, description: op.description, inputSchema: op.inputSchema, annotations: READ_ONLY,
@@ -114,21 +142,55 @@ function artifactResult(artifact, spec) {
   };
 }
 
+function indexSourceLinks(links) {
+  const index = new Map();
+  for (const [position, {source_ref, url}] of links.entries()) {
+    const canonical = suppliedHttps(url, "$.source_links[" + position + "].url");
+    const urls = index.get(source_ref) ?? new Map();
+    if (!urls.has(canonical)) urls.set(canonical, url);
+    index.set(source_ref, urls);
+  }
+  return index;
+}
+
+function sourceLink(match, index) {
+  const urls = new Map(index.get(match.source_ref));
+  if (match.source_ref.startsWith("https://")) {
+    try {
+      urls.set(suppliedHttps(match.source_ref, "source_ref"), match.source_ref);
+    } catch (error) {
+      if (!(error instanceof SuppliedInputError)) throw error;
+    }
+  }
+  if (urls.size > 1) return {source_link: null, source_link_status: "conflicting_supplied_links"};
+  if (!urls.size) return {source_link: null, source_link_status: "source_reference_only"};
+  return {source_link: urls.values().next().value, source_link_status: "supplied_https_link"};
+}
+
 export async function executeOfficeArtifact(name, args) {
   const operation = operations.find(op => op.name === name);
   if (!operation) return {ok: false, error: "unknown_office_artifact_operation"};
+  let linkIndex;
   try {
     checked(operation.inputSchema, args);
+    if (Buffer.byteLength(JSON.stringify(args), "utf8") > FRAME) return {ok: false, error: "input_too_large"};
+    if (name === manifestName) linkIndex = indexSourceLinks(args.source_links ?? []);
   } catch (error) {
     if (error instanceof SuppliedInputError) return {ok: false, error: error.code, field: error.field};
     throw error;
   }
-  const prepared = await runOffice(operation.name, args);
+  const {source_links, ...officeArguments} = args;
+  const prepared = await runOffice(operation.name, officeArguments);
   if (prepared?.ok === false) return prepared;
   if (prepared?.ok !== true || !prepared.result || typeof prepared.result !== "object" || Array.isArray(prepared.result)) {
     return {ok: false, error: "invalid_office_engine_result"};
   }
   const result = {...prepared.result};
+  if (linkIndex) {
+    if (!Array.isArray(result.matches)) return {ok: false, error: "invalid_office_engine_result"};
+    result.matches = result.matches.map(match => ({...match, ...sourceLink(match, linkIndex)}));
+    result.status = result.matches.length ? "matched_in_supplied_manifest" : "not_found_in_supplied_manifest";
+  }
   if (operation.artifact) {
     const delivery = artifactResult(prepared.artifact, operation.artifact);
     if (!delivery) return {ok: false, error: "office_artifact_integrity_failed"};

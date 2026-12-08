@@ -13,6 +13,7 @@ import {
 
 const officeDir = fileURLToPath(new URL("../business-workspace/office/", import.meta.url));
 const proposalName = "business_opportunity_proposal_draft";
+const manifestName = "supplied_document_manifest_lookup";
 const proposalInput = {
   workspace_ref: "test-workspace", opportunity_ref: "opp42", brief_revision_ref: "brief7",
   opportunity_title: "Editable proposal", locale: "en", intro: "Consider this supplied scope.",
@@ -29,6 +30,20 @@ const proposalInput = {
     event_ref: "e1", occurred_at: "2026-12-08T10:00:00+07:00",
     kind: "brief_received", summary: "Private negotiation note", source_ref: "receipt-1",
   }],
+};
+const manifestInput = {
+  manifest: {
+    schema: "luch.local-document-bundle.v1",
+    workspace_ref: "test-workspace", title: "Supplied files", total_supplied_bytes: 300, note: "Supplied manifest.",
+    entries: [
+      {path_in_bundle: "Reports/Q4 Summary.docx", source_ref: "file-42", format: "docx", bytes: 182,
+        sha256: "a".repeat(64), recognized_format: "docx", container_entries: 6},
+      {path_in_bundle: "Notes/summary.txt", source_ref: "https://example.invalid/original.txt", format: "txt", bytes: 118,
+        sha256: "b".repeat(64), recognized_format: "txt"},
+    ],
+  },
+  query: "summary", match_mode: "name_contains", case_sensitive: false, format: null,
+  source_links: [{source_ref: "file-42", url: "https://example.invalid/source/42"}],
 };
 
 const chain = () => ({min: chain, max: chain, int: chain, regex: chain, optional: chain});
@@ -82,6 +97,49 @@ test("F203 rejects unsupported inputs and links outside the supplied brief", asy
   assert.equal((await executeOfficeArtifact("arbitrary", {})).error, "unknown_office_artifact_operation");
 });
 
+test("F215 selects the same supplied manifest records and returns only supplied source links", async () => {
+  const reply = await executeOfficeArtifact(manifestName, manifestInput);
+  assert.equal(reply.ok, true, JSON.stringify(reply));
+  assert.deepEqual(reply.requirement_ids, ["F215"]);
+  assert.equal(OFFICE_ARTIFACT_SKILLS[manifestName], "luch-office-intelligence");
+  assert.equal(reply.result.status, "matched_in_supplied_manifest");
+  assert.equal(reply.result.supplied_document_count, 2);
+  const {source_links, ...originalInput} = manifestInput;
+  const native = JSON.parse(execFileSync("python3", ["-B", "-E", "-S", "-c",
+    "import json,sys; from local_business_organizer import supplied_document_manifest_lookup; " +
+    "print(json.dumps(supplied_document_manifest_lookup(json.load(sys.stdin))))"],
+    {cwd: officeDir, input: JSON.stringify(originalInput), encoding: "utf8"}));
+  assert.deepEqual(reply.result.matches.map(({source_link, source_link_status, ...match}) => match), native.matches);
+  assert.deepEqual(reply.result.matches.map(match => [match.source_ref, match.source_link]), [
+    ["https://example.invalid/original.txt", "https://example.invalid/original.txt"],
+    ["file-42", "https://example.invalid/source/42"],
+  ]);
+  const exact = {...manifestInput, query: "Q4 Summary.docx", match_mode: "exact_name", case_sensitive: true, format: "docx"};
+  assert.equal((await executeOfficeArtifact(manifestName, exact)).result.matches.length, 1);
+  const none = await executeOfficeArtifact(manifestName, {...exact, format: "pdf"});
+  assert.equal(none.result.status, "not_found_in_supplied_manifest");
+  assert.deepEqual(none.result.matches, []);
+});
+
+test("F215 preserves opaque references and surfaces conflicting or invalid links", async () => {
+  const base = {...manifestInput, query: "Q4 Summary.docx", match_mode: "exact_name"};
+  const opaque = await executeOfficeArtifact(manifestName, {...base, source_links: []});
+  assert.equal(opaque.result.matches[0].source_ref, "file-42");
+  assert.equal(opaque.result.matches[0].source_link_status, "source_reference_only");
+  const conflicts = await executeOfficeArtifact(manifestName, {
+    ...base, source_links: [...base.source_links, {source_ref: "file-42", url: "https://example.invalid/another"}],
+  });
+  assert.equal(conflicts.result.matches[0].source_link_status, "conflicting_supplied_links");
+  assert.equal(conflicts.result.matches[0].source_link, null);
+  const unsafe = await executeOfficeArtifact(manifestName, {
+    ...base, source_links: [{source_ref: "file-42", url: "https://identity:password@example.invalid/source"}],
+  });
+  assert.equal(unsafe.error, "invalid_https_url");
+  const bad = structuredClone(base);
+  bad.manifest.entries[0].path_in_bundle = "../escape.docx";
+  assert.equal((await executeOfficeArtifact(manifestName, bad)).error, "invalid_office_source_data");
+});
+
 test("both wrapped port fixtures keep the same strict schema and existing admission", async () => {
   for (const _port of [9253, 9254]) {
     const handlers = new Map();
@@ -99,6 +157,9 @@ test("both wrapped port fixtures keep the same strict schema and existing admiss
     allowed = true;
     assert.equal((await proposal.call(proposalInput)).ok, true);
     assert.equal((await proposal.call({...proposalInput, command: "fixture"})).isError, true);
+    const lookup = handlers.get(manifestName);
+    assert.equal(lookup.metadata.inputSchema.strictObject, true);
+    assert.equal((await lookup.call(manifestInput)).result.matches.length, 2);
   }
 });
 

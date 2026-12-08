@@ -13,6 +13,10 @@ def _handler(operation):
         from proposal_return_documents import business_opportunity_proposal_draft
 
         return business_opportunity_proposal_draft, "docx"
+    if operation == "supplied_document_manifest_lookup":
+        from local_business_organizer import supplied_document_manifest_lookup
+
+        return supplied_document_manifest_lookup, None
     return None, None
 
 

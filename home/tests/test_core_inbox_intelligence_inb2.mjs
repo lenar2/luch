@@ -12,6 +12,20 @@ test("F310: exact same-issue evidence across channels and no duplicate confirmed
   assert.equal(r.issues[0].distinct_thread_count,2);assert.equal(r.uncertain_cases.length,1);
   assert.equal(r.issues[0].action_reviews[0].recommendation,"do_not_duplicate_confirmed_action");assert.equal(r.identity_merge_performed,false);
 });
+test("F310: one thread's failure cannot resolve a different thread's attempt", () => {
+  const first = { account_ref, case_ref: "c1", channel_ref: "email", thread_ref: "t1", issue_ref: "issue",
+    issue_link_status: "verified", link_source_ref: "proof", state: "open", source_ref: "case" };
+  const second = { ...first, case_ref: "c2", channel_ref: "chat", thread_ref: "t2" };
+  const accepted = { account_ref, receipt_ref: "r1", case_ref: "c1", issue_ref: "issue", action_key: "answer1",
+    action_kind: "answer", attempt_ref: "local1", status: "accepted", observed_at: at, source_ref: "receipt" };
+  const failed = { ...accepted, receipt_ref: "r2", case_ref: "c2", status: "failed", observed_at: "2026-12-06T00:01:00Z" };
+  const status = (cases, receipts) => run("inbox_repeated_issue_review", { cases, receipts }).issues[0].action_reviews[0];
+  const review = status([first, second], [accepted, failed]);
+  assert.equal(review.status, "existing_action_unresolved");
+  assert.deepEqual(review.attempts.map(({ channel_ref, thread_ref, status }) => [channel_ref, thread_ref, status]),
+    [["email", "t1", "accepted"], ["chat", "t2", "failed"]]);
+  assert.equal(status([first, { ...first, case_ref: "c2" }], [accepted, failed]).status, "failed_receipts_only");
+});
 test("F311: three-way merge preserves human changes and flags new context",()=>{
   const thread_ref="thread",draft_ref="draft";
   const seed={account_ref,thread_ref,draft_ref,observed_at:at,source_ref:"draft-source"};
@@ -47,6 +61,25 @@ test("F311: immutable base revision cannot be reused with changed current or pro
   assert.equal(badProposal.ok,false);assert.equal(badProposal.error,"proposal_revision_not_distinct");
   const valid=run("inbox_draft_continuity_preview",{...args,current:base});
   assert.equal(valid.status,"clean_preview");assert.equal(valid.sections[0].text,"Proposed");assert.equal(valid.draft_saved,false);
+});
+test("F311: proposal insertion stays before its next unchanged anchor", () => {
+  const thread_ref = "thread", draft_ref = "draft";
+  const seed = { account_ref, thread_ref, draft_ref, observed_at: at, source_ref: "draft" };
+  const opening = { section_id: "opening", text: "Hello" }, closing = { section_id: "closing", text: "Regards" };
+  const base = { ...seed, revision_ref: "r1", common_base_ref: null, author: "human", sections: [opening, closing] };
+  const current = { ...base, revision_ref: "r2", common_base_ref: "r1", sections: [{ ...opening, text: "Hello Alex" }, closing] };
+  const main = { section_id: "main", text: "The issue is resolved." };
+  const proposal = { ...base, revision_ref: "r3", common_base_ref: "r1", author: "assistant", sections: [opening, main, closing] };
+  const args = { thread_ref, draft_ref, base, current, proposal, expected_base_digest: digest(canonicalText(base.sections)),
+    context_event: { event_ref: "new", kind: "new_incoming_message", observed_at: at, new_message_ref: "m2",
+      previous_responsible_ref: null, new_responsible_ref: null, source_ref: "event" }, proposal_context_event_ref: "new" };
+  const review = run("inbox_draft_continuity_preview", args);
+  assert.equal(review.status, "clean_preview");
+  assert.deepEqual(review.sections, [current.sections[0], main, closing]);
+  assert.equal(review.draft_saved, false);
+  const reordered = run("inbox_draft_continuity_preview", { ...args, proposal: { ...proposal, sections: [closing, main, opening] } });
+  assert.equal(reordered.status, "conflicts_require_review");
+  assert.deepEqual(reordered.sections, [...current.sections, main]);
 });
 test("F321: exact eligible missed-call channel and prior receipt reconciliation",()=>{
   const purpose_ref="reply-missed-call",followup_ref="f1";

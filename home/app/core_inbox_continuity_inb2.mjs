@@ -55,19 +55,22 @@ function issues(a){
       unmatched.push({receipt_ref:r.receipt_ref,reason:"receipt_issue_scope_unverified"});continue;
     }
     const k=canonicalText([r.issue_ref,r.action_kind,r.action_key]);
-    if(!actions.has(k))actions.set(k,[]);actions.get(k).push(r);
+    if(!actions.has(k))actions.set(k,[]);
+    actions.get(k).push({...r,channel_ref:c.channel_ref,thread_ref:c.thread_ref});
   }
   const actionRows=[...actions.values()].map(rs=>{
     const attempts=new Map();
     for(const r of rs){
-      if(!attempts.has(r.attempt_ref))attempts.set(r.attempt_ref,[]);
-      attempts.get(r.attempt_ref).push(r);
+      const key=canonicalText([r.channel_ref,r.thread_ref,r.attempt_ref]);
+      if(!attempts.has(key))attempts.set(key,[]);
+      attempts.get(key).push(r);
     }
-    const states=[...attempts].map(([attempt_ref,xs])=>{
+    const states=[...attempts.values()].map(xs=>{
       xs.sort((a,b)=>cmp(a.observed_at,b.observed_at)||cmp(a.receipt_ref,b.receipt_ref));
       const last=xs.at(-1),latest=xs.filter(x=>x.observed_at===last.observed_at);
       const conflict=new Set(latest.map(x=>x.status)).size>1||xs.some(x=>x.status==="confirmed")&&last.status!=="confirmed";
-      return {attempt_ref,status:conflict?"conflicting":last.status,receipt_refs:latest.map(x=>x.receipt_ref),source_refs:latest.map(x=>x.source_ref)};
+      return {attempt_ref:last.attempt_ref,channel_ref:last.channel_ref,thread_ref:last.thread_ref,
+        status:conflict?"conflicting":last.status,receipt_refs:latest.map(x=>x.receipt_ref),source_refs:latest.map(x=>x.source_ref)};
     });
     const confirmed=states.filter(x=>x.status==="confirmed").length;
     const status=states.some(x=>x.status==="conflicting")?"conflicting_receipts":
@@ -119,8 +122,19 @@ function mergeDraft(a){
   const commonCurrent=currentOrder.filter(k=>maps[2].has(k));
   const proposedCommon=a.proposal.sections.map(x=>x.section_id).filter(k=>commonCurrent.includes(k));
   const orderReview=canonicalText(commonCurrent)!==canonicalText(proposedCommon);
-  const append=a.proposal.sections.map(x=>x.section_id).filter(k=>merged.has(k)&&!currentOrder.includes(k));
-  const sections=[...currentOrder,...append].map(k=>({section_id:k,text:merged.get(k)}));
+  const proposalOrder=a.proposal.sections.map(x=>x.section_id).filter(k=>merged.has(k));
+  const currentKeys=new Set(currentOrder);
+  const insertions=new Map();
+  let pending=[];
+  for(const key of proposalOrder){
+    if(!currentKeys.has(key))pending.push(key);
+    else if(!orderReview&&pending.length){
+      insertions.set(key,pending);
+      pending=[];
+    }
+  }
+  const previewOrder=[...currentOrder.flatMap(key=>[...(insertions.get(key)??[]),key]),...pending];
+  const sections=previewOrder.map(k=>({section_id:k,text:merged.get(k)}));
   const contextReview=a.proposal_context_event_ref!==a.context_event.event_ref||
     instant(a.proposal.observed_at,"proposal.observed_at")<instant(a.context_event.observed_at,"context_event.observed_at");
   const doc={schema:"luch.inbox-draft-continuity.v1",as_of:a.as_of,account_ref:a.account_ref,thread_ref:a.thread_ref,draft_ref:a.draft_ref,

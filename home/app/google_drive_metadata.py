@@ -5,7 +5,7 @@ from http.client import HTTPException
 import json
 import re
 from urllib.error import HTTPError
-from urllib.parse import quote, urlencode
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 from urllib.request import Request, build_opener
 
 from .core_mcp import NoRedirect
@@ -19,7 +19,7 @@ METADATA_SCOPE = "https://www.googleapis.com/auth/drive.metadata.readonly"
 ORIGIN = "https://www.googleapis.com"
 ABOUT_PATH = "/drive/v3/about"
 FILES_PATH = "/drive/v3/files"
-FILE_FIELDS = "id,name,mimeType,modifiedTime,size,ownedByMe,owners(permissionId),shared,trashed,driveId"
+FILE_FIELDS = "id,name,mimeType,modifiedTime,size,ownedByMe,owners(permissionId),shared,trashed,driveId,webViewLink"
 MAX_BODY = 1024 * 1024
 MAX_NAME_PREFIX = 128
 _FILE_ID = re.compile(r"[A-Za-z0-9._~-]{1,512}", re.ASCII)
@@ -108,14 +108,48 @@ def _text(value):
     return value[:1024] if isinstance(value, str) else None
 
 
+_WEB_LINK = re.compile(r"[A-Za-z0-9:/?=&%._~+-]{1,2048}", re.ASCII)
+
+
+def _file_open_url(value, file_id):
+    if (not isinstance(value, str) or not _WEB_LINK.fullmatch(value)
+            or file_id in (".", "..") or not value.startswith("https://")):
+        return None
+    target = urlsplit(value)
+    try:
+        pairs = parse_qsl(target.query, keep_blank_values=False, strict_parsing=True, max_num_fields=4)
+    except ValueError:
+        return None
+    query = dict(pairs)
+    if len(query) != len(pairs) or not set(query) <= {"id", "usp", "resourcekey"}:
+        return None
+    if "id" in query and query["id"] != file_id:
+        return None
+    if target.netloc == "drive.google.com":
+        if target.path == "/open":
+            return value if query.get("id") == file_id else None
+        if target.path in (f"/file/d/{file_id}/view", f"/drive/folders/{file_id}"):
+            return value
+    if target.netloc == "docs.google.com" and target.path in (
+        f"/document/d/{file_id}/edit", f"/spreadsheets/d/{file_id}/edit",
+        f"/presentation/d/{file_id}/edit", f"/forms/d/{file_id}/edit",
+    ):
+        return value
+    return None
+
+
 def _file_metadata(file):
     file_id = file.get("id")
     if not _valid_file_id(file_id):
         raise ProviderError("drive_invalid_file_id")
     size = file.get("size")
     size_bytes = size if isinstance(size, str) and 1 <= len(size) <= 19 and size.isascii() and size.isdecimal() else None
-    return {"file_id": file_id, "name": _text(file.get("name")), "mime_type": _text(file.get("mimeType")),
+    item = {"file_id": file_id, "name": _text(file.get("name")), "mime_type": _text(file.get("mimeType")),
             "modified_time": _text(file.get("modifiedTime")), "size_bytes": size_bytes}
+    link = _file_open_url(file.get("webViewLink"), file_id)
+    if link is not None:
+        item["open_url"] = link
+    return item
 
 
 def execute(subject, client, operation, args, *, resolve, get=_get):

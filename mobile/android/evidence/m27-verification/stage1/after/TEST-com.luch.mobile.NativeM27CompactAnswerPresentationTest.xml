@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeM27CompactAnswerPresentationTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-08T14:33:56" hostname="54f014801f22" time="6.612">
+  <properties/>
+  <testcase name="narrowRuAtTwoHundredPercentKeepsWordsAndActionsReadable" classname="com.luch.mobile.NativeM27CompactAnswerPresentationTest" time="6.612"/>
+  <system-out><![CDATA[M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait existing Home attachment
+M24_NATIVE ok existing Home attachment
+M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait visible History control history-open-answer-a0000000000000000000000000000016
+M24_NATIVE ok visible History control history-open-answer-a0000000000000000000000000000016
+M24_NATIVE wait enabled history-open-answer-a0000000000000000000000000000016
+M24_NATIVE ok enabled history-open-answer-a0000000000000000000000000000016
+M24_NATIVE wait exact earlier answer 22
+M24_NATIVE ok exact earlier answer 22
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait all readable action targets
+M24_NATIVE ok all readable action targets
+M27_LAYOUT locale=RU viewport=320x720 font=2.0 title=Результат lineStarts=[0] splitWord=false labelSparePx=[42.0, 42.0, 42.0]
+M24_NATIVE wait enabled reply-copy-detail-a0000000000000000000000000000016
+M24_NATIVE ok enabled reply-copy-detail-a0000000000000000000000000000016
+M24_NATIVE wait exact reply copied
+M24_NATIVE ok exact reply copied
+M24_NATIVE wait enabled reply-share-detail-a0000000000000000000000000000016
+M24_NATIVE ok enabled reply-share-detail-a0000000000000000000000000000016
+M24_NATIVE wait system chooser opened
+M24_NATIVE ok system chooser opened
+M24_NATIVE wait enabled voice-read-detail-a0000000000000000000000000000016
+M24_NATIVE ok enabled voice-read-detail-a0000000000000000000000000000016
+M24_NATIVE wait exact reply read aloud
+M24_NATIVE ok exact reply read aloud
+M24_NATIVE wait active speech can be stopped
+M24_NATIVE ok active speech can be stopped
+M24_NATIVE wait enabled voice-read-detail-a0000000000000000000000000000016
+M24_NATIVE ok enabled voice-read-detail-a0000000000000000000000000000016
+M24_NATIVE wait local speech stopped
+M24_NATIVE ok local speech stopped
+M27_ACTIONS exactCopy=true localChooser=true exactSpeak=true stopped=true sends=0
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeM27EarlierAnswersTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-08T14:46:03" hostname="54f014801f22" time="17.535">
+  <properties/>
+  <testcase name="matchingTimestampsRevealExactOwnedTitlesAndWithholdRevokedResults" classname="com.luch.mobile.NativeM27EarlierAnswersTest" time="17.535"/>
+  <system-out><![CDATA[M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait existing Home attachment
+M24_NATIVE ok existing Home attachment
+M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait enabled refresh-workspace
+M24_NATIVE ok enabled refresh-workspace
+M24_NATIVE wait fresh history and twenty pending reads
+M24_NATIVE ok fresh history and twenty pending reads
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait visible History control history-read-earlier-1796740147
+M24_NATIVE ok visible History control history-read-earlier-1796740147
+M24_NATIVE wait enabled history-read-earlier-1796740147
+M24_NATIVE ok enabled history-read-earlier-1796740147
+M24_NATIVE wait explicit earlier read in progress
+M24_NATIVE ok explicit earlier read in progress
+M24_NATIVE wait both verified earlier titles in ordinary History
+M24_NATIVE ok both verified earlier titles in ordinary History
+M24_NATIVE wait both verified open buttons in the actual viewport
+M24_NATIVE ok both verified open buttons in the actual viewport
+M27_VIEWPORT [40px at 174.0–214.0, 40px at 402.0–442.0]
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait visible History control history-open-answer-a0000000000000000000000000000016
+M24_NATIVE ok visible History control history-open-answer-a0000000000000000000000000000016
+M24_NATIVE wait enabled history-open-answer-a0000000000000000000000000000016
+M24_NATIVE ok enabled history-open-answer-a0000000000000000000000000000016
+M24_NATIVE wait open exact original 22 by its verified title
+M24_NATIVE ok open exact original 22 by its verified title
+M24_NATIVE wait back to ordinary History
+M24_NATIVE ok back to ordinary History
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait visible History control history-open-answer-a000000000000000000000000000001a
+M24_NATIVE ok visible History control history-open-answer-a000000000000000000000000000001a
+M24_NATIVE wait enabled history-open-answer-a000000000000000000000000000001a
+M24_NATIVE ok enabled history-open-answer-a000000000000000000000000000001a
+M24_NATIVE wait open exact original 26 by its verified title
+M24_NATIVE ok open exact original 26 by its verified title
+M24_NATIVE wait back to ordinary History
+M24_NATIVE ok back to ordinary History
+M27_COLLISION_AFTER timestampsEqual=true pendingReads=20 explicitOwnedReads=2 distinctTitles=2 visibleOpenButtons=2 exactOpens=2 sends=0
+M24_NATIVE wait enabled refresh-workspace
+M24_NATIVE ok enabled refresh-workspace
+M24_NATIVE wait fresh history and twenty pending reads
+M24_NATIVE ok fresh history and twenty pending reads
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait visible History control history-read-earlier-1796740147
+M24_NATIVE ok visible History control history-read-earlier-1796740147
+M24_NATIVE wait enabled history-read-earlier-1796740147
+M24_NATIVE ok enabled history-read-earlier-1796740147
+M24_NATIVE wait partial read reports honest unavailability
+M24_NATIVE ok partial read reports honest unavailability
+M24_NATIVE wait enabled refresh-workspace
+M24_NATIVE ok enabled refresh-workspace
+M24_NATIVE wait fresh history and twenty pending reads
+M24_NATIVE ok fresh history and twenty pending reads
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait visible History control history-read-earlier-1796740147
+M24_NATIVE ok visible History control history-read-earlier-1796740147
+M24_NATIVE wait enabled history-read-earlier-1796740147
+M24_NATIVE ok enabled history-read-earlier-1796740147
+M24_NATIVE wait second exact body held after verified prefix
+M24_NATIVE ok second exact body held after verified prefix
+M24_NATIVE wait revoked owner detached
+M24_NATIVE ok revoked owner detached
+M24_NATIVE wait late exact body returned after revoke
+M24_NATIVE ok late exact body returned after revoke
+M27_COLLISION_FENCES partialResultHonest=true revokedPrefixAndLateBodyHidden=true sends=0
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

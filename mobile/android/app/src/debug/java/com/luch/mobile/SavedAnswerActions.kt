@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.dp
 private data class AnswerActionChip(val label: String, val accessible: String, val icon: Int, val tag: String,
                                     val enabled: Boolean, val highlighted: Boolean, val click: () -> Unit)
 
+private val answerActionHorizontalPadding = 8.dp
+
 /** Native adaptation of the approved Pearl R6 labeled result controls, not a new export path.
  * Measure the actual scaled labels: normally inline, at narrow large type pair adjacent
  * labeled tiles which can fit their complete words. Never reduce font scale or use icon-only.
@@ -64,8 +66,8 @@ private data class AnswerActionChip(val label: String, val accessible: String, v
         // Keep the third tap target and layout mode stable when it becomes Stop.
         val labelWidths = listOf(labelWidth(actions[0].label), labelWidth(actions[1].label),
             maxOf(labelWidth(readLabel), labelWidth(stopLabel)))
-        val inline = labelWidths.map { (it + 40.dp).coerceAtLeast(58.dp) }
-        val stacked = labelWidths.map { (it + 2.dp).coerceAtLeast(58.dp) }
+        val inline = labelWidths.map { (it + 24.dp + answerActionHorizontalPadding * 2).coerceAtLeast(58.dp) }
+        val stacked = labelWidths.map { (it + answerActionHorizontalPadding * 2).coerceAtLeast(58.dp) }
         val inlinePairFits = (0..1).any { inline[it] + inline[it + 1] + 6.dp <= maxWidth }
         val stackedPair = if (inlinePairFits) null else (0..1).firstOrNull {
             stacked[it] + stacked[it + 1] + 4.dp <= maxWidth
@@ -108,7 +110,7 @@ private data class AnswerActionChip(val label: String, val accessible: String, v
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = if (chip.highlighted) LuchBrand.soft else LuchBrand.white,
             contentColor = LuchBrand.primary, disabledContainerColor = LuchBrand.paper),
-        contentPadding = PaddingValues(horizontal = if (stacked) 1.dp else 8.dp, vertical = if (stacked) 6.dp else 4.dp)) {
+        contentPadding = PaddingValues(horizontal = answerActionHorizontalPadding, vertical = if (stacked) 6.dp else 4.dp)) {
         if (stacked) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Icon(painterResource(chip.icon), contentDescription = null, modifier = Modifier.size(18.dp))
             Text(chip.label, modifier = Modifier.width(labelWidth), style = style, textAlign = TextAlign.Center)

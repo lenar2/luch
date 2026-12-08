@@ -182,7 +182,7 @@ class NativeCompactSavedAnswerActionsTest : SavedAnswerActionHarness() {
             val ui = Ui(parent.get(), 320, 720)
             assertEquals(2f, parent.get().resources.configuration.fontScale)
             open(ui, "ru", row); ui.scrollBy(230f)
-            verifyLayout(ui, row, "ru", 2)
+            verifyLayout(ui, row, "ru", 3)
             val speakTag = actionTags(row)[2]; val speakNode = ui.tag(speakTag)!!; val speakSize = speakNode.size
             ui.raster("m15-saved-actions-ru-320x720-font200")
             ui.clickTag(actionTags(row)[0]); ui.waitFor("localized actual copy") { ui.shown("Скопировано") }
@@ -193,7 +193,7 @@ class NativeCompactSavedAnswerActionsTest : SavedAnswerActionHarness() {
             val engine = app.outputs.single(); engine.events.ready(4000); val spoken = engine.utterances.single()
             assertEquals(row.reply, spoken.second); engine.events.start(spoken.first)
             ui.waitFor("RU large-text reading") { ui.shown("Читаем…") }
-            verifyLayout(ui, row, "ru", 2, speaking = true)
+            verifyLayout(ui, row, "ru", 3, speaking = true)
             assertEquals(speakNode.id, ui.tag(speakTag)!!.id); assertEquals(speakSize, ui.tag(speakTag)!!.size)
             ui.raster("m15-saved-actions-speaking-ru-320x720-font200")
             ui.clickTag(actionTags(row)[2]); ui.waitFor("RU large-text stop") { ui.shown("Остановлено") }

@@ -137,7 +137,7 @@ class FixtureCore:
                 return {"ok": False}
             message, reads = self.runs[(owner, job)]
             self.runs[(owner, job)] = (message, reads + 1)
-            if self.m24_mode == "fairness":
+            if self.m24_mode in ("fairness", "coincident"):
                 # Previously admitted, still unfinished. Repeated reads must not
                 # accidentally remove the prefix and hide rotation starvation.
                 return {"ok": True, "jobId": job, "done": False}
@@ -239,7 +239,7 @@ def run(repo, m24_mode=None):
     home = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(home)
     core = home.account_core
-    m25_clock = M25RateClock() if m24_mode == "fairness" else None
+    m25_clock = M25RateClock() if m24_mode in ("fairness", "coincident") else None
     if m25_clock is not None:
         # Rate windows still expire through existing limited(), not by clearing
         # buckets or substituting another API. Native hard timeout is separately
@@ -302,7 +302,7 @@ def run(repo, m24_mode=None):
                              digest(reply.encode()) if reply else None))
                         if kind == "pending":
                             FixtureCore.runs[(owner, carrier)] = (message, 0)
-            if m24_mode == "fairness":
+            if m24_mode in ("fairness", "coincident"):
                 for owner in "ab":
                     uid, subject = f"fixture-user-{owner}", f"fixture-subject-{owner}"
                     for idx in range(1, M25_COUNT + 1):
@@ -311,10 +311,11 @@ def run(repo, m24_mode=None):
                         carrier = None if state == "admitting" else m25_carrier(owner, idx)
                         message = f"M25 {owner} original {idx}"
                         reply = f"M25 {owner} verified original {idx}" if state == "done" else None
+                        created = now - 1000 + (22 if m24_mode == "coincident" and idx == 26 else idx)
                         db.execute("""INSERT INTO home_core_chat(user_id,id,subject,device,provider,thread,message,state,created,job_id,reply,receipt)
                             VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
                             (uid, rid, subject, f"device-{owner}", "chatgpt", f"thread-{owner}",
-                             message, state, now - 1000 + idx, carrier, reply, digest(reply.encode()) if reply else None))
+                            message, state, created, carrier, reply, digest(reply.encode()) if reply else None))
                         if state == "pending":
                             FixtureCore.runs[(owner, carrier)] = (message, 0)
                     for idx in range(1, 21):
@@ -325,6 +326,8 @@ def run(repo, m24_mode=None):
                              f"M25 {owner} newer {idx}", "done", now + idx, m25_carrier(owner,100 + idx),
                              reply, digest(reply.encode())))
                 print("FIXTURE_M25_SEEDED 26 prior owned rows and 20 newer per A/B; no submit", flush=True)
+                if m24_mode == "coincident":
+                    print("FIXTURE_M27_SEEDED originals 22 and 26 with identical created timestamp", flush=True)
 
         class EdgePrefix(home.Handler):
             def do_GET(self):
@@ -349,6 +352,6 @@ def run(repo, m24_mode=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--home-checkout", type=pathlib.Path, required=True)
-    parser.add_argument("--m24-mode", choices=("callbacks", "identity", "fairness"))
+    parser.add_argument("--m24-mode", choices=("callbacks", "identity", "fairness", "coincident"))
     args = parser.parse_args()
     run(args.home_checkout.resolve(), args.m24_mode)

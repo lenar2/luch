@@ -12,7 +12,7 @@ internal enum class Notice {
     NONE, LOADING, SIGN_IN_REQUIRED, NOT_LINKED, DIFFERENT_ACCOUNT, READ_UNAVAILABLE,
     CHOOSE_CONVERSATION, NO_CONVERSATIONS, MESSAGE_TOO_LARGE, MEDIA_NOT_UPLOADED,
     SEND_NOT_CONFIRMED, JOURNAL_UNAVAILABLE, ACCEPTED, RESULT_UNCONFIRMED, FILE_UNAVAILABLE,
-    IMPORT_UNAVAILABLE,
+    IMPORT_UNAVAILABLE, EARLIER_ANSWERS_UNAVAILABLE,
 }
 
 internal data class WorkspaceState(
@@ -282,6 +282,11 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
             .filter { it.id !in recentIds && it.id !in pendingIds }
             .take(CHAT_HISTORY_READ_LIMIT - pending.size)
         val batch = pending.map { it to null } + earlier.map { it.id to it }
+        return readVerifiedChatBatch(g, e, scope, batch)
+    }
+
+    private suspend fun readVerifiedChatBatch(g: MobileGateway, e: Long, scope: String,
+                                             batch: List<Pair<String, RecoveredChatReference?>>): List<ChatRun> {
         if (batch.isEmpty()) return emptyList()
         // A recovery batch must not multiply the existing 85s wire timeout by
         // the number of retained IDs. Unread IDs remain offered individually.
@@ -294,6 +299,30 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
         // A definitive loss, wrong scope, or unavailable verification still
         // withholds the batch; no old account data is committed on a timeout.
         return if (accepted != false && isCurrent(g,e)) verified.toList() else emptyList()
+    }
+
+    /** Explicit foreground read of the observed group of indistinguishable retained receipts. */
+    suspend fun readEarlierSavedAnswers(owner: SignedInEditorAnchor, targets: Set<TaskObservation>): Set<String> {
+        if (targets.size !in 2..CHAT_HISTORY_READ_LIMIT) return emptySet()
+        var verifiedIds = emptySet<String>()
+        operate(Notice.EARLIER_ANSWERS_UNAVAILABLE) { g, e ->
+            val current = state.value
+            val account = current.account ?: return@operate
+            if (current.signedInEditorAnchor(owner.locale) != owner ||
+                !account.coreReady || !account.capabilities.resultRead) return@operate
+            val group = current.earlierSavedChats.filter { it.target in targets }
+            if (group.size != targets.size || group.map { it.createdSeconds }.distinct().size != 1) return@operate
+            val rows = readVerifiedChatBatch(g, e, owner.scope, group.map { it.id to it })
+            currentCoroutineContext().ensureActive()
+            if (!isCurrent(g, e) || state.value.signedInEditorAnchor(owner.locale) != owner) return@operate
+            verifiedIds = rows.map(ChatRun::id).toSet()
+            update { s ->
+                val history = (s.history.filterNot { it.id in verifiedIds } + rows).sortedBy { it.createdSeconds }
+                recoveryState(s.copy(history = history,
+                    notice = if (rows.size == group.size) Notice.NONE else Notice.EARLIER_ANSWERS_UNAVAILABLE), owner.scope)
+            }
+        }
+        return verifiedIds
     }
 
     private suspend fun recoverMissingBatch(g: MobileGateway, e: Long, scope: String,

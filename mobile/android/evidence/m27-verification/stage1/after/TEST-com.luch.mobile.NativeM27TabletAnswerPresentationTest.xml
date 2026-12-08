@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeM27TabletAnswerPresentationTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-08T14:34:17" hostname="54f014801f22" time="6.134">
+  <properties/>
+  <testcase name="tabletKeepsFullRussianHeadingAndReadableActionsAtTwoHundredPercent" classname="com.luch.mobile.NativeM27TabletAnswerPresentationTest" time="6.134"/>
+  <system-out><![CDATA[M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait existing Home attachment
+M24_NATIVE ok existing Home attachment
+M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait visible History control history-open-answer-a0000000000000000000000000000016
+M24_NATIVE ok visible History control history-open-answer-a0000000000000000000000000000016
+M24_NATIVE wait enabled history-open-answer-a0000000000000000000000000000016
+M24_NATIVE ok enabled history-open-answer-a0000000000000000000000000000016
+M24_NATIVE wait exact earlier answer 22
+M24_NATIVE ok exact earlier answer 22
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait all readable action targets
+M24_NATIVE ok all readable action targets
+M27_LAYOUT locale=RU viewport=900x1000 font=2.0 title=Сохранённый результат lineStarts=[0] splitWord=false labelSparePx=[42.0, 42.0, 42.0]
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

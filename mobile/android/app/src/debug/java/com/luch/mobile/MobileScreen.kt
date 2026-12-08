@@ -304,6 +304,8 @@ private fun notice(value: Notice): String = when (value) {
     Notice.JOURNAL_UNAVAILABLE -> t("Could not save request identity. Nothing was sent.", "Не удалось сохранить ID запроса. Ничего не отправлено.")
     Notice.ACCEPTED -> t("Accepted by Core. Awaiting result.", "Принято Core. Ожидается результат.")
     Notice.RESULT_UNCONFIRMED -> t("Outcome not confirmed. You can read status again.", "Результат не подтверждён. Можно снова проверить статус.")
+    Notice.EARLIER_ANSWERS_UNAVAILABLE -> t("Could not read all saved answers. Try again.",
+        "Не удалось прочитать все сохранённые ответы. Попробуйте ещё раз.")
     Notice.FILE_UNAVAILABLE -> t("Verified file unavailable.", "Подтверждённый файл недоступен.")
     Notice.IMPORT_UNAVAILABLE -> t("Selected content could not be read.", "Не удалось прочитать выбранный материал.")
 }
@@ -562,12 +564,7 @@ internal fun MobileScreen(
     BackHandler(onBack = onClose)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp).testTag("saved-result-detail"),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(t("Saved result", "Сохранённый результат"), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
-            if (LocalDensity.current.fontScale > 1.2f)
-                IconButton(onClick = onClose) { Icon(Icons.Default.Close, t("Close", "Закрыть")) }
-            else TextButton(onClick = onClose) { Text(t("Close", "Закрыть")) }
-        }
+        SavedResultHeading(onClose)
         when (result.phase) {
             ResultViewPhase.READING -> {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -606,6 +603,28 @@ internal fun MobileScreen(
             OutlinedButton(onClick = onRetry, enabled = !state.busy, modifier = Modifier.testTag("saved-result-read-again")) {
                 Text(t("Read saved result again", "Прочитать сохранённый результат снова"))
             }
+    }
+}
+
+@Composable private fun SavedResultHeading(onClose: () -> Unit) {
+    val title = t("Saved result", "Сохранённый результат")
+    val shortTitle = t("Result", "Результат")
+    val close = t("Close", "Закрыть")
+    val style = MaterialTheme.typography.headlineSmall
+    val density = LocalDensity.current
+    val iconClose = density.fontScale > 1.2f
+    val measure = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val titleWidth = with(density) { (maxWidth - 48.dp).roundToPx() }
+        val needsShortTitle = iconClose && title.split(' ').any { word ->
+            measure.measure(AnnotatedString(word), style = style, softWrap = false, maxLines = 1).size.width > titleWidth
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (needsShortTitle) shortTitle else title, Modifier.weight(1f).semantics { heading() }, style = style)
+            if (iconClose)
+                IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) { Icon(Icons.Default.Close, close) }
+            else TextButton(onClick = onClose) { Text(close) }
+        }
     }
 }
 
@@ -1446,6 +1465,20 @@ private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () ->
     val scope = rememberCoroutineScope()
     val locale = displayedLocale()
     val historyOwner = state.signedInEditorAnchor(locale)
+    val listState = rememberLazyListState()
+    var earlierReading by remember(historyOwner) { mutableStateOf<Long?>(null) }
+    var earlierAnswerToShow by remember(historyOwner) { mutableStateOf<String?>(null) }
+    val chatRows = remember(state.history) { state.history.sortedByDescending(ChatRun::createdSeconds) }
+    val pendingItems = if (state.chatRecoveryIds.isEmpty()) 0 else 1 + state.chatRecoveryIds.size
+    LaunchedEffect(earlierAnswerToShow, chatRows, pendingItems) {
+        val id = earlierAnswerToShow ?: return@LaunchedEffect
+        val position = chatRows.indexOfFirst { it.id == id }
+        if (position >= 0) {
+            // Wait for the snapshot that contains the verified row, then position its next layout.
+            listState.requestScrollToItem(pendingItems + 1 + position)
+            earlierAnswerToShow = null
+        }
+    }
     fun checkChat(id: String) {
         scope.launch {
             if (historyOwner != null && historyOwner == workspace.state.value.signedInEditorAnchor(locale))
@@ -1454,6 +1487,20 @@ private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () ->
     }
     fun openDetail(target: TaskObservation) {
         historyOwner?.let { onOpenDetail(it, target) }
+    }
+    fun readEarlier(group: List<RecoveredChatReference>) {
+        val owner = historyOwner ?: return
+        if (earlierReading != null) return
+        earlierReading = group.first().createdSeconds
+        scope.launch {
+            try {
+                val verified = workspace.readEarlierSavedAnswers(owner, group.map { it.target }.toSet())
+                val current = workspace.state.value
+                if (verified.isNotEmpty() && current.signedInEditorAnchor(locale) == owner) {
+                    earlierAnswerToShow = current.history.filter { it.id in verified }.maxByOrNull(ChatRun::createdSeconds)?.id
+                }
+            } finally { earlierReading = null }
+        }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val canRead = state.account?.coreReady == true && state.account.capabilities.jobList
@@ -1469,7 +1516,7 @@ private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () ->
             }
         }
     }
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp),
+    LazyColumn(Modifier.fillMaxSize(), state = listState, verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(vertical = 12.dp)) {
         if (state.chatRecoveryIds.isNotEmpty()) item {
             Text(t("Messages to recover", "Восстановление сообщений"), style = MaterialTheme.typography.headlineSmall)
@@ -1493,7 +1540,7 @@ private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () ->
                 Text(t("Open a saved answer. Nothing will run again.", "Откройте сохранённый ответ. Повторного запуска не будет."),
                     color = LuchBrand.muted, style = MaterialTheme.typography.bodyMedium)
             }
-            items(state.history.sortedByDescending { it.createdSeconds }, key = { "chat-${it.id}" }) { row ->
+            items(chatRows, key = { "chat-${it.id}" }) { row ->
                 Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = LuchBrand.white) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(row.message, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -1528,15 +1575,30 @@ private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () ->
             item {
                 Text(t("Earlier saved answers", "Более ранние ответы"), style = MaterialTheme.typography.headlineSmall)
             }
-            items(state.earlierSavedChats, key = { "earlier-chat-${it.id}" }) { reference ->
+            val groups = state.earlierSavedChats.groupBy(RecoveredChatReference::createdSeconds).values.toList()
+            items(groups, key = { group ->
+                if (group.size == 1) "earlier-chat-${group.single().id}" else "earlier-time-${group.first().createdSeconds}"
+            }) { group ->
+                val createdSeconds = group.first().createdSeconds
                 Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = LuchBrand.white) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        formattedDate(reference.createdSeconds, includeTime = true)?.let {
+                        formattedDate(createdSeconds, includeTime = true)?.let {
                             Text(it, style = MaterialTheme.typography.bodyMedium)
                         }
-                        Button(onClick = { openDetail(reference.target) }, enabled = !state.busy,
-                            modifier = Modifier.testTag("history-open-reference-${reference.id}")) {
-                            Text(t("Open saved answer", "Открыть сохранённый ответ"))
+                        if (group.size == 1) {
+                            val reference = group.single()
+                            Button(onClick = { openDetail(reference.target) }, enabled = !state.busy,
+                                modifier = Modifier.testTag("history-open-reference-${reference.id}")) {
+                                Text(t("Open saved answer", "Открыть сохранённый ответ"))
+                            }
+                        } else {
+                            Button(onClick = { readEarlier(group) }, enabled = !state.busy && earlierReading == null,
+                                modifier = Modifier.testTag("history-read-earlier-$createdSeconds")) {
+                                Text(if (earlierReading == createdSeconds)
+                                    t("Reading saved answers…", "Читаем сохранённые ответы…")
+                                else t("Read ${group.size} saved answers", "Прочитать сохранённые ответы (${group.size})"),
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                            }
                         }
                     }
                 }

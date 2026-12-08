@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeM26EnglishHistoryTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-08T14:47:59" hostname="54f014801f22" time="10.576">
+  <properties/>
+  <testcase name="ordinaryHistoryReopensExactRecoveredResultsAndFencesRevocation" classname="com.luch.mobile.NativeM26EnglishHistoryTest" time="10.576"/>
+  <system-out><![CDATA[M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait existing Home attachment
+M24_NATIVE ok existing Home attachment
+M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait enabled conversation-chooser
+M24_NATIVE ok enabled conversation-chooser
+M24_NATIVE wait chooser read
+M24_NATIVE ok chooser read
+M24_NATIVE wait enabled choose-conversation-chatgpt-0
+M24_NATIVE ok enabled choose-conversation-chatgpt-0
+M24_NATIVE wait exact route
+M24_NATIVE ok exact route
+M24_NATIVE wait enabled nav-tasks
+M24_NATIVE ok enabled nav-tasks
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait visible saved answer button history-open-answer-a0000000000000000000000000000016
+M24_NATIVE ok visible saved answer button history-open-answer-a0000000000000000000000000000016
+M24_NATIVE wait enabled history-open-answer-a0000000000000000000000000000016
+M24_NATIVE ok enabled history-open-answer-a0000000000000000000000000000016
+M24_NATIVE wait original saved reply a/22
+M24_NATIVE ok original saved reply a/22
+M24_NATIVE wait ordinary History after native Back
+M24_NATIVE ok ordinary History after native Back
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait visible saved answer button history-open-answer-a000000000000000000000000000001a
+M24_NATIVE ok visible saved answer button history-open-answer-a000000000000000000000000000001a
+M24_NATIVE wait enabled history-open-answer-a000000000000000000000000000001a
+M24_NATIVE ok enabled history-open-answer-a000000000000000000000000000001a
+M24_NATIVE wait original saved reply a/26
+M24_NATIVE ok original saved reply a/26
+M24_NATIVE wait ordinary History after native Back
+M24_NATIVE ok ordinary History after native Back
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait enabled refresh-workspace
+M24_NATIVE ok enabled refresh-workspace
+M24_NATIVE wait ordinary History refresh completed
+M24_NATIVE ok ordinary History refresh completed
+M24_NATIVE wait visible saved answer button history-open-answer-a0000000000000000000000000000016
+M24_NATIVE ok visible saved answer button history-open-answer-a0000000000000000000000000000016
+M24_NATIVE wait enabled history-open-answer-a0000000000000000000000000000016
+M24_NATIVE ok enabled history-open-answer-a0000000000000000000000000000016
+M24_NATIVE wait original saved reply a/22
+M24_NATIVE ok original saved reply a/22
+M24_NATIVE wait ordinary History after native Back
+M24_NATIVE ok ordinary History after native Back
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait visible saved answer button history-open-answer-a000000000000000000000000000001a
+M24_NATIVE ok visible saved answer button history-open-answer-a000000000000000000000000000001a
+M24_NATIVE wait enabled history-open-answer-a000000000000000000000000000001a
+M24_NATIVE ok enabled history-open-answer-a000000000000000000000000000001a
+M24_NATIVE wait original saved reply a/26
+M24_NATIVE ok original saved reply a/26
+M24_NATIVE wait ordinary History after native Back
+M24_NATIVE ok ordinary History after native Back
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait existing Home attachment
+M24_NATIVE ok existing Home attachment
+M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait visible saved answer button history-open-answer-a0000000000000000000000000000016
+M24_NATIVE ok visible saved answer button history-open-answer-a0000000000000000000000000000016
+M24_NATIVE wait enabled history-open-answer-a0000000000000000000000000000016
+M24_NATIVE ok enabled history-open-answer-a0000000000000000000000000000016
+M24_NATIVE wait original saved reply a/22
+M24_NATIVE ok original saved reply a/22
+M24_NATIVE wait ordinary History after native Back
+M24_NATIVE ok ordinary History after native Back
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait visible saved answer button history-open-answer-a000000000000000000000000000001a
+M24_NATIVE ok visible saved answer button history-open-answer-a000000000000000000000000000001a
+M24_NATIVE wait enabled history-open-answer-a000000000000000000000000000001a
+M24_NATIVE ok enabled history-open-answer-a000000000000000000000000000001a
+M24_NATIVE wait original saved reply a/26
+M24_NATIVE ok original saved reply a/26
+M24_NATIVE wait ordinary History after native Back
+M24_NATIVE ok ordinary History after native Back
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M26_NATIVE locale=EN fontScale=1.0 recent=20 afterRefresh=[a0000000000000000000000000000016, a000000000000000000000000000001a] afterCold=[a0000000000000000000000000000016, a000000000000000000000000000001a] exactDraft=true pending=0 canSend=true exchanges=1
+M24_NATIVE wait owner A signed out
+M24_NATIVE ok owner A signed out
+M24_NATIVE wait verified fixture-b workspace
+M24_NATIVE ok verified fixture-b workspace
+M24_NATIVE wait existing Home attachment
+M24_NATIVE ok existing Home attachment
+M24_NATIVE wait verified fixture-b workspace
+M24_NATIVE ok verified fixture-b workspace
+M24_NATIVE wait visible saved answer button history-open-answer-b000000000000000000000000000001a
+M24_NATIVE ok visible saved answer button history-open-answer-b000000000000000000000000000001a
+M24_NATIVE wait enabled history-open-answer-b000000000000000000000000000001a
+M24_NATIVE ok enabled history-open-answer-b000000000000000000000000000001a
+M24_NATIVE wait original saved reply b/26
+M24_NATIVE ok original saved reply b/26
+M24_NATIVE wait ordinary History after native Back
+M24_NATIVE ok ordinary History after native Back
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait visible saved answer button history-open-answer-b0000000000000000000000000000016
+M24_NATIVE ok visible saved answer button history-open-answer-b0000000000000000000000000000016
+M24_NATIVE wait enabled history-open-answer-b0000000000000000000000000000016
+M24_NATIVE ok enabled history-open-answer-b0000000000000000000000000000016
+M24_NATIVE wait saved B reply body held before UI admission
+M24_NATIVE ok saved B reply body held before UI admission
+M24_NATIVE wait revoked owner detached
+M24_NATIVE ok revoked owner detached
+M24_NATIVE wait late real fixture body returned after revocation
+M24_NATIVE ok late real fixture body returned after revocation
+M26_NATIVE_ISOLATION ownerBOnly=true revokedLateAnswerHidden=true sends=0
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

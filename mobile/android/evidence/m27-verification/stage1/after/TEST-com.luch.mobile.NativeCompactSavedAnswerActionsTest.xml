@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeCompactSavedAnswerActionsTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-08T14:34:03" hostname="54f014801f22" time="5.504">
+  <properties/>
+  <testcase name="readableRuAndEnActionGroupsAt320DpTwoHundredPercent" classname="com.luch.mobile.NativeCompactSavedAnswerActionsTest" time="5.504"/>
+  <system-out><![CDATA[M15_LABEL Копировать size=156 x 32 constraints=Constraints(minWidth = 0, maxWidth = 156, minHeight = 0, maxHeight = Infinity) lines=1 left=1.0 right=155.0 overflowW=false overflowH=false
+M15_LABEL Поделиться size=156 x 32 constraints=Constraints(minWidth = 0, maxWidth = 156, minHeight = 0, maxHeight = Infinity) lines=1 left=1.0 right=155.0 overflowW=false overflowH=false
+M15_LABEL Озвучить size=123 x 32 constraints=Constraints(minWidth = 0, maxWidth = 123, minHeight = 0, maxHeight = Infinity) lines=1 left=1.0 right=122.0 overflowW=false overflowH=false
+M15_ACTION_LAYOUT ru 320x720 font=2.0 surface=detail speaking=false rows=3 groupHeight=152 targets=[196x48, 196x48, 163x48]
+M15_LABEL Копировать size=156 x 32 constraints=Constraints(minWidth = 0, maxWidth = 156, minHeight = 0, maxHeight = Infinity) lines=1 left=1.0 right=155.0 overflowW=false overflowH=false
+M15_LABEL Поделиться size=156 x 32 constraints=Constraints(minWidth = 0, maxWidth = 156, minHeight = 0, maxHeight = Infinity) lines=1 left=1.0 right=155.0 overflowW=false overflowH=false
+M15_LABEL Стоп size=123 x 32 constraints=Constraints(minWidth = 0, maxWidth = 123, minHeight = 0, maxHeight = Infinity) lines=1 left=30.0 right=93.0 overflowW=false overflowH=false
+M15_ACTION_LAYOUT ru 320x720 font=2.0 surface=detail speaking=true rows=3 groupHeight=152 targets=[196x48, 196x48, 163x48]
+M15_LABEL Copy size=67 x 32 constraints=Constraints(minWidth = 0, maxWidth = 67, minHeight = 0, maxHeight = Infinity) lines=1 left=1.0 right=66.0 overflowW=false overflowH=false
+M15_LABEL Share size=74 x 32 constraints=Constraints(minWidth = 0, maxWidth = 74, minHeight = 0, maxHeight = Infinity) lines=1 left=1.0 right=73.0 overflowW=false overflowH=false
+M15_LABEL Read aloud size=161 x 32 constraints=Constraints(minWidth = 0, maxWidth = 161, minHeight = 0, maxHeight = Infinity) lines=1 left=11.0 right=150.0 overflowW=false overflowH=false
+M15_ACTION_LAYOUT en 320x720 font=2.0 surface=detail speaking=false rows=2 groupHeight=100 targets=[107x48, 114x48, 201x48]
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

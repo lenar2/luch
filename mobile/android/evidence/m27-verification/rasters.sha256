@@ -1,0 +1,10 @@
+244256d05cd8e440517bb3f8b9085b59dd5465e48bf05b687234a7d07f13a474  ./stage1/after/m27-answer-en-320x720.png
+7c9f7dff114696c77f6d8237c92f155de29e951ac065987305430d007955d4ce  ./stage1/after/m27-answer-ru-320x720.png
+843d69f4e3139cac94546d114de77fc958f1c7a2e070545952e9c5e77205c1d7  ./stage1/after/m27-answer-ru-900x1000.png
+b6c4bb1d4215fd01c7591a077d30603ee316893c229b7d3e8f922fceb23ae7b1  ./stage1/before/m27-answer-ru-320x720.png
+ea980a614c92bd8221ac3b20b022f12496821a427e22703824a521748939c4a0  ./stage2/after/m27-earlier-same-time.png
+62b40bf8ddb4120e0fd0989cdc40174ae963f450084c66e59aabcda420808264  ./stage2/after/m27-earlier-verified-titles.png
+f21fb7456ecde331f05a1441a3351b70838a6dcb3622906256566a2c1e6fbc9d  ./stage2/before/m27-earlier-ambiguous.png
+d8454d5629e24ba520da7e3237b9d86a94d72182eda3390d8338317ee7ef7914  ./stage2/viewport-before/stale-list-anchor.png
+bcf68efac960ad5d8d2f2e0d2d0e0948099902dff731d18934072f27d94add41  ./stage3/native/m26-en-cold-exact-answer.png
+7c9f7dff114696c77f6d8237c92f155de29e951ac065987305430d007955d4ce  ./stage3/native/m26-ru-cold-exact-answer.png

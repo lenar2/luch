@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeM27CompactAnswerPresentationTest" tests="1" skipped="0" failures="1" errors="0" timestamp="2026-12-08T14:31:02" hostname="54f014801f22" time="6.475">
+  <properties/>
+  <testcase name="narrowRuAtTwoHundredPercentKeepsWordsAndActionsReadable" classname="com.luch.mobile.NativeM27CompactAnswerPresentationTest" time="6.475">
+    <failure message="java.lang.AssertionError: title splits a word or an action label crowds its edges" type="java.lang.AssertionError">java.lang.AssertionError: title splits a word or an action label crowds its edges
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at com.luch.mobile.NativeM27AnswerHarness.answerPresentation(NativeM27SavedAnswerPresentationTest.kt:124)
+	at com.luch.mobile.NativeM27CompactAnswerPresentationTest.narrowRuAtTwoHundredPercentKeepsWordsAndActionsReadable(NativeM27SavedAnswerPresentationTest.kt:160)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.internal.runners.statements.RunBefores.evaluate(RunBefores.java:26)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:502)
+	at org.robolectric.internal.SandboxTestRunner$2.lambda$evaluate$2(SandboxTestRunner.java:285)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThread$0(Sandbox.java:104)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:317)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+	Suppressed: org.robolectric.android.internal.AndroidTestEnvironment$UnExecutedRunnablesException: Main looper has queued unexecuted runnables. This might be the cause of the test failure. You might need a shadowOf(Looper.getMainLooper()).idle() call.
+</failure>
+  </testcase>
+  <system-out><![CDATA[M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait existing Home attachment
+M24_NATIVE ok existing Home attachment
+M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait visible History control history-open-answer-a0000000000000000000000000000016
+M24_NATIVE ok visible History control history-open-answer-a0000000000000000000000000000016
+M24_NATIVE wait enabled history-open-answer-a0000000000000000000000000000016
+M24_NATIVE ok enabled history-open-answer-a0000000000000000000000000000016
+M24_NATIVE wait exact earlier answer 22
+M24_NATIVE ok exact earlier answer 22
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait all readable action targets
+M24_NATIVE ok all readable action targets
+M27_LAYOUT locale=RU viewport=320x720 font=2.0 title=Сохранённый результат lineStarts=[0, 10] splitWord=true labelSparePx=[42.0, 5.0, 4.0]
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

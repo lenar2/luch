@@ -25,7 +25,9 @@ const defs=[
     requirements:["F249"],annotations:READ_ONLY,inputSchema:shape({...base,projection:list(id,60,1),sort:list(order,10),offset:integer(0,2000),limit:integer(1,150)})},
   {name:"research_supplied_table_aggregate",title:"Aggregate a supplied data table",
     description:"Execute typed grouped counts and exact integer aggregates over a supplied same-account snapshot, with evidence coverage. No database or provider action.",
-    requirements:["F249"],annotations:READ_ONLY,inputSchema:shape({...base,group_by:list(id,8),aggregates:list(agg,30,1),limit:integer(1,200)})}
+    requirements:["F249"],annotations:READ_ONLY,inputSchema:shape({
+      ...base,group_by:list(id,8),aggregates:list(agg,30,1),limit:integer(1,200),offset:integer(0,2000)
+    },[...Object.keys(base),"group_by","aggregates","limit"])}
 ];
 export const RESEARCH_KNOW1_DEFS=defs;
 export const RESEARCH_KNOW1_SKILL={id:"luch-research-intelligence",requirements:["F249"],tools:defs.map(x=>x.name)};
@@ -147,11 +149,13 @@ function tableAggregate(a){
   }
   // COUNT(*) over an empty ungrouped selection is measured zero, not a missing group.
   if(!a.group_by.length&&!groups.size)groups.set("[]",{group_values:[],rows:[]});
-  const values=[...groups].sort(([a],[b])=>cmp(a,b)).slice(0,a.limit).map(([,g])=>({
+  const offset=a.offset??0;
+  const values=[...groups].sort(([a],[b])=>cmp(a,b)).slice(offset,offset+a.limit).map(([,g])=>({
     group_values:g.group_values,matching_row_count:g.rows.length,aggregates:a.aggregates.map(spec=>aggregateValue(spec,g.rows))
   }));
   const doc={schema:"luch.supplied-table-aggregate.v1",...metadata(a),matching_row_count:rows.length,
-    group_count:groups.size,returned_group_count:values.length,groups:values};
+    group_count:groups.size,returned_group_count:values.length,offset,limit:a.limit,
+    next_offset:offset+values.length<groups.size?offset+values.length:null,groups:values};
   return {...doc,artifact:artifact("luch-table-aggregate.json","application/json",doc)};
 }
 export const RESEARCH_KNOW1_HANDLERS={research_supplied_table_query:rowQuery,research_supplied_table_aggregate:tableAggregate};

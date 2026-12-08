@@ -54,6 +54,19 @@ test("F249: grouped exact aggregate, null and empty count distinctions",()=>{
   const empty=run("research_supplied_table_aggregate",{...args,group_by:[],filters:[{column_id:"amount",op:"gt",operand:1000}]});
   assert.equal(empty.groups[0].aggregates[0].value,0);assert.equal(empty.groups[0].aggregates[2].value,null);
 });
+test("F249: grouped aggregates can continue beyond the first 200 groups", () => {
+  const many = { ...table, rows: Array.from({ length: 203 }, (_, i) => row("r" + i, String(i).padStart(3, "0"), i)) };
+  const args = { as_of, account_ref, table: many, filters: [], group_by: ["group"],
+    aggregates: [{ alias: "rows", operation: "count_rows", column_id: null }], limit: 200 };
+  const first = run("research_supplied_table_aggregate", args);
+  assert.equal(first.group_count, 203);
+  assert.equal(first.returned_group_count, 200);
+  assert.equal(first.next_offset, 200);
+  const more = run("research_supplied_table_aggregate", { ...args, offset: first.next_offset });
+  assert.deepEqual(more.groups.map(group => group.group_values[0].value), ["200", "201", "202"]);
+  assert.equal(more.group_count, first.group_count);
+  assert.equal(more.next_offset, null);
+});
 test("F434: compare same task including failed attempts in measured cost",()=>{
   const task_digest="a".repeat(64),contract_revision="review1",measurement_basis_id="full-outcome";
   const common={account_ref,task_digest,contract_revision,measurement_basis_id,observed_at:at,

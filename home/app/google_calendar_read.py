@@ -35,6 +35,10 @@ _TIMESTAMP = re.compile(
     r"(?P<offset>[Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])?",
 )
 _ZONE_NAME = re.compile(r"[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+)*")
+_EVENT_OPEN_URL = re.compile(
+    r"https://(?:calendar\.google\.com|www\.google\.com)/calendar/event\?eid=[A-Za-z0-9_=-]{1,2048}",
+    re.ASCII,
+)
 _OPENER = build_opener(NoRedirect())
 
 
@@ -145,9 +149,13 @@ def _event(row):
     event_id = row.get("id")
     if not isinstance(event_id, str) or not 1 <= len(event_id) <= 512 or not event_id.isprintable():
         raise ProviderError("calendar_invalid_event_id")
-    return {"event_id": event_id, "summary": _text(row.get("summary")),
+    item = {"event_id": event_id, "summary": _text(row.get("summary")),
             "start": _event_time(row.get("start")), "end": _event_time(row.get("end")),
             "status": _text(row.get("status"))}
+    link = row.get("htmlLink")
+    if isinstance(link, str) and len(link) <= 2048 and _EVENT_OPEN_URL.fullmatch(link):
+        item["open_url"] = link
+    return item
 
 
 def _instant(value, error, local_zone=None):
@@ -305,7 +313,7 @@ def execute(subject, client, operation, args, *, resolve, get=_get, now=_utc_now
         event_query = {"timeMin": start}
     event_query.update({
         "singleEvents": "true", "orderBy": "startTime", "maxResults": limit, "showDeleted": "false",
-        "fields": "accessRole,nextPageToken,items(id,summary,status,start,end)",
+        "fields": "accessRole,nextPageToken,items(id,summary,status,start,end,htmlLink)",
     })
     if ranged:
         event_query["fields"] += ",timeZone"

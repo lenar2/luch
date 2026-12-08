@@ -254,7 +254,7 @@ class CalendarTest(unittest.TestCase):
         self.assertEqual(requests[1][1]["pageToken"], ["page+/=="])
         self.assertEqual(requests[4][1], {"timeMin": ["2026-12-05T08:00:00Z"], "singleEvents": ["true"],
                          "orderBy": ["startTime"], "maxResults": ["20"], "showDeleted": ["false"],
-                         "fields": ["accessRole,nextPageToken,items(id,summary,status,start,end)"]})
+                         "fields": ["accessRole,nextPageToken,items(id,summary,status,start,end,htmlLink)"]})
         self.assertTrue(any(isinstance(handler, core_mcp.NoRedirect) for handler in calendar._OPENER.handlers))
 
     def test_http_errors_and_provider_bodies_do_not_leak_or_retry(self):

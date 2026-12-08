@@ -1,0 +1,27 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import {executePersonalWarranty,PERSONAL_WARRANTY_DESCRIPTORS,PERSONAL_WARRANTY_REQUIREMENTS,PERSONAL_WARRANTY_SKILL} from "../app/core_personal_warranty_f252.mjs";
+const name="personal_warranty_case_review";
+const refs={account_ref:"a1",order_ref:"o1",item_ref:"i1",case_ref:"c1"};
+const record=(source_id,extra)=>({...refs,source_id,observed_at:"2026-12-07T12:00:00Z",...extra});
+const event=(event_ref,state,occurred_at="2026-12-06T12:00:00Z",source_id="seller1",detail="Supplied seller note")=>record(source_id,{event_ref,state,occurred_at,detail});
+const fixture=()=>({...refs,as_of:"2026-12-08T12:00:00Z",locale:"en",purchase:record("receipt1",{purchased_at:"2026-11-01T10:00:00Z"}),issue:record("issue1",{occurred_at:"2026-12-01T10:00:00Z",detail:"Device stopped working"}),terms:record("terms1",{starts_at:"2026-11-01T10:00:00Z",ends_at:"2027-11-01T10:00:00Z",terms_summary:"Seller stated one-year window"}),seller_observations:[event("e1","received")],observations_complete:true,requested_remedy:"Please inspect the device"});
+const execute=x=>executePersonalWarranty(name,x);
+test("exact stated window, seller receipt and editable artifact without external action",()=>{
+  const r=execute(fixture());assert.equal(r.ok,true);assert.equal(r.provider_status,"not_configured");assert.equal(r.provider_action,"none");
+  assert.equal(r.result.stated_window_comparison,"issue_within_stated_window");assert.equal(r.result.seller_case_state,"received");
+  assert.deepEqual(r.result.evidence_gaps,[]);assert.equal(r.result.draft.delivery_status,"draft_only_not_sent");
+  const a=r.result.artifact;assert.equal(a.mime_type,"application/json");assert.equal(a.bytes,Buffer.byteLength(a.text));
+  assert.equal(a.sha256,createHash("sha256").update(a.text).digest("hex"));assert.equal(JSON.parse(a.text).facts.order_ref,"o1");
+});
+test("outside seller window is not legal denial",()=>{const x=fixture();x.terms.ends_at="2026-11-30T12:00:00Z";const r=execute(x);assert.equal(r.result.stated_window_comparison,"issue_after_stated_window");assert.match(r.result.interpretation,/not a legal entitlement/);});
+test("missing records and incomplete history remain explicit",()=>{const x=fixture();x.purchase=null;x.terms=null;x.seller_observations=[];x.observations_complete=false;const r=execute(x);assert.deepEqual(r.result.evidence_gaps,["purchase_evidence_not_supplied","stated_warranty_terms_not_supplied","seller_case_evidence_not_supplied","seller_case_history_incomplete"]);});
+test("same event deduplicates without losing source references",()=>{const x=fixture();x.seller_observations.push(event("e1","received",undefined,"seller2"));const r=execute(x);assert.equal(r.result.seller_events.length,1);assert.deepEqual(r.result.seller_events[0].source_ids,["seller1","seller2"]);});
+test("conflicting same event is never treated as accepted",()=>{const x=fixture();x.seller_observations.push(event("e1","accepted",undefined,"seller2"));const r=execute(x);assert.equal(r.result.seller_case_state,"conflicting_seller_evidence");assert.equal(r.result.conflicting_events.length,1);});
+test("conflicting simultaneous seller states stay unresolved",()=>{const x=fixture();x.seller_observations.push(event("e2","declined"));assert.equal(execute(x).result.seller_case_state,"conflicting_seller_evidence");});
+test("latest seller status is chronological not input order",()=>{const x=fixture();x.seller_observations.unshift(event("e2","resolved","2026-12-07T10:00:00Z"));const r=execute(x);assert.equal(r.result.seller_case_state,"resolved");assert.match(r.result.interpretation,/does not establish a payment/);});
+test("foreign account evidence rejected",()=>{const x=fixture();x.seller_observations[0].account_ref="other";assert.equal(execute(x).error,"scope_mismatch");});
+test("future observations rejected",()=>{const x=fixture();x.seller_observations[0].observed_at="2026-12-09T12:00:00Z";assert.equal(execute(x).error,"future_evidence");});
+test("invalid chronology and schema rejected",()=>{const x=fixture();x.issue.occurred_at="2026-12-07T13:00:00Z";assert.equal(execute(x).error,"issue_after_observation");const y=fixture();y.terms.ends_at="2026-01-01T10:00:00Z";assert.equal(execute(y).error,"invalid_stated_terms_window");const z=fixture();z.auto_send=true;assert.equal(execute(z).error,"unknown_argument");});
+test("Russian draft and exact existing skill mapping",()=>{const x=fixture();x.locale="ru";x.requested_remedy="Прошу провести диагностику";const r=execute(x);assert.match(r.result.draft.text,/Прошу провести диагностику/);assert.deepEqual(PERSONAL_WARRANTY_REQUIREMENTS[name],["F252"]);assert.equal(PERSONAL_WARRANTY_SKILL.id,"luch-personal-assistant");assert.deepEqual(PERSONAL_WARRANTY_SKILL.tools,[name]);assert.equal(PERSONAL_WARRANTY_DESCRIPTORS[0].annotations.readOnlyHint,true);});

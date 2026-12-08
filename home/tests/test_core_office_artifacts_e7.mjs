@@ -18,6 +18,23 @@ const bundleName = "business_document_bundle_export";
 const documentCreate = "office_document_create";
 const documentEdit = "office_document_edit";
 const documentRead = "docx_supplied_text_review";
+const workbookSummary = "workbook_summary";
+const workbookRead = "xlsx_supplied_cell_review";
+const workbookSpec = {
+  sheets: [{
+    name: "Budget",
+    rows: [
+      [{type: "text", value: "Amount"}, {type: "text", value: "Calculation"}],
+      [{type: "number", value: 12.5, format: "USD"}, {type: "formula", value: "=SUM(A2:A3)"}],
+      [{type: "number", value: 3.75, format: "USD"}, null],
+      [{type: "number", value: 6, format: "EUR"}, {type: "number", value: 2}],
+    ],
+  }, {
+    name: "Notes", rows: [[{type: "text", value: ""}, {type: "boolean", value: true}]],
+  }],
+};
+const optionalXlsxReader = execFileSync("python3", ["-B", "-E", "-s", "-c",
+  "from importlib.util import find_spec; print(bool(find_spec('openpyxl')))"], {encoding: "utf8"}).trim() === "True";
 const documentSpec = {
   title: "Сводка работы",
   blocks: [
@@ -82,6 +99,13 @@ function decode(exported) {
   assert.equal(createHash("sha256").update(bytes).digest("hex"), artifact.sha256);
   assert.equal(delivery.write_performed, false);
   return bytes;
+}
+
+function workbookBytes() {
+  return execFileSync("python3", ["-B", "-E", "-S", "-c",
+    "import json,sys; from workbook_xlsx import create_xlsx; " +
+    "sys.stdout.buffer.write(create_xlsx(json.load(sys.stdin)).data)"],
+    {cwd: officeDir, input: JSON.stringify(workbookSpec)});
 }
 
 async function fileReadback(exported, prefix) {
@@ -309,6 +333,73 @@ test("F217 confines edit and read to the typed source and supplied DOCX bytes", 
   }
 });
 
+test("F218 reuses workbook statistics and binds each numeric result to exact supplied cells", async () => {
+  const source_ref = "supplied-budget-rev-7";
+  const result = await executeOfficeArtifact(workbookSummary, {source_ref, workbook: workbookSpec});
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.requirement_ids, ["F218"]);
+  assert.equal(result.result.source_ref, source_ref);
+  const [amount, formula] = result.result.sheets[0].columns;
+  assert.equal(amount.source_range, "A1:A4");
+  assert.equal(formula.formula_results_unknown, 1);
+  assert.deepEqual(amount.numeric_stats_by_supplied_format.map(stat => [stat.format, stat.sum, stat.cell_refs]), [
+    ["USD", "16.25", ["A2", "A3"]], ["EUR", "6", ["A4"]],
+  ]);
+  assert.deepEqual(formula.numeric_stats_by_supplied_format[0].cell_refs, ["B4"]);
+  const native = JSON.parse(execFileSync("python3", ["-B", "-E", "-S", "-c",
+    "import json,sys; from office_evidence import workbook_summary; print(json.dumps(workbook_summary(json.load(sys.stdin))))"],
+    {cwd: officeDir, input: JSON.stringify(workbookSpec), encoding: "utf8"}));
+  const restored = structuredClone(result.result);
+  delete restored.source_ref;
+  for (const sheet of restored.sheets) for (const column of sheet.columns) {
+    delete column.source_range;
+    for (const stats of column.numeric_stats_by_supplied_format) delete stats.cell_refs;
+  }
+  assert.deepEqual(restored, native);
+  assert.equal((await executeOfficeArtifact(workbookSummary, {workbook: workbookSpec})).error, "missing_argument");
+});
+
+test("F218 returns exact XLSX sheet, cells and source bytes with formulas unevaluated", {
+  skip: !optionalXlsxReader,
+}, async () => {
+  const bytes = workbookBytes();
+  const args = {
+    source_ref: "budget-attachment-12", file: {format: "xlsx", content_base64: bytes.toString("base64")},
+    sheet_name: "Budget", row_limit: 2, column_limit: 2,
+  };
+  const read = await executeOfficeArtifact(workbookRead, args);
+  assert.equal(read.ok, true, JSON.stringify(read));
+  assert.deepEqual(read.requirement_ids, ["F218"]);
+  assert.equal(read.result.source_ref, args.source_ref);
+  assert.equal(read.result.file.sha256, createHash("sha256").update(bytes).digest("hex"));
+  assert.equal(read.result.sheet_name, "Budget");
+  assert.equal(read.result.rows.length, 2);
+  const [number, formula] = read.result.rows[1].cells;
+  assert.equal(number.cell_ref, "A2");
+  assert.equal(number.value, 12.5);
+  assert.equal(formula.cell_ref, "B2");
+  assert.equal(formula.value, "=SUM(A2:A3)");
+  assert.equal(formula.formula_not_evaluated, true);
+  const missing = await executeOfficeArtifact(workbookRead, {...args, sheet_name: "budget"});
+  assert.equal(missing.ok, false);
+  assert.equal(missing.error, "sheet_not_found");
+  assert.equal(missing.source_ref, args.source_ref);
+  assert.deepEqual(missing.supplied_sheet_names, ["Budget", "Notes"]);
+});
+
+test("F218 reports the optional XLSX engine as not configured when site packages are absent", () => {
+  const raw = execFileSync("python3", ["-B", "-E", "-S", "core_supplied_office.py"], {
+    cwd: officeDir, encoding: "utf8", input: JSON.stringify({
+      operation: workbookRead,
+      arguments: {
+        source_ref: "fixture", file: {format: "xlsx", content_base64: workbookBytes().toString("base64")},
+        sheet_name: "Budget", row_limit: 1, column_limit: 1,
+      },
+    }),
+  });
+  assert.deepEqual(JSON.parse(raw), {ok: false, error: "office_engine_not_configured", status: "not_configured"});
+});
+
 test("both wrapped port fixtures keep the same strict schema and existing admission", async () => {
   for (const _port of [9253, 9254]) {
     const handlers = new Map();
@@ -336,6 +427,11 @@ test("both wrapped port fixtures keep the same strict schema and existing admiss
       assert.equal(handlers.get(name).metadata.inputSchema.strictObject, true);
     }
     assert.equal((await handlers.get(documentCreate).call(documentSpec)).ok, true);
+    for (const name of [workbookSummary, workbookRead]) {
+      assert.equal(handlers.get(name).metadata.inputSchema.strictObject, true);
+      assert.equal(OFFICE_ARTIFACT_SKILLS[name], "luch-office-intelligence");
+    }
+    assert.equal((await handlers.get(workbookSummary).call({source_ref: "fixture", workbook: workbookSpec})).ok, true);
   }
 });
 

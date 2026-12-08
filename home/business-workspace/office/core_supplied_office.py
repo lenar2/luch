@@ -1,6 +1,7 @@
 """Pass supplied Core inputs to the existing office functions and return their bytes."""
 from base64 import b64encode
 from hashlib import sha256
+from importlib import import_module
 import json
 import sys
 
@@ -42,6 +43,47 @@ def _handler(operation):
         from supplied_binary_review import docx_supplied_text_review
 
         return docx_supplied_text_review, None
+    if operation == "workbook_summary":
+        from office_evidence import _object, _text, workbook_summary
+
+        def summarize_workbook(request):
+            args = _object(request, ("source_ref", "workbook"))
+            source = _text(args["source_ref"], "source_ref")
+            report = workbook_summary(args["workbook"])
+            for sheet, supplied in zip(report["sheets"], args["workbook"]["sheets"]):
+                locations = {}
+                for position, column in enumerate(sheet["columns"]):
+                    label = column["column"]
+                    column["source_range"] = f"{label}1:{label}{sheet['rows']}"
+                    for stats in column["numeric_stats_by_supplied_format"]:
+                        stats["cell_refs"] = []
+                        locations[position, stats["format"]] = (label, stats["cell_refs"])
+                for row_index, row in enumerate(supplied["rows"], 1):
+                    for position, cell in enumerate(row):
+                        if cell is not None and cell["type"] == "number":
+                            column, cells = locations[position, cell.get("format", "general")]
+                            cells.append(f"{column}{row_index}")
+            return {**report, "source_ref": source}
+
+        return summarize_workbook, None
+    if operation == "xlsx_supplied_cell_review":
+        from office_evidence import _column_name, _object, _text
+        from supplied_binary_review import xlsx_supplied_cell_review
+
+        import_module("openpyxl")
+
+        def read_sheet(request):
+            args = _object(request, ("source_ref", "file", "sheet_name", "row_limit", "column_limit"))
+            source = _text(args["source_ref"], "source_ref")
+            supplied = {key: value for key, value in args.items() if key != "source_ref"}
+            report = xlsx_supplied_cell_review(supplied)
+            for row in report.get("rows", ()):
+                for cell in row["cells"]:
+                    if cell is not None:
+                        cell["cell_ref"] = f"{_column_name(cell['column'] - 1)}{row['row']}"
+            return {**report, "source_ref": source, "sheet_name": args["sheet_name"]}
+
+        return read_sheet, None
     return None, None
 
 
@@ -61,6 +103,8 @@ def prepare(request):
     except (ValueError, TypeError, UnicodeError) as error:
         return {"ok": False, "error": "invalid_office_source_data", "detail": str(error)[:400]}
     if extension is None:
+        if prepared.get("ok") is False:
+            return {**prepared, "error": prepared.get("reason", "office_result_unavailable")}
         return {"ok": True, "result": prepared}
     summary, artifact, actual_extension = prepared
     data = artifact.data

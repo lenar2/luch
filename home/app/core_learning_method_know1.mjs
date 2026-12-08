@@ -89,7 +89,7 @@ function capture(a){
     return {status:"insufficient_success_evidence",task_id:a.task.task_id,unverified_step_ids:unverified,
       card:null,artifact:null,runtime_skill_created:false,execution_performed:false};
   const plans=new Map(ordered.map(s=>[s.step_id,s.plan]));
-  const applied=[],notApplied=[];
+  const applied=[],notApplied=[],unresolvedConflicts=new Set();
   const eligible=a.corrections.filter(c=>c.approved&&c.verified_result_ref!==null);
   const competitors=new Map();
   for(const c of eligible){
@@ -99,16 +99,29 @@ function capture(a){
   }
   for(const c of a.corrections.slice().sort((x,y)=>cmp(x.observed_at,y.observed_at)||cmp(x.correction_id,y.correction_id))){
     const old=plans.get(c.step_id),replacementDigest=digest(canonicalText(c.replacement));
+    const oldDigest=old?digest(canonicalText(old)):null;
     const key=canonicalText([c.step_id,c.expected_plan_digest,c.observed_at]);
+    const conflicts=competitors.get(key)?.size>1;
     const reason=!old?"unknown_step":!c.approved?"not_approved":!c.verified_result_ref?"not_verified":
-      competitors.get(key)?.size>1?"conflicting_same_revision":
-      digest(canonicalText(old))!==c.expected_plan_digest?
-        (digest(canonicalText(old))===replacementDigest?"already_applied":"stale_revision"):null;
-    if(reason){notApplied.push({correction_id:c.correction_id,reason});continue;}
+      conflicts?"conflicting_same_revision":
+      oldDigest!==c.expected_plan_digest?(oldDigest===replacementDigest?"already_applied":"stale_revision"):null;
+    if(reason){
+      if(reason==="conflicting_same_revision"&&oldDigest===c.expected_plan_digest)unresolvedConflicts.add(c.step_id);
+      notApplied.push({correction_id:c.correction_id,reason});
+      continue;
+    }
     plans.set(c.step_id,c.replacement);
+    unresolvedConflicts.delete(c.step_id);
     applied.push({correction_id:c.correction_id,step_id:c.step_id,corrected_plan_digest:replacementDigest,
       verified_result_ref:c.verified_result_ref,source_ref:c.source_ref});
   }
+  const sourceEvidence={task_id:a.task.task_id,result_ref:a.task.result_ref,verified_at:a.task.verified_at,
+    step_evidence:ordered.map(s=>({step_id:s.step_id,evidence_ref:s.evidence_ref}))};
+  if(unresolvedConflicts.size)return {
+    status:"correction_conflict_requires_review",card:null,artifact:null,source_evidence:sourceEvidence,
+    unresolved_correction_step_ids:ordered.filter(s=>unresolvedConflicts.has(s.step_id)).map(s=>s.step_id),
+    applied_corrections:applied,unapplied_corrections:notApplied,runtime_skill_created:false,execution_performed:false
+  };
   const portable={
     schema_version:"luch.ordinary-method-card.v1",template_id:a.template_id,domain:a.domain,
     parameters:a.parameters.map(p=>({...p})),
@@ -121,8 +134,7 @@ function capture(a){
   const cardDigest=digest(canonicalText(portable));
   return {status:"supplied_confirmed_method_captured",card:portable,card_digest:cardDigest,
     artifact:artifact("luch-method-card.json","application/json",portable),
-    source_evidence:{task_id:a.task.task_id,result_ref:a.task.result_ref,verified_at:a.task.verified_at,
-      step_evidence:ordered.map(s=>({step_id:s.step_id,evidence_ref:s.evidence_ref}))},
+    source_evidence:sourceEvidence,
     applied_corrections:applied,unapplied_corrections:notApplied,
     runtime_skill_created:false,execution_performed:false};
 }
@@ -163,12 +175,19 @@ function instantiate(a){
     values.set(b.key,validateBinding(p,b.value,a,"bindings["+i+"].value"));
   }
   const missing=a.card.parameters.filter(p=>p.required&&!values.has(p.key)).map(p=>p.key);
+  const blockedPositions=new Set();
+  const steps=a.card.steps.map(s=>{
+    const missingParameters=s.parameter_keys.filter(k=>missing.includes(k));
+    const blockedBy=s.depends_on_positions.filter(position=>blockedPositions.has(position));
+    if(missingParameters.length||blockedBy.length)blockedPositions.add(s.position);
+    return {...s,missing_required_parameters:missingParameters,blocked_by_positions:blockedBy};
+  });
   const doc={
     schema:"luch.ordinary-method-instance.v1",template_id:a.card.template_id,card_digest:actual,
     account_ref:a.account_ref,project_ref:a.project_ref,domain:a.card.domain,
     status:missing.length?"missing_parameters":"ready_manual_checklist",
     parameters:a.card.parameters.map(p=>({...p,value:values.has(p.key)?values.get(p.key):null})),
-    steps:a.card.steps.map(s=>({...s,missing_required_parameters:s.parameter_keys.filter(k=>missing.includes(k))})),
+    steps,
     missing_required_parameters:missing
   };
   return {...doc,artifact:artifact("luch-method-instance.json","application/json",doc),

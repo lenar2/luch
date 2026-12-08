@@ -4,16 +4,17 @@ import {executeKnowledgeKNOW1,KNOW1_DESCRIPTORS,KNOW1_REQUIREMENTS,KNOW1_SKILLS}
 import {digest,canonicalText} from "../app/core_getcourse_supplied_data.mjs";
 const as_of="2026-12-07T08:00:00Z",at="2026-12-06T00:00:00Z",account_ref="source-account",project_ref="source-project";
 function run(name,args){const r=executeKnowledgeKNOW1(name,args);assert.equal(r.ok,true,JSON.stringify(r));assert.equal(r.provider_action,"none");assert.equal(r.provider_status,"not_configured");return r.result;}
-function method(){
+function methodArgs(){
   const first={kind:"summarize_records",parameter_keys:["account","topic"],depends_on:[],acceptance:"source_refs_preserved"};
   const old={kind:"format_report",parameter_keys:["project"],depends_on:["step-one"],acceptance:"format_valid"};
   const corrected={...old,kind:"review_text",acceptance:"human_review_recorded"};
-  return run("learning_method_card_capture",{as_of,account_ref,project_ref,template_id:"monthly-report",domain:"project_status_report",
+  return {as_of,account_ref,project_ref,template_id:"monthly-report",domain:"project_status_report",
     task:{task_id:"private-source-task",account_ref,project_ref,status:"confirmed_completed",verified_at:at,result_ref:"private-result"},
     parameters:[{key:"account",type:"account_reference",required:true},{key:"project",type:"project_reference",required:true},{key:"topic",type:"text",required:true}],
     steps:[{step_id:"step-one",position:1,plan:first,verified:true,evidence_ref:"private-step-one"},{step_id:"step-two",position:2,plan:old,verified:true,evidence_ref:"private-step-two"}],
-    corrections:[{correction_id:"c1",step_id:"step-two",expected_plan_digest:digest(canonicalText(old)),replacement:corrected,approved:true,verified_result_ref:"private-corrected-result",observed_at:at,source_ref:"private-correction"}]});
+    corrections:[{correction_id:"c1",step_id:"step-two",expected_plan_digest:digest(canonicalText(old)),replacement:corrected,approved:true,verified_result_ref:"private-corrected-result",observed_at:at,source_ref:"private-correction"}]};
 }
+const method=()=>run("learning_method_card_capture",methodArgs());
 test("F430: capture confirmed method and apply exact verified correction without copying source context",()=>{
   const r=method();
   assert.equal(r.card.steps[1].kind,"review_text");assert.deepEqual(r.card.steps[1].depends_on_positions,[1]);
@@ -21,6 +22,22 @@ test("F430: capture confirmed method and apply exact verified correction without
   assert.equal(r.artifact.sha256,digest(r.artifact.text));
   assert.equal(r.artifact.text.includes("private-"),false);assert.equal(r.artifact.text.includes(account_ref),false);
   assert.equal(r.runtime_skill_created,false);
+});
+test("F430: unresolved verified corrections do not export a disputed method", () => {
+  const args = methodArgs();
+  const [first] = args.corrections;
+  const conflicting = { ...first, correction_id: "c2", replacement: { ...first.replacement, kind: "format_table" } };
+  const corrections = [first, conflicting];
+  const result = run("learning_method_card_capture", { ...args, corrections });
+  assert.equal(result.status, "correction_conflict_requires_review");
+  assert.deepEqual(result.unresolved_correction_step_ids, ["step-two"]);
+  assert.equal(result.card, null);
+  assert.equal(result.artifact, null);
+  const resolved = run("learning_method_card_capture", { ...args, corrections: [
+    ...corrections, { ...first, correction_id: "c3", observed_at: "2026-12-06T01:00:00Z" }
+  ] });
+  assert.equal(resolved.status, "supplied_confirmed_method_captured");
+  assert.equal(resolved.card.steps[1].kind, "review_text");
 });
 test("F431: bind only destination values to exact portable card",()=>{
   const old=method(),dest={account_ref:"dest-account",project_ref:"dest-project"};
@@ -33,6 +50,23 @@ test("F431: bind only destination values to exact portable card",()=>{
   assert.deepEqual(missing.missing_required_parameters,["topic"]);
   const wrong=executeKnowledgeKNOW1("learning_method_card_instantiate",{...args,bindings:[{key:"account",value:account_ref}]});
   assert.equal(wrong.error,"destination_scope_mismatch");
+});
+test("F431: missing prerequisites propagate through the manual checklist", () => {
+  const portable = method().card;
+  const card = { ...portable, steps: [...portable.steps,
+    { position: 3, kind: "format_report", acceptance: "format_valid", parameter_keys: [], depends_on_positions: [2] }] };
+  const dest = { account_ref: "dest-account", project_ref: "dest-project" };
+  const bindings = [{ key: "account", value: dest.account_ref }, { key: "project", value: dest.project_ref }];
+  const apply = supplied => run("learning_method_card_instantiate", {
+    ...dest, card, expected_card_digest: digest(canonicalText(card)), bindings: supplied
+  });
+  const missing = apply(bindings);
+  assert.deepEqual(missing.steps.map(step => step.blocked_by_positions), [[], [1], [2]]);
+  assert.deepEqual(missing.steps.map(step => step.missing_required_parameters), [["topic"], [], []]);
+  const ready = apply([...bindings, { key: "topic", value: "December report" }]);
+  assert.equal(ready.status, "ready_manual_checklist");
+  assert.deepEqual(ready.steps.map(step => step.blocked_by_positions), [[], [], []]);
+  assert.equal(ready.execution_performed, false);
 });
 const row=(row_id,group,amount)=>({row_id,source_ref:"row-"+row_id,cells:[{column_id:"group",value:group},{column_id:"amount",value:amount}]});
 const table={account_ref,dataset_ref:"report",revision:"r1",snapshot_at:at,source_ref:"supplied-table",completeness:"partial",

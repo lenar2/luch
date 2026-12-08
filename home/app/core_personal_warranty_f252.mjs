@@ -37,6 +37,8 @@ function buildConsumerWarrantyCase(input) {
     check(row,"seller_observations");
     const t=observed(row.occurred_at,asOf,"seller_observations.occurred_at");
     if(t>Date.parse(row.observed_at))fail("event_after_observation","seller_observations");
+    if(input.purchase && t<Date.parse(input.purchase.purchased_at))fail("event_before_purchase","seller_observations");
+    if(t<happened)fail("event_before_issue","seller_observations");
     if(!groups.has(row.event_ref))groups.set(row.event_ref,[]);
     groups.get(row.event_ref).push(row);
   }

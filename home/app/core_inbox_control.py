@@ -4,11 +4,17 @@ The host resolves the selected Inbox reference and verifies the actor, recipient
 and context using current authority. Both surfaces use the owner's stable case
 key under the same account. Plans are written only by the existing case state
 owner, with revision CAS and authority revalidation inside that boundary.
+
+Operation IDs are scoped to one case, actor, expected revision and confirmed
+intent. An exact retry retains its ID. A later revision needs a fresh explicit
+confirmation and a new ID, even for the same assignment.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from hashlib import sha256
+import json
 from typing import Literal, NamedTuple, TypedDict
 
 from . import unified_inbox as inbox
@@ -53,6 +59,16 @@ class ControlRequest:
     expected_revision: int
     action: Literal["handoff", "return"]
     assignment: Assignment | None = None
+
+
+def control_operation_id(case: CaseKey, actor_ref: str, expected_revision: int,
+                         action: Literal["handoff", "return"], assignment: Assignment | None = None) -> str:
+    """Derive the key for an already verified intent. Persist it with the confirmation."""
+    target = [assignment.member_ref, assignment.context_ref] if assignment else None
+    data = ["luch.inbox.control.v1", case.account_ref, case.conversation_ref, actor_ref,
+            expected_revision, action, target]
+    digest = sha256(json.dumps(data, ensure_ascii=True, separators=(",", ":")).encode("ascii")).hexdigest()
+    return f"f234-v1-{digest}"
 
 
 @dataclass(frozen=True)
@@ -148,6 +164,11 @@ def plan_control(thread, binding: ThreadBinding | None, state: ControlState | No
             return ControlPlan("forbidden")
     elif request.assignment is not None:
         return ControlPlan("invalid_request")
+
+    expected_id = control_operation_id(state.case, binding.actor_ref, request.expected_revision,
+                                       request.action, request.assignment)
+    if request.operation_id != expected_id:
+        return ControlPlan("operation_conflict")
 
     if state.last_request and request.operation_id == state.last_request.operation_id:
         if request == state.last_request and binding.actor_ref == state.last_actor:

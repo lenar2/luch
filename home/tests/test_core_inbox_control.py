@@ -41,6 +41,11 @@ def grant(case, ref, actor, *, manage=False, assignment=None):
     return control.ThreadBinding(case, scope, actor, manage, assignment)
 
 
+def request(case, actor, revision, action, assignment=None):
+    operation = control.control_operation_id(case, actor, revision, action, assignment)
+    return control.ControlRequest(operation, revision, action, assignment)
+
+
 class InboxControlTest(unittest.TestCase):
     def setUp(self):
         socket = self.enterContext(patch("socket.socket", side_effect=AssertionError("network forbidden")))
@@ -52,8 +57,8 @@ class InboxControlTest(unittest.TestCase):
         self.assignment = control.Assignment("authorized-member", "existing-handoff-draft")
         self.manager = grant(self.case, self.home, "manager", manage=True, assignment=self.assignment)
         self.member = grant(self.case, self.telegram, "authorized-member", manage=True)
-        self.handoff = control.ControlRequest("handoff-42", 8, "handoff", self.assignment)
-        self.return_request = control.ControlRequest("return-43", 9, "return")
+        self.handoff = request(self.case, self.manager.actor_ref, 8, "handoff", self.assignment)
+        self.return_request = request(self.case, self.member.actor_ref, 9, "return")
 
     def test_explicit_handoff_and_return_share_state_across_surfaces(self):
         self.assertNotEqual(self.home["connection"], self.telegram["connection"])
@@ -100,12 +105,59 @@ class InboxControlTest(unittest.TestCase):
                          ("revision_conflict", returned))
         self.assertEqual(self.store.writes, 2)
 
+    def test_old_id_cannot_be_reconfirmed_at_a_later_revision(self):
+        self.store.apply(self.home, self.manager, self.handoff)
+        self.store.apply(self.telegram, self.member, self.return_request)
+        rebased = replace(self.handoff, expected_revision=10)
+        status, current = self.store.apply(self.home, self.manager, rebased)
+        self.assertEqual(status, "operation_conflict")
+        self.assertEqual(current.current["mode"], "automation")
+        self.assertEqual(current.current["revision"], 10)
+        self.assertEqual(self.store.writes, 2)
+
+        fresh = request(self.case, self.manager.actor_ref, 10, "handoff", self.assignment)
+        self.assertNotEqual(fresh.operation_id, self.handoff.operation_id)
+        self.assertEqual(self.store.apply(self.home, self.manager, fresh)[0], "transition_ready")
+        self.assertEqual(self.store.writes, 3)
+
+    def test_operation_id_is_pinned_to_account_actor_request_and_revision(self):
+        # Every changed tuple is internally authorized for its own case and
+        # action. The old ID itself must deny it, even with no previous write.
+        foreign_ref = reference("account-b", "home")
+        foreign_case = control.CaseKey("account-b", self.case.conversation_ref)
+        foreign = grant(foreign_case, foreign_ref, self.manager.actor_ref,
+                        manage=True, assignment=self.assignment)
+        new_target = replace(self.assignment, context_ref="different-authorized-draft")
+        cases = [
+            (foreign_ref, foreign, self.handoff),
+            (self.home, replace(self.manager, actor_ref="other-manager"), self.handoff),
+            (self.home, replace(self.manager, permitted_assignment=new_target),
+             replace(self.handoff, assignment=new_target)),
+            (self.home, self.manager, replace(self.handoff, action="return", assignment=None)),
+            (self.home, self.manager, replace(self.handoff, expected_revision=9)),
+        ]
+        for selected, binding, incoming in cases:
+            with self.subTest(case=binding.case, actor=binding.actor_ref, incoming=incoming):
+                store = CaseOwnerFixture(binding.case)
+                store.state = replace(store.state, revision=incoming.expected_revision)
+                status, _ = store.apply(selected, binding, incoming)
+                self.assertEqual(status, "operation_conflict")
+                self.assertEqual(store.writes, 0)
+
+    def test_same_verified_actor_can_retry_from_the_other_surface(self):
+        first = self.store.apply(self.home, self.manager, self.handoff)[1]
+        telegram_manager = grant(self.case, self.telegram, self.manager.actor_ref,
+                                 manage=True, assignment=self.assignment)
+        self.assertEqual(self.store.apply(self.telegram, telegram_manager, self.handoff),
+                         ("already_applied", first))
+        self.assertEqual(self.store.writes, 1)
+
     def test_competing_changes_require_current_case_revision(self):
         competing_assignment = control.Assignment("another-authorized-member", "existing-handoff-draft")
         manager = replace(self.manager, permitted_assignment=competing_assignment)
-        request = replace(self.handoff, operation_id="competing", assignment=competing_assignment)
+        other = request(self.case, manager.actor_ref, 8, "handoff", competing_assignment)
         self.store.apply(self.home, self.manager, self.handoff)
-        status, current = self.store.apply(self.home, manager, request)
+        status, current = self.store.apply(self.home, manager, other)
         self.assertEqual(status, "revision_conflict")
         self.assertEqual(current.current["assignee_ref"], self.assignment.member_ref)
         self.assertEqual(self.store.writes, 1)

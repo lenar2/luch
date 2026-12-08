@@ -19,6 +19,20 @@ test("F313 corrected segment keeps original and timing",()=>{
   let x=get("inbox_transcript_revision_review",{...base,audio,transcript,expected_revision_ref:"r1",corrections:[{segment_ref:"s",corrected_text:"новое",correction_ref:"c",source_ref:"human-correction"}]});
   assert.equal(x.corrected_segments[0].text,"новое");assert.equal(x.corrected_segments[0].end_ms,1000);assert.equal(x.original_transcript.segments[0].text,"старое");assert.equal(x.original_changed,false);
 });
+test("F312 verifies complete glossary terms and recognizes punctuation boundaries",()=>{
+  const text="Продукт «Луч», а не лучник.";
+  const original={...w,message_ref:"m",language:"ru",text,text_sha256:digest(text)};
+  const translation={...w,message_ref:"m",revision_ref:"t1",original_sha256:original.text_sha256,source_language:"ru",target_language:"en",text:"A new LUCHIK product, an archer."};
+  const args={...base,direction:"incoming",original,translation,glossary:[
+    {term_ref:"brand",source_term:"Луч",target_term:"LUCH",source_ref:"owner-glossary"},
+    {term_ref:"fragment",source_term:"лучни",target_term:"archer",source_ref:"owner-glossary"}
+  ]};
+  let review=get("inbox_translation_pair_review",args);
+  assert.deepEqual(review.glossary_review.map(x=>x.status),["review_missing_literal_target","not_present_in_original"]);
+  assert.equal(review.status,"glossary_review_needed");
+  review=get("inbox_translation_pair_review",{...args,translation:{...translation,text:"A new ＬＵＣＨ-product."}});
+  assert.equal(review.status,"paired_supplied_text");
+});
 test("F314 verified subject-scoped extraction and conflicting facts",()=>{
   const a={...w,attachment_ref:"a",sha256:"b".repeat(64),kind:"invoice"},other={...a,attachment_ref:"b",kind:"receipt"};
   const f={...w,attachment_ref:"a",attachment_sha256:a.sha256,fact_ref:"f",subject_ref:"invoice1",field:"total",value:"120",location_ref:"page1-line8",verification:"verified"};

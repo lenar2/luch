@@ -4,6 +4,7 @@ import {
   unique,scope,instant,observed,artifact,fail,cmp
 } from "./core_getcourse_supplied_data.mjs";
 const ref=str(512);
+const terminalStatuses=new Set(["completed","no_answer","failed"]);
 const authorization=shape({
   account_ref:id,contact_ref:id,purpose_ref:id,call_allowed:bool,observed_at:stamp,valid_until:nullable(stamp),source_ref:ref
 });
@@ -91,13 +92,15 @@ function receipts(a){
     const last=rs.at(-1),latest=rs.filter(x=>x.observed_at===last.observed_at);
     const resultRefs=[...new Set(rs.filter(x=>x.result_status==="confirmed").map(x=>x.result_ref))];
     const states=new Set(latest.map(x=>x.status+"|"+x.result_status+"|"+(x.result_ref||"")));
-    const status=resultRefs.length>1||states.size>1?"conflicting_receipts":
+    const terminal=rs.filter(x=>terminalStatuses.has(x.status));
+    const terminalConflict=new Set(terminal.map(x=>x.status)).size>1;
+    const status=terminalConflict||resultRefs.length>1||states.size>1?"conflicting_receipts":
       last.status==="completed"&&last.result_status==="confirmed"?"supplied_completed_result":
       resultRefs.length?"confirmed_result_with_later_uncertainty":
       last.status==="completed"?"call_completed_result_unconfirmed":
       last.status==="answered"?"answered_not_completed":last.status;
     return {attempt_ref,status,latest_receipt_ids:latest.map(x=>x.receipt_id),latest_receipts:latest,
-      confirmed_result_refs:resultRefs};
+      terminal_receipt_ids:terminal.map(x=>x.receipt_id),confirmed_result_refs:resultRefs};
   });
   const success=rows.filter(x=>x.status==="supplied_completed_result");
   const state=success.length===1&&rows.length===1?"supplied_completed_result":

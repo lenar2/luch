@@ -74,3 +74,15 @@ test("canonical four F-IDs and five exact source tools",()=>{
   assert.deepEqual([...new Set(Object.values(ORD1_REQUIREMENTS).flat())].sort(),["F201","F202","F206","F236"]);
   assert.equal(ORD1_SKILLS.length,3);
 });
+test("F236: mutually exclusive terminal outcomes conflict within one call attempt",()=>{
+  const noAnswer={...call,account_ref,receipt_id:"r1",attempt_ref:"attempt1",status:"no_answer",observed_at:at,duration_ms:null,
+    result_status:"unknown",result_ref:null,result_summary:null,recording_status:"not_requested",recording_ref:null,source_ref:"no-answer"};
+  const completed={...noAnswer,receipt_id:"r2",status:"completed",observed_at:"2026-12-06T01:00:00Z",duration_ms:60000,
+    result_status:"confirmed",result_ref:"result1",result_summary:"Confirmed noon",source_ref:"completed"};
+  const review=state=>run("personal_call_receipt_review",{...call,receipts:[state,completed]});
+  const conflict=review(noAnswer);
+  assert.equal(conflict.status,"conflicting_receipts");
+  assert.equal(conflict.confirmed_requested_result,false);
+  assert.deepEqual(conflict.attempts[0].terminal_receipt_ids,["r1","r2"]);
+  assert.equal(review({...noAnswer,status:"answered"}).confirmed_requested_result,true);
+});

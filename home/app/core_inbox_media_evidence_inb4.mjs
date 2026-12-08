@@ -33,6 +33,19 @@ function result(a,schema,name,data){
   return {...doc,artifact:artifact(name+".json","application/json",doc)};
 }
 const fold=x=>x.normalize("NFKC").toLowerCase();
+const wordSegmenter=new Intl.Segmenter(undefined,{granularity:"word"});
+function glossaryMatcher(text){
+  const normalized=fold(text),boundaries=new Set([normalized.length]);
+  for(const segment of wordSegmenter.segment(normalized))boundaries.add(segment.index);
+  return term=>{
+    const value=fold(term).trim();
+    if(!value)return false;
+    for(let i=normalized.indexOf(value);i!==-1;i=normalized.indexOf(value,i+1)){
+      if(boundaries.has(i)&&boundaries.has(i+value.length))return true;
+    }
+    return false;
+  };
+}
 function pair(a){
   const o=a.original,t=a.translation;check(a,o,"original");check(a,t,"translation");
   if(digest(o.text)!==o.text_sha256||t.original_sha256!==o.text_sha256||t.message_ref!==o.message_ref)
@@ -40,9 +53,10 @@ function pair(a){
   if(fold(o.language)!==fold(t.source_language)||fold(t.source_language)===fold(t.target_language))
     fail("translation_direction_mismatch","translation");
   unique(a.glossary,x=>x.term_ref,"glossary");
+  const sourceContains=glossaryMatcher(o.text),targetContains=glossaryMatcher(t.text);
   const terms=a.glossary.map(g=>({term_ref:g.term_ref,source_term:g.source_term,target_term:g.target_term,source_ref:g.source_ref,
-    status:!fold(o.text).includes(fold(g.source_term))?"not_present_in_original":
-      fold(t.text).includes(fold(g.target_term))?"literal_target_present":"review_missing_literal_target"}));
+    status:!sourceContains(g.source_term)?"not_present_in_original":
+      targetContains(g.target_term)?"literal_target_present":"review_missing_literal_target"}));
   return result(a,"luch.inbox-translation-pair.v1","luch-translation-pair",{
     direction:a.direction,original:o,translated_revision:t,glossary_review:terms,
     status:terms.some(g=>g.status==="review_missing_literal_target")?"glossary_review_needed":"paired_supplied_text",

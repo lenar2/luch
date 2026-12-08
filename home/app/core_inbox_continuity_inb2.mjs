@@ -95,9 +95,12 @@ function mergeDraft(a){
     scope(r,a,["account_ref","thread_ref","draft_ref"],k);observed(r.observed_at,now,k+".observed_at");
     unique(r.sections,s=>s.section_id,k+".sections");
   }
-  observed(a.context_event.observed_at,now,"context_event.observed_at");
-  if((a.context_event.kind==="new_incoming_message"||a.context_event.kind==="both")&&a.context_event.new_message_ref===null)
+  const event=a.context_event;
+  const eventTime=observed(event.observed_at,now,"context_event.observed_at");
+  if((event.kind==="new_incoming_message"||event.kind==="both")&&event.new_message_ref===null)
     fail("missing_new_message_ref","context_event");
+  if((event.kind==="responsible_changed"||event.kind==="both")&&event.previous_responsible_ref===event.new_responsible_ref)
+    fail("assignee_change_not_evidenced","context_event");
   const actual=digest(canonicalText(a.base.sections)),currentDigest=digest(canonicalText(a.current.sections));
   if(actual!==a.expected_base_digest)fail("base_digest_mismatch","expected_base_digest");
   if(a.current.revision_ref===a.base.revision_ref&&currentDigest!==actual)
@@ -135,8 +138,8 @@ function mergeDraft(a){
   }
   const previewOrder=[...currentOrder.flatMap(key=>[...(insertions.get(key)??[]),key]),...pending];
   const sections=previewOrder.map(k=>({section_id:k,text:merged.get(k)}));
-  const contextReview=a.proposal_context_event_ref!==a.context_event.event_ref||
-    instant(a.proposal.observed_at,"proposal.observed_at")<instant(a.context_event.observed_at,"context_event.observed_at");
+  const contextReview=a.proposal_context_event_ref!==event.event_ref||
+    instant(a.proposal.observed_at,"proposal.observed_at")<eventTime;
   const doc={schema:"luch.inbox-draft-continuity.v1",as_of:a.as_of,account_ref:a.account_ref,thread_ref:a.thread_ref,draft_ref:a.draft_ref,
     base_revision_ref:a.base.revision_ref,expected_current_revision_ref:a.current.revision_ref,expected_current_digest:currentDigest,
     proposal_revision_ref:a.proposal.revision_ref,context_event:a.context_event,

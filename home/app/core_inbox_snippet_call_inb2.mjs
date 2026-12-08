@@ -64,10 +64,12 @@ function snippetDraft(a){
   const current=witnessCurrent(s,now,"snippet");
   unique(s.slots,x=>x.slot_id,"snippet.slots");unique(a.facts,x=>x.fact_ref,"facts");
   const slots=new Map(s.slots.map(x=>[x.slot_id,x]));
-  const placeholders=[...s.body.matchAll(/\{\{([A-Za-z0-9_-]+)\}\}/gu)].map(m=>m[1]);
+  const placeholders=new Set([...s.body.matchAll(/\{\{([A-Za-z0-9_-]+)\}\}/gu)].map(m=>m[1]));
   const leftover=s.body.replace(/\{\{[A-Za-z0-9_-]+\}\}/gu,"");
   if(leftover.includes("{{")||leftover.includes("}}"))fail("invalid_literal_placeholder","snippet.body");
   for(const key of placeholders)if(!slots.has(key))fail("undeclared_placeholder","snippet.body");
+  for(const slot of s.slots)if(slot.required&&!placeholders.has(slot.slot_id))
+    fail("required_slot_missing_from_body","snippet.body");
   const grouped=new Map(),ignored=[];
   for(const [i,f] of a.facts.entries()){
     const field="facts["+i+"]";scope(f,a,["account_ref"],field);
@@ -81,7 +83,7 @@ function snippetDraft(a){
     grouped.get(f.slot_id).push({...f,rendered_value:value});
   }
   const values=new Map();
-  const rows=[...new Set(placeholders)].map(k=>{
+  const rows=[...placeholders].map(k=>{
     const facts=grouped.get(k)||[],distinct=new Set(facts.map(f=>f.rendered_value));
     const status=!facts.length?"missing_verified_fact":distinct.size>1?"conflicting_verified_facts":"verified_value_supplied";
     if(status==="verified_value_supplied")values.set(k,facts[0].rendered_value);

@@ -81,6 +81,49 @@ test("F311: proposal insertion stays before its next unchanged anchor", () => {
   assert.equal(reordered.status, "conflicts_require_review");
   assert.deepEqual(reordered.sections, [...current.sections, main]);
 });
+test("F311: a claimed reassignment requires different previous and new assignees", () => {
+  const thread_ref = "thread", draft_ref = "draft";
+  const base = { account_ref, thread_ref, draft_ref, revision_ref: "base", common_base_ref: null, author: "human",
+    observed_at: at, sections: [{ section_id: "body", text: "Existing draft" }], source_ref: "draft" };
+  const proposal = { ...base, revision_ref: "proposal", common_base_ref: "base", author: "assistant" };
+  const event = { event_ref: "change", kind: "responsible_changed", observed_at: at, new_message_ref: null,
+    previous_responsible_ref: "alice", new_responsible_ref: "bob", source_ref: "event" };
+  const args = { as_of, account_ref, thread_ref, draft_ref, base, current: base, proposal,
+    expected_base_digest: digest(canonicalText(base.sections)), proposal_context_event_ref: event.event_ref };
+  for (const context_event of [
+    { ...event, new_responsible_ref: "alice" },
+    { ...event, kind: "both", new_message_ref: "m1", previous_responsible_ref: null, new_responsible_ref: null }
+  ]) {
+    const r = executeInboxINB2("inbox_draft_continuity_preview", { ...args, context_event });
+    assert.equal(r.ok, false);
+    assert.equal(r.error, "assignee_change_not_evidenced");
+  }
+  for (const context_event of [event, { ...event, previous_responsible_ref: null }, { ...event, new_responsible_ref: null },
+    { ...event, kind: "both", new_message_ref: "m1" }]) {
+    const r = run("inbox_draft_continuity_preview", { ...args, context_event });
+    assert.equal(r.status, "clean_preview");
+    assert.deepEqual(r.sections, base.sections);
+    assert.equal(r.draft_saved, false);
+  }
+});
+test("F316: an approved snippet cannot omit a declared required slot", () => {
+  const thread_ref = "thread";
+  const slot = { slot_id: "amount", type: "integer", scope: "account", required: true };
+  const snippet = { account_ref, thread_ref: null, snippet_ref: "refund", revision: "r1", body: "Refund review.",
+    slots: [slot], approved: true, observed_at: at, valid_until: null, source_ref: "snippet" };
+  const fact = { account_ref, thread_ref: null, fact_ref: "f1", slot_id: "amount", scope: "account",
+    value: 50, verification: "verified", observed_at: at, valid_until: null, source_ref: "fact" };
+  const args = { as_of, account_ref, thread_ref, snippet, expected_revision: "r1", facts: [fact] };
+  const r = executeInboxINB2("inbox_verified_snippet_draft", args);
+  assert.equal(r.ok, false);
+  assert.equal(r.error, "required_slot_missing_from_body");
+  const optional = run("inbox_verified_snippet_draft", { ...args, snippet: { ...snippet, slots: [{ ...slot, required: false }] } });
+  assert.equal(optional.draft_text, "Refund review.");
+  assert.equal(optional.status, "draft_ready");
+  const complete = run("inbox_verified_snippet_draft", { ...args, snippet: { ...snippet, body: "Refund review for {{amount}}." } });
+  assert.equal(complete.draft_text, "Refund review for 50.");
+  assert.equal(complete.message_sent, false);
+});
 test("F321: exact eligible missed-call channel and prior receipt reconciliation",()=>{
   const purpose_ref="reply-missed-call",followup_ref="f1";
   const call={account_ref,event_ref:"event",call_ref:"call",contact_ref:"contact",provider_ref:"phone",status:"missed",observed_at:at,source_ref:"call-evidence"};

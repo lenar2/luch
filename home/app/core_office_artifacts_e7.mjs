@@ -89,6 +89,7 @@ const documentArtifact = {
 };
 
 const meetingName = "meeting_minutes_docx";
+const pdfName = "pdf_document_export";
 const transcriptId = pattern(128, "^[A-Za-z0-9._:-]{1,128}$");
 const transcriptText = str(96000);
 const elapsedMs = nullable(integer(0, 2147483647));
@@ -142,6 +143,15 @@ const operations = [
       filename: "meeting-minutes",
       mediaType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     },
+  },
+  {
+    name: pdfName,
+    requirement: "F248",
+    skill: "luch-office-intelligence",
+    title: "Export an editable document as PDF",
+    description: "Render the supplied editable document blocks as a PDF. Return the editable source and exact PDF bytes for the existing verified file route.",
+    inputSchema: documentSpec,
+    artifact: {extension: "pdf", filename: "document", mediaType: "application/pdf"},
   },
   {
     name: manifestName,
@@ -201,7 +211,10 @@ function runOffice(name, args) {
   const request = JSON.stringify({operation: name, arguments: args});
   if (Buffer.byteLength(request, "utf8") > FRAME) return Promise.resolve({ok: false, error: "input_too_large"});
   return new Promise(resolve => {
-    const child = execFile("python3", ["-B", "-E", "-S", adapter], {
+    // Only the PDF renderer needs the worker image's installed system packages.
+    // Python ignores environment overrides and user site-packages for this call.
+    const site = name === pdfName ? "-s" : "-S";
+    const child = execFile("python3", ["-B", "-E", site, adapter], {
       encoding: "utf8",
       env: {PATH: process.env.PATH ?? "/usr/bin:/bin", LANG: "C.UTF-8"},
       maxBuffer: FRAME,

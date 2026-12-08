@@ -13,6 +13,14 @@ def _handler(operation):
         from meeting_minutes_local import meeting_minutes_docx
 
         return meeting_minutes_docx, "docx"
+    if operation == "pdf_document_export":
+        from document_media import pdf_document_export
+
+        def export_pdf(spec):
+            source, artifact, extension = pdf_document_export(spec)
+            return {"editable_source": source}, artifact, extension
+
+        return export_pdf, "pdf"
     if operation == "business_opportunity_proposal_draft":
         from proposal_return_documents import business_opportunity_proposal_draft
 
@@ -63,6 +71,11 @@ def prepare(request):
     try:
         prepared = handler(request["arguments"])
     except (ValueError, TypeError, UnicodeError) as error:
+        if request["operation"] == "pdf_document_export" and (
+            isinstance(error.__cause__, ImportError)
+            or str(error) == "A trusted local Unicode TrueType font is required for PDF export"
+        ):
+            return {"ok": False, "error": "office_engine_not_configured", "status": "not_configured"}
         return {"ok": False, "error": "invalid_office_source_data", "detail": str(error)[:400]}
     if extension is None:
         return {"ok": True, "result": prepared}

@@ -100,3 +100,52 @@ test("F237 exposes one common typed descriptor through the existing port registr
     assert.equal((await handler(input)).result.source_id, transcript.source_id);
   }
 });
+
+const pdf = "pdf_document_export";
+const editable = {
+  title: "Рабочий документ",
+  blocks: [
+    {kind: "heading", level: 1, text: "Материалы встречи"},
+    {kind: "paragraph", text: "Старая версия"},
+    {kind: "table", rows: [["Тема", "Срок"], ["План", ""]]},
+  ],
+};
+
+test("F248 delivers a real PDF from the exact source returned after an ordinary document edit", async () => {
+  const change = {kind: "paragraph", text: "Утверждённый текст — agenda"};
+  const edited = await executeOfficeArtifact("office_document_edit", {
+    spec: editable, index: 1, block: change,
+  });
+  assert.equal(edited.ok, true, JSON.stringify(edited));
+  const supplied = edited.result.editable_source;
+  const reply = await executeOfficeArtifact(pdf, supplied);
+  assert.equal(reply.ok, true, JSON.stringify(reply));
+  assert.deepEqual(reply.requirement_ids, ["F248"]);
+  assert.deepEqual(reply.result.editable_source, supplied);
+  assert.deepEqual(OFFICE_ARTIFACT_REQUIREMENTS[pdf], ["F248"]);
+  assert.equal(OFFICE_ARTIFACT_SKILLS[pdf], "luch-office-intelligence");
+
+  const bytes = exactArtifact(reply.result, "pdf", "application/pdf");
+  assert.equal(bytes.subarray(0, 5).toString("ascii"), "%PDF-");
+  const rendered = execFileSync("pdftotext", ["-enc", "UTF-8", "-", "-"], {input: bytes, encoding: "utf8"});
+  assert.match(rendered, /Рабочий документ/);
+  assert.match(rendered, /Материалы встречи/);
+  assert.match(rendered, /Утверждённый текст — agenda/);
+  assert.doesNotMatch(rendered, /Старая версия/);
+});
+
+test("F248 rejects file paths and reports an unavailable PDF renderer truthfully", async () => {
+  const rejected = await executeOfficeArtifact(pdf, {...editable, path: "/unrelated/example.docx"});
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.error, "unknown_argument");
+  assert.equal(rejected.result, undefined);
+
+  // The standard-library-only mode deliberately hides the optional renderer.
+  const adapter = new URL("../business-workspace/office/core_supplied_office.py", import.meta.url);
+  const stdout = execFileSync("python3", ["-B", "-E", "-S", decodeURIComponent(adapter.pathname)], {
+    input: JSON.stringify({operation: pdf, arguments: editable}), encoding: "utf8",
+  });
+  assert.deepEqual(JSON.parse(stdout), {
+    ok: false, error: "office_engine_not_configured", status: "not_configured",
+  });
+});

@@ -53,6 +53,17 @@ test("F241 exact receipts, refund and linked bank settlement, independently of i
   const r=run(recon,reconArgs()).result.rows[0];assert.equal(r.reconciled_posted_net_minor_units,6000);assert.equal(r.outstanding_minor_units,4000);
   assert.equal(r.observed_matched_bank_net_minor_units,6000);assert.equal(r.bank_status,"complete_supplied_links");
 });
+test("F241 a void or draft invoice still reconciles posted cash but has no payable balance", () => {
+  for (const status of ["void", "draft", "unknown"]) {
+    const r = run(recon, reconArgs({ invoices: [invoice({ status })] })).result.rows[0];
+    assert.equal(r.invoice_status, status);
+    assert.equal(r.reconciled_posted_net_minor_units, 6000);
+    assert.equal(r.observed_matched_bank_net_minor_units, 6000);
+    assert.equal(r.outstanding_minor_units, null);
+    assert.equal(r.provider_status, "issued_invoice_not_evidenced");
+  }
+  assert.equal(run(recon, reconArgs()).result.rows[0].outstanding_minor_units, 4000);
+});
 test("F241 pending, conflicting and duplicate refund/receipt evidence, no guessed bank match",()=>{
   const p=run(recon,reconArgs({payments:[received,returned,payment("p2",4000,{state:"pending"})]})).result.rows[0];assert.equal(p.outstanding_minor_units,null);assert.equal(p.provider_status,"pending_or_unknown_payment");
   const x=run(recon,reconArgs({payments:[received,{...received,source_id:"other",state:"failed"},returned]})).result.rows[0];assert.equal(x.provider_status,"conflicting_payment_evidence");

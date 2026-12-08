@@ -90,10 +90,11 @@ function reconciliation(input){
   const rows=[];for(const i of input.invoices){const current=posted.filter(x=>x.invoice_ref===i.invoice_ref),pending=valid.filter(x=>x.invoice_ref===i.invoice_ref&&["pending","unknown"].includes(x.state));
     const errors=problems.filter(x=>x.invoice_ref===i.invoice_ref);for(const c of p.conflicts.filter(c=>c.records.some(x=>x.invoice_ref===i.invoice_ref)))errors.push({payment_ref:c.ref,reason:c.reason,source_ids:[...new Set(c.records.map(x=>x.source_id))].sort(cmp)});
     const net=current.reduce((n,x)=>n+(x.kind==="receipt"?x.amount_minor_units:-x.amount_minor_units),0),reconciled=i.payment_coverage_complete&&!errors.length?net:null;
-    const outstanding=reconciled!==null&&!pending.length&&i.total_minor_units!==null?Math.max(0,i.total_minor_units-reconciled):null;
+    const issued=i.status==="issued";
+    const outstanding=issued&&reconciled!==null&&!pending.length&&i.total_minor_units!==null?Math.max(0,i.total_minor_units-reconciled):null;
     const settled=[],unmatched=[];for(const x of current){const ms=bankMatches.get(x.payment_ref)||[];if(ms.length===1&&!bankConflictRefs.has(x.payment_ref))settled.push({payment_ref:x.payment_ref,bank_entry_ref:ms[0].bank_entry_ref,source_ids:ms[0].source_ids,signed_minor_units:x.kind==="receipt"?x.amount_minor_units:-x.amount_minor_units});
       else unmatched.push({payment_ref:x.payment_ref,reason:ms.length>1?"multiple_bank_matches_require_review":"no_unique_exact_bank_match"});}
-    const providerStatus=errors.length?"conflicting_payment_evidence":!i.payment_coverage_complete||i.total_minor_units===null?"incomplete_payment_evidence":pending.length?"pending_or_unknown_payment":outstanding>0?"outstanding_in_supplied_ledger":"settled_in_supplied_ledger";
+    const providerStatus=errors.length?"conflicting_payment_evidence":!issued?"issued_invoice_not_evidenced":!i.payment_coverage_complete||i.total_minor_units===null?"incomplete_payment_evidence":pending.length?"pending_or_unknown_payment":outstanding>0?"outstanding_in_supplied_ledger":"settled_in_supplied_ledger";
     rows.push({invoice_ref:i.invoice_ref,invoice_status:i.status,invoice_source_id:i.source_id,...denomOf(i),total_minor_units:i.total_minor_units,due_at:i.due_at,
       provider_status:providerStatus,observed_posted_net_minor_units:net,reconciled_posted_net_minor_units:reconciled,outstanding_minor_units:outstanding,
       pending_payment_refs:pending.map(x=>x.payment_ref),conflicts:errors,bank_matches:settled,unmatched_posted_payments:unmatched,

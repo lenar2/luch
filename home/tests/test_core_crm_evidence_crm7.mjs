@@ -53,13 +53,16 @@ test("F344: only a complete quoted span supports the commitment", () => {
 test("F344: only a complete grouped amount supports a commitment", () => {
   for (const separator of [" ", "\u00a0", "\u202f"]) {
     const amount = ["100", "000", "000"].join(separator);
-    const segments = [{ segment_ref: "s", speaker_ref: "p", start_ms: 100, end_ms: 700, text: "Оплачу " + amount + " рублей." }];
+    const segments = [{ segment_ref: "s", speaker_ref: "p", start_ms: 100, end_ms: 700, text: " Оплачу " + amount + " рублей." }];
     const record = { ...w, deal_ref: "deal", meeting_ref: "m", record_ref: "r", record_sha256: digest(canonicalText(segments)),
       authorized: true, segments };
     const exact = { commitment_ref: "exact", segment_ref: "s", quote: "Оплачу " + amount, task_text: "Оплатить " + amount,
       responsible_ref: "p", due_at: null, status: "explicit", source_ref: "human-note" };
     const commitments = [
       exact,
+      { ...exact, commitment_ref: "padded_exact", quote: " " + exact.quote + " " },
+      { ...exact, commitment_ref: "padded_prefix", quote: "Оплачу 100" + separator },
+      { ...exact, commitment_ref: "padded_suffix", quote: separator + ["000", "000"].join(separator) + " рублей" },
       { ...exact, commitment_ref: "prefix", quote: "Оплачу 100" },
       { ...exact, commitment_ref: "suffix", quote: ["000", "000"].join(separator) + " рублей" }
     ];
@@ -67,7 +70,9 @@ test("F344: only a complete grouped amount supports a commitment", () => {
 
     assert.equal(result.reviewed[0].status, "explicit_supplied_literal_evidence");
     assert.equal(result.reviewed[0].segment_source.start_ms, 100);
-    for (const reviewed of result.reviewed.slice(1)) {
+    assert.equal(result.reviewed[1].status, "explicit_supplied_literal_evidence");
+    assert.deepEqual(result.reviewed[1].segment_source, result.reviewed[0].segment_source);
+    for (const reviewed of result.reviewed.slice(2)) {
       assert.equal(reviewed.status, "quote_not_matched", reviewed.commitment_ref);
       assert.equal(reviewed.segment_source, null);
     }

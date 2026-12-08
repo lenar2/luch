@@ -46,16 +46,18 @@ function snapshot(a){
 }
 const literalSegmenter=new Intl.Segmenter(undefined,{granularity:"word"});
 export function includesExactLiteral(text,literal){
-  if(!literal.trim())return false;
-  const segments=literalSegmenter.segment(text),startsWithNumber=/^\p{N}/u.test(literal);
-  for(let start=text.indexOf(literal);start!==-1;start=text.indexOf(literal,start+1)){
-    const end=start+literal.length;
+  const core=literal.trim();
+  if(!core)return false;
+  const segments=literalSegmenter.segment(text),startsWithNumber=/^\p{N}/u.test(core);
+  const leading=literal.length-literal.trimStart().length;
+  for(let offset=text.indexOf(literal);offset!==-1;offset=text.indexOf(literal,offset+1)){
+    const start=offset+leading,end=start+core.length;
     if(segments.containing(start)?.index!==start)continue;
     if(end<text.length&&segments.containing(end)?.index!==end)continue;
     if(startsWithNumber&&/[+\-−]/u.test(text[start-1]??""))continue;
     // A grouping space may create a segment boundary inside one amount.
     if (/^\p{Nd}{3}(?!\p{Nd})/u.test(text.slice(start)) && /\p{Nd}[ \u00a0\u202f]$/u.test(text.slice(0,start))) continue;
-    if (/\p{Nd}$/u.test(literal) && /^[ \u00a0\u202f]\p{Nd}{3}(?!\p{Nd})/u.test(text.slice(end))) continue;
+    if (/\p{Nd}$/u.test(core) && /^[ \u00a0\u202f]\p{Nd}{3}(?!\p{Nd})/u.test(text.slice(end))) continue;
     return true;
   }
   return false;

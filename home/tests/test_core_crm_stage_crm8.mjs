@@ -23,3 +23,19 @@ test("F332 confirmed same-revision event preview only",()=>{
   assert.equal(get("crm_stage_event_review",{...args,expected_revision_ref:"old"}).proposed_stage_ref,null);
   assert.equal(get("crm_stage_event_review",{...args,events:[{...e,status:"pending"}]}).proposed_stage_ref,null);
 });
+test("F200 a same-stage observation does not inflate transition totals",()=>{
+  const c={...w,event_ref:"transition",deal_ref:"d",from_stage_ref:"new",to_stage_ref:"proposal",occurred_at:t};
+  const x=get("crm_stage_snapshot_report",{...base,period_start:t,period_end:t,deals:[d],changes:[c,{...c,event_ref:"reaffirmed",to_stage_ref:"new"}]});
+  assert.deepEqual(x.changes.map(row=>[row.from_stage_ref,row.to_stage_ref,row.event_count]),[["new","proposal",1]]);
+  assert.deepEqual(x.unknown_changes,[{event_ref:"reaffirmed",reason:"stage_unchanged",source_ref:"supplied"}]);
+});
+test("F331 literal budgets cannot truncate an excerpt or a quoted amount",()=>{
+  const text="Budget 1200 USD; adjustment −200 USD.",e={...w,deal_ref:"d",excerpt_ref:"e",text,text_sha256:digest(text)};
+  const c={candidate_ref:"exact",field:"budget",excerpt_ref:"e",quote:"Budget 1200 USD",value_literal:"1200 USD",source_ref:"review"};
+  const x=get("crm_literal_field_review",{...base,deal_ref:"d",excerpts:[e],candidates:[c,
+    {...c,candidate_ref:"truncated_quote",quote:"200 USD",value_literal:"200 USD"},
+    {...c,candidate_ref:"truncated_value",value_literal:"200 USD"},
+    {...c,candidate_ref:"lost_sign",quote:"adjustment −200 USD",value_literal:"200 USD"}]});
+  assert.equal(x.fields[1].proposed_literal,"1200 USD");
+  assert.deepEqual(x.fields[1].unmatched.map(r=>r.candidate_ref),["truncated_quote","truncated_value","lost_sign"]);
+});

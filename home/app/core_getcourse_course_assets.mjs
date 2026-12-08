@@ -59,7 +59,7 @@ export const GETCOURSE_COURSE_ASSETS_REQUIREMENTS={
   getcourse_lesson_content_draft:["F375"],getcourse_lesson_view_review:["F375"],
   getcourse_certificate_record_review:["F376"],getcourse_lesson_question_evidence:["F377"],getcourse_school_comment_inbox_review:["F378"]
 };
-export const GETCOURSE_COURSE_ASSETS_SKILL={id:"luch-getcourse-sales",tool_prefix:"getcourse_",requirements:["F375","F376","F377","F378"]};
+export const GETCOURSE_COURSE_ASSETS_SKILL={id:"luch-school-curator",tool_prefix:"getcourse_",requirements:["F375","F376","F377","F378"]};
 export const GETCOURSE_COURSE_ASSETS_INTENT_HINTS=["материалы урока","проверить просмотр урока","сертификат курса",
   "вопрос по уроку","комментарии урока","lesson materials","lesson question","course certificate","lesson comments"];
 function normalizeMaterial(m,p){

@@ -8,7 +8,7 @@ const args={school_id:"fixture",as_of:"2026-12-07T10:00:00Z",orders:[],payments:
 test("one composition registers exact ten names on both isolated gateway seams",async()=>{
   assert.equal(GETCOURSE_GC5_NAMES.length,10);
   assert.equal(new Set(GETCOURSE_GC5_NAMES).size,10);
-  assert.equal(GETCOURSE_GC5_SKILL.requirements.length,9);
+  assert.deepEqual(GETCOURSE_GC5_SKILL.requirements,["F351","F352","F353","F354","F379"]);
   assert.equal(Object.keys(GETCOURSE_GC5_REQUIREMENTS).length,10);
   for(const port of [9253,9254]){
     const calls=new Map();

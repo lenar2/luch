@@ -35,6 +35,7 @@ function snapshot(a){
   for(const e of a.changes){check(a,e,"changes");const time=observed(e.occurred_at,instant(e.observed_at,"observed_at"),"occurred_at");
     if(time<start||time>end)continue;
     if(!deals.has(e.deal_ref)){unknownChanges.push({event_ref:e.event_ref,reason:"deal_snapshot_not_supplied",source_ref:e.source_ref});continue;}
+    if(e.from_stage_ref===e.to_stage_ref){unknownChanges.push({event_ref:e.event_ref,reason:"stage_unchanged",source_ref:e.source_ref});continue;}
     const key=JSON.stringify([e.from_stage_ref,e.to_stage_ref]);if(!groups.has(key))groups.set(key,[]);
     groups.get(key).push(e);
   }
@@ -42,6 +43,19 @@ function snapshot(a){
     changes:[...groups.values()].map(g=>({from_stage_ref:g[0].from_stage_ref,to_stage_ref:g[0].to_stage_ref,event_count:g.length,
       unique_deal_count:new Set(g.map(e=>e.deal_ref)).size,events:g})),unknown_changes:unknownChanges,
     snapshot_sources:a.deals.map(({deal_ref,revision_ref,source_ref})=>({deal_ref,revision_ref,source_ref})),coverage_complete:false});
+}
+const literalSegmenter=new Intl.Segmenter(undefined,{granularity:"word"});
+function includesExactLiteral(text,literal){
+  if(!literal.trim())return false;
+  const segments=literalSegmenter.segment(text),startsWithNumber=/^\p{N}/u.test(literal);
+  for(let start=text.indexOf(literal);start!==-1;start=text.indexOf(literal,start+1)){
+    const end=start+literal.length;
+    if(segments.containing(start)?.index!==start)continue;
+    if(end<text.length&&segments.containing(end)?.index!==end)continue;
+    if(startsWithNumber&&/[+\-−]/u.test(text[start-1]??""))continue;
+    return true;
+  }
+  return false;
 }
 function fields(a){
   unique(a.excerpts,e=>e.excerpt_ref,"excerpts");unique(a.candidates,c=>c.candidate_ref,"candidates");
@@ -51,7 +65,7 @@ function fields(a){
     const accepted=[],unmatched=[];
     for(const c of a.candidates.filter(c=>c.field===field)){
       const e=xs.get(c.excerpt_ref);
-      if(e&&e.text.includes(c.quote)&&c.quote.includes(c.value_literal))
+      if(e&&includesExactLiteral(e.text,c.quote)&&includesExactLiteral(c.quote,c.value_literal))
         accepted.push({...c,excerpt_source_ref:e.source_ref});
       else unmatched.push({candidate_ref:c.candidate_ref,reason:!e?"excerpt_missing":"literal_evidence_missing"});
     }

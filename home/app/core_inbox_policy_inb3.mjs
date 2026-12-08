@@ -151,12 +151,13 @@ function style(a){
 function next(a){
   const now=instant(a.as_of,"as_of"),c=a.case;checkScope(c,a,now,"case");
   let action=null,status="recommendation",reason="";
-  if(c.state==="resolved"||c.record_state==="resolved"){status="already_resolved";reason="supplied_resolved_state";}
+  if(c.state==="resolved"){status="already_resolved";reason="supplied_resolved_state";}
   else if(c.state!=="open"){status="case_state_unknown";reason="confirm_current_case_state";}
   else if(c.prior_action==="unresolved"||c.prior_action==="unknown"){action="review_prior_action_receipt";reason="avoid_duplicate_effect";}
   else if(c.prior_action==="confirmed"){action="review_confirmed_action_outcome";reason="verify_current_outcome_before_repeat";}
   else if(c.need==="unknown"){action="clarify_case_need";reason="need_not_established";}
   else if(c.need!=="appointment"&&c.object_ref===null){action="request_missing_reference";reason="exact_object_not_established";}
+  else if(c.record_state==="resolved"){action="review_case_after_record_resolution";reason="linked_record_resolved_case_open";}
   else if(c.need==="appointment"){action="draft_appointment_options";reason="propose_options_without_booking";}
   else if(c.need==="issue"){action="draft_issue_diagnosis";reason="review_supplied_problem_context";}
   else if(c.record_state==="failed"){action="review_"+c.need+"_failure_evidence";reason="failed_state_supplied";}

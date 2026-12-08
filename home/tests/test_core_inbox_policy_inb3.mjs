@@ -46,3 +46,12 @@ test("F320 next action grounded in supplied missing record; unresolved previous 
 test("four exact typed names and requirement coverage",()=>{
   assert.equal(INB3_NAMES.length,4);assert.deepEqual(Object.values(INB3_REQUIREMENTS).flat(),["F304","F306","F317","F320"]);
 });
+test("F320 a resolved payment record does not close an open support case",()=>{
+  const c={...observed,case_ref:"c",state:"open",need:"payment",object_ref:"order1",record_state:"resolved",prior_action:"none"};
+  const review=overrides=>get("inbox_case_next_action_review",{...base,case:{...c,...overrides}});
+  assert.equal(review().status,"recommendation");
+  assert.equal(review().recommended_step,"review_case_after_record_resolution");
+  assert.equal(review({prior_action:"unresolved"}).recommended_step,"review_prior_action_receipt");
+  assert.equal(review({state:"unknown"}).status,"case_state_unknown");
+  assert.equal(review({state:"resolved"}).status,"already_resolved");
+});

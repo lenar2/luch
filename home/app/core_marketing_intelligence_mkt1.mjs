@@ -23,7 +23,9 @@ const campaign=shape({
   spend_minor:money,impressions:count,clicks:count,conversions:count,attributed_revenue_minor:money,
   data_completeness:en("complete","partial","unknown"),source_ref:sourceRef
 });
-const campaignThresholds=shape({min_ctr_bps:integer(0,10000),max_cpa_minor:money,min_roas_milli:integer(0,1_000_000)});
+const campaignThresholds=shape({
+  min_ctr_bps:integer(0,10000),max_cpa_minor:money,min_roas_milli:integer(0,1_000_000),cpa_currency:currency
+},["min_ctr_bps","max_cpa_minor","min_roas_milli"]);
 
 const page=shape({
   page_id:id,url:httpsUrl,snapshot_at:stamp,http_status:integer(100,599),
@@ -65,7 +67,7 @@ const definition=(name,title,description,requirements,inputSchema)=>({
 
 const DEFINITIONS=[
   definition("marketing_campaign_effectiveness_review","Review campaign effectiveness",
-    "Calculate exact evidence-backed campaign ratios and threshold recommendations from supplied observations. Never changes budget or a campaign.",
+    "Calculate exact evidence-backed campaign ratios and threshold recommendations. Supply cpa_currency for a monetary comparison across mixed campaign currencies. Never changes budget or a campaign.",
     ["F243"],shape({as_of:stamp,campaigns:list(campaign,200,1),thresholds:campaignThresholds})),
   definition("marketing_seo_page_audit","Audit supplied SEO page evidence",
     "Review supplied page snapshots for indexability, status, title, description, canonical, hreflang and internal-link evidence. No crawl or website mutation.",
@@ -111,6 +113,8 @@ function nonFuture(value,asOf,field){return observed(value,asOf,field);}
 function campaignReview(args){
   const asOf=instant(args.as_of,"as_of");
   unique(args.campaigns,x=>x.campaign_id,"campaigns");
+  const currencies=new Set(args.campaigns.map(c=>c.currency));
+  const cpaCurrency=args.thresholds.cpa_currency??(currencies.size===1?args.campaigns[0].currency:null);
   const rows=args.campaigns.map((c,i)=>{
     const w=validWindow(c.window,`campaigns[${i}].window`);
     if(w.end>asOf)fail("future_evidence",`campaigns[${i}].window.end_at`);
@@ -121,7 +125,11 @@ function campaignReview(args){
     const roas=ratio(roasNumerator,c.spend_minor,3);
     const evaluations=[];
     evaluations.push({metric:"ctr_bps",status:c.impressions===0?"unknown":ctrNumerator>=BigInt(args.thresholds.min_ctr_bps)*BigInt(c.impressions)?"meets":"below",threshold:String(args.thresholds.min_ctr_bps)});
-    evaluations.push({metric:"cpa_minor",status:c.conversions===0?"unknown":BigInt(c.spend_minor)<=BigInt(args.thresholds.max_cpa_minor)*BigInt(c.conversions)?"meets":"above",threshold:String(args.thresholds.max_cpa_minor)});
+    const cpaReason=cpaCurrency===null?"cpa_currency_not_supplied":c.currency!==cpaCurrency?"cpa_currency_mismatch":
+      c.conversions===0?"no_conversions":null;
+    evaluations.push({metric:"cpa_minor",
+      status:cpaReason!==null?"unknown":BigInt(c.spend_minor)<=BigInt(args.thresholds.max_cpa_minor)*BigInt(c.conversions)?"meets":"above",
+      threshold:String(args.thresholds.max_cpa_minor),threshold_currency:cpaCurrency,reason:cpaReason});
     evaluations.push({metric:"roas_milli",status:c.spend_minor===0?"unknown":roasNumerator>=BigInt(args.thresholds.min_roas_milli)*BigInt(c.spend_minor)?"meets":"below",threshold:String(args.thresholds.min_roas_milli)});
     const actions=evaluations.filter(x=>x.status==="below"||x.status==="above").map(x=>({kind:"recommendation",metric:x.metric,text:`Review ${x.metric} against supplied threshold before any budget decision.`}));
     return {campaign_id:c.campaign_id,name:c.name,currency:c.currency,window:c.window,attribution:c.attribution,

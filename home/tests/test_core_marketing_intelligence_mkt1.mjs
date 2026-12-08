@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import test from "node:test";
 import {MARKETING_MKT1_DESCRIPTORS,MARKETING_MKT1_NAMES,MARKETING_MKT1_SKILL,executeMarketingMKT1} from "../app/core_marketing_intelligence_mkt1.mjs";
 
 const as_of="2026-12-07T07:00:00Z";
@@ -14,6 +15,21 @@ const campaign=run("marketing_campaign_effectiveness_review",{as_of,campaigns:[{
 }],thresholds:{min_ctr_bps:300,max_cpa_minor:500,min_roas_milli:3000}});
 assert.equal(campaign.rows[0].ratios.ctr_bps.decimal,"500.0000");
 assert.equal(campaign.rows[0].recommendations.length,0);
+
+test("F243: a CPA threshold only applies to campaigns in its currency",()=>{
+  const c={campaign_id:"usd",name:"Launch",currency:"USD",window:{start_at:"2026-12-01T00:00:00Z",end_at:"2026-12-06T00:00:00Z"},
+    attribution:"direct",spend_minor:10000,impressions:10000,clicks:500,conversions:10,
+    attributed_revenue_minor:40000,data_completeness:"complete",source_ref:"ads-export"};
+  const campaigns=[c,{...c,campaign_id:"eur",currency:"EUR"}], thresholds={min_ctr_bps:300,max_cpa_minor:500,min_roas_milli:3000};
+  const report=t=>run("marketing_campaign_effectiveness_review",{as_of,campaigns,thresholds:t});
+  const cpa=row=>row.evaluations.find(e=>e.metric==="cpa_minor");
+  assert.deepEqual(report(thresholds).rows.map(r=>cpa(r).status),["unknown","unknown"]);
+  const result=report({...thresholds,cpa_currency:"USD"});
+  assert.deepEqual(result.rows.map(r=>cpa(r).status),["above","unknown"]);
+  assert.equal(cpa(result.rows[1]).reason,"cpa_currency_mismatch");
+  assert.equal(result.rows[1].ratios.cpa_minor.decimal,"1000.00");
+  assert.equal(result.rows[1].recommendations.some(x=>x.metric==="cpa_minor"),false);
+});
 
 const seo=run("marketing_seo_page_audit",{as_of,pages:[{
   page_id:"p1",url:"https://example.com/",snapshot_at:"2026-12-06T01:00:00Z",http_status:200,indexable:true,robots_allowed:true,

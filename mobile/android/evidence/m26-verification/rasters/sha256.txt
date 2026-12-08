@@ -1,0 +1,4 @@
+bcf68efac960ad5d8d2f2e0d2d0e0948099902dff731d18934072f27d94add41  m26-en-cold-exact-answer.png
+355efc5147e794ec185bb00a22e8a97b3598b56240a4117c14ca52c1e34fcc4b  m26-en-refresh-exact-answer.png
+b6c4bb1d4215fd01c7591a077d30603ee316893c229b7d3e8f922fceb23ae7b1  m26-ru-cold-exact-answer.png
+96ac6e1c819e7206ee816f5e30753e6d5fee36199f8dc4f7e56798861df6afc4  m26-ru-refresh-exact-answer.png

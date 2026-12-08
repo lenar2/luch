@@ -31,6 +31,8 @@ internal data class WorkspaceState(
     val unresolved: Set<String> = emptySet(),
     // Opaque tracked requests absent from the current Home history/readback, not fabricated rows.
     val chatRecoveryIds: Set<String> = emptySet(),
+    // Earlier verified receipts without a fresh row in the current History snapshot.
+    val earlierSavedChats: List<RecoveredChatReference> = emptyList(),
     val jobs: List<CoreJob> = emptyList(),
     val jobsPartial: Boolean = false,
     val nativeTasks: NativeTasksState = NativeTasksState(),
@@ -70,7 +72,7 @@ internal fun WorkspaceState.signedInEditorAnchor(locale: HomeLocale): SignedInEd
     account?.takeIf { openedResult == null }
         ?.let { SignedInEditorAnchor(epoch, it.journalScope, editorContextRevision, selectedConversation, locale) }
 
-/** Crash recovery of opaque Home request IDs and already-proven carrier IDs only.
+/** Crash recovery of opaque Home request IDs, carrier IDs and terminal references.
  * The existing scope is the verified account/binding; no message or result is persisted here.
  * An admission marker without a carrier is not a receipt. */
 internal interface PendingJournal {
@@ -79,6 +81,10 @@ internal interface PendingJournal {
     fun add(scope: String, id: String): Boolean
     fun admit(scope: String, id: String, carrier: String): Boolean
     fun remove(scope: String, id: String): Boolean
+    fun completed(scope: String): List<RecoveredChatReference>
+    /** One write retires a tracked pending marker and records its verified reference. */
+    fun complete(scope: String, reference: RecoveredChatReference): Boolean
+    fun clearCompleted(scope: String)
     // Scheduling hint only. Unlike a carrier or terminal receipt, a cursor
     // neither acknowledges admission nor removes an original request.
     fun recoveryCursor(scope: String): String?
@@ -89,6 +95,7 @@ internal class MemoryJournal : PendingJournal {
     private val values = mutableMapOf<String, Set<String>>()
     private val carriers = mutableMapOf<String, Map<String, String>>()
     private val recoveryCursors = mutableMapOf<String, String>()
+    private val saved = mutableMapOf<String, List<RecoveredChatReference>>()
     override fun ids(scope: String) = values[scope].orEmpty()
     override fun admitted(scope: String) = carriers[scope].orEmpty()
     override fun add(scope: String, id: String): Boolean {
@@ -107,6 +114,16 @@ internal class MemoryJournal : PendingJournal {
         carriers[scope] = admitted(scope) - id
         return true
     }
+    override fun completed(scope: String) = saved[scope].orEmpty()
+    override fun complete(scope: String, reference: RecoveredChatReference): Boolean {
+        val existing = completed(scope)
+        if (reference.id !in ids(scope) ||
+            admitted(scope)[reference.id]?.let { it != reference.target.carrier } == true ||
+            existing.any { it.id == reference.id && it != reference }) return false
+        saved[scope] = newestRecoveredChats(existing.filterNot { it.id == reference.id } + reference)
+        return remove(scope, reference.id)
+    }
+    override fun clearCompleted(scope: String) { saved.remove(scope) }
     override fun recoveryCursor(scope: String) = recoveryCursors[scope]
     override fun markRecoveryAttempt(scope: String, id: String): Boolean {
         require(REQUEST_ID.matches(id))
@@ -163,6 +180,7 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
             runCatching { onTaskObservation?.invoke(epoch, scope, values) }
     }
     private fun accessLost() {
+        (state.value.account?.journalScope ?: artifactBinding?.scope)?.let(::purgeRecoveredChats)
         gateway = null
         epoch++
         artifactBinding = null
@@ -222,7 +240,8 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
     private fun rememberChat(scope: String, row: ChatRun): Boolean {
         if (!matchesCarrier(scope, row)) return false
         return when {
-            row.isProven && row.carrierId != null -> row.id !in journal.ids(scope) || journal.remove(scope, row.id)
+            row.isProven && row.carrierId != null -> row.id !in journal.ids(scope) ||
+                RecoveredChatReference.of(row)?.let { journal.complete(scope, it) } == true
             row.canReadResult -> journal.admitted(scope)[row.id] == row.carrierId ||
                 journal.admit(scope, row.id, row.carrierId!!)
             // In particular, ADMITTING and UNKNOWN without a carrier cannot retire an
@@ -233,21 +252,37 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
 
     private fun recoveryState(s: WorkspaceState, scope: String): WorkspaceState {
         val ids = journal.ids(scope)
+        val seen = s.history.map(ChatRun::id).toSet()
+        val earlier = if (s.account?.capabilities?.resultRead == true)
+            journal.completed(scope).filter { it.id !in seen && it.id !in ids }
+                .sortedByDescending(RecoveredChatReference::createdSeconds)
+        else emptyList()
         return s.copy(unresolved = ids - journal.admitted(scope).keys,
-            chatRecoveryIds = ids - s.history.map(ChatRun::id).toSet())
+            chatRecoveryIds = ids - seen, earlierSavedChats = earlier)
     }
+
+    fun purgeRecoveredChats(scope: String) { runCatching { journal.clearCompleted(scope) } }
 
     /** Read the original IDs outside Home's latest twenty; never replay the saved message.
      * Keep failed/absent IDs as opaque recovery entries, with a manual check for every ID. */
     private suspend fun recoverMissing(g: MobileGateway, e: Long, account: AccountView,
-                                       recent: List<ChatRun>): List<ChatRun> {
+                                       recent: List<ChatRun>,
+                                       completed: Map<String, RecoveredChatReference>): List<ChatRun> {
         if (!account.capabilities.resultRead) return emptyList()
         val scope = account.journalScope
-        val ids = (journal.ids(scope) - recent.map(ChatRun::id).toSet()).sorted()
-        if (ids.isEmpty()) return emptyList()
+        val recentIds = recent.map(ChatRun::id).toSet()
+        val pendingIds = journal.ids(scope)
+        val ids = (pendingIds - recentIds).sorted()
         val last = attemptedRecovery[scope] ?: runCatching { journal.recoveryCursor(scope) }.getOrNull()
         val start = last?.let { cursor -> ids.indexOfFirst { it > cursor }.takeIf { it >= 0 } } ?: 0
-        val batch = (ids.drop(start) + ids.take(start)).take(20)
+        val pending = (ids.drop(start) + ids.take(start)).take(CHAT_HISTORY_READ_LIMIT)
+        // Fill spare slots only. A resolved receipt cannot consume a pending request's turn.
+        // History still exposes each earlier reference for an explicit read if the batch is full.
+        val earlier = completed.values.toList().asReversed()
+            .filter { it.id !in recentIds && it.id !in pendingIds }
+            .take(CHAT_HISTORY_READ_LIMIT - pending.size)
+        val batch = pending.map { it to null } + earlier.map { it.id to it }
+        if (batch.isEmpty()) return emptyList()
         // A recovery batch must not multiply the existing 85s wire timeout by
         // the number of retained IDs. Unread IDs remain offered individually.
         val verified = mutableListOf<ChatRun>()
@@ -262,30 +297,33 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
     }
 
     private suspend fun recoverMissingBatch(g: MobileGateway, e: Long, scope: String,
-                                            ids: List<String>, verified: MutableList<ChatRun>): Boolean {
-        for (id in ids) {
+                                            batch: List<Pair<String, RecoveredChatReference?>>,
+                                            verified: MutableList<ChatRun>): Boolean {
+        for ((id, reference) in batch) {
             currentCoroutineContext().ensureActive()
             if (!isCurrent(g, e)) return false
             // Persist the opaque circular position before the attempted read:
             // even cancellation or process death during a slow response cannot
             // make the same head monopolize every later refresh.
-            if (runCatching { journal.markRecoveryAttempt(scope,id) }.getOrDefault(false))
-                attemptedRecovery.remove(scope)
-            else attemptedRecovery[scope] = id
-            val row = try { g.recoverChat(id) }
+            if (reference == null) {
+                if (runCatching { journal.markRecoveryAttempt(scope, id) }.getOrDefault(false))
+                    attemptedRecovery.remove(scope)
+                else attemptedRecovery[scope] = id
+            }
+            val row = try { if (reference == null) g.recoverChat(id) else g.savedChat(reference.target) }
             catch (x: CancellationException) { throw x }
             catch (x: AccessLost) { throw x }
             catch (_: Exception) { continue }
             if (!isCurrent(g, e)) return false
             val prior = state.value.takeIf { it.account?.journalScope == scope }?.history?.singleOrNull { it.id == id }
-            if (row.id != id || !matchesCarrier(scope,row) ||
+            if (row.id != id || reference?.matches(row) == false || !matchesCarrier(scope,row) ||
                 (prior != null && (prior.conversation != row.conversation || prior.message != row.message))) continue
             // Check the existing verified account after this body, before
             // moving on to another possibly budget-consuming exact read.
             val latest = try { g.account() }
             catch (x: CancellationException) { throw x }
             catch (x: AccessLost) { throw x }
-            catch (_: Exception) { return false }
+            catch (_: Exception) { return reference != null }
             if (!isCurrent(g, e)) return false
             if (!latest.coreReady || latest.differentCoreAccount || latest.journalScope != scope) throw AccessLost()
             if (!latest.capabilities.resultRead) return false
@@ -299,6 +337,7 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
         if (!isCurrent(g, e)) return
         if (!account.coreReady) {
             // Same Home name does not authorize another Core binding. Clear sensitive local state.
+            purgeRecoveredChats(account.journalScope)
             epoch++
             voiceDraft.detach()
             replace(WorkspaceState(epoch = epoch, account = account, notice =
@@ -310,15 +349,17 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
         catch (x: AccessLost) { throw x } catch (_: Exception) { historyAvailable = false; emptyList() }
         if (!isCurrent(g, e)) return
         val scope = account.journalScope
-        val recent = rows.filter { matchesCarrier(scope, it) }
+        val completed = journal.completed(scope).associateBy(RecoveredChatReference::id)
+        val recent = rows.filter { matchesCarrier(scope, it) && completed[it.id]?.matches(it) != false }
         // A failed history snapshot is not a successful empty recent window.
         // Keep the existing unavailable/cached behavior, without new observations
         // or an automatic series of requests during an offline refresh.
-        val recovered = if (historyAvailable) recoverMissing(g, e, account, recent) else emptyList()
+        val recovered = if (historyAvailable) recoverMissing(g, e, account, recent, completed) else emptyList()
         if (!isCurrent(g, e)) return
-        val fresh = (recent + recovered).sortedBy { it.createdSeconds }
+        val verifiedRows = recent + recovered
+        val fresh = verifiedRows.sortedBy { it.createdSeconds }
         var journalReady = true
-        fresh.forEach { if (!rememberChat(scope, it)) journalReady = false }
+        verifiedRows.forEach { if (!rememberChat(scope, it)) journalReady = false }
         val previous = state.value
         val same = previous.account?.journalScope == account.journalScope
         val restored = if (same) previous.artifactSelection to previous.artifactJournalReady
@@ -342,7 +383,7 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
                 nativeTasks = if (same && account.capabilities.jobList) it.nativeTasks else NativeTasksState(),
             ), scope)
         }
-        observed(scope, fresh.mapNotNull { it.taskObservation() })
+        observed(scope, fresh.filterNot { it.id in completed }.mapNotNull { it.taskObservation() })
         if (account.capabilities.jobList) {
             loadNativeTasks(g, e, account.journalScope)
         }
@@ -730,15 +771,18 @@ internal class Workspace(private val journal: PendingJournal, private val newId:
                 val latest = g.account()
                 if (!current()) return false
                 if (!latest.coreReady || latest.journalScope != scope || latest.differentCoreAccount) throw AccessLost()
-                if (target.file && !latest.capabilities.artifactRead ||
+                if (target.kind == ResultKind.CHAT && !latest.capabilities.resultRead ||
+                    target.file && !latest.capabilities.artifactRead ||
                     target.kind == ResultKind.NATIVE && !target.file && !latest.capabilities.jobList) throw ProtocolFailure()
                 return true
             }
             try {
                 when {
                     target.kind == ResultKind.CHAT -> {
+                        if (!s.account.capabilities.resultRead) throw ProtocolFailure()
+                        val reference = journal.completed(scope).firstOrNull { it.id == target.id }
                         val row = g.savedChat(target)
-                        if (!target.matches(row)) throw ProtocolFailure()
+                        if (!target.matches(row) || reference?.matches(row) == false) throw ProtocolFailure()
                         if (authorizedAfterRead()) update { it.copy(openedResult = reading.copy(phase = ResultViewPhase.CHAT, chat = row)) }
                     }
                     target.file -> {

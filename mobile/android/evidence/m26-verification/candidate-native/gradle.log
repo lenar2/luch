@@ -1,0 +1,202 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.9/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+Warning: Failed to download any source lists!
+Warning: IO exception while downloading manifest:
+Warning: IO exception while downloading manifest:
+java.net.SocketException: Network is unreachable
+java.net.SocketException: Network is unreachable
+	at java.base/sun.nio.ch.Net.connect0(Native Method)
+	at java.base/sun.nio.ch.Net.connect0(Native Method)
+	at java.base/sun.nio.ch.Net.connect(Net.java:601)
+	at java.base/sun.nio.ch.Net.connect(Net.java:601)
+	at java.base/sun.nio.ch.Net.connect(Net.java:590)
+	at java.base/sun.nio.ch.Net.connect(Net.java:590)
+	at java.base/sun.nio.ch.NioSocketImpl.connect(NioSocketImpl.java:583)
+	at java.base/java.net.Socket.connect(Socket.java:751)
+	at java.base/java.net.Socket.connect(Socket.java:686)
+	at java.base/sun.net.NetworkClient.doConnect(NetworkClient.java:183)
+	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:539)
+	at java.base/sun.net.www.http.HttpClient$1.run(HttpClient.java:598)
+	at java.base/sun.nio.ch.NioSocketImpl.connect(NioSocketImpl.java:583)
+	at java.base/sun.net.www.http.HttpClient$1.run(HttpClient.java:596)
+	at java.base/java.net.Socket.connect(Socket.java:751)
+	at java.base/java.security.AccessController.doPrivileged(AccessController.java:571)
+	at java.base/java.net.Socket.connect(Socket.java:686)
+	at java.base/sun.net.www.http.HttpClient.privilegedOpenServer(HttpClient.java:595)
+	at java.base/sun.net.NetworkClient.doConnect(NetworkClient.java:183)
+	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:639)
+	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:539)
+	at java.base/sun.net.www.protocol.https.HttpsClient.<init>(HttpsClient.java:265)
+	at java.base/sun.net.www.http.HttpClient$1.run(HttpClient.java:598)
+	at java.base/sun.net.www.protocol.https.HttpsClient.New(HttpsClient.java:378)
+	at java.base/sun.net.www.http.HttpClient$1.run(HttpClient.java:596)
+	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.getNewHttpClient(AbstractDelegateHttpsURLConnection.java:196)
+	at java.base/java.security.AccessController.doPrivileged(AccessController.java:571)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect0(HttpURLConnection.java:1305)
+	at java.base/sun.net.www.http.HttpClient.privilegedOpenServer(HttpClient.java:595)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect(HttpURLConnection.java:1146)
+	at java.base/sun.net.www.http.HttpClient.openServer(HttpClient.java:639)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.connect(HttpURLConnection.java:1075)
+	at java.base/sun.net.www.protocol.https.HttpsClient.<init>(HttpsClient.java:265)
+	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.connect(AbstractDelegateHttpsURLConnection.java:181)
+	at java.base/sun.net.www.protocol.https.HttpsClient.New(HttpsClient.java:378)
+	at java.base/sun.net.www.protocol.https.HttpsURLConnectionImpl.connect(HttpsURLConnectionImpl.java:141)
+	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.getNewHttpClient(AbstractDelegateHttpsURLConnection.java:196)
+	at com.android.sdklib.repository.legacy.remote.internal.DownloadCache.openUrl(DownloadCache.java:254)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect0(HttpURLConnection.java:1305)
+	at com.android.sdklib.repository.legacy.remote.internal.DownloadCache.downloadAndCache(DownloadCache.java:631)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.plainConnect(HttpURLConnection.java:1146)
+	at com.android.sdklib.repository.legacy.remote.internal.DownloadCache.openCachedUrl(DownloadCache.java:554)
+	at java.base/sun.net.www.protocol.http.HttpURLConnection.connect(HttpURLConnection.java:1075)
+	at com.android.sdklib.repository.legacy.LegacyDownloader.downloadAndStream(LegacyDownloader.java:82)
+	at java.base/sun.net.www.protocol.https.AbstractDelegateHttpsURLConnection.connect(AbstractDelegateHttpsURLConnection.java:181)
+	at com.android.repository.impl.downloader.LocalFileAwareDownloader.downloadAndStream(LocalFileAwareDownloader.java:51)
+	at com.android.repository.impl.manager.RemoteRepoLoaderImpl.lambda$fetchPackages$0(RemoteRepoLoaderImpl.java:137)
+	at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:572)
+	at java.base/sun.net.www.protocol.https.HttpsURLConnectionImpl.connect(HttpsURLConnectionImpl.java:141)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:317)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+	at com.android.sdklib.repository.legacy.remote.internal.DownloadCache.openUrl(DownloadCache.java:254)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+	at com.android.sdklib.repository.legacy.remote.internal.DownloadCache.downloadAndCache(DownloadCache.java:631)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+	at com.android.sdklib.repository.legacy.remote.internal.DownloadCache.openCachedUrl(DownloadCache.java:554)
+	at com.android.sdklib.repository.legacy.LegacyDownloader.downloadAndStream(LegacyDownloader.java:82)
+	at com.android.repository.impl.downloader.LocalFileAwareDownloader.downloadAndStream(LocalFileAwareDownloader.java:51)
+	at com.android.repository.impl.manager.RemoteRepoLoaderImpl.lambda$fetchPackages$0(RemoteRepoLoaderImpl.java:137)
+	at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:572)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:317)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+Warning: Still waiting for package manifests to be fetched remotely.
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:generateDebugResValues
+> Task :app:checkDebugAarMetadata
+> Task :app:mapDebugSourceSetPaths
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:mergeDebugResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :app:parseDebugLocalResources
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:processDebugManifestForPackage
+> Task :app:javaPreCompileDebug
+> Task :app:javaPreCompileDebugUnitTest
+> Task :app:mergeDebugShaders
+> Task :app:compileDebugShaders NO-SOURCE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:mergeDebugAssets
+> Task :app:processDebugResources
+> Task :app:packageDebugUnitTestForUnitTest
+> Task :app:generateDebugUnitTestConfig
+
+> Task :app:compileDebugKotlin
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/debug/java/com/luch/mobile/MobileScreen.kt:218:90 'val Icons.Filled.List: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.List.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/main/java/com/luch/mobile/AndroidMobileVoice.kt:102:19 'fun startActivityForResult(intent: Intent, requestCode: Int): Unit' is deprecated. This method has been deprecated in favor of using the Activity Result API
+      which brings increased type safety via an {@link ActivityResultContract} and the prebuilt
+      contracts for common intents available in
+      {@link androidx.activity.result.contract.ActivityResultContracts}, provides hooks for
+      testing, and allow receiving results in separate, testable classes independent from your
+      activity. Use
+      {@link #registerForActivityResult(ActivityResultContract, ActivityResultCallback)}
+      passing in a {@link StartActivityForResult} object for the {@link ActivityResultContract}.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/main/java/com/luch/mobile/AndroidMobileVoice.kt:109:15 'fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Unit' is deprecated. This method has been deprecated in favor of using the Activity Result API
+      which brings increased type safety via an {@link ActivityResultContract} and the prebuilt
+      contracts for common intents available in
+      {@link androidx.activity.result.contract.ActivityResultContracts}, provides hooks for
+      testing, and allow receiving results in separate, testable classes independent from your
+      activity. Use
+      {@link #registerForActivityResult(ActivityResultContract, ActivityResultCallback)}
+      with the appropriate {@link ActivityResultContract} and handling the result in the
+      {@link ActivityResultCallback#onActivityResult(Object) callback}.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/main/java/com/luch/mobile/AndroidMobileVoice.kt:130:33 'static field KEY_FEATURE_NETWORK_SYNTHESIS: String' is deprecated. Deprecated in Java.
+
+> Task :app:compileDebugJavaWithJavac NO-SOURCE
+> Task :app:processDebugJavaRes
+> Task :app:bundleDebugClassesToRuntimeJar
+> Task :app:bundleDebugClassesToCompileJar
+
+> Task :app:compileDebugUnitTestKotlin
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/AndroidVoicePlatformTest.kt:64:20 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/AndroidVoicePlatformTest.kt:114:20 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeArtifactComposeTest.kt:207:36 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeBrandVisualTest.kt:157:36 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeBrandVisualTest.kt:163:36 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeBrandVisualTest.kt:200:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeCaptureContextTest.kt:189:31 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeCaptureContextTest.kt:230:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeCaptureContextTest.kt:260:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeCaptureContextTest.kt:291:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeCaptureContextTest.kt:307:32 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeCaptureContextTest.kt:337:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeCaptureContextTest.kt:357:20 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeConversationModalTest.kt:111:27 'fun onBackPressed(): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeConversationModalTest.kt:128:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeEmptyConversationHintTest.kt:153:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeEmptyConversationHintTest.kt:183:42 'fun onBackPressed(): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeEmptyConversationHintTest.kt:252:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeFirstExampleReviewTest.kt:109:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeFirstExampleReviewTest.kt:159:43 'fun onBackPressed(): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeFirstExampleReviewTest.kt:202:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeFirstExampleTest.kt:119:20 'fun onBackPressed(): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeFirstExampleTest.kt:133:32 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeFirstExampleTest.kt:160:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeFirstExampleTest.kt:198:21 'fun onBackPressed(): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeFirstMeaningfulUseTest.kt:27:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeLiveEditorContextTest.kt:36:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeLiveEditorContextTest.kt:123:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeLiveEditorContextTest.kt:144:20 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeM25PhoneReachabilityTest.kt:26:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeM25RecoveryFairnessTest.kt:133:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeM26HistoryContinuityTest.kt:93:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeNavigationScaleTest.kt:152:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeOutgoingEditorObservationTest.kt:28:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativePickerContextTest.kt:203:31 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativePickerContextTest.kt:248:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativePickerContextTest.kt:283:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativePickerContextTest.kt:301:32 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativePickerContextTest.kt:336:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativePickerContextTest.kt:365:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativePickerContextTest.kt:388:20 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeSavedAnswerActionsTest.kt:178:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeSavedAnswerActionsTest.kt:216:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeSavedAnswerExportTest.kt:116:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeSessionComposeTest.kt:97:36 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeSignedInExampleTest.kt:115:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeSignedInExampleTest.kt:169:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeSignedInExampleTest.kt:234:20 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeTaskHistoryContextTest.kt:392:23 'fun updateConfiguration(p0: Configuration!, p1: DisplayMetrics!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeTaskNotificationComposeTest.kt:182:26 'fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray): Unit' is deprecated. This method has been deprecated in favor of using the Activity Result API
+      which brings increased type safety via an {@link ActivityResultContract} and the prebuilt
+      contracts for common intents available in
+      {@link androidx.activity.result.contract.ActivityResultContracts}, provides hooks for
+      testing, and allow receiving results in separate, testable classes independent from your
+      activity. Use
+      {@link #registerForActivityResult(ActivityResultContract, ActivityResultCallback)} passing
+      in a {@link RequestMultiplePermissions} object for the {@link ActivityResultContract} and
+      handling the result in the {@link ActivityResultCallback#onActivityResult(Object) callback}.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeVoiceComposeTest.kt:115:24 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeVoiceComposeTest.kt:120:36 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+w: file:///workspace/scratch/f4d6e8e97a06/luch-m26-candidate/mobile/android/app/src/test/java/com/luch/mobile/NativeVoiceComposeTest.kt:170:36 'fun callOnActivityResult(p0: Int, p1: Int, p2: Intent!): Unit' is deprecated. Deprecated in Java.
+
+> Task :app:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :app:processDebugUnitTestJavaRes
+
+> Task :app:testDebugUnitTest
+
+NativeM25PhoneReachabilityTest > exactLastOriginalIsIndividuallyReadableAtRussianPhoneTwoHundredPercent PASSED
+
+NativeM25RecoveryFairnessTest > actualNativeRefreshColdAndManualTailReadNeverStarveOwnedOriginal PASSED
+
+NativeM26EnglishHistoryTest > ordinaryHistoryReopensExactRecoveredResultsAndFencesRevocation PASSED
+
+NativeM26RussianHistoryTest > ordinaryHistoryReopensBothOriginalsWithTwoHundredPercentText PASSED
+
+BUILD SUCCESSFUL in 2m 33s
+26 actionable tasks: 26 executed

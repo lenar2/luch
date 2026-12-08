@@ -200,6 +200,9 @@ class WorkspaceTest {
             override fun add(scope: String, id: String) = false
             override fun admit(scope: String, id: String, carrier: String) = false
             override fun remove(scope: String, id: String) = false
+            override fun completed(scope: String) = emptyList<RecoveredChatReference>()
+            override fun complete(scope: String, reference: RecoveredChatReference) = false
+            override fun clearCompleted(scope: String) = Unit
             override fun recoveryCursor(scope: String): String? = null
             override fun markRecoveryAttempt(scope: String, id: String) = false
         })

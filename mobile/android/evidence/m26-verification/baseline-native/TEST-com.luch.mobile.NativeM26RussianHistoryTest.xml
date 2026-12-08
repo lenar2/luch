@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.luch.mobile.NativeM26RussianHistoryTest" tests="1" skipped="0" failures="1" errors="0" timestamp="2026-12-08T13:28:40" hostname="54f014801f22" time="8.081">
+  <properties/>
+  <testcase name="ordinaryHistoryReopensBothOriginalsWithTwoHundredPercentText" classname="com.luch.mobile.NativeM26RussianHistoryTest" time="8.081">
+    <failure message="java.lang.AssertionError: older original 22/26 are discoverable after ordinary History refresh expected:&lt;[a0000000000000000000000000000016, a000000000000000000000000000001a]&gt; but was:&lt;[]&gt;" type="java.lang.AssertionError">java.lang.AssertionError: older original 22/26 are discoverable after ordinary History refresh expected:&lt;[a0000000000000000000000000000016, a000000000000000000000000000001a]&gt; but was:&lt;[]&gt;
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.failNotEquals(Assert.java:835)
+	at org.junit.Assert.assertEquals(Assert.java:120)
+	at com.luch.mobile.NativeM26HistoryHarness.historyContinuity(NativeM26HistoryContinuityTest.kt:207)
+	at com.luch.mobile.NativeM26RussianHistoryTest.ordinaryHistoryReopensBothOriginalsWithTwoHundredPercentText(NativeM26HistoryContinuityTest.kt:231)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.internal.runners.statements.RunBefores.evaluate(RunBefores.java:26)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.robolectric.RobolectricTestRunner$HelperTestRunner$1.evaluate(RobolectricTestRunner.java:502)
+	at org.robolectric.internal.SandboxTestRunner$2.lambda$evaluate$2(SandboxTestRunner.java:285)
+	at org.robolectric.internal.bytecode.Sandbox.lambda$runOnMainThread$0(Sandbox.java:104)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:317)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+	Suppressed: org.robolectric.android.internal.AndroidTestEnvironment$UnExecutedRunnablesException: Main looper has queued unexecuted runnables. This might be the cause of the test failure. You might need a shadowOf(Looper.getMainLooper()).idle() call.
+</failure>
+  </testcase>
+  <system-out><![CDATA[M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait existing Home attachment
+M24_NATIVE ok existing Home attachment
+M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait enabled conversation-chooser
+M24_NATIVE ok enabled conversation-chooser
+M24_NATIVE wait chooser read
+M24_NATIVE ok chooser read
+M24_NATIVE wait enabled choose-conversation-chatgpt-0
+M24_NATIVE ok enabled choose-conversation-chatgpt-0
+M24_NATIVE wait exact route
+M24_NATIVE ok exact route
+M24_NATIVE wait enabled nav-tasks
+M24_NATIVE ok enabled nav-tasks
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait visible saved answer button history-open-answer-a0000000000000000000000000000016
+M24_NATIVE ok visible saved answer button history-open-answer-a0000000000000000000000000000016
+M24_NATIVE wait enabled history-open-answer-a0000000000000000000000000000016
+M24_NATIVE ok enabled history-open-answer-a0000000000000000000000000000016
+M24_NATIVE wait original saved reply a/22
+M24_NATIVE ok original saved reply a/22
+M24_NATIVE wait ordinary History after native Back
+M24_NATIVE ok ordinary History after native Back
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait visible saved answer button history-open-answer-a000000000000000000000000000001a
+M24_NATIVE ok visible saved answer button history-open-answer-a000000000000000000000000000001a
+M24_NATIVE wait enabled history-open-answer-a000000000000000000000000000001a
+M24_NATIVE ok enabled history-open-answer-a000000000000000000000000000001a
+M24_NATIVE wait original saved reply a/26
+M24_NATIVE ok original saved reply a/26
+M24_NATIVE wait ordinary History after native Back
+M24_NATIVE ok ordinary History after native Back
+M24_NATIVE wait settled workspace
+M24_NATIVE ok settled workspace
+M24_NATIVE wait enabled refresh-workspace
+M24_NATIVE ok enabled refresh-workspace
+M24_NATIVE wait ordinary History refresh completed
+M24_NATIVE ok ordinary History refresh completed
+M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M24_NATIVE wait existing Home attachment
+M24_NATIVE ok existing Home attachment
+M24_NATIVE wait verified fixture-a workspace
+M24_NATIVE ok verified fixture-a workspace
+M26_NATIVE locale=RU fontScale=2.0 recent=20 afterRefresh=[] afterCold=[] exactDraft=true pending=0 canSend=true exchanges=1
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

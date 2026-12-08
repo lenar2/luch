@@ -57,6 +57,23 @@ private class AndroidJournal(context: Context) : PendingJournal {
     }
     override fun remove(scope: String, id: String) = preferences.edit().putStringSet(scope, ids(scope) - id)
         .putStringSet("admitted:$scope", encoded(admitted(scope) - id)).commit()
+    override fun completed(scope: String) = newestRecoveredChats(
+        preferences.getString("completed-chat:$scope", null).orEmpty().lineSequence()
+            .mapNotNull(RecoveredChatReference::decode).toList())
+    override fun complete(scope: String, reference: RecoveredChatReference): Boolean {
+        val kept = ids(scope)
+        val carriers = admitted(scope)
+        val existing = completed(scope)
+        if (reference.id !in kept || carriers[reference.id]?.let { it != reference.target.carrier } == true ||
+            existing.any { it.id == reference.id && it != reference }) return false
+        val next = newestRecoveredChats(existing.filterNot { it.id == reference.id } + reference)
+        return preferences.edit().putStringSet(scope, kept - reference.id)
+            .putStringSet("admitted:$scope", encoded(carriers - reference.id))
+            .putString("completed-chat:$scope", next.joinToString("\n", transform = RecoveredChatReference::encode)).commit()
+    }
+    override fun clearCompleted(scope: String) {
+        check(preferences.edit().remove("completed-chat:$scope").commit())
+    }
     override fun recoveryCursor(scope: String): String? =
         runCatching { preferences.getString("recovery-cursor:$scope",null)?.takeIf(REQUEST_ID::matches) }.getOrNull()
     override fun markRecoveryAttempt(scope: String, id: String): Boolean {
@@ -167,6 +184,7 @@ internal open class FixtureWorkspaceModel(application: Application, private val 
 
     fun hideSession(purge: MediaScope?) {
         stopVoice(hide = true)
+        purge?.let { workspace.purgeRecoveredChats(it.key) }
         purge?.let { workspace.purgeArtifactSelection(it.key) }
         purge?.let { workspace.purgeVoiceDraft(it.key) }
         purge?.let { workspace.purgeConversationChoice(it.key) }
@@ -642,7 +660,8 @@ internal class SessionViewModel(application: Application) : FixtureWorkspaceMode
                 verifiedBinding() != binding || binding.scope != anchor.scope || s.busy ||
                 s.signedInEditorAnchor(anchor.locale) != anchor || !target.terminal) return false
             return when (target.kind) {
-                ResultKind.CHAT -> s.history.any { it.taskObservation() == target }
+                ResultKind.CHAT -> s.history.any { it.taskObservation() == target } ||
+                    s.earlierSavedChats.any { it.target == target }
                 ResultKind.NATIVE -> s.nativeTasks.entries.any { it.taskObservation() == target } ||
                     target.file && s.artifactSelection?.jobId == target.id
             }

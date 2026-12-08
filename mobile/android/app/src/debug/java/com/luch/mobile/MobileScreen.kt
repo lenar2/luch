@@ -275,12 +275,16 @@ private fun providerLabel(provider: String) = if (provider == "chatgpt") "ChatGP
     }
 }
 
-@Composable private fun formattedDate(seconds: Long?): String? {
+@Composable private fun formattedDate(seconds: Long?, includeTime: Boolean = false): String? {
     val locale = java.util.Locale.forLanguageTag(displayedLocale().wire)
     return seconds?.takeIf { it > 0 }?.let {
-    runCatching { java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
-        .withLocale(locale)
-        .withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.ofEpochSecond(it)) }.getOrNull()
+        runCatching {
+            val medium = java.time.format.FormatStyle.MEDIUM
+            val formatter = if (includeTime) java.time.format.DateTimeFormatter.ofLocalizedDateTime(
+                medium, medium)
+            else java.time.format.DateTimeFormatter.ofLocalizedDate(medium)
+            formatter.withLocale(locale).withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.ofEpochSecond(it))
+        }.getOrNull()
     }
 }
 
@@ -1515,6 +1519,24 @@ private fun TasksPage(state: WorkspaceState, workspace: Workspace, onSave: () ->
                         Details("history-chat-details-${row.id}") {
                             Text(row.id); Text("${providerLabel(row.conversation.provider)} · ${row.conversation.thread}")
                             row.receipt?.let { Text("SHA-256 $it") }
+                        }
+                    }
+                }
+            }
+        }
+        if (native && state.earlierSavedChats.isNotEmpty()) {
+            item {
+                Text(t("Earlier saved answers", "Более ранние ответы"), style = MaterialTheme.typography.headlineSmall)
+            }
+            items(state.earlierSavedChats, key = { "earlier-chat-${it.id}" }) { reference ->
+                Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = LuchBrand.white) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        formattedDate(reference.createdSeconds, includeTime = true)?.let {
+                            Text(it, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        Button(onClick = { openDetail(reference.target) }, enabled = !state.busy,
+                            modifier = Modifier.testTag("history-open-reference-${reference.id}")) {
+                            Text(t("Open saved answer", "Открыть сохранённый ответ"))
                         }
                     }
                 }

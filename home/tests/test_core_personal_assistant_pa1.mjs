@@ -90,6 +90,17 @@ test("F209 exact absences, revisions and line identity; no guessed cart mutation
   assert.equal(run(cart,cartArgs({intent:cartIntent({changes:[{kind:"remove_line",line_ref:"line1",variant_ref:"wrong",quantity:null}]})})).result.status,"cart_change_conflicts");
   assert.equal(run(cart,cartArgs({snapshot:currentCart({lines_complete:false})})).result.status,"cart_lines_incomplete");
 });
+test("F209 cart route evidence belongs to the actual revision and current snapshot", () => {
+  const review = options => run(cart, cartArgs(options)).result;
+  assert.equal(review({ capability: capability({ route_state: "denied" }) }).route_evidence_status, "denied");
+  assert.equal(review({ capability: capability({ route_state: "denied", revision_ref: "old" }) }).route_evidence_status, "not_configured");
+  assert.equal(review({ snapshot: currentCart({ observed_at: t("07", "09:30") }) }).route_evidence_status, "not_configured");
+  assert.equal(review({ snapshot: currentCart({ revision_ref: "rev2" }) }).route_evidence_status, "not_configured");
+  const matching = review({ snapshot: currentCart({ observed_at: t("07", "09:30") }),
+    capability: capability({ observed_at: t("07", "09:30") }) });
+  assert.equal(matching.route_evidence_status, "existing_route_evidenced");
+  assert.equal(matching.cart_changed, false);
+});
 test("F210 supplied native checkout for exact cart, user-only checkout and no payment",()=>{
   const r=run(checkout,checkoutArgs()).result;assert.equal(r.status,"supplied_native_checkout_handoff_candidate");assert.equal(r.checkout_url,"https://merchant.example/checkout?cart=opaque");
   assert.equal(r.user_pays_merchant,true);assert.equal(r.checkout_opened,false);assert.equal(r.payment_performed,false);
@@ -148,6 +159,16 @@ test("F211 a later pre-delivery scan contradicting delivery needs reconciliation
   }
   const returned=run(delivery,{...base,events:[first,ev("e2","s1","returned",t("06"))]}).result.shipments[0];
   assert.equal(returned.current_state,"returned");assert.equal(returned.transition_conflict,null);
+});
+test("F211 cancellation of the same delivered parcel needs carrier reconciliation", () => {
+  const result = run(delivery, deliveryArgs({
+    order: order({ shipments: [shipment("s1")] }),
+    events: [ev("e1", "s1", "delivered", t("05")), ev("e2", "s1", "cancelled", t("06"))]
+  })).result;
+  assert.equal(result.shipments[0].status, "conflicting_tracking_evidence");
+  assert.equal(result.shipments[0].transition_conflict.delivered_event_ref, "e1");
+  assert.equal(result.shipments[0].current_state, "unknown");
+  assert.equal(result.notification_sent, false);
 });
 test("F238 exact route legs, party fares and waiting time",()=>{
   const r=run(route,routeArgs()).result,option=r.rows[0];assert.equal(option.status,"comparable_supplied_route");assert.equal(option.duration_seconds,6300);assert.equal(option.connection_wait_seconds,900);

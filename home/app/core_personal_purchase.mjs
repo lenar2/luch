@@ -111,10 +111,16 @@ function cartDraft(input){
   }
   unique(r.changes,x=>x.line_ref===null?canonicalText(["new",x.variant_ref]):canonicalText(["line",x.line_ref]),"intent.changes");
   let route="not_configured";
-  if(c){scope(c,input,cartKeys,"capability");const freshness=quoteFresh(c,asOf,input.max_evidence_age_minutes,"capability");
-    if(c.route_state==="denied")route="denied";
-    else if(c.route_state==="available_in_supplied_record"&&c.route_kind!=="unknown"&&freshness==="within_supplied_freshness_window"&&
-      c.revision_ref===r.expected_revision_ref&&(create?c.supports_create:c.supports_update))route="existing_route_evidenced";
+  if(c){
+    scope(c,input,cartKeys,"capability");
+    const freshness=quoteFresh(c,asOf,input.max_evidence_age_minutes,"capability");
+    const currentSnapshot=s&&s.state===(create?"not_present":"exists")&&s.revision_ref===r.expected_revision_ref&&
+      recent(s.observed_at,asOf,input.max_evidence_age_minutes);
+    if(currentSnapshot&&c.revision_ref===s.revision_ref&&c.observed_at>=s.observed_at&&freshness==="within_supplied_freshness_window"){
+      if(c.route_state==="denied")route="denied";
+      else if(c.route_state==="available_in_supplied_record"&&c.route_kind!=="unknown"&&
+        (create?c.supports_create:c.supports_update))route="existing_route_evidenced";
+    }
   }
   let status,proposed=null,delta=[];
   if(r.state!=="confirmed")status="intent_not_confirmed";
@@ -196,10 +202,11 @@ function deliveryReview(input){
       .sort((a,b)=>cmp(a.occurred_at,b.occurred_at)||cmp(a.event_ref,b.event_ref));
     const newest=events.length?events[events.length-1].occurred_at:null,last=events.filter(e=>e.occurred_at===newest),sameTime=new Set(last.map(e=>e.state));
     // A pre-delivery scan after a delivered event is not evidence that the
-    // parcel was never delivered. A genuine returned/exception event remains
+    // parcel was never delivered. A cancellation scan likewise cannot erase
+    // that delivery fact. A genuine returned/exception event remains
     // visible; conflicting chronology needs a current carrier reconciliation.
     const previousDelivered=events.filter(e=>e.state==="delivered"&&e.occurred_at<newest).at(-1);
-    const transitionConflict=previousDelivered&&sameTime.size===1&&["label_created","in_transit","out_for_delivery","unknown"].includes(last[0].state)?
+    const transitionConflict=previousDelivered&&sameTime.size===1&&["label_created","in_transit","out_for_delivery","cancelled","unknown"].includes(last[0].state)?
       {reason:"post_delivery_state_requires_reconciliation",delivered_event_ref:previousDelivered.event_ref,
         delivered_event_at:previousDelivered.occurred_at,later_event_refs:last.map(e=>e.event_ref),later_state:last[0].state}:null;
     const conflict=conflicts.some(c=>c.shipment_refs.includes(s.shipment_ref))||sameTime.size>1||transitionConflict!==null;

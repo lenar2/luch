@@ -92,13 +92,17 @@ function routes(input){
     const first=legs[0],last=legs[legs.length-1];
     if(first.from_place_ref!==input.origin_place_ref||last.to_place_ref!==input.destination_place_ref)issues.push("route_endpoint_differs");
     if(q.traveler_count!==input.traveler_count)issues.push("party_size_differs");
-    const rides=legs.filter(l=>!["walk","bicycle"].includes(l.mode));let computedTransfers=0;
-    if(rides.some(l=>l.service_ref===null))computedTransfers=null;
-    else for(let i=1;i<rides.length;i++){
+    const rides=legs.filter(l=>!["walk","bicycle"].includes(l.mode));
+    let knownTransfers=0,unknownTransitions=0;
+    for(let i=1;i<rides.length;i++){
       const previous=rides[i-1],next=rides[i];
-      if(next.index>previous.index+1||next.service_ref!==previous.service_ref||next.mode!==previous.mode)computedTransfers++;
+      if(next.index>previous.index+1||next.mode!==previous.mode)knownTransfers++;
+      else if(previous.service_ref===null||next.service_ref===null)unknownTransitions++;
+      else if(next.service_ref!==previous.service_ref)knownTransfers++;
     }
-    const transferConflict=q.reported_transfers!==null&&computedTransfers!==null&&q.reported_transfers!==computedTransfers;
+    const computedTransfers=unknownTransitions===0?knownTransfers:null;
+    const transferConflict=q.reported_transfers!==null&&
+      (q.reported_transfers<knownTransfers||q.reported_transfers>knownTransfers+unknownTransitions);
     const transfers=transferConflict?null:q.reported_transfers??computedTransfers;
     const access=legs.some(l=>l.step_free==="no")?"no":legs.every(l=>l.step_free==="yes")?"yes":"unknown";
     const base=sumAmounts(q.legs,l=>l.fare_for_party_minor_units,"route_fares"),price=quoteTotal(base,q.price,"quotes.price");

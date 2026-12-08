@@ -57,8 +57,12 @@ function cashflow(input){
       continue;
     }
     const x=newest[0],when=Date.parse(x.occurred_at);if(when<start||when>=end){outside.push(entry_ref);continue;}dedup.push(x);}
-  const transfers=new Map(),external=[],pending=[],unclassified=[];
-  for(const x of dedup){if(x.state!=="posted"){pending.push(x);continue;}if(x.classification==="external")external.push(x);
+  const transfers=new Map(),external=[],pending=[],unclassified=[],unknownPostingDenominations=new Set();
+  for(const x of dedup){if(x.state!=="posted"){
+    pending.push(x);
+    if(x.state==="unknown")unknownPostingDenominations.add(keyDenom(x));
+    continue;
+  }if(x.classification==="external")external.push(x);
     else if(x.classification==="unknown")unclassified.push(x);else{if(!transfers.has(x.transfer_ref))transfers.set(x.transfer_ref,[]);transfers.get(x.transfer_ref).push(x);}}
   const paired=[],unresolvedTransfers=[],unresolvedDenominations=new Set();
   for(const [transfer_ref,rows] of transfers){const ok=rows.length===2&&rows[0].direction!==rows[1].direction&&sameDenom(rows[0],rows[1])&&rows[0].amount_minor_units===rows[1].amount_minor_units;
@@ -72,7 +76,7 @@ function cashflow(input){
   const groupOut=[];for(const [key,d] of denominations){const rows=external.filter(x=>keyDenom(x)===key),inside=rows.filter(x=>x.direction==="in"),out=rows.filter(x=>x.direction==="out");
     const inAmount=inside.reduce((n,x)=>n+x.amount_minor_units,0),outAmount=out.reduce((n,x)=>n+x.amount_minor_units,0);
     const complete=asOf>=start&&input.observed_period_coverage_complete&&!conflictDenominations.has(key)&&
-      !unresolvedDenominations.has(key)&&!unclassified.some(x=>keyDenom(x)===key);
+      !unknownPostingDenominations.has(key)&&!unresolvedDenominations.has(key)&&!unclassified.some(x=>keyDenom(x)===key);
     const categories=new Map();for(const x of out){const k=x.category_ref;categories.set(k,(categories.get(k)||0)+x.amount_minor_units);}
     const budgetRows=input.budgets.filter(x=>keyDenom(x)===key).map(x=>{const used=categories.get(x.category_ref)||0;return {category_ref:x.category_ref,limit_minor_units:x.limit_minor_units,observed_spend_minor_units:used,
       remaining_minor_units:complete&&!categories.has(null)?x.limit_minor_units-used:null,source_id:x.source_id};});

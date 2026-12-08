@@ -193,6 +193,23 @@ test("F238 walking between two rides counts as a transfer even on the same servi
   const allowed = run(route, routeArgs({ quotes: [transfer], max_transfers: 1 })).result;
   assert.equal(allowed.rows[0].status, "comparable_supplied_route");
 });
+test("F238 missing service IDs only hide transfers that depend on the IDs", () => {
+  const first = leg("l1", "origin", "station", "train", t("08", "09:00"), t("08", "09:30"), {service_ref: null});
+  const second = leg("l2", "station", "destination", "train", t("08", "09:30"), t("08", "10:00"), {service_ref: null});
+  const walk = {...second, mode: "walk", fare_for_party_minor_units: 0};
+  const direct = routeQuote("direct", {legs: [first, walk], reported_transfers: null});
+  const differentModes = routeQuote("different_modes", {legs: [first, {...second, mode: "bus"}], reported_transfers: null});
+  const unknown = routeQuote("unknown", {legs: [first, second], reported_transfers: null});
+  const conflict = routeQuote("conflict", {legs: direct.legs, reported_transfers: 1});
+  const bus = leg("l3", "junction", "destination", "bus", t("08", "10:00"), t("08", "11:00"), {service_ref: null});
+  const partial = routeQuote("partial", {legs: [first, {...second, to_place_ref: "junction"}, bus], reported_transfers: 0});
+  const result = run(route, routeArgs({quotes: [direct, differentModes, unknown, conflict, partial], allowed_modes: ["walk", "train", "bus"]})).result;
+  assert.deepEqual(result.rows.map(row => row.computed_transfers), [0, 1, null, 0, null]);
+  assert.deepEqual(result.time_ranking.map(row => row.route_ref), ["direct"]);
+  assert.equal(result.rows[3].transfer_evidence_conflict, true);
+  assert.equal(result.rows[4].transfer_evidence_conflict, true);
+  assert.equal(result.rows[4].transfer_count, null);
+});
 test("F238 accommodation exact nights, rooms, full price and distance",()=>{
   const r=run(stay,stayArgs()).result;assert.equal(r.nights,2);assert.equal(r.rows[0].nightly_room_total_minor_units,22000);
   assert.equal(r.rows[0].price.computed_total_minor_units,22500);assert.equal(r.price_rankings[0].ranked_options[0].offer_ref,"s1");assert.equal(r.distance_ranking[0].distance_m,500);

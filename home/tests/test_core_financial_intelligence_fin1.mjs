@@ -110,6 +110,22 @@ test("F242 actual cashflow excludes paired internal transfers, pending and plann
   const r=run(budget,budgetArgs()).result,g=r.groups[0];assert.equal(g.observed_external_in_minor_units,10000);assert.equal(g.observed_external_out_minor_units,3000);assert.equal(g.observed_external_net_minor_units,7000);
   assert.equal(g.budgets[0].remaining_minor_units,2000);assert.equal(r.paired_internal_transfers.length,1);assert.equal(g.known_future_subscription_charges_minor_units,2000);assert.equal(g.future_subscription_amount_unknown,true);
 });
+test("F242 an unknown posting affects only the matching denomination and period", () => {
+  const unknown = tx("unknown_posting", "out", 1000, {state: "unknown"});
+  const args = budgetArgs({transactions: [tx("confirmed", "out", 1500), unknown]});
+  const result = run(budget, args).result;
+  assert.equal(result.groups[0].observed_external_out_minor_units, 1500);
+  assert.equal(result.groups[0].coverage_complete_for_observed_external_cashflow, false);
+  assert.equal(result.groups[0].budgets[0].remaining_minor_units, null);
+  assert.deepEqual(result.pending_or_unknown_entry_refs, ["unknown_posting"]);
+  assert.deepEqual(result.conflicting_entries, []);
+  for (const other of [{...unknown, state: "pending"}, {...unknown, currency: "EUR"},
+    {...unknown, occurred_at: "2026-11-30T10:00:00Z"}]) {
+    const usd = run(budget, {...args, transactions: [args.transactions[0], other]}).result.groups.find(row => row.currency === "USD");
+    assert.equal(usd.coverage_complete_for_observed_external_cashflow, true);
+    assert.equal(usd.budgets[0].remaining_minor_units, 3500);
+  }
+});
 test("F242 partial coverage, unclassified entry and unmatched transfer prevent exact budget balance",()=>{
   const r=run(budget,budgetArgs({transactions:[tx("unknown","out",1000,{classification:"unknown"}),tx("t1","out",5000,{classification:"internal_transfer",transfer_ref:"x"})]})).result;
   assert.equal(r.groups[0].coverage_complete_for_observed_external_cashflow,false);assert.equal(r.groups[0].budgets[0].remaining_minor_units,null);assert.equal(r.unresolved_internal_transfers.length,1);

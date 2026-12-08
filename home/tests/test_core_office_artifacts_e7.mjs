@@ -15,6 +15,17 @@ const officeDir = fileURLToPath(new URL("../business-workspace/office/", import.
 const proposalName = "business_opportunity_proposal_draft";
 const manifestName = "supplied_document_manifest_lookup";
 const bundleName = "business_document_bundle_export";
+const documentCreate = "office_document_create";
+const documentEdit = "office_document_edit";
+const documentRead = "docx_supplied_text_review";
+const documentSpec = {
+  title: "Сводка работы",
+  blocks: [
+    {kind: "heading", level: 1, text: "Отчёт"},
+    {kind: "paragraph", text: "Исходный текст"},
+    {kind: "table", rows: [["Позиция", "Примечание"], ["Отчёт", ""]]},
+  ],
+};
 const proposalInput = {
   workspace_ref: "test-workspace", opportunity_ref: "opp42", brief_revision_ref: "brief7",
   opportunity_title: "Editable proposal", locale: "en", intro: "Consider this supplied scope.",
@@ -249,6 +260,55 @@ test("F216 rejects invalid archive paths and duplicates, and edited input update
   assert.equal(edited.result.manifest.entries[0].source_ref, entry.source_ref);
 });
 
+test("F217 creates, edits, exports and reads an ordinary DOCX through the existing functions", async () => {
+  const created = await executeOfficeArtifact(documentCreate, documentSpec);
+  assert.equal(created.ok, true, JSON.stringify(created));
+  assert.deepEqual(created.requirement_ids, ["F217"]);
+  assert.deepEqual(created.result.editable_source, documentSpec);
+  const original = execFileSync("python3", ["-B", "-E", "-S", "-c",
+    "import json,sys; from document_docx import create_docx; " +
+    "sys.stdout.buffer.write(create_docx(json.load(sys.stdin)).data)"],
+    {cwd: officeDir, input: JSON.stringify(documentSpec)});
+  assert.deepEqual(decode(created.result.export), original);
+
+  const replacement = {kind: "paragraph", text: "Обновлённый текст"};
+  const args = {spec: created.result.editable_source, index: 1, block: replacement};
+  const edited = await executeOfficeArtifact(documentEdit, args);
+  assert.equal(edited.ok, true, JSON.stringify(edited));
+  assert.deepEqual(edited.result.editable_source.blocks, [documentSpec.blocks[0], replacement, documentSpec.blocks[2]]);
+  const editedNative = execFileSync("python3", ["-B", "-E", "-S", "-c",
+    "import json,sys; from document_docx import edit_docx_block; " +
+    "sys.stdout.buffer.write(edit_docx_block(**json.load(sys.stdin))[1].data)"],
+    {cwd: officeDir, input: JSON.stringify(args)});
+  assert.deepEqual(decode(edited.result.export), editedNative);
+  assert.notEqual(created.result.export.artifact.sha256, edited.result.export.artifact.sha256);
+  if (process.env.LUCH_FILES_PROVIDER_REFERENCE) await fileReadback(edited.result.export, "luch-e8-f217-");
+
+  const {content, sha256} = edited.result.export.artifact;
+  const review = await executeOfficeArtifact(documentRead, {file: {format: "docx", content_base64: content}});
+  assert.equal(review.ok, true, JSON.stringify(review));
+  assert.equal(review.result.file.sha256, sha256);
+  assert.equal(review.result.truncated, false);
+  assert.ok(review.result.blocks.some(block => block.text === replacement.text));
+  assert.deepEqual(review.result.blocks.find(block => block.kind === "table").rows, documentSpec.blocks[2].rows);
+});
+
+test("F217 confines edit and read to the typed source and supplied DOCX bytes", async () => {
+  const badBlock = {kind: "paragraph", text: "New text", provider_path: "file"};
+  const invalid = await executeOfficeArtifact(documentEdit, {spec: documentSpec, index: 1, block: badBlock});
+  assert.equal(invalid.error, "invalid_argument");
+  const outOfBounds = await executeOfficeArtifact(documentEdit, {spec: documentSpec, index: 3, block: documentSpec.blocks[1]});
+  assert.equal(outOfBounds.error, "invalid_office_source_data");
+  const wrongFormat = await executeOfficeArtifact(documentRead, {file: {format: "xlsx", content_base64: "YQ=="}});
+  assert.equal(wrongFormat.error, "invalid_argument");
+  const external = await executeOfficeArtifact(documentCreate, {...documentSpec, path: "other"});
+  assert.equal(external.error, "unknown_argument");
+  for (const name of [documentCreate, documentEdit, documentRead]) {
+    assert.deepEqual(OFFICE_ARTIFACT_REQUIREMENTS[name], ["F217"]);
+    assert.equal(OFFICE_ARTIFACT_SKILLS[name], "luch-office-intelligence");
+  }
+});
+
 test("both wrapped port fixtures keep the same strict schema and existing admission", async () => {
   for (const _port of [9253, 9254]) {
     const handlers = new Map();
@@ -272,6 +332,10 @@ test("both wrapped port fixtures keep the same strict schema and existing admiss
     const bundle = handlers.get(bundleName);
     assert.equal(bundle.metadata.inputSchema.strictObject, true);
     assert.equal((await bundle.call(bundleInput)).result.manifest.entries.length, 1);
+    for (const name of [documentCreate, documentEdit, documentRead]) {
+      assert.equal(handlers.get(name).metadata.inputSchema.strictObject, true);
+    }
+    assert.equal((await handlers.get(documentCreate).call(documentSpec)).ok, true);
   }
 });
 

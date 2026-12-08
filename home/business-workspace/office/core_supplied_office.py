@@ -21,6 +21,27 @@ def _handler(operation):
         from document_bundle import business_document_bundle_export
 
         return business_document_bundle_export, "zip"
+    if operation == "office_document_create":
+        from document_docx import create_docx
+
+        def create_document(spec):
+            return {"editable_source": spec}, create_docx(spec), "docx"
+
+        return create_document, "docx"
+    if operation == "office_document_edit":
+        from document_docx import edit_docx_block
+        from office_evidence import _object
+
+        def edit_document(request):
+            args = _object(request, ("spec", "index", "block"))
+            updated, artifact = edit_docx_block(args["spec"], args["index"], args["block"])
+            return {"editable_source": updated}, artifact, "docx"
+
+        return edit_document, "docx"
+    if operation == "docx_supplied_text_review":
+        from supplied_binary_review import docx_supplied_text_review
+
+        return docx_supplied_text_review, None
     return None, None
 
 

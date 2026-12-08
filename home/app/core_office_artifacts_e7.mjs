@@ -11,6 +11,7 @@ const rows = (items, min = 0) => list(items, FRAME, min);
 const date = pattern(10, "^\\d{4}-\\d{2}-\\d{2}$");
 const minor = integer(0, 10 ** 15);
 const nonnegative = integer(0, Number.MAX_SAFE_INTEGER);
+const documentText = {...text, minLength: 0};
 const manifestName = "supplied_document_manifest_lookup";
 const bundleName = "business_document_bundle_export";
 const proposal = shape({
@@ -74,6 +75,19 @@ const bundleInput = shape({
   }), 200, 1),
 });
 
+const suppliedFile = format => shape({format: en(format), content_base64: text});
+const documentBlock = {anyOf: [
+  shape({kind: en("paragraph"), text: documentText}),
+  shape({kind: en("heading"), level: integer(1, 3), text: documentText}),
+  shape({kind: en("table"), rows: list(list(documentText, 20, 1), 200, 1)}),
+]};
+const documentSpec = shape({title: documentText, blocks: list(documentBlock, 500, 1)});
+const documentArtifact = {
+  extension: "docx",
+  filename: "document",
+  mediaType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+};
+
 const operations = [
   {
     name: "business_opportunity_proposal_draft",
@@ -104,6 +118,32 @@ const operations = [
     description: "Package explicitly supplied file bytes into archive folders using the existing bundle builder. Return the exact manifest and ZIP for the existing artifact route.",
     inputSchema: bundleInput,
     artifact: {extension: "zip", filename: "document-bundle", mediaType: "application/zip"},
+  },
+  {
+    name: "office_document_create",
+    requirement: "F217",
+    skill: "luch-office-intelligence",
+    title: "Create an editable DOCX from supplied blocks",
+    description: "Compile a title and typed paragraph, heading and table blocks. Return editable source and the DOCX through the existing artifact contract.",
+    inputSchema: documentSpec,
+    artifact: documentArtifact,
+  },
+  {
+    name: "office_document_edit",
+    requirement: "F217",
+    skill: "luch-office-intelligence",
+    title: "Replace a block in an editable document",
+    description: "Replace one zero-based block in the supplied editable document source. Return the updated source and a DOCX export.",
+    inputSchema: shape({spec: documentSpec, index: integer(0, 499), block: documentBlock}),
+    artifact: documentArtifact,
+  },
+  {
+    name: "docx_supplied_text_review",
+    requirement: "F217",
+    skill: "luch-office-intelligence",
+    title: "Read supplied DOCX body text",
+    description: "Read supported paragraph and table text from explicitly supplied DOCX bytes. Return the source byte fingerprint and any extraction limits.",
+    inputSchema: shape({file: suppliedFile("docx")}),
   },
 ];
 
@@ -192,12 +232,56 @@ function sourceLink(match, index) {
   return {source_link: urls.values().next().value, source_link_status: "supplied_https_link"};
 }
 
+// Traverse typed office structures with the common primitive validator.
+// Word's existing format permits empty text and table cells.
+function checkOfficeInput(schema, value, path = "$") {
+  if (schema.anyOf) {
+    for (const member of schema.anyOf) {
+      try {
+        return checkOfficeInput(member, value, path);
+      } catch (error) {
+        if (!(error instanceof SuppliedInputError)) throw error;
+      }
+    }
+    throw new SuppliedInputError("invalid_argument", path);
+  }
+  if (schema.type === "object") {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+      throw new SuppliedInputError("invalid_argument", path);
+    }
+    for (const name of Object.keys(value)) {
+      if (!owned(schema.properties, name)) throw new SuppliedInputError("unknown_argument", path);
+    }
+    for (const name of schema.required) {
+      if (!owned(value, name)) throw new SuppliedInputError("missing_argument", path + "." + name);
+    }
+    for (const [name, field] of Object.entries(schema.properties)) {
+      if (owned(value, name)) checkOfficeInput(field, value[name], path + "." + name);
+    }
+    return;
+  }
+  if (schema.type === "array") {
+    if (!Array.isArray(value) || value.length < schema.minItems || value.length > schema.maxItems) {
+      throw new SuppliedInputError("invalid_argument", path);
+    }
+    value.forEach((item, index) => checkOfficeInput(schema.items, item, path + "[" + index + "]"));
+    return;
+  }
+  if (schema.type === "string" && schema.minLength === 0) {
+    if (typeof value !== "string" || value.length > schema.maxLength) {
+      throw new SuppliedInputError("invalid_argument", path);
+    }
+    return;
+  }
+  checked(schema, value, path);
+}
+
 export async function executeOfficeArtifact(name, args) {
   const operation = operations.find(op => op.name === name);
   if (!operation) return {ok: false, error: "unknown_office_artifact_operation"};
   let linkIndex;
   try {
-    checked(operation.inputSchema, args);
+    checkOfficeInput(operation.inputSchema, args);
     if (Buffer.byteLength(JSON.stringify(args), "utf8") > FRAME) return {ok: false, error: "input_too_large"};
     if (name === manifestName) linkIndex = indexSourceLinks(args.source_links ?? []);
   } catch (error) {

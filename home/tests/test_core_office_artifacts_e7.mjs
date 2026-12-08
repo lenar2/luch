@@ -167,6 +167,30 @@ test("F215 preserves opaque references and surfaces conflicting or invalid links
   assert.equal((await executeOfficeArtifact(manifestName, bad)).error, "invalid_office_source_data");
 });
 
+test("F215 rejects noncanonical paths and case-only duplicates while preserving distinct directories", async () => {
+  const record = {
+    ...manifestInput.manifest.entries[0], path_in_bundle: "docs/report.txt",
+    source_ref: "source-one", format: "txt", recognized_format: "txt",
+  };
+  const lookup = entries => executeOfficeArtifact(manifestName, {
+    ...manifestInput,
+    manifest: {...manifestInput.manifest, entries},
+    query: "report.txt", match_mode: "exact_name", format: "txt", source_links: [],
+  });
+  for (const alias of ["docs//report.txt", "docs/./report.txt"]) {
+    const aliased = {...record, path_in_bundle: alias, source_ref: "source-alias"};
+    assert.equal((await lookup([aliased])).error, "invalid_office_source_data", alias);
+    assert.equal((await lookup([record, aliased])).error, "invalid_office_source_data", alias);
+  }
+  const caseDuplicate = {...record, path_in_bundle: "DOCS/REPORT.txt", source_ref: "source-case"};
+  assert.equal((await lookup([record, caseDuplicate])).error, "invalid_office_source_data");
+  const distinct = await lookup([record, {...record, path_in_bundle: "other/report.txt", source_ref: "source-two"}]);
+  assert.equal(distinct.ok, true, JSON.stringify(distinct));
+  assert.deepEqual(distinct.result.matches.map(row => [row.path_in_bundle, row.source_ref]), [
+    ["docs/report.txt", "source-one"], ["other/report.txt", "source-two"],
+  ]);
+});
+
 test("F216 preserves editable DOCX and text bytes and hands its exact manifest to F215", async () => {
   const draft = await executeOfficeArtifact(proposalName, proposalInput);
   assert.equal(draft.ok, true);

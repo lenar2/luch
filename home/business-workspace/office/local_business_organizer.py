@@ -71,9 +71,12 @@ def supplied_document_manifest_lookup(request):
         row = _object(raw, ("path_in_bundle", "source_ref", "format", "bytes", "sha256", "recognized_format"), ("container_entries",))
         name = _text(row["path_in_bundle"], "supplied archive entry")
         path = PurePosixPath(name)
-        if path.is_absolute() or ".." in path.parts or "\\" in name or name.casefold() in seen or not path.name:
+        canonical = str(path)
+        duplicate_key = canonical.casefold()
+        if (path.is_absolute() or ".." in path.parts or "\\" in name or canonical != name
+                or not path.name or duplicate_key in seen):
             raise ValueError("Invalid or duplicated supplied manifest entry")
-        seen.add(name.casefold())
+        seen.add(duplicate_key)
         digest = _text(row["sha256"], "content SHA-256")
         if not re.fullmatch(r"[0-9a-f]{64}", digest) or type(row["bytes"]) is not int or row["bytes"] < 0:
             raise ValueError("Invalid supplied manifest byte/hash metadata")

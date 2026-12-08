@@ -88,6 +88,34 @@ const documentArtifact = {
   mediaType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 };
 
+const meetingName = "meeting_minutes_docx";
+const transcriptId = pattern(128, "^[A-Za-z0-9._:-]{1,128}$");
+const transcriptText = str(96000);
+const elapsedMs = nullable(integer(0, 2147483647));
+const minuteSegment = shape({
+  id: transcriptId,
+  text: transcriptText,
+  kind: en("decision", "proposal", "action", "note"),
+  item_key: transcriptId,
+  speaker: nullable(str(128)),
+  start_ms: elapsedMs,
+  end_ms: elapsedMs,
+  assignee: nullable(str(128)),
+  due_on: nullable(date),
+}, ["id", "text"]);
+const minutesInput = shape({
+  mode: en("supplied"),
+  locale: en("ru", "en"),
+  title: str(200),
+  meeting_date: nullable(date),
+  transcript: {
+    anyOf: [
+      shape({source_id: transcriptId, text: transcriptText}),
+      shape({source_id: transcriptId, segments: list(minuteSegment, 512, 1)}),
+    ],
+  },
+}, ["mode", "locale", "transcript"]);
+
 const operations = [
   {
     name: "business_opportunity_proposal_draft",
@@ -99,6 +127,19 @@ const operations = [
     artifact: {
       extension: "docx",
       filename: "opportunity-proposal",
+      mediaType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    },
+  },
+  {
+    name: meetingName,
+    requirement: "F237",
+    skill: "luch-office-intelligence",
+    title: "Prepare meeting minutes from a supplied transcript",
+    description: "Use the supplied text or exact transcript segments. Preserve quotes, speaker and timestamps. Separate decisions, proposals and action drafts; leave unknown owners and deadlines blank. Return an editable DOCX.",
+    inputSchema: minutesInput,
+    artifact: {
+      extension: "docx",
+      filename: "meeting-minutes",
       mediaType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     },
   },

@@ -9,6 +9,10 @@ FRAME = 480 * 1024
 
 
 def _handler(operation):
+    if operation == "meeting_minutes_docx":
+        from meeting_minutes_local import meeting_minutes_docx
+
+        return meeting_minutes_docx, "docx"
     if operation == "business_opportunity_proposal_draft":
         from proposal_return_documents import business_opportunity_proposal_draft
 

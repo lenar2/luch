@@ -60,16 +60,19 @@ function cashflow(input){
   const transfers=new Map(),external=[],pending=[],unclassified=[];
   for(const x of dedup){if(x.state!=="posted"){pending.push(x);continue;}if(x.classification==="external")external.push(x);
     else if(x.classification==="unknown")unclassified.push(x);else{if(!transfers.has(x.transfer_ref))transfers.set(x.transfer_ref,[]);transfers.get(x.transfer_ref).push(x);}}
-  const paired=[],unresolvedTransfers=[];
+  const paired=[],unresolvedTransfers=[],unresolvedDenominations=new Set();
   for(const [transfer_ref,rows] of transfers){const ok=rows.length===2&&rows[0].direction!==rows[1].direction&&sameDenom(rows[0],rows[1])&&rows[0].amount_minor_units===rows[1].amount_minor_units;
-    (ok?paired:unresolvedTransfers).push({transfer_ref,entry_refs:rows.map(x=>x.entry_ref),source_ids:rows.map(x=>x.source_id)});}
+    (ok?paired:unresolvedTransfers).push({transfer_ref,entry_refs:rows.map(x=>x.entry_ref),source_ids:rows.map(x=>x.source_id)});
+    if(!ok)for(const row of rows)unresolvedDenominations.add(keyDenom(row));
+  }
   const scheduled=[],unknownSchedule=[];for(const x of input.subscription_charges){read(x,input,["account_ref"],asOf,"subscription_charges");const due=instant(x.due_at,"subscription_charges.due_at");
     if(due<Math.max(start,asOf)||due>=end||x.state==="cancelled")continue;
     if(x.state==="scheduled"&&x.amount_minor_units!==null)scheduled.push(x);else unknownSchedule.push(x);}
   const denominations=new Map(conflictDenominations);for(const x of [...dedup,...input.budgets,...scheduled,...unknownSchedule])denominations.set(keyDenom(x),denomOf(x));
   const groupOut=[];for(const [key,d] of denominations){const rows=external.filter(x=>keyDenom(x)===key),inside=rows.filter(x=>x.direction==="in"),out=rows.filter(x=>x.direction==="out");
     const inAmount=inside.reduce((n,x)=>n+x.amount_minor_units,0),outAmount=out.reduce((n,x)=>n+x.amount_minor_units,0);
-    const complete=asOf>=start&&input.observed_period_coverage_complete&&!conflicts.length&&!unresolvedTransfers.length&&!unclassified.some(x=>keyDenom(x)===key);
+    const complete=asOf>=start&&input.observed_period_coverage_complete&&!conflictDenominations.has(key)&&
+      !unresolvedDenominations.has(key)&&!unclassified.some(x=>keyDenom(x)===key);
     const categories=new Map();for(const x of out){const k=x.category_ref;categories.set(k,(categories.get(k)||0)+x.amount_minor_units);}
     const budgetRows=input.budgets.filter(x=>keyDenom(x)===key).map(x=>{const used=categories.get(x.category_ref)||0;return {category_ref:x.category_ref,limit_minor_units:x.limit_minor_units,observed_spend_minor_units:used,
       remaining_minor_units:complete&&!categories.has(null)?x.limit_minor_units-used:null,source_id:x.source_id};});
@@ -121,14 +124,17 @@ function tariffDraft(input){
   else if(sw&&(!termsMatch||t.disposition!=="allowed_in_supplied_terms"))status="selected_switch_terms_require_review";
   else if(r.action==="negotiate_lower_rate"||cancel&&!termsMatch)status="terms_inquiry_draft_candidate";
   else if(t.disposition!=="allowed_in_supplied_terms")status="terms_inquiry_draft_candidate";else status="draft_candidate";
-  const ready=["draft_candidate","terms_inquiry_draft_candidate"].includes(status),ru=input.language==="ru";
-  const msg=!ready?null:ru?`Прошу ${cancel?"отменить подписку и подтвердить дату окончания доступа и условия":sw?"проверить возможность перехода на выбранный тариф и подтвердить итоговые условия":"проверить более выгодные условия для текущего тарифа"}. Текущий тариф: ${c.plan_ref}. ${r.desired_monthly_minor_units===null?"":"Целевая ежемесячная сумма (в минимальных денежных единицах): "+r.desired_monthly_minor_units+" "+c.currency+"."}`:
-    `Please ${cancel?"review cancellation and confirm the access end date and terms":sw?"review the selected plan switch and confirm its full terms":"review a lower rate for the current plan"}. Current plan: ${c.plan_ref}. ${r.desired_monthly_minor_units===null?"":"Desired monthly amount in minor units: "+r.desired_monthly_minor_units+" "+c.currency+"."}`;
+  const inquiry=status==="terms_inquiry_draft_candidate",ready=inquiry||status==="draft_candidate",ru=input.language==="ru";
+  const cancellation=ru
+    ?inquiry?"сообщить условия отмены подписки, возможные сборы и дату окончания доступа":"отменить подписку и подтвердить дату окончания доступа и условия"
+    :inquiry?"provide the subscription cancellation terms, any fees, and the date access would end":"review cancellation and confirm the access end date and terms";
+  const msg=!ready?null:ru?`Прошу ${cancel?cancellation:sw?"проверить возможность перехода на выбранный тариф и подтвердить итоговые условия":"проверить более выгодные условия для текущего тарифа"}. Текущий тариф: ${c.plan_ref}. ${r.desired_monthly_minor_units===null?"":"Целевая ежемесячная сумма (в минимальных денежных единицах): "+r.desired_monthly_minor_units+" "+c.currency+"."}`:
+    `Please ${cancel?cancellation:sw?"review the selected plan switch and confirm its full terms":"review a lower rate for the current plan"}. Current plan: ${c.plan_ref}. ${r.desired_monthly_minor_units===null?"":"Desired monthly amount in minor units: "+r.desired_monthly_minor_units+" "+c.currency+"."}`;
   const draft=ready?{account_ref:input.account_ref,request_ref:input.request_ref,service_ref:input.service_ref,requested_action:r.action,provider_ref:c.provider_ref,plan_ref:c.plan_ref,expected_revision_ref:c.revision_ref,
     target_provider_ref:r.target_provider_ref,target_plan_ref:r.target_plan_ref,target_quote_source_id:r.target_quote_source_id,desired_monthly_minor_units:r.desired_monthly_minor_units,
     current_source_id:c.source_id,intent_source_id:r.source_id,terms_source_id:termsMatch?t.source_id:null,terms_current_in_supplied_record:termsMatch,
     supplied_change_fee_minor_units:termsMatch?t.one_time_change_fee_minor_units:null,supplied_effective_at:termsMatch?t.effective_at:null,payment_state:c.payment_state,
-    message:msg,provider_action_status:"not_configured"}:null;
+    draft_kind:inquiry?"terms_inquiry":"change_request",message:msg,provider_action_status:"not_configured"}:null;
   return {account_ref:input.account_ref,request_ref:input.request_ref,status,action:r.action,terms_current_in_supplied_record:termsMatch,payment_state:c.payment_state,
     artifact:draft?artifact("tariff-request-draft.json","application/json; charset=utf-8",draft):null,contact_performed:false,plan_changed:false,
     interpretation:"An editable requested provider review only; cancellation inquiry is separate from pending payment. No negotiation, cancellation, switch or payment performed."};

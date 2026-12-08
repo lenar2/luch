@@ -114,6 +114,18 @@ test("F242 partial coverage, unclassified entry and unmatched transfer prevent e
   const r=run(budget,budgetArgs({transactions:[tx("unknown","out",1000,{classification:"unknown"}),tx("t1","out",5000,{classification:"internal_transfer",transfer_ref:"x"})]})).result;
   assert.equal(r.groups[0].coverage_complete_for_observed_external_cashflow,false);assert.equal(r.groups[0].budgets[0].remaining_minor_units,null);assert.equal(r.unresolved_internal_transfers.length,1);
 });
+test("F242 outside-period conflicts and unresolved EUR transfers do not suppress a complete USD budget", () => {
+  const past = tx("past", "out", 100, { occurred_at: "2026-11-30T10:00:00Z" });
+  const eurTransfer = tx("eur_transfer", "out", 500, { currency: "EUR", classification: "internal_transfer", transfer_ref: "eur_pair" });
+  const result = run(budget, budgetArgs({ transactions: [tx("usd", "out", 3000), eurTransfer,
+    past, { ...past, source_id: "past_other", amount_minor_units: 200 }] })).result;
+  const byCurrency = Object.fromEntries(result.groups.map(row => [row.currency, row]));
+  assert.equal(byCurrency.USD.coverage_complete_for_observed_external_cashflow, true);
+  assert.equal(byCurrency.USD.budgets[0].remaining_minor_units, 2000);
+  assert.equal(byCurrency.EUR.coverage_complete_for_observed_external_cashflow, false);
+  assert.deepEqual(result.conflicting_entries.map(row => row.entry_ref), ["past"]);
+  assert.deepEqual(result.unresolved_internal_transfers.map(row => row.transfer_ref), ["eur_pair"]);
+});
 test("F253 full horizon exact monthly costs, one-time costs and sustained break-even",()=>{
   const r=run(tariff,tariffArgs()).result;assert.equal(r.current_plan.horizon_total_minor_units,9000);assert.equal(r.alternatives[0].horizon_total_minor_units,6500);
   assert.equal(r.alternatives[0].horizon_savings_minor_units,2500);assert.equal(r.alternatives[0].sustained_break_even_month,"2026-12");assert.equal(r.provider_search_performed,false);
@@ -127,6 +139,24 @@ test("F253 exact switch draft, cancellation inquiry despite pending payment, no 
   const cancel=run(change,changeArgs({current:current({payment_state:"pending"}),intent:intent({action:"cancel_subscription",target_provider_ref:null,target_plan_ref:null,target_quote_source_id:null}),terms:null})).result;
   assert.equal(cancel.status,"terms_inquiry_draft_candidate");assert.equal(cancel.contact_performed,false);
   assert.equal(run(change,changeArgs({current:current({payment_state:"pending"})})).result.status,"current_payment_state_requires_reconciliation");
+});
+test("F253 a cancellation terms inquiry requests information in both supported languages", () => {
+  const selection = { action: "cancel_subscription", target_provider_ref: null, target_plan_ref: null, target_quote_source_id: null };
+  const query = { intent: intent(selection), terms: null };
+  for (const [language, wording] of [["ru", /сообщить условия отмены подписки/], ["en", /provide the subscription cancellation terms/]]) {
+    const result = run(change, changeArgs({ ...query, language })).result;
+    const proposal = JSON.parse(artifactCheck(result.artifact));
+    assert.equal(result.status, "terms_inquiry_draft_candidate");
+    assert.match(proposal.message, wording);
+    assert.equal(proposal.draft_kind, "terms_inquiry");
+    assert.equal(proposal.provider_action_status, "not_configured");
+    assert.equal(result.plan_changed, false);
+  }
+  const exact = run(change, changeArgs({ ...query, language: "ru", terms: terms(selection) })).result;
+  const draft = JSON.parse(artifactCheck(exact.artifact));
+  assert.equal(exact.status, "draft_candidate");
+  assert.match(draft.message, /Прошу отменить подписку/);
+  assert.equal(draft.draft_kind, "change_request");
 });
 test("one existing financial profile, six exact positive source handlers at both isolated fixtures",async()=>{
   const chain=()=>({min:chain,max:chain,int:chain,regex:chain,optional:chain});const z={string:chain,number:chain,null:chain,boolean:chain,enum:chain,union:chain,array:chain,object:shape=>({...chain(),shape,strict(){return this;}})};

@@ -26,6 +26,15 @@ test("F202: exact fit criteria and unknown requirement evidence",()=>{
   const complete=run("lead_opportunity_fit_review",{listing,requirements,evidence:[...evidence,{evidence_id:"e2",requirement_id:"r2",status:"meets",source_ref:"sample"}],constraints});
   assert.equal(complete.status,"fits_supplied_criteria");assert.equal(complete.proposal_submitted,false);
 });
+test("F201: a listing posted after the snapshot cannot become a match",()=>{
+  const snapshot={account_ref,snapshot_id:"s1",observed_at:at,completeness:"complete",source_ref:"supplied-list",
+    listings:[listing,{...listing,listing_id:"later",posted_at:"2026-12-06T01:00:00Z"}]};
+  const criteria={terms:[],match_mode:"all",kinds:[],work_modes:[],include_unknown_status:false,
+    minimum_budget_minor:null,currency:null,posted_not_before:null,deadline_not_before:null,limit:10};
+  const r=run("lead_supplied_opportunity_search",{snapshot,criteria});
+  assert.deepEqual(r.listings.map(x=>x.listing_id),["l1"]);
+  assert.equal(r.excluded_reason_counts.posted_after_snapshot,1);
+});
 test("F206: confirmed price drop, partial absence and stable notification identity",()=>{
   const scope_ref="products",resource_kind="prices";
   const item=(item_ref,price)=>({item_ref,fields:[{field_id:"price",type:"integer",value:price,unit:"USD-minor"}],source_ref:"item-"+item_ref});

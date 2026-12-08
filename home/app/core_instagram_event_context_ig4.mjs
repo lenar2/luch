@@ -45,11 +45,11 @@ export const IG4_CONTEXT_DEFS=[{
   })
 }];
 const requirements={story_reply:"F259",story_reaction:"F259",story_mention:"F260",live_comment:"F261",share_to_dm:"F262",click_to_direct:"F264"};
-function current(w,now,field){
-  const at=observed(w.observed_at,now,field+".observed_at");
-  if(w.valid_until===null)return true;
-  const until=instant(w.valid_until,field+".valid_until");if(until<at)fail("invalid_validity",field);
-  return until>=now;
+function witnessTiming(w,now,field){
+  const observedAt=observed(w.observed_at,now,field+".observed_at");
+  const until=w.valid_until===null?null:instant(w.valid_until,field+".valid_until");
+  if(until!==null&&until<observedAt)fail("invalid_validity",field);
+  return {observedAt,isCurrent:until===null||until>=now};
 }
 function context(a){
   const now=instant(a.as_of,"as_of"),e=a.event,at=observed(e.occurred_at,now,"event.occurred_at");
@@ -59,17 +59,21 @@ function context(a){
     provider_read_performed:false,message_sent:false,scenario_executed:false};
   if(a.read_witness===null)return {...base,status:"not_configured",reason:"read_witness_not_supplied"};
   const w=a.read_witness;scope(w,e,["account_ref","event_ref","thread_ref"],"read_witness");
-  if(!current(w,now,"read_witness")||w.authorization!=="authorized")
+  const readTiming=witnessTiming(w,now,"read_witness");
+  if(!readTiming.isCurrent||w.authorization!=="authorized")
     return {...base,status:"not_configured",reason:w.authorization==="denied"?"supplied_read_denied":"current_authorized_read_unestablished"};
+  if(readTiming.observedAt<at)return {...base,status:"not_configured",reason:"read_witness_before_event"};
   if(e.kind==="click_to_direct"){
     const c=a.campaign_evidence;
     if(c===null)return {...base,status:"not_configured",reason:"campaign_evidence_not_supplied",existing_funnel_candidate_ref:null};
     scope(c,e,["account_ref"],"campaign_evidence");
     const matches=["event_ref","campaign_ref","ad_ref","click_ref","region_code"].every(k=>c[k]===e[k]);
-    const valid=current(c,now,"campaign_evidence");
-    const status=!matches?"campaign_evidence_mismatch":!valid?"expired_campaign_evidence":
+    const campaignTiming=witnessTiming(c,now,"campaign_evidence");
+    const coversClick=campaignTiming.observedAt>=at;
+    const status=!matches?"campaign_evidence_mismatch":!coversClick?"campaign_evidence_before_event":
+      !campaignTiming.isCurrent?"expired_campaign_evidence":
       c.eligibility==="eligible"?"supplied_exact_eligible_campaign":c.eligibility==="ineligible"?"supplied_region_ineligible":"region_eligibility_unknown";
-    return {...base,status,campaign_source_ref:c.source_ref,region_eligibility:matches&&valid?c.eligibility:"unknown",
+    return {...base,status,campaign_source_ref:c.source_ref,region_eligibility:matches&&coversClick&&campaignTiming.isCurrent?c.eligibility:"unknown",
       existing_funnel_candidate_ref:status==="supplied_exact_eligible_campaign"?c.existing_funnel_ref:null,funnel_started:false};
   }
   unique(a.media_evidence,m=>canonicalText([m.media_ref,m.revision]),"media_evidence");

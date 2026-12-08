@@ -61,7 +61,8 @@ function budgetReview(x,minimum,code){
   return "unknown_budget";
 }
 function search(a){
-  const now=instant(a.as_of,"as_of");scope(a.snapshot,a,["account_ref"],"snapshot");observed(a.snapshot.observed_at,now,"snapshot.observed_at");
+  const now=instant(a.as_of,"as_of");scope(a.snapshot,a,["account_ref"],"snapshot");
+  const snapshotAt=observed(a.snapshot.observed_at,now,"snapshot.observed_at");
   const c=a.criteria;unique(c.kinds,x=>x,"criteria.kinds");unique(c.work_modes,x=>x,"criteria.work_modes");
   if(c.minimum_budget_minor!==null&&c.currency===null)fail("missing_budget_currency","criteria");
   const terms=[...new Set(c.terms.map(normalize))];if(terms.includes(""))fail("empty_search_term","criteria.terms");
@@ -80,6 +81,7 @@ function search(a){
     const due=x.deadline===null?null:instant(x.deadline,"deadline");
     const post=x.posted_at===null?null:instant(x.posted_at,"posted_at");
     const reasons=[];
+    if(post!==null&&post>snapshotAt)reasons.push("posted_after_snapshot");
     if(x.status==="closed"||due!==null&&due<=now)reasons.push("closed_or_expired");
     if(x.status==="unknown"&&!c.include_unknown_status)reasons.push("unknown_status");
     if(c.kinds.length&&!c.kinds.includes(x.kind))reasons.push("different_kind");

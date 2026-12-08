@@ -71,3 +71,21 @@ test("F264: exact click campaign and regional eligibility witness",()=>{
 test("eight requirement IDs, four shared bounded review operations",()=>{
   assert.equal(IG4_NAMES.length,4);assert.deepEqual(Object.values(IG4_REQUIREMENTS).flat(),["F256","F257","F258","F259","F260","F261","F262","F264"]);
 });
+const beforeEvent="2026-12-06T03:59:59Z";
+test("F259: event read evidence cannot predate the story reply",()=>{
+  const event={...common,kind:"story_reply",media_ref:"s1",media_revision:"r1",text:"How much?"};
+  const r=ev(event,[media("s1","story")],{read_witness:{...witness,observed_at:beforeEvent}});
+  assert.equal(r.status,"not_configured");
+  assert.equal(r.reason,"read_witness_before_event");
+  assert.equal(r.media_context,undefined);
+  assert.equal(ev(event,[media("s1","story")]).status,"supplied_exact_event_context");
+});
+test("F264: an exact click eligibility receipt must be observed at or after the click",()=>{
+  const event={...common,kind:"click_to_direct",campaign_ref:"campaign",ad_ref:"ad",click_ref:"click",region_code:"DE",text:"Hello"};
+  const campaign={account_ref,event_ref:common.event_ref,campaign_ref:"campaign",ad_ref:"ad",click_ref:"click",region_code:"DE",eligibility:"eligible",existing_funnel_ref:"existing-flow",observed_at:beforeEvent,valid_until:null,source_ref:"provider-evidence"};
+  const r=ev(event,[],{campaign_evidence:campaign});
+  assert.equal(r.status,"campaign_evidence_before_event");
+  assert.equal(r.region_eligibility,"unknown");
+  assert.equal(r.existing_funnel_candidate_ref,null);
+  assert.equal(ev(event,[],{campaign_evidence:{...campaign,observed_at:at}}).existing_funnel_candidate_ref,"existing-flow");
+});

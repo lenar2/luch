@@ -10,6 +10,23 @@ FRAME = 480 * 1024
 
 
 def _handler(operation):
+    if operation == "office_presentation_create":
+        from presentation_pptx import create_pptx
+
+        def create_presentation(spec):
+            return {"editable_source": spec}, create_pptx(spec), "pptx"
+
+        return create_presentation, "pptx"
+    if operation == "office_presentation_edit":
+        from presentation_pptx import edit_slide
+
+        def edit_presentation(request):
+            if type(request) is not dict or set(request) != {"spec", "index", "slide"}:
+                raise ValueError("invalid presentation edit")
+            updated, artifact = edit_slide(request["spec"], request["index"], request["slide"])
+            return {"editable_source": updated}, artifact, "pptx"
+
+        return edit_presentation, "pptx"
     if operation == "meeting_minutes_docx":
         from meeting_minutes_local import meeting_minutes_docx
 

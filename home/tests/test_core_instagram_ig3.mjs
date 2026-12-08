@@ -85,6 +85,33 @@ test("F299 delegates valid large products to exact shared campaign arithmetic",(
   assert.equal(incomplete.paid[0].status,"incomplete_metrics");
   assert.equal(incomplete.paid[0].existing_MKT1_review,null);
 });
+test("F299 forwards an explicit CPA currency for mixed paid sources",()=>{
+  const paid={account_ref,content_id:"p1",revision:"r1",basis_id:"basis",window,currency:"USD",attribution:"direct",completeness:"complete",source_ref:"usd-insight",
+    campaign_id:"c1",name:"USD Campaign",spend_minor:1000,impressions:1000,clicks:100,conversions:10,attributed_revenue_minor:4000};
+  const eur={...paid,campaign_id:"c2",name:"EUR Campaign",currency:"EUR",source_ref:"eur-insight"};
+  const args={account_ref,content_id:"p1",revision:"r1",basis_id:"basis",window,organic:null,paid_campaigns:[paid,eur],
+    thresholds:{min_ctr_bps:300,max_cpa_minor:50,min_roas_milli:2000},paid_attribution_partition:"unknown",partition_source_ref:null};
+  const r=run("instagram_organic_paid_review",{...args,thresholds:{...args.thresholds,cpa_currency:"USD"}});
+  const cpa=row=>row.existing_MKT1_review.evaluations.find(x=>x.metric==="cpa_minor");
+  assert.equal(cpa(r.paid[0]).status,"above");
+  assert.equal(cpa(r.paid[1]).reason,"cpa_currency_mismatch");
+  assert.equal(r.paid[1].existing_MKT1_review.ratios.cpa_minor.decimal,"100.00");
+});
+test("F299 filtering a partial foreign-currency campaign does not infer a CPA currency",()=>{
+  const paid={account_ref,content_id:"p1",revision:"r1",basis_id:"basis",window,currency:"USD",attribution:"direct",completeness:"complete",source_ref:"usd-insight",
+    campaign_id:"c1",name:"USD Campaign",spend_minor:1000,impressions:1000,clicks:100,conversions:10,attributed_revenue_minor:4000};
+  const partial={...paid,campaign_id:"c2",currency:"EUR",completeness:"partial",source_ref:"eur-insight"};
+  const args={account_ref,content_id:"p1",revision:"r1",basis_id:"basis",window,organic:null,paid_campaigns:[paid,partial],
+    thresholds:{min_ctr_bps:300,max_cpa_minor:50,min_roas_milli:2000},paid_attribution_partition:"unknown",partition_source_ref:null};
+  const r=run("instagram_organic_paid_review",args);
+  const review=r.paid[0].existing_MKT1_review;
+  assert.equal(review.evaluations.find(x=>x.metric==="cpa_minor").reason,"cpa_currency_not_supplied");
+  assert.ok(review.recommendations.every(x=>x.metric!=="cpa_minor"));
+  assert.equal(review.ratios.roas_milli.decimal,"4000.000");
+  assert.equal(r.paid[1].status,"incomplete_metrics");
+  const single=run("instagram_organic_paid_review",{...args,paid_campaigns:[paid]});
+  assert.equal(single.paid[0].existing_MKT1_review.evaluations.find(x=>x.metric==="cpa_minor").status,"above");
+});
 test("F298 draft requires future start and native evidence that covers it",()=>{
   const future={start_at:"2026-12-08T00:00:00Z",end_at:"2026-12-09T00:00:00Z"};
   const capability={account_ref,observed_at:at,valid_until:future.start_at,native_ab_available:true,source_ref:"capability"};

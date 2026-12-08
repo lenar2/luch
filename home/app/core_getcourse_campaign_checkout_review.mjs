@@ -217,13 +217,21 @@ function accessGap(input){
     if(!isPaid)status="settled_paid_order_not_evidenced";
     else if(!windowState(e,asOf,"expected_entitlements"))status="entitlement_not_current_in_supplied_terms";
     else if(candidates.length!==1)status=candidates.length?"multiple_linked_purchases_require_review":"confirmed_linked_purchase_not_supplied";
-    else if(fullyRefunded.has(candidates[0].payment_entry_id)){match=candidates[0];status="linked_purchase_payment_refunded_requires_review";}
     else{
-      match=candidates[0];const current=input.access_evidence.filter(a=>a.product_id===e.product_id&&a.purchase_id===match.purchase_id&&a.access_ref===e.access_ref&&Date.parse(a.observed_at)>=Math.max(Date.parse(match.observed_at),Date.parse(e.observed_at),Date.parse(e.valid_from)));
-      const newest=Math.max(-Infinity,...current.map(x=>Date.parse(x.observed_at)));evidence=current.filter(x=>Date.parse(x.observed_at)===newest);
-      const states=new Set(evidence.map(x=>x.state));
-      status=!evidence.length?"current_access_verification_not_supplied":states.size>1?"conflicting_access_evidence":
-        states.has("granted")?"access_observed_granted":states.has("denied")||states.has("revoked")?"paid_access_gap_observed":"access_state_unknown";
+      match=candidates[0];
+      const charge=entries.get(match.payment_entry_id);
+      if(charge.occurred_at>match.observed_at)status="linked_payment_after_purchase_observation";
+      else if(fullyRefunded.has(match.payment_entry_id))status="linked_purchase_payment_refunded_requires_review";
+      else{
+        const notBefore=Math.max(Date.parse(match.observed_at),Date.parse(e.observed_at),Date.parse(e.valid_from));
+        const current=input.access_evidence.filter(a=>a.product_id===e.product_id&&a.purchase_id===match.purchase_id&&
+          a.access_ref===e.access_ref&&Date.parse(a.observed_at)>=notBefore);
+        const newest=Math.max(-Infinity,...current.map(x=>Date.parse(x.observed_at)));
+        evidence=current.filter(x=>Date.parse(x.observed_at)===newest);
+        const states=new Set(evidence.map(x=>x.state));
+        status=!evidence.length?"current_access_verification_not_supplied":states.size>1?"conflicting_access_evidence":
+          states.has("granted")?"access_observed_granted":states.has("denied")||states.has("revoked")?"paid_access_gap_observed":"access_state_unknown";
+      }
     }
     rows.push({product_id:e.product_id,access_ref:e.access_ref,terms_revision_id:e.terms_revision_id,terms_source_id:e.source_id,
       status,purchase_id:match?.purchase_id??null,purchase_source_id:match?.source_id??null,payment_entry_id:match?.payment_entry_id??null,

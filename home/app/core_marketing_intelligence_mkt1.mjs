@@ -23,8 +23,8 @@ const campaign=shape({
   spend_minor:money,impressions:count,clicks:count,conversions:count,attributed_revenue_minor:money,
   data_completeness:en("complete","partial","unknown"),source_ref:sourceRef
 });
-const campaignThresholds=shape({
-  min_ctr_bps:integer(0,10000),max_cpa_minor:money,min_roas_milli:integer(0,1_000_000),cpa_currency:currency
+export const MARKETING_CAMPAIGN_THRESHOLDS=shape({
+  min_ctr_bps:integer(0,10000),max_cpa_minor:money,min_roas_milli:integer(0,1_000_000),cpa_currency:nullable(currency)
 },["min_ctr_bps","max_cpa_minor","min_roas_milli"]);
 
 const page=shape({
@@ -67,8 +67,8 @@ const definition=(name,title,description,requirements,inputSchema)=>({
 
 const DEFINITIONS=[
   definition("marketing_campaign_effectiveness_review","Review campaign effectiveness",
-    "Calculate exact evidence-backed campaign ratios and threshold recommendations. Supply cpa_currency for a monetary comparison across mixed campaign currencies. Never changes budget or a campaign.",
-    ["F243"],shape({as_of:stamp,campaigns:list(campaign,200,1),thresholds:campaignThresholds})),
+    "Calculate exact evidence-backed campaign ratios and threshold recommendations. Supply cpa_currency for a monetary comparison across mixed campaign currencies, or null to leave the CPA threshold unevaluated. Never changes budget or a campaign.",
+    ["F243"],shape({as_of:stamp,campaigns:list(campaign,200,1),thresholds:MARKETING_CAMPAIGN_THRESHOLDS})),
   definition("marketing_seo_page_audit","Audit supplied SEO page evidence",
     "Review supplied page snapshots for indexability, status, title, description, canonical, hreflang and internal-link evidence. No crawl or website mutation.",
     ["F254"],shape({as_of:stamp,pages:list(page,500,1)})),
@@ -114,7 +114,9 @@ function campaignReview(args){
   const asOf=instant(args.as_of,"as_of");
   unique(args.campaigns,x=>x.campaign_id,"campaigns");
   const currencies=new Set(args.campaigns.map(c=>c.currency));
-  const cpaCurrency=args.thresholds.cpa_currency??(currencies.size===1?args.campaigns[0].currency:null);
+  const cpaCurrency=args.thresholds.cpa_currency===undefined
+    ?currencies.size===1?args.campaigns[0].currency:null
+    :args.thresholds.cpa_currency;
   const rows=args.campaigns.map((c,i)=>{
     const w=validWindow(c.window,`campaigns[${i}].window`);
     if(w.end>asOf)fail("future_evidence",`campaigns[${i}].window.end_at`);

@@ -103,6 +103,18 @@ test("F363 unknown ledger, expired access, refunded linkage and conflicting acce
   assert.equal(run(access,accessArgs({access_evidence:[witness(),witness({source_id:"other",state:"granted"})]})).result.entitlements[0].status,"conflicting_access_evidence");
   assert.equal(run(access,accessArgs({purchases:[purchase({customer_ref:"other"})]})).error,"scope_mismatch");
 });
+test("F363 retains contradictory linkage without calling pre-payment access a paid gap",()=>{
+  const r=run(access,accessArgs({payments:[pay("charge1",10000,{occurred_at:t("06")})],
+    access_evidence:[witness({observed_at:t("05","11:00")})]}));
+  assert.equal(r.provider_status,"not_configured");
+  assert.equal(r.result.settlement.settlement_state,"paid_in_supplied_ledger");
+  assert.equal(r.result.entitlements[0].status,"linked_payment_after_purchase_observation");
+  assert.equal(r.result.entitlements[0].purchase_id,"purchase1");
+  assert.equal(r.result.entitlements[0].payment_entry_id,"charge1");
+  assert.deepEqual(r.result.observed_paid_access_gaps,[]);
+  const current=run(access,accessArgs({payments:[pay("charge1",10000,{occurred_at:t("05")})]}));
+  assert.equal(current.result.entitlements[0].status,"paid_access_gap_observed");
+});
 test("F364 explicit current remaining refund policy and posted net produce draft only",()=>{
   const r=run(support,supportArgs()).result;assert.equal(r.status,"review_draft_candidate");assert.equal(r.refund_performed,false);
   const file=artifactCheck(r.artifact);assert.equal(file.policy_revision_id,"rev1");assert.equal(file.requested_refund_minor_units,3000);

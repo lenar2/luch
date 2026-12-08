@@ -8,7 +8,7 @@ import {
   unique,scope,instant,observed,canonicalText,artifact,fail,cmp
 } from "./core_getcourse_supplied_data.mjs";
 import {executeRevenueREV1} from "./core_revenue_decision_rev1.mjs";
-import {executeMarketingMKT1} from "./core_marketing_intelligence_mkt1.mjs";
+import {executeMarketingMKT1,MARKETING_CAMPAIGN_THRESHOLDS} from "./core_marketing_intelligence_mkt1.mjs";
 const count=integer(0,1_000_000_000_000),metric=nullable(count);
 const currency=pattern(3,"^[A-Z]{3}$"),ref=str(512);
 const window=shape({start_at:stamp,end_at:stamp});
@@ -37,7 +37,6 @@ const paid=shape({
   spend_minor:metric,impressions:metric,clicks:metric,conversions:metric,attributed_revenue_minor:metric,
   currency,attribution,completeness,source_ref:ref
 });
-const thresholds=shape({min_ctr_bps:integer(0,10000),max_cpa_minor:count,min_roas_milli:integer(0,1_000_000)});
 const def=(name,title,description,fid,inputSchema)=>({name,title,description,inputSchema,annotations:READ_ONLY,requirements:[fid]});
 export const IG3_EXPERIMENT_DEFS=[
   def("instagram_content_experiment_review","Prepare or review content experiment",
@@ -54,7 +53,7 @@ export const IG3_EXPERIMENT_DEFS=[
     "Keep exact supplied organic and paid observations separate, reuse MKT1 campaign calculation for compatible complete paid data, and aggregate paid ROAS only with supplied disjoint attribution evidence.",
     "F299",shape({
       as_of:stamp,account_ref:id,content_id:id,revision:id,basis_id:id,window,
-      organic:nullable(organic),paid_campaigns:list(paid,100),thresholds,
+      organic:nullable(organic),paid_campaigns:list(paid,100),thresholds:MARKETING_CAMPAIGN_THRESHOLDS,
       paid_attribution_partition:en("verified_disjoint","overlap_possible","unknown"),
       partition_source_ref:nullable(ref)
     }))
@@ -163,7 +162,11 @@ function organicPaid(a){
       attribution_confirmed_by_supplied_basis:c.attribution!=="unknown",existing_MKT1_review:null};
   });
   if(eligible.length){
-    const r=executeMarketingMKT1("marketing_campaign_effectiveness_review",{as_of:a.as_of,campaigns:eligible,thresholds:a.thresholds});
+    const paidCurrencies=new Set(a.paid_campaigns.map(x=>x.currency));
+    const thresholds=a.thresholds.cpa_currency===undefined&&paidCurrencies.size>1
+      ?{...a.thresholds,cpa_currency:null}
+      :a.thresholds;
+    const r=executeMarketingMKT1("marketing_campaign_effectiveness_review",{as_of:a.as_of,campaigns:eligible,thresholds});
     const byId=new Map((r.ok?r.result.rows:[]).map(x=>[x.campaign_id,x]));
     for(const x of rows)if(x.status==="ready_shared_calculation"){
       x.existing_MKT1_review=byId.get(x.observation.campaign_id)??null;

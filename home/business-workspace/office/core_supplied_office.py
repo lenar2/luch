@@ -17,6 +17,10 @@ def _handler(operation):
         from local_business_organizer import supplied_document_manifest_lookup
 
         return supplied_document_manifest_lookup, None
+    if operation == "business_document_bundle_export":
+        from document_bundle import business_document_bundle_export
+
+        return business_document_bundle_export, "zip"
     return None, None
 
 

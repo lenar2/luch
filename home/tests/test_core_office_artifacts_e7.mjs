@@ -14,6 +14,7 @@ import {
 const officeDir = fileURLToPath(new URL("../business-workspace/office/", import.meta.url));
 const proposalName = "business_opportunity_proposal_draft";
 const manifestName = "supplied_document_manifest_lookup";
+const bundleName = "business_document_bundle_export";
 const proposalInput = {
   workspace_ref: "test-workspace", opportunity_ref: "opp42", brief_revision_ref: "brief7",
   opportunity_title: "Editable proposal", locale: "en", intro: "Consider this supplied scope.",
@@ -45,6 +46,14 @@ const manifestInput = {
   query: "summary", match_mode: "name_contains", case_sensitive: false, format: null,
   source_links: [{source_ref: "file-42", url: "https://example.invalid/source/42"}],
 };
+const textBytes = Buffer.from("Editable supplied summary.\n", "utf8");
+const bundleInput = {
+  workspace_ref: "test-workspace", bundle_title: "Supplied bundle",
+  entries: [{
+    folder_parts: ["Reports"], file_stem: "Summary", source_ref: "https://example.invalid/summary",
+    file: {format: "txt", content_base64: textBytes.toString("base64")},
+  }],
+};
 
 const chain = () => ({min: chain, max: chain, int: chain, regex: chain, optional: chain});
 const z = {
@@ -62,6 +71,24 @@ function decode(exported) {
   assert.equal(createHash("sha256").update(bytes).digest("hex"), artifact.sha256);
   assert.equal(delivery.write_performed, false);
   return bytes;
+}
+
+async function fileReadback(exported, prefix) {
+  const {executeFiles} = await import(pathToFileURL(process.env.LUCH_FILES_PROVIDER_REFERENCE));
+  const expected = decode(exported);
+  const {artifact, delivery} = exported;
+  const dir = await mkdtemp(join(tmpdir(), prefix));
+  const path = join(dir, artifact.file_name);
+  try {
+    const saved = await executeFiles(delivery.tool, {...delivery.arguments, path, content: artifact.content});
+    assert.equal(saved.result.sha256, artifact.sha256);
+    const read = await executeFiles(delivery.readback_tool, {operation: "read", path, encoding: "base64"});
+    assert.equal(read.result.truncated, false);
+    assert.equal(read.result.sha256, artifact.sha256);
+    assert.deepEqual(Buffer.from(read.result.data, "base64"), expected);
+  } finally {
+    await rm(dir, {recursive: true, force: true});
+  }
 }
 
 test("F203 uses the exact existing generator, with editable document and briefing evidence", async () => {
@@ -140,6 +167,64 @@ test("F215 preserves opaque references and surfaces conflicting or invalid links
   assert.equal((await executeOfficeArtifact(manifestName, bad)).error, "invalid_office_source_data");
 });
 
+test("F216 preserves editable DOCX and text bytes and hands its exact manifest to F215", async () => {
+  const draft = await executeOfficeArtifact(proposalName, proposalInput);
+  assert.equal(draft.ok, true);
+  const input = {
+    ...bundleInput,
+    entries: [...bundleInput.entries, {
+      folder_parts: ["Proposals"], file_stem: "Draft", source_ref: "proposal-source",
+      file: {format: "docx", content_base64: draft.result.export.artifact.content},
+    }],
+  };
+  const result = await executeOfficeArtifact(bundleName, input);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.requirement_ids, ["F216"]);
+  const {manifest, export: exported} = result.result;
+  assert.equal(exported.artifact.media_type, "application/zip");
+  assert.equal(OFFICE_ARTIFACT_SKILLS[bundleName], "luch-office-intelligence");
+  const zip = decode(exported);
+  const original = execFileSync("python3", ["-B", "-E", "-S", "-c",
+    "import json,sys; from document_bundle import business_document_bundle_export; " +
+    "sys.stdout.buffer.write(business_document_bundle_export(json.load(sys.stdin))[1].data)"],
+    {cwd: officeDir, input: JSON.stringify(input)});
+  assert.deepEqual(zip, original);
+  const extracted = JSON.parse(execFileSync("python3", ["-B", "-E", "-S", "-c",
+    "import base64,json,sys; from io import BytesIO; from zipfile import ZipFile; " +
+    "z=ZipFile(BytesIO(sys.stdin.buffer.read())); assert z.testzip() is None; " +
+    "print(json.dumps({name:base64.b64encode(z.read(name)).decode() for name in z.namelist()}))"],
+    {input: zip, encoding: "utf8"}));
+  assert.deepEqual(Object.keys(extracted), ["Proposals/Draft.docx", "Reports/Summary.txt", "manifest.json"]);
+  assert.equal(extracted["Proposals/Draft.docx"], draft.result.export.artifact.content);
+  assert.deepEqual(Buffer.from(extracted["Reports/Summary.txt"], "base64"), textBytes);
+  assert.deepEqual(JSON.parse(Buffer.from(extracted["manifest.json"], "base64")), manifest);
+  assert.equal(manifest.entries[0].sha256, draft.result.export.artifact.sha256);
+  const lookup = await executeOfficeArtifact(manifestName, {
+    manifest, query: "Summary.txt", case_sensitive: true, match_mode: "exact_name", format: "txt",
+  });
+  assert.equal(lookup.ok, true);
+  assert.deepEqual(lookup.result.matches.map(row => row.source_link), ["https://example.invalid/summary"]);
+});
+
+test("F216 rejects invalid archive paths and duplicates, and edited input updates the export", async () => {
+  const entry = bundleInput.entries[0];
+  const invalid = await executeOfficeArtifact(bundleName, {...bundleInput, entries: [{...entry, folder_parts: [".."]}]});
+  assert.equal(invalid.error, "invalid_argument");
+  const duplicate = await executeOfficeArtifact(bundleName, {
+    ...bundleInput, entries: [entry, {...entry, file_stem: "summary"}],
+  });
+  assert.equal(duplicate.error, "invalid_office_source_data");
+  const initial = await executeOfficeArtifact(bundleName, bundleInput);
+  assert.equal(initial.ok, true);
+  const edited = await executeOfficeArtifact(bundleName, {
+    ...bundleInput,
+    entries: [{...entry, file: {...entry.file, content_base64: Buffer.from("Edited summary.\n").toString("base64")}}],
+  });
+  assert.equal(edited.ok, true);
+  assert.notEqual(initial.result.export.artifact.sha256, edited.result.export.artifact.sha256);
+  assert.equal(edited.result.manifest.entries[0].source_ref, entry.source_ref);
+});
+
 test("both wrapped port fixtures keep the same strict schema and existing admission", async () => {
   for (const _port of [9253, 9254]) {
     const handlers = new Map();
@@ -160,28 +245,24 @@ test("both wrapped port fixtures keep the same strict schema and existing admiss
     const lookup = handlers.get(manifestName);
     assert.equal(lookup.metadata.inputSchema.strictObject, true);
     assert.equal((await lookup.call(manifestInput)).result.matches.length, 2);
+    const bundle = handlers.get(bundleName);
+    assert.equal(bundle.metadata.inputSchema.strictObject, true);
+    assert.equal((await bundle.call(bundleInput)).result.manifest.entries.length, 1);
   }
 });
 
 test("F203 artifact round-trips through the existing common files provider", {
   skip: !process.env.LUCH_FILES_PROVIDER_REFERENCE,
 }, async () => {
-  const {executeFiles} = await import(pathToFileURL(process.env.LUCH_FILES_PROVIDER_REFERENCE));
   const reply = await executeOfficeArtifact(proposalName, proposalInput);
   assert.equal(reply.ok, true);
-  const exported = reply.result.export;
-  const expected = decode(exported);
-  const {artifact, delivery} = exported;
-  const dir = await mkdtemp(join(tmpdir(), "luch-e7-f203-"));
-  const path = join(dir, artifact.file_name);
-  try {
-    const saved = await executeFiles(delivery.tool, {...delivery.arguments, path, content: artifact.content});
-    assert.equal(saved.result.sha256, artifact.sha256);
-    const read = await executeFiles(delivery.readback_tool, {operation: "read", path, encoding: "base64"});
-    assert.equal(read.result.truncated, false);
-    assert.equal(read.result.sha256, artifact.sha256);
-    assert.deepEqual(Buffer.from(read.result.data, "base64"), expected);
-  } finally {
-    await rm(dir, {recursive: true, force: true});
-  }
+  await fileReadback(reply.result.export, "luch-e7-f203-");
+});
+
+test("F216 ZIP round-trips through the existing common files provider", {
+  skip: !process.env.LUCH_FILES_PROVIDER_REFERENCE,
+}, async () => {
+  const reply = await executeOfficeArtifact(bundleName, bundleInput);
+  assert.equal(reply.ok, true);
+  await fileReadback(reply.result.export, "luch-e7-f216-");
 });

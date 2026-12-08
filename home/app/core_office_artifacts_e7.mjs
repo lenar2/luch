@@ -12,6 +12,7 @@ const date = pattern(10, "^\\d{4}-\\d{2}-\\d{2}$");
 const minor = integer(0, 10 ** 15);
 const nonnegative = integer(0, Number.MAX_SAFE_INTEGER);
 const manifestName = "supplied_document_manifest_lookup";
+const bundleName = "business_document_bundle_export";
 const proposal = shape({
   workspace_ref: text,
   opportunity_ref: text,
@@ -58,6 +59,21 @@ const manifestLookup = shape({
   source_links: rows(shape({source_ref: text, url: pattern(FRAME, "^https://")})),
 }, ["manifest", "query", "match_mode", "case_sensitive", "format"]);
 
+const archiveSegment = pattern(81, "^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$");
+const bundleInput = shape({
+  workspace_ref: text,
+  bundle_title: text,
+  entries: list(shape({
+    folder_parts: list(archiveSegment, 5),
+    file_stem: archiveSegment,
+    source_ref: text,
+    file: shape({
+      format: en("docx", "xlsx", "pptx", "pdf", "txt", "png", "jpeg", "webp", "wav"),
+      content_base64: text,
+    }),
+  }), 200, 1),
+});
+
 const operations = [
   {
     name: "business_opportunity_proposal_draft",
@@ -79,6 +95,15 @@ const operations = [
     title: "Find a document in a supplied manifest",
     description: "Find literal names in the supplied bundle manifest. Return matching metadata and exact source references, with a supplied HTTPS link when one is established.",
     inputSchema: manifestLookup,
+  },
+  {
+    name: bundleName,
+    requirement: "F216",
+    skill: "luch-office-intelligence",
+    title: "Export supplied documents in an editable ZIP bundle",
+    description: "Package explicitly supplied file bytes into archive folders using the existing bundle builder. Return the exact manifest and ZIP for the existing artifact route.",
+    inputSchema: bundleInput,
+    artifact: {extension: "zip", filename: "document-bundle", mediaType: "application/zip"},
   },
 ];
 
@@ -185,7 +210,8 @@ export async function executeOfficeArtifact(name, args) {
   if (prepared?.ok !== true || !prepared.result || typeof prepared.result !== "object" || Array.isArray(prepared.result)) {
     return {ok: false, error: "invalid_office_engine_result"};
   }
-  const result = {...prepared.result};
+  const result = name === bundleName ?
+    {status: "editable_bundle_prepared", manifest: prepared.result} : {...prepared.result};
   if (linkIndex) {
     if (!Array.isArray(result.matches)) return {ok: false, error: "invalid_office_engine_result"};
     result.matches = result.matches.map(match => ({...match, ...sourceLink(match, linkIndex)}));

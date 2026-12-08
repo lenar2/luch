@@ -6,6 +6,7 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 from xml.sax.saxutils import escape
 import re
 import copy
+import math
 
 P = "http://schemas.openxmlformats.org/presentationml/2006/main"
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -71,7 +72,90 @@ def _shape(s, i):
     return f'<p:sp><p:nvSpPr><p:cNvPr id="{i}" name="Shape {i}"/><p:cNvSpPr{box}/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="{x*WIDTH//1000}" y="{y*HEIGHT//1000}"/><a:ext cx="{w*WIDTH//1000}" cy="{h*HEIGHT//1000}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{f}<a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"/><a:lstStyle/>{paragraphs}</p:txBody></p:sp>'
 
 
-def _slide(s, remaining):
+C = "http://schemas.openxmlformats.org/drawingml/2006/chart"
+
+def _native_chart(s, i, slide_num, rel_id):
+    """Native Office chart with its own stable embedded XLSX; no external links."""
+    _require(set(s) <= {"kind","x","y","w","h","chart_type","categories","series","number_format"})
+    kind = s.get("chart_type")
+    _require(kind in ("column","line"))
+    fmt = s.get("number_format","general")
+    _require(fmt in ("general","percent"))
+    x,y = _int(s.get("x"),0,999),_int(s.get("y"),0,999)
+    width,height = _int(s.get("w"),1,1000),_int(s.get("h"),1,1000)
+    _require(x+width<=1000 and y+height<=1000)
+    cats,series = s.get("categories"),s.get("series")
+    _require(isinstance(cats,list) and 1<=len(cats)<=24)
+    _require(all(isinstance(v,str) and 1<=len(v)<=200 for v in cats))
+    for v in cats: _text(v)
+    _require(isinstance(series,list) and 1<=len(series)<=4)
+    for ser in series:
+        _require(isinstance(ser,dict) and {"name","values"}<=set(ser)<={"name","values","color"})
+        name,values=ser["name"],ser["values"]
+        _require(isinstance(name,str) and 1<=len(name)<=200)
+        _text(name)
+        _require(isinstance(values,list) and len(values)==len(cats))
+        _require(all(type(v) in (int,float) and abs(v)<=1e15 and math.isfinite(v) for v in values))
+        if "color" in ser: _color(ser["color"])
+    if __package__:
+        from .workbook_xlsx import create_xlsx
+    else:
+        from workbook_xlsx import create_xlsx
+    def cell(v): return {"type":"text" if isinstance(v,str) else "number","value":v}
+    rows=[[cell("Category")]+[cell(v["name"]) for v in series]]
+    for j,cat in enumerate(cats):
+        rows.append([cell(cat)]+[cell(ser["values"][j]) for ser in series])
+    book=create_xlsx({"sheets":[{"name":"ChartData","rows":rows}]}).data
+    stable=BytesIO()
+    with ZipFile(BytesIO(book)) as old, ZipFile(stable,"w") as new:
+        for entry in old.namelist():
+            zi=ZipInfo(entry); zi.compress_type=ZIP_DEFLATED
+            new.writestr(zi,old.read(entry))
+    book=stable.getvalue()
+    code="0.0%" if fmt=="percent" else "General"
+    def cache(values,num=False):
+        tag="numCache" if num else "strCache"
+        style=f"<c:formatCode>{code}</c:formatCode>" if num else ""
+        pts="".join(f'<c:pt idx="{j}"><c:v>{str(v) if num else _text(v)}</c:v></c:pt>' for j,v in enumerate(values))
+        return f'<c:{tag}>{style}<c:ptCount val="{len(values)}"/>{pts}</c:{tag}>'
+    def ref(formula,values,num=False):
+        tag="numRef" if num else "strRef"
+        return f'<c:{tag}><c:f>{formula}</c:f>{cache(values,num)}</c:{tag}>'
+    colors=("3568AE","398579","B45D38","6E5B9B")
+    series_xml=[]
+    for j,ser in enumerate(series):
+        col=chr(66+j)
+        color=_color(ser.get("color",colors[j]))
+        solid=f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill>'
+        sp=(f'<c:spPr><a:ln w="28575">{solid}</a:ln></c:spPr>' if kind=="line" else f'<c:spPr>{solid}<a:ln><a:noFill/></a:ln></c:spPr>')
+        marker='<c:marker><c:symbol val="circle"/><c:size val="6"/></c:marker>' if kind=="line" else ""
+        smooth='<c:smooth val="0"/>' if kind=="line" else ""
+        n=len(cats)+1
+        tx=ref("ChartData!$%s$1"%col,[ser["name"]])
+        cat=ref("ChartData!$A$2:$A$%d"%n,cats)
+        val=ref("ChartData!$%s$2:$%s$%d"%(col,col,n),ser["values"],True)
+        series_xml.append(f'<c:ser><c:idx val="{j}"/><c:order val="{j}"/><c:tx>{tx}</c:tx>{sp}{marker}<c:cat>{cat}</c:cat><c:val>{val}</c:val>{smooth}</c:ser>')
+    series_xml="".join(series_xml)
+    axids='<c:axId val="100001"/><c:axId val="100002"/>'
+    if kind=="column":
+        plot=f'<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>{series_xml}<c:gapWidth val="85"/><c:overlap val="0"/>{axids}</c:barChart>'
+    else:
+        plot=f'<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>{series_xml}<c:marker val="1"/><c:smooth val="0"/>{axids}</c:lineChart>'
+    axes=('<c:catAx><c:axId val="100001"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:crossAx val="100002"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/></c:catAx>'
+          f'<c:valAx><c:axId val="100002"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:numFmt formatCode="{code}" sourceLinked="0"/><c:tickLblPos val="nextTo"/><c:crossAx val="100001"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>')
+    legend='<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>' if len(series)>1 else ""
+    xml=f'<c:chartSpace xmlns:c="{C}" xmlns:a="{A}" xmlns:r="{R}"><c:lang val="en-US"/><c:chart><c:autoTitleDeleted val="1"/><c:plotArea><c:layout/>{plot}{axes}</c:plotArea>{legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:externalData r:id="rId1"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>'
+    frame=f'<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{i}" name="Chart {i}"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="{x*WIDTH//1000}" y="{y*HEIGHT//1000}"/><a:ext cx="{width*WIDTH//1000}" cy="{height*HEIGHT//1000}"/></p:xfrm><a:graphic><a:graphicData uri="{C}"><c:chart xmlns:c="{C}" r:id="rId{rel_id}"/></a:graphicData></a:graphic></p:graphicFrame>'
+    name=f"chart{slide_num}_{i}"
+    parts={f"ppt/charts/{name}.xml":xml,
+           f"ppt/charts/_rels/{name}.xml.rels":_rels([("package",f"../embeddings/{name}.xlsx")]),
+           f"ppt/embeddings/{name}.xlsx":book}
+    return frame,parts,("chart",f"../charts/{name}.xml")
+
+def _part_size(value):
+    return len(value if isinstance(value,bytes) else value.encode("utf-8"))
+
+def _slide(s, remaining, chart_parts=None, chart_rels=None, slide_num=0):
     _require(isinstance(s,dict) and set(s) <= {"background","shapes"})
     shapes = s.get("shapes")
     _require(isinstance(shapes,list) and 1 <= len(shapes) <= 40)
@@ -82,7 +166,15 @@ def _slide(s, remaining):
     _require(remaining >= 0)
     chunks = [prefix]
     for i, sh in enumerate(shapes, 2):
-        chunk = _shape(sh, i)
+        if isinstance(sh,dict) and sh.get("kind")=="chart":
+            _require(chart_parts is not None and chart_rels is not None)
+            chunk, extra, relation = _native_chart(sh,i,slide_num,len(chart_rels)+1)
+            remaining -= sum(_part_size(v) for v in extra.values())
+            _require(remaining >= 0)
+            chart_parts.update(extra)
+            chart_rels.append(relation)
+        else:
+            chunk = _shape(sh, i)
         remaining -= len(chunk.encode("utf-8"))
         _require(remaining >= 0)
         chunks.append(chunk)
@@ -113,15 +205,21 @@ def create_pptx(spec):
     remaining=8*MAX_BYTES
     overrides={"ppt/presentation.xml":"presentation.main","ppt/slideMasters/slideMaster1.xml":"slideMaster","ppt/slideLayouts/slideLayout1.xml":"slideLayout"}
     for i,slide in enumerate(slides,1):
-        xml=_slide(slide,remaining)
-        remaining -= len(xml.encode("utf-8"))
+        extra={}
+        slide_rels=[("slideLayout","../slideLayouts/slideLayout1.xml")]
+        xml=_slide(slide,remaining,extra,slide_rels,i)
+        remaining -= len(xml.encode("utf-8")) + sum(_part_size(v) for v in extra.values())
+        parts.update(extra)
         parts[f"ppt/slides/slide{i}.xml"]=xml
-        rels=_rels([("slideLayout","../slideLayouts/slideLayout1.xml")])
+        rels=_rels(slide_rels)
         remaining -= len(rels.encode("utf-8"))
         _require(remaining >= 0)
         parts[f"ppt/slides/_rels/slide{i}.xml.rels"]=rels
         overrides[f"ppt/slides/slide{i}.xml"]="slide"
     types = ''.join(f'<Override PartName="/{p}" ContentType="application/vnd.openxmlformats-officedocument.presentationml.{t}+xml"/>' for p,t in overrides.items())
+    if any(p.startswith("ppt/charts/") for p in parts):
+        types+='<Default Extension="xlsx" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>'
+        types+=''.join(f'<Override PartName="/{p}" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>' for p in parts if p.startswith("ppt/charts/chart") and p.endswith(".xml"))
     parts["[Content_Types].xml"]=f'<Types xmlns="{CT}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>{types}<Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/></Types>'
     parts["_rels/.rels"]=_rels([("officeDocument","ppt/presentation.xml")])
     ids=''.join(f'<p:sldId id="{255+i}" r:id="rId{i+1}"/>' for i in range(1,n+1))
@@ -134,13 +232,13 @@ def create_pptx(spec):
     parts["ppt/slideLayouts/_rels/slideLayout1.xml.rels"]=_rels([("slideMaster","../slideMasters/slideMaster1.xml")])
     parts["ppt/theme/theme1.xml"]=_theme()
     # Bound uncompressed XML too, not just compressed output.
-    _require(sum(len(v.encode("utf-8")) for v in parts.values()) <= 8*MAX_BYTES)
+    _require(sum(_part_size(v) for v in parts.values()) <= 8*MAX_BYTES)
     output=BytesIO()
     with ZipFile(output,"w") as z:
         for path,xml in parts.items():
             zi=ZipInfo(path)
             zi.compress_type=ZIP_DEFLATED
-            z.writestr(zi,('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+xml).encode("utf-8"))
+            z.writestr(zi,xml if isinstance(xml,bytes) else ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+xml).encode("utf-8"))
     data=output.getvalue()
     _require(len(data)<=MAX_BYTES)
     return PresentationArtifact(data,sha256(data).hexdigest())

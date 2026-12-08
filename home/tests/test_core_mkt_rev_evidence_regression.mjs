@@ -25,6 +25,13 @@ test('F254: valid page and canonical with same normalized URL preserve compariso
   assert.equal(r.ok,true); assert.equal(r.result.pages[0].issues.some(i=>i.code==='canonical_differs'),false);
 });
 const content={content_id:'c',revision:'r',sha256:sha,authored_at:observed_at,title:'Content'};
+test("F254: differently cased versions of one locale cannot map to different alternates", () => {
+  const first = { locale: "en-US", url: "https://example.com/us" };
+  const second = { locale: "EN-us", url: "https://example.com/gb" };
+  const audit = hreflang => mkt("marketing_seo_page_audit", { as_of, pages: [{ ...page, hreflang }] });
+  assert.equal(audit([first, { ...second, locale: "en-GB" }]).ok, true);
+  assert.equal(audit([first, second]).ok, false);
+});
 test('F254: repeated monthly observations contribute only their current exact query value',()=>{
   const row={keyword_id:'old',query:'ai assistant',topic_id:'assistant',country:'US',language:'en-US',observed_at,monthly_volume:700,competition:'medium',current_rank:null,landing_page_url:null,source_ref:'prior-export'};
   const current={...row,keyword_id:'current',observed_at:as_of,monthly_volume:900,current_rank:4,source_ref:'latest-export'};
@@ -53,6 +60,28 @@ test('F255: same receipt published then accepted is conflicting, not a new succe
 test('F255: simultaneous contradictory observations are independent of input order',()=>{
   const other={...receipt,provider_receipt_id:'p2',status:'failed',source_ref:'different'};
   for(const rs of [[receipt,other],[other,receipt]])assert.equal(review(rs).result.targets[0].state,'receipt_status_conflict');
+});
+test("F255: a publication claim needs a concrete receipt identity", () => {
+  const unbound = review([{ ...receipt, provider_receipt_id: null }]);
+  assert.equal(unbound.ok, true);
+  assert.equal(unbound.result.targets[0].state, "receipt_identity_not_supplied");
+  assert.equal(unbound.result.retry_performed, false);
+  assert.equal(review([{ ...receipt, provider_receipt_id: null, status: "accepted" }]).result.targets[0].state, "accepted");
+});
+test("F255: mirrored observations collapse and same-receipt contradictions stay visible", () => {
+  const copy = { ...receipt, source_ref: "mirror" };
+  const conflict = { ...copy, status: "failed" };
+  for (const order of [[receipt, copy], [copy, receipt]]) {
+    const r = review(order);
+    assert.equal(r.ok, true);
+    assert.equal(r.result.targets[0].state, "published");
+    assert.equal(r.result.targets[0].source_ref, "mirror");
+  }
+  for (const order of [[receipt, conflict], [conflict, receipt]]) {
+    const r = review(order);
+    assert.equal(r.ok, true);
+    assert.equal(r.result.targets[0].state, "receipt_status_conflict");
+  }
 });
 test('F255: ordinary accepted then published receipt remains published',()=>{
   const r=review([{...receipt,status:'accepted'},{...receipt,observed_at:'2026-12-06T01:00:00Z',source_ref:'final'}]);

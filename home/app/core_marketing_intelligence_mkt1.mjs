@@ -5,7 +5,7 @@
  */
 import {
   str,pattern,id,stamp,sha,en,integer,bool,nullable,list,shape,READ_ONLY,
-  owned,unique,instant,observed,artifact,suppliedHttps,executeSupplied,registerSupplied,fail
+  owned,unique,instant,observed,artifact,suppliedHttps,executeSupplied,registerSupplied,fail,cmp
 } from "./core_getcourse_supplied_data.mjs";
 
 const MAX_COUNT=1_000_000_000_000;
@@ -142,7 +142,7 @@ function seoPageAudit(args){
   const duplicateTitles=new Set([...titleGroups.values()].filter(x=>x.length>1).flat());
   const rows=args.pages.map((p,i)=>{
     nonFuture(p.snapshot_at,asOf,`pages[${i}].snapshot_at`);
-    unique(p.hreflang,x=>x.locale,`pages[${i}].hreflang`);
+    unique(p.hreflang,x=>x.locale.toLowerCase(),`pages[${i}].hreflang`);
     const pageUrl=suppliedHttps(p.url,`pages[${i}].url`);
     const canonicalUrl=suppliedHttps(p.canonical_url,`pages[${i}].canonical_url`);
     p.hreflang.forEach((h,j)=>suppliedHttps(h.url,`pages[${i}].hreflang[${j}].url`));
@@ -230,11 +230,10 @@ function publicationManifest(args){
 function receiptReview(args){
   const asOf=instant(args.as_of,"as_of");
   unique(args.expected,x=>x.target_id,"expected");
-  unique(args.receipts,x=>`${x.target_id}|${x.provider_receipt_id||"none"}|${x.observed_at}`,"receipts");
   const byTarget=new Map();
   args.receipts.forEach((r,i)=>{const at=nonFuture(r.observed_at,asOf,`receipts[${i}].observed_at`);const list=byTarget.get(r.target_id)||[];list.push({...r,_at:at});byTarget.set(r.target_id,list);});
   const rows=args.expected.map(e=>{
-    const all=(byTarget.get(e.target_id)||[]).sort((a,b)=>a._at-b._at),latest=all.at(-1);
+    const all=(byTarget.get(e.target_id)||[]).sort((a,b)=>a._at-b._at||cmp(a.source_ref,b.source_ref)),latest=all.at(-1);
     if(!latest)return {...e,state:"missing_receipt",provider_receipt_id:null,observed_at:null};
     const matches=r=>r.content_revision===e.content_revision&&r.content_sha256===e.content_sha256&&r.channel===e.channel&&r.account_ref===e.account_ref;
     const simultaneous=all.filter(r=>r._at===latest._at);
@@ -242,8 +241,9 @@ function receiptReview(args){
     const conflicting=simultaneous.some(r=>signature(r)!==signature(latest))||
       (matches(latest)&&latest.provider_receipt_id!==null&&latest.status!=="published"&&all.some(r=>matches(r)&&r.provider_receipt_id===latest.provider_receipt_id&&r.status==="published"&&r._at<latest._at));
     if(conflicting)return {...e,state:"receipt_status_conflict",provider_receipt_id:null,observed_at:latest.observed_at};
-    const match=matches(latest);
-    return {...e,state:match?latest.status:"receipt_scope_mismatch",provider_receipt_id:latest.provider_receipt_id,observed_at:latest.observed_at,source_ref:latest.source_ref};
+    const state=!matches(latest)?"receipt_scope_mismatch":
+      latest.status==="published"&&latest.provider_receipt_id===null?"receipt_identity_not_supplied":latest.status;
+    return {...e,state,provider_receipt_id:latest.provider_receipt_id,observed_at:latest.observed_at,source_ref:latest.source_ref};
   });
   const unexpected=[...byTarget.keys()].filter(k=>!args.expected.some(e=>e.target_id===k));
   return {as_of:args.as_of,targets:rows,unexpected_target_ids:unexpected,retry_performed:false};

@@ -78,6 +78,7 @@ function snippetDraft(a){
       f.scope==="thread"&&f.thread_ref!==a.thread_ref||f.scope==="account"&&f.thread_ref!==null?"fact_thread_scope_mismatch":
       f.verification!=="verified"?"unverified_fact":!valid?"expired_fact":f.value===null?"missing_fact_value":null;
     if(reason){ignored.push({fact_ref:f.fact_ref,reason});continue;}
+    if(!placeholders.has(f.slot_id)){ignored.push({fact_ref:f.fact_ref,reason:"slot_not_used_in_body"});continue;}
     const value=typedValue(spec,f.value,field+".value");
     if(!grouped.has(f.slot_id))grouped.set(f.slot_id,[]);
     grouped.get(f.slot_id).push({...f,rendered_value:value});

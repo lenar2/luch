@@ -124,6 +124,29 @@ test("F316: an approved snippet cannot omit a declared required slot", () => {
   assert.equal(complete.draft_text, "Refund review for 50.");
   assert.equal(complete.message_sent, false);
 });
+test("F316: validate the value type only for slots used in the draft", () => {
+  const operation = "inbox_verified_snippet_draft", thread_ref = "thread";
+  const slot = { slot_id: "amount", type: "integer", scope: "account", required: false };
+  const snippet = { account_ref, thread_ref: null, snippet_ref: "refund", revision: "r1", body: "Refund review.",
+    slots: [slot], approved: true, observed_at: at, valid_until: null, source_ref: "snippet" };
+  const fact = { account_ref, thread_ref: null, fact_ref: "f1", slot_id: "amount", scope: "account",
+    value: "unknown amount", verification: "verified", observed_at: at, valid_until: null, source_ref: "fact" };
+  const args = { as_of, account_ref, thread_ref, snippet, expected_revision: "r1", facts: [fact] };
+
+  const unused = run(operation, args);
+  assert.equal(unused.status, "draft_ready");
+  assert.equal(unused.draft_text, snippet.body);
+  assert.deepEqual(unused.slots, []);
+  assert.deepEqual(unused.ignored_facts, [{ fact_ref: "f1", reason: "slot_not_used_in_body" }]);
+  assert.equal(unused.message_sent, false);
+
+  const referenced = { ...args, snippet: { ...snippet, body: "Refund review for {{amount}}." } };
+  assert.equal(executeInboxINB2(operation, referenced).error, "fact_type_mismatch");
+  const valid = run(operation, { ...referenced, facts: [{ ...fact, value: 50 }] });
+  assert.equal(valid.draft_text, "Refund review for 50.");
+  assert.equal(valid.message_sent, false);
+  assert.equal(executeInboxINB2(operation, { ...args, facts: [{ ...fact, account_ref: "other" }] }).error, "scope_mismatch");
+});
 test("F321: exact eligible missed-call channel and prior receipt reconciliation",()=>{
   const purpose_ref="reply-missed-call",followup_ref="f1";
   const call={account_ref,event_ref:"event",call_ref:"call",contact_ref:"contact",provider_ref:"phone",status:"missed",observed_at:at,source_ref:"call-evidence"};

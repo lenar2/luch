@@ -1,0 +1,310 @@
+diff --git a/app/generate.mjs b/app/generate.mjs
+--- a/app/generate.mjs
++++ b/app/generate.mjs
+@@ -64,4 +64,15 @@
+  "p029-claude-fixture":["dev_p029_alpha"],
+  "p029-developer-fixture":["dev_p029_alpha"]
+ }),{mode:0o600});
++// Disposable invite-only third tenant: no account login until signup.
++const subC="p029-first-user-"+crypto.randomBytes(12).toString("hex");
++const devC="dev_p029_delta";
++const tokC="p029-fixture-dev-"+crypto.randomBytes(32).toString("base64url");
++records.push({tokenDigest:crypto.createHash("sha256").update(tokC).digest("hex"),deviceId:devC,deviceName:devC,userId:subC,executorKind:"mac",lastKnownSeen:0});
++fs.writeFileSync(root+"/fixtures/private/"+devC+".device",tokC,{mode:0o600});
++accounts.push({id:subC,devices:[devC],defaultDevice:devC});
++hashes.push(crypto.createHash("sha256").update(subC).digest("hex"));
++fs.writeFileSync(root+"/state/state.json",JSON.stringify({version:1,accounts,devices:records}),{mode:0o600});
++fs.writeFileSync(root+"/admission/allowed-sub-hashes.json",JSON.stringify({sub_hashes:hashes}),{mode:0o600});
++fs.writeFileSync(root+"/fixtures/private/signup-invite.json",JSON.stringify({invite:crypto.randomBytes(32).toString("base64url"),subject:subC,device:devC,path:"/synthetic/delta.txt"}),{mode:0o600});
+ console.log(JSON.stringify({ok:true,accounts:1,devices:2,clients:clients.length,issuer:"fixture-only",prod_mutation:false}));
+diff --git a/app/test-oauth-idp.mjs b/app/test-oauth-idp.mjs
+--- a/app/test-oauth-idp.mjs
++++ b/app/test-oauth-idp.mjs
+@@ -14,6 +14,8 @@
+ const REDIRECT='https://p029-developer-app.invalid/callback';
+ const sessions=new Map(),consents=new Map(),codes=new Map();
+ const users=JSON.parse(fs.readFileSync(ROOT+'/oauth-users.json','utf8'));
++const invitation=JSON.parse(fs.readFileSync(ROOT+'/signup-invite.json','utf8'));
++let inviteClaimed=false;
+ const privateJwk=JSON.parse(fs.readFileSync(ROOT+'/oauth-private.jwk','utf8'));
+ const signingKey=crypto.createPrivateKey({key:privateJwk,format:'jwk'});
+ const jwks=JSON.parse(fs.readFileSync('/public/jwks.json','utf8'));
+@@ -61,9 +63,25 @@
+   let raw='';for await(const ch of req){raw+=ch;if(raw.length>8192)return reply(res,413,{error:'too_large'})}
+   try{x=JSON.parse(raw)}catch{return reply(res,400,{error:'invalid_json'})}
+  }
++ // Test-only self-registration of a single pre-admitted synthetic resource.
++ // The single-use invitation is never available on a public website.
++ if(req.method==='POST'&&url.pathname==='/signup'){
++  if(inviteClaimed)return reply(res,409,{error:'invite_consumed'});
++  if(typeof x.username!=='string'||!/^[a-z][a-z0-9_-]{3,30}$/.test(x.username)||
++     users.some(y=>y.username===x.username)||
++     typeof x.password!=='string'||x.password.length<16||x.password.length>128)
++   return reply(res,400,{error:'invalid_registration'});
++  if(!equal(x.invite,invitation.invite))return reply(res,403,{error:'invalid_invite'});
++  const salt=crypto.randomBytes(16).toString('hex');
++  const passwordHash=crypto.scryptSync(x.password,salt,32).toString('hex');
++  users.push({username:x.username,subject:invitation.subject,device:invitation.device,
++    path:invitation.path,passwordSalt:salt,passwordHash});
++  inviteClaimed=true;
++  return reply(res,201,{registered:true,requires_login:true});
++ }
+  if(req.method==='POST'&&url.pathname==='/login'){
+   const user=users.find(y=>y.username===x.username);
+-  if(!user||!equal(user.password,x.password))return reply(res,401,{error:'invalid_credentials'});
++  if(!user||(user.passwordHash ? !equal(user.passwordHash,crypto.scryptSync(String(x.password||''),user.passwordSalt,32).toString('hex')) : !equal(user.password,x.password)))return reply(res,401,{error:'invalid_credentials'});
+   const sid=random();sessions.set(sid,{sub:user.subject,username:user.username,expires:Date.now()+5*60e3});
+   return reply(res,200,{ok:true,principal:user.username},{'set-cookie':'sid='+sid+'; HttpOnly; SameSite=Strict; Path=/'});
+  }
+diff --git a/app/guarded-provider-r14.py b/app/guarded-provider-r14.py
+--- a/app/guarded-provider-r14.py
++++ b/app/guarded-provider-r14.py
+@@ -68,7 +68,7 @@
+     # Deterministic race hook exists only in disposable QA containers.
+     delay=float(os.environ.get("R14_TEST_DELAY_BEFORE_READ","0"))
+     if delay>0:time.sleep(min(delay,5))
+-    names={"/synthetic/alpha.txt":"alpha.txt","/synthetic/gamma.txt":"gamma.txt"}
++    names={"/synthetic/alpha.txt":"alpha.txt","/synthetic/gamma.txt":"gamma.txt","/synthetic/delta.txt":"delta.txt"}
+     if logical not in names:return self.reply(403,{"error":"UNMAPPED_RESOURCE"})
+     file=(DATA/names[logical]).resolve(strict=True)
+     if DATA not in file.parents:return self.reply(403,{"error":"REALPATH_OUTSIDE_RESOURCE_ROOT"})
+diff --git a/tests/synthetic_companion_worker.py b/tests/synthetic_companion_worker.py
+--- a/tests/synthetic_companion_worker.py
++++ b/tests/synthetic_companion_worker.py
+@@ -4,7 +4,8 @@
+ from pathlib import Path
+ C="http://core:9251";P="http://provider:8313"
+ DEV=[Path("/private/dev_p029_alpha.device").read_text().strip(),
+-     Path("/private/dev_p029_gamma.device").read_text().strip()]
++     Path("/private/dev_p029_gamma.device").read_text().strip(),
++     Path("/private/dev_p029_delta.device").read_text().strip()]
+ def call(host,path,body=None,token=None,method=None):
+  h={"content-type":"application/json","accept":"application/json"}
+  if token:h["authorization"]="Bearer "+token
+@@ -19,8 +20,8 @@
+  except:return 0,{}
+ for device in DEV:call(C,"/v1/companion/heartbeat",{"inventory":{"kind":"synthetic-r156-worker"}},device)
+ done=0
+-deadline=time.monotonic()+68
+-while time.monotonic()<deadline and done<5:
++deadline=time.monotonic()+180
++while time.monotonic()<deadline and done<40:
+  for device in DEV:
+   status,r=call(C,"/v1/companion/poll",token=device,method="GET")
+   if status!=200 or not r.get("job"):continue
+@@ -29,5 +30,5 @@
+   if status==200:
+    status,_=call(C,"/v1/companion/result",{"jobId":job["id"],"result":effect["result"]},device)
+    if status==200:done+=1
+- time.sleep(.06)
++ time.sleep(.35)
+ print("R156_SYNTHETIC_WORKER_FINISHED",done,flush=True)
+diff --git a/run-r15-6-isolated.sh b/run-r15-6-isolated.sh
+--- a/run-r15-6-isolated.sh
++++ b/run-r15-6-isolated.sh
+@@ -26,12 +26,13 @@
+ chmod 700 "$TMP" "$TMP/keys" "$TMP/fixtures/private"
+ cp "$ROOT/app/"{server.mjs,authority-r15.py,guarded-provider-r14.py,generate.mjs,pinned_ingress_gate.py,legacy-r15-4-core.mjs,test-oauth-idp.mjs} "$TMP/app/"
+ cp "$ROOT/tests/"{test_r15_2_e2e.py,test_r15_2_outage_recovery.py,test_r15_3_adversarial.py,test_delivery_race.py,test_durable_authority.py,test_remote_503.py,test_begin_ack_loss.py,test_orphan_reconcile.py,test_core_persisted_queue.py,test_ingress_gate.py} "$TMP/tests/"
+-cp "$ROOT/tests/"{test_developer_oauth_e2e.py,test_external_oauth_app.py,synthetic_companion_worker.py,test_finish_ack_loss.py,test_bypass_ip_routes.py} "$TMP/tests/"
++cp "$ROOT/tests/"{test_developer_oauth_e2e.py,test_external_oauth_app.py,synthetic_companion_worker.py,test_finish_ack_loss.py,test_bypass_ip_routes.py,test_first_user_signup.py} "$TMP/tests/"
+ cp "$ROOT/app/luch_core_sdk.py" "$TMP/tests/"
+ cp -a "$ROOT/media/." "$TMP/media/"
+ chmod 755 "$TMP" "$TMP/app" "$TMP/media" "$TMP/media/h2-r2" "$TMP/authority" "$TMP/provider/data" "$TMP/provider/state" "$TMP/tests" "$TMP/fixtures/public" "$TMP/admission" "$TMP/state" "$TMP/results"
+ printf 'R13_SYNTHETIC_ALPHA_RESOURCE\n' > "$TMP/provider/data/alpha.txt"
+ printf 'R13_SYNTHETIC_GAMMA_RESOURCE\n' > "$TMP/provider/data/gamma.txt"
++printf 'R15_FIRST_USER_ONBOARDING_RESOURCE\n' > "$TMP/provider/data/delta.txt"
+ chmod 644 "$TMP/provider/data/"*.txt "$TMP/app/"*.py "$TMP/app/server.mjs" "$TMP/app/generate.mjs" "$TMP/tests/"*.py
+ python3 - "$TMP/keys" <<'PY'
+ import pathlib,secrets,sys
+@@ -132,6 +133,10 @@
+ docker run -d --name "$NET-worker" --network "$NET" --user "$UIDN:$GIDN" --read-only --memory 96m --cap-drop ALL --security-opt no-new-privileges --env-file "$TMP/keys/provider.env" -v "$TMP/tests:/tests:ro" -v "$TMP/fixtures/private:/private:ro" python:3.12-slim python /tests/synthetic_companion_worker.py >/dev/null
+ docker run --rm --network "$CLIENT_NET" --user "$UIDN:$GIDN" --read-only --memory 112m --cap-drop ALL --security-opt no-new-privileges -v "$TMP/tests:/tests:ro" -v "$TMP/fixtures/private/oauth-users.json:/private/oauth-users.json:ro" -v "$TMP/results:/results" python:3.12-slim python /tests/test_external_oauth_app.py
+ cp "$TMP/results/r15-6-network-isolated-developer.json" "$ROOT/results/r15-6-network-isolated-developer.json"
++# Sign up one fresh invited synthetic owner on the existing IdP.
++docker run --rm --network "$CLIENT_NET" --user "$UIDN:$GIDN" --read-only --memory 112m --cap-drop ALL --security-opt no-new-privileges -v "$TMP/tests:/tests:ro" -v "$TMP/fixtures/private/signup-invite.json:/private/signup-invite.json:ro" -v "$TMP/results:/results" python:3.12-slim python /tests/test_first_user_signup.py
++cp "$TMP/results/r15-first-user-signup.json" "$ROOT/results/r15-first-user-signup.json"
++
+ CORE_IP="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$NET-core")"
+ AUTH_IP="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$NET-authority")"
+ PROVIDER_IP="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$NET-provider")"
+diff --git a/tests/test_first_user_signup.py b/tests/test_first_user_signup.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_first_user_signup.py
+@@ -0,0 +1,90 @@
++"""Test-only fresh invite signup -> OAuth/PKCE -> SDK resource -> revoke."""
++import json,secrets,hashlib,threading,base64
++import urllib.request as u
++import urllib.error as e
++from urllib.parse import urlparse,parse_qs,urlencode
++from pathlib import Path
++from luch_core_sdk import LuchCore,LuchMcpError
++I='http://issuer:8000';M='http://gate:9260/mcp'
++CLIENT='p029-thirdparty-oauth-e2e'
++REDIR='https://p029-developer-app.invalid/callback'
++AUD='https://p029-r6.invalid/mcp'
++INV=json.loads(Path('/private/signup-invite.json').read_text())
++checks={};details={}
++def check(k,v,why=None):
++ checks[k]=bool(v)
++ if not v:details[k]=str(why)[:200]
++def call(path,body=None,cookie='',method=None):
++ h={'Content-Type':'application/json'}
++ if cookie:h['Cookie']=cookie
++ req=u.Request(I+path,data=json.dumps(body).encode() if body is not None else None,headers=h,method=method)
++ try:
++  with u.urlopen(req,timeout=8) as r:return r.status,json.loads(r.read()),dict(r.headers)
++ except e.HTTPError as er:
++  try:return er.code,json.loads(er.read()),dict(er.headers)
++  except:return er.code,{},{}
++username='firstuser_'+secrets.token_hex(5)
++password=secrets.token_urlsafe(24)
++st,_,_=call('/login',{'username':username,'password':password})
++check('not_preseeded',st==401)
++st,_,_=call('/signup',{'username':username,'password':password,'invite':'wrong'})
++check('invalid_invite_denied',st==403)
++st,r,_=call('/signup',{'username':username,'password':password,'invite':INV['invite']})
++check('self_signup',st==201 and r.get('requires_login')==True,(st,r))
++st,_,_=call('/signup',{'username':'seconduser_'+secrets.token_hex(4),'password':password,'invite':INV['invite']})
++check('invite_one_time',st==409)
++st,_,_=call('/login',{'username':username,'password':'incorrect'})
++check('bad_password_denied',st==401)
++st,r,h=call('/login',{'username':username,'password':password})
++cookie=next((v.split(';')[0] for k,v in h.items() if k.lower()=='set-cookie'),'')
++check('fresh_login_session',st==200 and bool(cookie),(st,r))
++verifier=secrets.token_urlsafe(48)
++challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
++state=secrets.token_urlsafe(18)
++q=urlencode({'response_type':'code','client_id':CLIENT,'redirect_uri':REDIR,'code_challenge':challenge,
++ 'code_challenge_method':'S256','scope':'files_read','resource':AUD,'state':state})
++st,form,_=call('/authorize?'+q,cookie=cookie,method='GET')
++check('consent_resource_scope',st==200 and form.get('device')==INV['device']
++ and form.get('path')==INV['path'] and form.get('requested_scope')=='files_read',(st,form))
++if st==200:
++ st,c,_=call('/consent',{'consentId':form['consentId'],'csrf':form['csrf'],'approve':True},cookie)
++ check('explicit_consent',st==200 and c.get('consent_accepted') is True,(st,c))
++ if st==200:
++  qs=parse_qs(urlparse(c['redirect']).query)
++  check('app_redirect_state',urlparse(c['redirect']).netloc=='p029-developer-app.invalid' and qs.get('state')==[state])
++  st,t,_=call('/token',{'grant_type':'authorization_code','client_id':CLIENT,'redirect_uri':REDIR,
++      'code':qs.get('code',[''])[0],'code_verifier':verifier,'resource':AUD})
++  bearer=t.get('access_token')
++  check('pkce_token',st==200 and t.get('scope')=='files_read' and bool(bearer),(st,t.get('error')))
++  if bearer:
++   app=LuchCore(M,bearer)
++   check('only_file_tool',app.tools()==['files_read'])
++   try:
++    app.call('files_read',deviceId='dev_p029_gamma',path='/synthetic/gamma.txt',operation='read')
++    denied=False
++   except LuchMcpError:denied=True
++   check('cannot_read_other_tenant',denied)
++   output={}
++   def read_one():
++    try:output['resource']=app.call('files_read',deviceId=INV['device'],path=INV['path'],operation='read')
++    except LuchMcpError as ex:output['error']=type(ex).__name__;output['status']=ex.http_status;output['code']=ex.code
++    except Exception as ex:output['error']=type(ex).__name__
++   th=threading.Thread(target=read_one,daemon=True);th.start();th.join(30)
++   check('sdk_useful_read',not th.is_alive() and output.get('resource')=={'data':'R15_FIRST_USER_ONBOARDING_RESOURCE'},output)
++   st,rev,_=call('/revoke-consent',{'client_id':CLIENT},cookie)
++   check('owner_revokes',st==200 and rev.get('revoked') is True,(st,rev))
++   check('old_token_no_tools',app.tools()==[])
++   try:
++    app.call('files_read',deviceId=INV['device'],path=INV['path'],operation='read')
++    revoked=False
++   except LuchMcpError:revoked=True
++   check('old_token_denied',revoked)
++   st,_,_=call('/login',{'username':username,'password':password})
++   check('login_remains_but_consent_revoked',st==200)
++report={'suite':'Invite-only synthetic signup + OAuth PKCE + one SDK file + revoke',
++        'total':len(checks),'passed':sum(checks.values()),'checks':checks,'failures':details,
++        'scope':'Test IdP, preallocated synthetic resource; no real external AI host','independent':False,
++        'production_mutation':False}
++Path('/results/r15-first-user-signup.json').write_text(json.dumps(report,indent=2))
++print('R15_FIRST_USER_SIGNUP',report['passed'],'/',report['total'],'FAILED',{k:str(v)[:130] for k,v in details.items()},flush=True)
++if details:raise SystemExit(2)
+diff --git a/run-first-user-only.sh b/run-first-user-only.sh
+new file mode 100644
+--- /dev/null
++++ b/run-first-user-only.sh
+@@ -0,0 +1,80 @@
++#!/usr/bin/env bash
++set -euo pipefail
++ROOT="$(cd "$(dirname "$0")" && pwd)"
++TMP="$(mktemp -d /tmp/p029-r156-XXXXXXXX)"
++NET="p029-r156-qa-$$"
++CLIENT_NET="p029-r156-app-$$"
++UIDN="$(id -u)"; GIDN="$(id -g)"
++cleanup(){
++ code=$?
++ if [ "$code" -ne 0 ];then
++  echo "R15_4_QA_STAGE_FAILURE=$code" >&2
++  for n in core authority provider issuer gate oldgate worker; do
++   echo "--- $NET-$n logs ---" >&2
++   docker logs "$NET-$n" --tail 120 2>&1 | sed -E 's/(Bearer |Authorization: ).*/[REDACTED]/Ig' >&2 || true
++  done
++  [ ! -f "$TMP/results/r15-2-e2e.json" ] || cp "$TMP/results/r15-2-e2e.json" "$ROOT/results/r15-2-failure.json" || true
++ fi
++ for n in core authority provider issuer gate oldgate worker;do docker rm -f "$NET-$n" >/dev/null 2>&1 || true;done
++ docker network rm "$CLIENT_NET" >/dev/null 2>&1 || true
++ docker network rm "$NET" >/dev/null 2>&1 || true
++ case "$TMP" in /tmp/p029-r156-*) rm -rf "$TMP" || true;; esac
++ exit "$code"
++}
++trap cleanup EXIT
++for p in app media/h2-r2 tests fixtures/private fixtures/public admission state authority provider/data provider/state keys results;do mkdir -p "$TMP/$p";done
++chmod 700 "$TMP" "$TMP/keys" "$TMP/fixtures/private"
++cp "$ROOT/app/"{server.mjs,authority-r15.py,guarded-provider-r14.py,generate.mjs,pinned_ingress_gate.py,legacy-r15-4-core.mjs,test-oauth-idp.mjs} "$TMP/app/"
++cp "$ROOT/tests/"{test_r15_2_e2e.py,test_r15_2_outage_recovery.py,test_r15_3_adversarial.py,test_delivery_race.py,test_durable_authority.py,test_remote_503.py,test_begin_ack_loss.py,test_orphan_reconcile.py,test_core_persisted_queue.py,test_ingress_gate.py} "$TMP/tests/"
++cp "$ROOT/tests/"{test_developer_oauth_e2e.py,test_external_oauth_app.py,synthetic_companion_worker.py,test_finish_ack_loss.py,test_bypass_ip_routes.py,test_first_user_signup.py} "$TMP/tests/"
++cp "$ROOT/app/luch_core_sdk.py" "$TMP/tests/"
++cp -a "$ROOT/media/." "$TMP/media/"
++chmod 755 "$TMP" "$TMP/app" "$TMP/media" "$TMP/media/h2-r2" "$TMP/authority" "$TMP/provider/data" "$TMP/provider/state" "$TMP/tests" "$TMP/fixtures/public" "$TMP/admission" "$TMP/state" "$TMP/results"
++printf 'R13_SYNTHETIC_ALPHA_RESOURCE\n' > "$TMP/provider/data/alpha.txt"
++printf 'R13_SYNTHETIC_GAMMA_RESOURCE\n' > "$TMP/provider/data/gamma.txt"
++printf 'R15_FIRST_USER_ONBOARDING_RESOURCE\n' > "$TMP/provider/data/delta.txt"
++chmod 644 "$TMP/provider/data/"*.txt "$TMP/app/"*.py "$TMP/app/server.mjs" "$TMP/app/generate.mjs" "$TMP/tests/"*.py
++python3 - "$TMP/keys" <<'PY'
++import pathlib,secrets,sys
++p=pathlib.Path(sys.argv[1])
++ss={k:secrets.token_urlsafe(35) for k in
++ ("AUTH_READ_KEY","AUTH_ADMIN_KEY","AUTH_ISSUER_KEY","AUTH_PROVIDER_KEY","AUTH_DELIVERY_KEY","AUTH_FENCE_KEY","GUARDED_EXECUTOR_KEY")}
++roles={"authority.env":("AUTH_READ_KEY","AUTH_ADMIN_KEY","AUTH_ISSUER_KEY","AUTH_PROVIDER_KEY","AUTH_DELIVERY_KEY","AUTH_FENCE_KEY"),
++ "core.env":("AUTH_READ_KEY","AUTH_ISSUER_KEY","AUTH_DELIVERY_KEY"),
++ "provider.env":("AUTH_PROVIDER_KEY","GUARDED_EXECUTOR_KEY"),"test.env":tuple(ss)}
++for name,keys in roles.items():
++ vals=[k+"="+ss[k] for k in keys]
++ if name=="core.env":vals+=["LUCH_R12_GRANTS_URL=http://authority:8311",
++  "LUCH_R12_GRANTS_READ_KEY="+ss["AUTH_READ_KEY"],"LUCH_R13_ISSUE_KEY="+ss["AUTH_ISSUER_KEY"],"LUCH_R15_DELIVERY_KEY="+ss["AUTH_DELIVERY_KEY"]]
++ if name=="provider.env":vals+=["AUTH_URL=http://authority:8311"]
++ f=p/name;f.write_text("\n".join(vals)+"\n");f.chmod(0o600)
++PY
++echo "R15_6_SOURCE_HASHES"
++sha256sum "$TMP/app/server.mjs" "$TMP/app/authority-r15.py" "$TMP/app/guarded-provider-r14.py"
++node --check "$TMP/app/server.mjs"
++python3 -m py_compile "$TMP/app/authority-r15.py" "$TMP/app/guarded-provider-r14.py" "$TMP/tests/test_r15_2_e2e.py"
++docker network create --internal "$NET" >/dev/null
++docker run --rm --network none --user "$UIDN:$GIDN" -v "$TMP:/stage" -v "$TMP/app:/app/staging:ro" --entrypoint node browser-bridge-public-v1:durable-r2-cloud-media-v01 /app/staging/generate.mjs >/dev/null
++python3 - "$TMP/state/state.json" <<'PY'
++import sys,pathlib,json
++p=pathlib.Path(sys.argv[1]);data=json.loads(p.read_text())
++for d in data["devices"]: d["executorKind"]="mac"
++p.write_text(json.dumps(data))
++PY
++docker run -d --name "$NET-issuer" --network "$NET" --network-alias issuer --user "$UIDN:$GIDN" --read-only --memory 96m --cap-drop ALL --security-opt no-new-privileges --env-file "$TMP/keys/authority.env" -v "$TMP/app:/app/staging:ro" -v "$TMP/fixtures/public:/public:ro" -v "$TMP/fixtures/private:/private:ro" browser-bridge-public-v1:durable-r2-cloud-media-v01 node /app/staging/test-oauth-idp.mjs >/dev/null
++docker run -d --name "$NET-authority" --network "$NET" --network-alias authority --user "$UIDN:$GIDN" --read-only --memory 96m --cpus .4 --pids-limit 45 --cap-drop ALL --security-opt no-new-privileges --env-file "$TMP/keys/authority.env" -e AUTH_DB=/authority/grants.sqlite -e AUTH_QA_DECISION_FAULTS=1 -e AUTH_QA_DROP_BEGIN_ACK=1 -e AUTH_QA_DROP_FINISH_ACK=1 -v "$TMP/app:/app:ro" -v "$TMP/authority:/authority" python:3.12-slim python /app/authority-r15.py >/dev/null
++docker run -d --name "$NET-provider" --network "$NET" --network-alias provider --user "$UIDN:$GIDN" --read-only --memory 86m --cpus .4 --pids-limit 50 --cap-drop ALL --security-opt no-new-privileges --env-file "$TMP/keys/provider.env" -e DATA_ROOT=/data -e EFFECT_LOG=/effect/effects.jsonl -v "$TMP/app:/app:ro" -v "$TMP/provider/data:/data:ro" -v "$TMP/provider/state:/effect" python:3.12-slim python /app/guarded-provider-r14.py >/dev/null
++docker run -d --name "$NET-core" --network "$NET" --network-alias core --user "$UIDN:$GIDN" --read-only --memory 380m --cpus .75 --pids-limit 100 --cap-drop ALL --security-opt no-new-privileges --env-file "$TMP/keys/core.env" -e PUBLIC_APP_V1_AUTH_MODE=oauth -e PUBLIC_APP_V1_HOST=0.0.0.0 -e PUBLIC_APP_V1_PORT=9251 -e PUBLIC_APP_V1_OAUTH_ISSUER=https://p029-r6-fixture.invalid -e PUBLIC_APP_V1_OAUTH_JWKS_URI=http://issuer:8000/jwks.json -e PUBLIC_APP_V1_OAUTH_AUDIENCE=https://p029-r6.invalid/mcp -e PUBLIC_APP_V1_OAUTH_RESOURCE=https://p029-r6.invalid/mcp -e LUCH_PUBLIC_CORE_ACTIVE=1 -e LUCH_PUBLIC_CORE_REVIEW_ONLY=1 -e LUCH_PUBLIC_CORE_OAUTH_CLIENT_IDS=p029-chatgpt-fixture,p029-claude-fixture,p029-developer-fixture,p029-b-developer-fixture,p029-b-model-fixture,p029-thirdparty-oauth-e2e -e LUCH_PUBLIC_CORE_ADMISSION_FILE=/admission/allowed-sub-hashes.json -e LUCH_R15_AUTHORITY_DB=/authority/grants.sqlite -e LUCH_R15_QA_HOLD_DONE_MS=700 -e LUCH_R15_QA_HOLD_AFTER_DELIVERY_BEGIN_MS=1800 -e LUCH_R15_REQUIRE_CANONICAL=1 -e LUCH_R15_QA_TRACE=1 -e PUBLIC_APP_V1_STATE_FILE=/state/state.json -e PUBLIC_APP_V1_JOBS_FILE=/state/jobs.json -v "$TMP/app:/app/staging:ro" -v "$TMP/media:/media:ro" -v "$TMP/state:/state" -v "$TMP/admission:/admission:ro" -v "$TMP/authority:/authority:ro" browser-bridge-public-v1:durable-r2-cloud-media-v01 node /app/staging/server.mjs >/dev/null
++for _ in $(seq 1 20);do
++ if docker run --rm --network "$NET" python:3.12-slim python -c 'import urllib.request;[urllib.request.urlopen(x,timeout=2) for x in ("http://core:9251/health","http://authority:8311/health","http://provider:8313/health")]' >/dev/null 2>&1;then break;fi
++ sleep .5
++done
++# Scoped P029 first-user E2E: only existing synthetic stack + SDK + owner actions.
++docker run -d --name "$NET-gate" --network "$NET" --network-alias gate --user "$UIDN:$GIDN" --read-only --memory 64m --cap-drop ALL --security-opt no-new-privileges -e PINNED_CORE_SHA256=295021b6d1066d1e7108d74720395cb600109fab17b5b21e6b1ff72564009ecd -e GATE_PORT=9260 -v "$TMP/app:/app:ro" -v "$TMP/app/server.mjs:/pin/server.mjs:ro" python:3.12-slim python /app/pinned_ingress_gate.py >/dev/null
++docker network create --internal "$CLIENT_NET" >/dev/null
++docker network connect --alias gate "$CLIENT_NET" "$NET-gate"
++docker network connect --alias issuer "$CLIENT_NET" "$NET-issuer"
++docker run -d --name "$NET-worker" --network "$NET" --user "$UIDN:$GIDN" --read-only --memory 96m --cap-drop ALL --security-opt no-new-privileges --env-file "$TMP/keys/provider.env" -v "$TMP/tests:/tests:ro" -v "$TMP/fixtures/private:/private:ro" python:3.12-slim python /tests/synthetic_companion_worker.py >/dev/null
++docker run --rm --network "$CLIENT_NET" --user "$UIDN:$GIDN" --read-only --memory 112m --cap-drop ALL --security-opt no-new-privileges -v "$TMP/tests:/tests:ro" -v "$TMP/fixtures/private/signup-invite.json:/private/signup-invite.json:ro" -v "$TMP/results:/results" python:3.12-slim python /tests/test_first_user_signup.py
++cp "$TMP/results/r15-first-user-signup.json" "$ROOT/results/r15-first-user-signup.json"
++echo R15_FIRST_USER_E2E_AUTHOR_PASS

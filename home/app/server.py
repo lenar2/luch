@@ -12,6 +12,8 @@ from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import importlib.util
+import developer_studio as studio
+import inbox_connect
 _agent_spec=importlib.util.spec_from_file_location('owner_agent',pathlib.Path(__file__).with_name('owner_agent.py'))
 agent=importlib.util.module_from_spec(_agent_spec)
 _agent_spec.loader.exec_module(agent)
@@ -83,6 +85,7 @@ def initialize():
         CREATE INDEX IF NOT EXISTS activity_by_user ON activity(user_id, at DESC);
         """)
         agent.initialize(c)
+        studio.initialize(c)
         account_core.initialize(c)
         cols={row["name"] for row in c.execute("PRAGMA table_info(users)").fetchall()}
         if "recovery_digest" not in cols:
@@ -297,6 +300,26 @@ def add_event(c, user_id, event, detail):
     c.execute("INSERT INTO activity(id,user_id,event,detail,at) VALUES (?,?,?,?,?)",
               (secrets.token_hex(12), user_id, event, detail[:140], int(time.time())))
 
+def workspace_core_connection(c, session):
+    """Read-only presentation of the two existing account connections."""
+    uid,sid=session["uid"],session["digest"]
+    view=account_core.view(c,uid,sid)
+    setting=corelink.state(c,sid)
+    stage=setting.get("stage","UNLINKED")
+    task=c.execute("SELECT subject FROM home_core_links WHERE user_id=? AND active=1",(uid,)).fetchone()
+    same=None
+    if task and stage in ("AUTHORIZED","LINKED") and setting.get("subject"):
+        same=bool(task["subject"] and task["subject"]==setting["subject"])
+    try:
+        corelink.config()
+        settings_configured=True
+    except corelink.LinkError:
+        settings_configured=False
+    view["connection"]={"settings_stage":stage,"settings_configured":settings_configured,
+                        "same_account":same,"account":setting.get("account") if same is not False and stage in ("AUTHORIZED","LINKED") else None}
+    return view
+
+
 class BoundedServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
@@ -329,7 +352,7 @@ class Handler(BaseHTTPRequestHandler):
         # No path/query/body/password or session token in logs.
         print(json.dumps({"at":int(time.time()),"method":self.command,"code":args[1] if len(args)>1 else "-", "event":"http"}), flush=True)
 
-    def send_payload(self, status, ctype, data, cookie=None):
+    def send_payload(self, status, ctype, data, cookie=None, *, attachment=None):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
@@ -339,7 +362,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
         self.send_header("Content-Security-Policy",
-                         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+                         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' wss://luch.lenarsalimov.ru; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+        if attachment is not None:
+            disposition = f'attachment; filename="{attachment.name}"'
+            if attachment.preferred_name:
+                encoded_name = urllib.parse.quote(attachment.preferred_name, safe="")
+                disposition += f"; filename*=UTF-8''{encoded_name}"
+            self.send_header("Content-Disposition", disposition)
         if cookie:
             self.send_header("Set-Cookie", cookie)
         self.end_headers()
@@ -403,13 +432,56 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urllib.parse.urlsplit(self.path).path
+        if path == "/api/integrations":
+            if self.command != "GET":
+                return self.problem(405, "GET required.")
+            with connect_db() as c:
+                session = self.session(c)
+            if not session:
+                return self.problem(401, "Sign in to continue.")
+            try:
+                return self.json(200, inbox_connect.catalog(account_core, connect_db, session))
+            except inbox_connect.ConnectError as e:
+                return self.problem(e.status, e.reason)
+        if path in inbox_connect.CALLBACK or path in inbox_connect.RESULT:
+            if self.command != "GET":
+                return self.problem(405, "GET required.")
+            with connect_db() as c:
+                session = self.session(c)
+            if path in inbox_connect.RESULT:
+                if not session:
+                    return self.problem(401, "Sign in to continue.")
+                try:
+                    return self.json(200, inbox_connect.result(account_core, connect_db, session, inbox_connect.RESULT[path]))
+                except inbox_connect.ConnectError as e:
+                    return self.problem(e.status, e.reason)
+            location = "/home/?inbox=invalid#permissions"
+            if session:
+                try:
+                    location = inbox_connect.callback(account_core, connect_db, session, inbox_connect.CALLBACK[path],
+                                                      urllib.parse.urlsplit(self.path).query)
+                except inbox_connect.ConnectError:
+                    pass
+            self.send_response(303)
+            self.send_header("Location", location)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if path == "/healthz":
             try:
                 with connect_db() as c:c.execute("SELECT 1").fetchone()
                 return self.json(200,{"ok":True,"service":"luch-home-r7","ai_connected":False})
             except Exception:
                 return self.problem(503,"Service unavailable.")
-        if path in ("/","/index.html","/app.css","/app.js","/mark.svg","/brand-wordmark.svg","/core-settings-panel.js","/core-settings-panel.css"):
+        if path in ("/studio","/studio/","/studio.html","/studio.css","/studio.js"):
+            name="studio.html" if path in ("/studio","/studio/") else path[1:]
+            f=WWW/name
+            if not f.is_file() or f.is_symlink():return self.problem(404,"Not found.")
+            mime={"html":"text/html; charset=utf-8","css":"text/css; charset=utf-8","js":"application/javascript; charset=utf-8"}
+            return self.send_payload(200,mime[name.split(".")[-1]],f.read_bytes())
+        if path in ("/","/index.html","/app.css","/app.js","/mark.svg","/brand-wordmark.svg","/core-settings-panel.js","/core-settings-panel.css","/direct-browser.js","/direct-browser.css"):
             name="index.html" if path in ("/","/index.html") else path[1:]
             f=WWW/name
             if not f.is_file() or f.is_symlink():
@@ -418,6 +490,41 @@ class Handler(BaseHTTPRequestHandler):
                   "js":"application/javascript; charset=utf-8","svg":"image/svg+xml"}
             data=f.read_bytes()
             return self.send_payload(200,mime[name.split(".")[-1]],data)
+        if path in ("/catalog","/catalog/","/api/catalog"):
+            query=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            raw=query.get("page",["1"])[0]
+            if not re.fullmatch(r"[1-9][0-9]{0,5}",raw):return self.problem(400,"Invalid catalog page.")
+            with connect_db() as c:data=studio.catalog(c,int(raw))
+            if path=="/api/catalog":return self.json(200,data)
+            lang="ru" if query.get("lang",["en"])[0]=="ru" else "en"
+            return self.send_payload(200,"text/html; charset=utf-8",studio.catalog_html(data,lang).encode())
+        if path in ("/developers","/developers/"):
+            f=WWW/"developers.html"
+            if not f.is_file() or f.is_symlink():return self.problem(404,"Not found.")
+            return self.send_payload(200,"text/html; charset=utf-8",f.read_bytes())
+        if path in ("/studio-sdk-check.py","/luch_core_sdk.py"):
+            f=WWW/path[1:]
+            if not f.is_file() or f.is_symlink():return self.problem(404,"Not found.")
+            return self.send_payload(200,"text/plain; charset=utf-8",f.read_bytes())
+        if path.startswith("/api/studio/oauth-config/"):
+            with connect_db() as c:
+                s=self.session(c)
+                if not s:return self.problem(401,"Sign in to continue.")
+                config=studio.studio_oauth.export(c,s["uid"],path.rsplit("/",1)[1])
+                if not config:return self.problem(404,"Not found.")
+                return self.json(200,config)
+        if path.startswith("/api/studio/sdk-config/"):
+            with connect_db() as c:
+                s=self.session(c)
+                if not s:return self.problem(401,"Sign in to continue.")
+                config=studio.sdk_config(c,s["uid"],path.rsplit("/",1)[1])
+                if not config:return self.problem(404,"Not found.")
+                return self.json(200,config)
+        if path == "/api/studio":
+            with connect_db() as c:
+                s=self.session(c)
+                if not s:return self.problem(401,"Sign in to continue.")
+                return self.json(200,studio.view(c,s["uid"]))
         if path == "/api/core/callback":
             if self.command!="GET":return self.problem(405,"GET required.")
             with connect_db() as c:
@@ -436,7 +543,41 @@ class Handler(BaseHTTPRequestHandler):
             with connect_db() as c:
                 session=self.session(c)
                 if not session:return self.problem(401,"Sign in to continue.")
-                return self.json(200,account_core.view(c,session["uid"],session["digest"]))
+                return self.json(200,workspace_core_connection(c,session))
+        if path == "/api/core/chats":
+            with connect_db() as c:
+                session=self.session(c)
+                if not session:return self.problem(401,"Sign in to continue.")
+                status,payload=account_core.chat_history(c,session["uid"],session["digest"])
+                return self.json(status,payload)
+        if path == "/api/core/native-jobs":
+            if self.command != "GET":
+                return self.problem(405, "GET required.")
+            with connect_db() as c:
+                session = self.session(c)
+            if not session:
+                return self.problem(401, "Sign in to continue.")
+            status, payload = account_core.read_native_jobs(connect_db, session["uid"], session["digest"])
+            if status != 200:
+                return self.problem(status, {403: "Connect your Core account first.",
+                                             503: "Native job status is unavailable."}[status])
+            return self.json(200, payload)
+        if path.startswith("/api/core/artifacts/"):
+            if self.command != "GET":
+                return self.problem(405, "GET required.")
+            with connect_db() as c:
+                session = self.session(c)
+            if not session:
+                return self.problem(401, "Sign in to continue.")
+            if limited("core-artifact:" + session["uid"], 24, 60):
+                return self.problem(429, "Too many requests. Try again later.")
+            job_id = path.removeprefix("/api/core/artifacts/")
+            status, artifact = account_core.read_artifact(connect_db, session["uid"], session["digest"], job_id)
+            if status != 200:
+                return self.problem(status, {403: "Connect your Core account first.",
+                                             404: "Verified artifact not found.",
+                                             503: "Artifact read is unavailable."}[status])
+            return self.send_payload(200, "application/octet-stream", artifact.data, attachment=artifact)
         if path == "/api/agent":
             with connect_db() as c:
                 s=self.session(c)
@@ -462,6 +603,16 @@ class Handler(BaseHTTPRequestHandler):
                     data=corelink.state(c,sid) if path.endswith("-link") else corelink.settings(c,sid)
                 return self.json(200,data)
             except corelink.LinkError as e:return self.json(e.status,{"ok":False,"error":e.code})
+        if path == "/api/browser/binding":
+            with account_core.lock, connect_db() as c:
+                session=self.session(c)
+                if not session:return self.json(401,{"ok":False,"error":"home_sign_in_required"})
+                _,binding=account_core._binding(c,session["uid"],session["digest"])
+                if not binding:return self.json(403,{"ok":False,"error":"home_core_unlinked"})
+                expected=self.headers.get("X-LUCH-Browser-Subject","")
+                if not expected or len(expected)>128 or expected!=binding["subject"]:
+                    return self.json(403,{"ok":False,"error":"account_mismatch"})
+                return self.json(200,{"ok":True})
         if path == "/api/state":
             with connect_db() as c:
                 s=self.session(c)
@@ -481,7 +632,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path=urllib.parse.urlsplit(self.path).path
-        if path not in ("/api/register","/api/login","/api/logout","/api/delete-account","/api/consent","/api/revoke","/api/check","/api/recovery/reset","/api/recovery/rotate","/api/agent/grant","/api/agent/revoke","/api/agent/send","/api/agent/core-status","/api/core/link","/api/core/devices","/api/core/revoke","/api/core-settings","/api/core-settings-connect","/api/core-settings-confirm","/api/core-settings-disconnect"):
+        if path != "/api/integrations/disconnect" and path not in inbox_connect.START and path not in ("/api/register","/api/login","/api/logout","/api/delete-account","/api/consent","/api/revoke","/api/check","/api/recovery/reset","/api/recovery/rotate","/api/agent/grant","/api/agent/revoke","/api/agent/send","/api/agent/core-status","/api/core/link","/api/core/devices","/api/core/revoke","/api/core/native-jobs/cancel","/api/core/chats/options","/api/core/chats/send","/api/core/chats/result","/api/core-settings","/api/core-settings-connect","/api/core-settings-confirm","/api/core-settings-disconnect",*studio.ROUTES):
             return self.problem(404,"Not found.")
         if not self.check_origin():
             return self.problem(403,"Request origin not authorized.")
@@ -502,10 +653,29 @@ class Handler(BaseHTTPRequestHandler):
                 return self.problem(401,"Sign in to continue.")
             if not hmac.compare_digest(self.headers.get("X-LUCH-CSRF",""),s["csrf"]):
                 return self.problem(403,"Session validation failed. Refresh and try again.")
+            if path == "/api/integrations/disconnect":
+                try:
+                    result = inbox_connect.disconnect(account_core,connect_db,s,data)
+                except inbox_connect.ConnectError as e:
+                    return self.problem(e.status,e.reason)
+                return self.json(200,result)
+            if path in inbox_connect.START:
+                try:
+                    result = inbox_connect.start(account_core, connect_db, s, inbox_connect.START[path], data, PUBLIC_ORIGIN)
+                except inbox_connect.ConnectError as e:
+                    return self.problem(e.status, e.reason)
+                return self.json(200, result)
+            if path in studio.ROUTES:
+                status,payload=studio.post(c,s["uid"],path,data)
+                return self.json(status,payload)
             if path.startswith("/api/core/"):
                 uid,sid=s["uid"],s["digest"]
                 if path.endswith("/link"):status,payload=account_core.start(c,uid,sid,data)
                 elif path.endswith("/devices"):status,payload=account_core.task(c,uid,sid,data,connect_db,limited)
+                elif path=="/api/core/native-jobs/cancel":status,payload=account_core.cancel_native_job(connect_db,uid,sid,data)
+                elif path=="/api/core/chats/options":status,payload=account_core.chat_options(connect_db,uid,sid,data)
+                elif path=="/api/core/chats/send":status,payload=account_core.chat_send(connect_db,uid,sid,data)
+                elif path=="/api/core/chats/result":status,payload=account_core.chat_result(connect_db,uid,sid,data)
                 elif data:status,payload=400,{"error":"Unexpected fields."}
                 else:status,payload=account_core.revoke(c,uid)
                 return self.json(status,payload)

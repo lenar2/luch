@@ -430,6 +430,13 @@ main{flex:1;max-width:1510px;width:100%;margin:0 auto;padding:clamp(25px,4vw,61p
 .public-agent-shell button:disabled{opacity:.55;cursor:not-allowed}
 .public-agent-shell .agent-info h3{margin:20px 0 8px;font-size:18px}
 .public-agent-shell .agent-info .button{margin-bottom:8px}
+#home-core-artifact{display:grid;gap:8px;margin:12px 0}
+#home-core-artifact button{justify-self:start}
+.core-jobs{list-style:none;padding:0;margin:8px 0}
+.core-jobs li{display:grid;gap:6px;padding:8px 0}
+.core-jobs li p{margin:0}
+.core-jobs li code{overflow-wrap:anywhere}
+.core-jobs li button{justify-self:start}
 @media(max-width:850px){.public-agent-shell{grid-template-columns:1fr}.workspace-agent-banner{align-items:flex-start;flex-wrap:wrap}.platform-preview{max-width:none}}
 @media(max-width:600px){.platform-side-nav{display:none}.home-start-actions{flex-direction:column;align-items:stretch}.workspace-agent-banner>button{width:100%}.platform-preview{padding:17px}}
 
@@ -437,3 +444,44 @@ main{flex:1;max-width:1510px;width:100%;margin:0 auto;padding:clamp(25px,4vw,61p
 .footer-platform a{font-weight:650}
 .side-note{color:#a5c6b5!important}
 @media(max-width:600px){.app-footer{display:block}.footer-platform{margin-bottom:12px}}
+
+#account-chat-panel{margin-bottom:20px;padding:20px} #account-chat-panel select{width:100%;padding:10px;font:inherit;border:1px solid currentColor;border-radius:8px;background:inherit;color:inherit} #account-chat-history{max-height:520px;overflow:auto} #account-chat-history:empty{display:none}
+/* HEA browser workspace — shared Home identity and verified mode availability. */
+.browser-guest-entry{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:18px 0;border-top:1px solid var(--line);margin-top:20px;flex-wrap:wrap}
+.browser-guest-entry>div{flex:1;min-width:170px}.browser-guest-entry strong{font-size:15px;letter-spacing:-.02em}
+.browser-guest-entry p{margin:4px 0 0;color:var(--muted);font-size:13px;line-height:1.55}
+.browser-guest-entry a,.browser-details{font-size:13px;font-weight:650;text-decoration:underline;text-underline-offset:4px;line-height:1.5}
+.browser-overview-entry{display:flex;align-items:center;justify-content:space-between;gap:24px;background:linear-gradient(130deg,#133a34,#255b4c);color:#fffefa;border-radius:24px;padding:clamp(23px,3vw,40px);margin:0 0 24px;box-shadow:0 12px 35px #153c3212}
+.browser-overview-entry .eyebrow{color:#b7dfca;margin-bottom:12px}
+.browser-overview-entry h2{font-size:clamp(27px,3vw,42px);line-height:1.13;margin-bottom:10px;font-weight:680;letter-spacing:-.045em}
+.browser-overview-entry p:not(.eyebrow){font-size:15px;line-height:1.65;color:#d4e8dd;max-width:620px;margin:0}
+.browser-overview-entry .button{flex-shrink:0;white-space:normal;text-align:left}
+
+.browser-heading h1{font-size:clamp(42px,5vw,68px);line-height:1.06;font-weight:680;letter-spacing:-.06em;margin-bottom:16px}
+.browser-mode-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.browser-mode{min-width:0;display:flex;flex-direction:column;align-items:stretch;padding:clamp(20px,2.4vw,30px);border:1px solid var(--line);border-radius:22px;background:var(--white);box-shadow:0 12px 35px #173c3509}
+.browser-mode-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:28px}
+.browser-mode-icon{flex:0 0 auto;display:grid;place-items:center;width:44px;height:44px;border-radius:14px;background:#e4efe7;color:#285d4f;font-size:26px;font-family:system-ui}
+.browser-mode-icon svg{width:24px;height:24px}
+.browser-mode-status{font-size:10px;font-weight:750;letter-spacing:.07em;color:#527263;line-height:1.45}
+.browser-mode h2{font-size:clamp(23px,2.15vw,30px);line-height:1.12;letter-spacing:-.04em;margin-bottom:12px;font-weight:680}
+.browser-mode>p:not(.browser-mode-note){color:#587267;font-size:15px;line-height:1.65;margin-bottom:26px;flex:1}
+.browser-mode .button{min-height:48px;justify-content:space-between;text-align:left;white-space:normal;line-height:1.35}
+.browser-mode-note{font-size:12px;line-height:1.6;color:#557066;margin:14px 0 0}
+
+.browser-mode-cloud{background:linear-gradient(155deg,#153f37,#0f302a);border-color:#153f37;color:#fffefa}
+.browser-mode-cloud .browser-mode-status,.browser-mode-cloud .browser-mode-note{color:#c3dfcf}
+.browser-mode-cloud .browser-mode-icon{background:#ffffff16;color:#dcf4e3}
+.browser-mode-cloud>p:not(.browser-mode-note){color:#e0eee6}
+.browser-account{display:flex;align-items:center;justify-content:space-between;gap:24px;background:#fffefa;border:1px solid var(--line);border-radius:20px;padding:24px 28px;margin-top:24px}
+.browser-account .eyebrow{margin-bottom:8px}.browser-account h2{font-size:22px;margin-bottom:7px}.browser-account p:last-child{font-size:14px;color:#527263;line-height:1.6;margin:0}
+.browser-account .button{flex-shrink:0;text-align:left;white-space:normal}
+.browser-details{display:inline-block;margin-top:20px}
+@media(max-width:1180px){.browser-mode-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.browser-mode-cloud{grid-column:1/-1}}
+@media(max-width:760px){.browser-mode-grid{grid-template-columns:1fr;gap:12px}.browser-mode-cloud{grid-column:auto}.browser-overview-entry,.browser-account{align-items:stretch;flex-direction:column;gap:16px}.browser-mode{padding:22px}.browser-mode-top{margin-bottom:18px}.browser-overview-entry .button,.browser-account .button{width:100%}.browser-guest-entry{gap:10px}.browser-account{padding:20px}.browser-heading h1{font-size:42px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.browser-mode,.browser-overview-entry{transition:none}}
+
+@media(min-width:1181px){.browser-mode-note{min-height:62px}}
+@media(max-width:760px){.signed-in .side-nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.signed-in .side-nav .nav-link[data-go="assistants"]{display:flex}.signed-in .side-nav .nav-link{min-height:46px;font-size:11px;padding:7px 4px;line-height:1.3}.app-footer>span{display:block;line-height:1.7;margin-top:8px}.footer-platform{flex-wrap:wrap}}
+
+.workspace-connection{margin:0 0 20px}.workspace-connection-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:16px 0}.workspace-connection-grid>div{display:grid;gap:6px;min-width:0}.workspace-connection-grid strong{overflow-wrap:anywhere}.workspace-connection .permission-buttons{flex-wrap:wrap}.workspace-connection [data-connection-account]{overflow-wrap:anywhere}@media(max-width:520px){.workspace-connection-grid{grid-template-columns:1fr}}

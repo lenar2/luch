@@ -1,0 +1,25 @@
+/* Direct browser workspace; no cropped desktop viewer. */
+.db-panel{margin-bottom:20px;min-width:0;overflow:hidden;padding:18px}
+.db-panel [hidden]{display:none!important}
+.db-heading,.db-status-row,.db-owner-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.db-heading h2{margin:4px 0 6px;font-size:clamp(20px,3vw,28px)}
+.db-heading p,.db-status-row p,.db-note{margin:0}
+.db-heading>div:first-child{flex:1;min-width:180px}
+.db-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.db-status-row{margin-top:14px}
+.db-status-row p{font-size:14px}
+.db-owner-row{border-top:1px solid rgba(127,127,127,.23);margin-top:15px;padding:12px 0}
+.db-note{font-size:12px;opacity:.8;padding-bottom:8px}
+.db-tabs-row,.db-toolbar{display:flex;gap:6px;align-items:center;min-width:0;margin:6px 0}
+.db-tabs{display:flex;gap:4px;overflow-x:auto;min-width:0;flex:1;scrollbar-width:thin}
+.db-tab{display:inline-flex;white-space:nowrap;align-items:center;border:1px solid rgba(127,127,127,.28);border-radius:8px}
+.db-panel .db-toolbar button,.db-panel .db-tab button,.db-panel #db-new-tab{font:inherit;min-height:40px;padding:7px 10px;border:1px solid rgba(127,127,127,.26);border-radius:8px;background:transparent;color:inherit;cursor:pointer}
+.db-panel .db-tab button{border:0}
+.db-panel .db-tab button[aria-selected="true"]{font-weight:700;text-decoration:underline;text-underline-offset:4px}
+.db-panel button:disabled{opacity:.42;cursor:default}
+.db-toolbar input{min-width:0;flex:1;font:inherit;min-height:40px;border:1px solid rgba(127,127,127,.32);border-radius:8px;padding:8px 10px;background:transparent;color:inherit}
+#db-frame-wrap{background:#12161a;min-width:0;border-radius:10px;overflow:hidden}
+#db-frame{display:block;width:100%;height:auto;max-width:100%;touch-action:none;cursor:default}
+#db-frame:focus-visible{outline:2px solid #6cc5ae;outline-offset:-2px}
+#db-input{width:100%;margin-top:8px;min-height:44px;font:inherit;padding:9px 10px;border:1px solid rgba(127,127,127,.28);border-radius:8px;background:transparent;color:inherit}
+@media(max-width:600px){.db-panel{padding:10px}.db-heading,.db-actions{gap:8px}.db-actions{width:100%}.db-actions .button{flex:1}.db-panel .db-toolbar button{min-width:35px;padding:5px 7px}.db-toolbar{gap:4px}.db-toolbar input{padding:5px 7px;font-size:16px}.db-panel #db-control{font-size:13px}}

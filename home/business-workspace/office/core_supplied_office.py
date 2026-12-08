@@ -1,0 +1,74 @@
+"""Pass supplied Core inputs to the existing office functions and return their bytes."""
+from base64 import b64encode
+from hashlib import sha256
+import json
+import sys
+
+
+FRAME = 480 * 1024
+
+
+def _handler(operation):
+    if operation == "business_opportunity_proposal_draft":
+        from proposal_return_documents import business_opportunity_proposal_draft
+
+        return business_opportunity_proposal_draft, "docx"
+    return None, None
+
+
+def prepare(request):
+    if type(request) is not dict or set(request) != {"operation", "arguments"}:
+        return {"ok": False, "error": "invalid_office_request"}
+    if type(request["operation"]) is not str or type(request["arguments"]) is not dict:
+        return {"ok": False, "error": "invalid_office_request"}
+    try:
+        handler, extension = _handler(request["operation"])
+    except ImportError:
+        return {"ok": False, "error": "office_engine_not_configured", "status": "not_configured"}
+    if handler is None:
+        return {"ok": False, "error": "unknown_office_artifact_operation"}
+    try:
+        prepared = handler(request["arguments"])
+    except (ValueError, TypeError, UnicodeError) as error:
+        return {"ok": False, "error": "invalid_office_source_data", "detail": str(error)[:400]}
+    if extension is None:
+        return {"ok": True, "result": prepared}
+    summary, artifact, actual_extension = prepared
+    data = artifact.data
+    if actual_extension != extension or type(data) is not bytes or artifact.sha256 != sha256(data).hexdigest():
+        return {"ok": False, "error": "office_artifact_integrity_failed"}
+    if len(data) > FRAME:
+        return {"ok": False, "error": "result_too_large"}
+    return {
+        "ok": True,
+        "result": summary,
+        "artifact": {
+            "extension": extension,
+            "bytes": len(data),
+            "sha256": artifact.sha256,
+            "content": b64encode(data).decode("ascii"),
+        },
+    }
+
+
+def _encode(result):
+    return json.dumps(result, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+
+
+def main():
+    raw = sys.stdin.buffer.read(FRAME + 1)
+    if len(raw) > FRAME:
+        result = {"ok": False, "error": "input_too_large"}
+    else:
+        try:
+            result = prepare(json.loads(raw))
+        except (ValueError, UnicodeError, RecursionError):
+            result = {"ok": False, "error": "invalid_office_request"}
+    payload = _encode(result)
+    if len(payload) > FRAME:
+        payload = _encode({"ok": False, "error": "result_too_large"})
+    sys.stdout.buffer.write(payload)
+
+
+if __name__ == "__main__":
+    main()

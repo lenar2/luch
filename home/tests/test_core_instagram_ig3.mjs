@@ -85,3 +85,16 @@ test("F299 delegates valid large products to exact shared campaign arithmetic",(
   assert.equal(incomplete.paid[0].status,"incomplete_metrics");
   assert.equal(incomplete.paid[0].existing_MKT1_review,null);
 });
+test("F298 draft requires future start and native evidence that covers it",()=>{
+  const future={start_at:"2026-12-08T00:00:00Z",end_at:"2026-12-09T00:00:00Z"};
+  const capability={account_ref,observed_at:at,valid_until:future.start_at,native_ab_available:true,source_ref:"capability"};
+  const args={account_ref,experiment_id:"plan",mode:"draft_plan",hypothesis:"Compare hooks",factor:"hook",window:future,basis_id:"reach",baseline_variant_id:"v1",
+    variants:[{variant_id:"v1",content_id:"p1",revision:"r1",format:"reel",factor_value:"First hook",observation:null},{variant_id:"v2",content_id:"p2",revision:"r1",format:"reel",factor_value:"Second hook",observation:null}],
+    decision_rule:{metric:"conversion_rate",direction:"higher",min_relative_delta_bps:1000,min_exposures:500},constraints:[],cohort_relation:"unknown",partition_source_ref:null,design:"unknown",design_source_ref:null,capability};
+  const elapsed=run("instagram_content_experiment_review",{...args,window});
+  assert.equal(elapsed.status,"needs_revision");assert.ok(elapsed.reasons.includes("planned_window_already_started"));
+  const expiring=run("instagram_content_experiment_review",{...args,capability:{...capability,valid_until:as_of}});
+  assert.equal(expiring.status,"manual_plan_only");assert.equal(expiring.native_capability_status,"capability_expires_before_start");
+  const ready=run("instagram_content_experiment_review",args);
+  assert.equal(ready.status,"ready_source_only");assert.equal(ready.experiment_launched,false);
+});

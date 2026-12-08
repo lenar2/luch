@@ -63,24 +63,27 @@ function checkWindow(w,now,field,past){
   const start=instant(w.start_at,field+".start_at"),end=instant(w.end_at,field+".end_at");
   if(start>=end)fail("invalid_window",field);
   if(past&&end>now)fail("future_evidence",field+".end_at");
+  return start;
 }
-function nativeAvailability(a,now){
+function nativeAvailability(a,now,plannedStart){
   if(!a.capability)return "not_configured";
   const c=a.capability;scope(c,a,["account_ref"],"capability");
   const at=observed(c.observed_at,now,"capability.observed_at");
   if(c.valid_until!==null){
     const expires=instant(c.valid_until,"capability.valid_until");if(expires<at)fail("invalid_validity","capability");
     if(expires<now)return "expired_capability";
+    if(c.native_ab_available&&plannedStart!==null&&expires<plannedStart)return "capability_expires_before_start";
   }
   return c.native_ab_available?"supplied_native_available":"supplied_native_unavailable";
 }
 function experiment(a){
   const now=instant(a.as_of,"as_of"),review=a.mode==="observed_review";
-  checkWindow(a.window,now,"window",review);
+  const start=checkWindow(a.window,now,"window",review);
   unique(a.variants,x=>x.variant_id,"variants");unique(a.variants,x=>canonicalText([x.content_id,x.revision]),"variants.content_revision");
   unique(a.variants,x=>x.factor_value.normalize("NFKC").trim().toLowerCase(),"variants.factor_value");
   if(!a.variants.some(x=>x.variant_id===a.baseline_variant_id))fail("unknown_baseline","baseline_variant_id");
-  const native=nativeAvailability(a,now),reasons=[];
+  const native=nativeAvailability(a,now,review?null:start),reasons=[];
+  if(!review&&start<now)reasons.push("planned_window_already_started");
   if(review){
     if(a.cohort_relation!=="verified_disjoint"||!a.partition_source_ref)reasons.push("cohort_partition_not_verified");
     if(a.design!=="controlled_verified"||!a.design_source_ref)reasons.push("controlled_design_not_verified");

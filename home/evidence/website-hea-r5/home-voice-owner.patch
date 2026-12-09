@@ -1,0 +1,7 @@
+--- a/frontend/luch-voice.js
++++ b/frontend/luch-voice.js
+@@ -114,3 +114,3 @@
+     new MutationObserver(sync).observe(input,{attributes:true,attributeFilter:['disabled','readonly']});
+-    new MutationObserver(sync).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
++    new MutationObserver(sync).observe(document.documentElement,{subtree:true,attributes:true,attributeFilter:['lang','hidden']});
+     document.addEventListener('change',sync); document.addEventListener('click',sync); sync();

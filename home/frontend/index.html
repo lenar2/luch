@@ -8,17 +8,17 @@
   <meta name="robots" content="noindex,nofollow">
   <title>LUCH Home — your workspace</title>
   <link rel="icon" type="image/svg+xml" href="mark.svg">
-  <link rel="stylesheet" href="app.css?v=website-hea-r3">
+  <link rel="stylesheet" href="app.css?v=website-hea-r5">
   <link rel="stylesheet" href="core-settings-panel.css">
   <link rel="stylesheet" href="direct-browser.css">
   <script defer src="login-return.js"></script>
   <script defer src="core-settings-panel.js"></script>
   <script defer src="direct-browser.js"></script>
-  <script defer src="recovery-tasks.js?v=website-hea-r3"></script>
+  <script defer src="recovery-tasks.js?v=website-hea-r5"></script>
   <script defer src="extension-consent.js"></script>
-  <script defer src="app.js?v=website-hea-r3"></script>
+  <script defer src="app.js?v=website-hea-r5"></script>
   <link rel="stylesheet" href="luch-voice.css">
-  <script defer src="luch-voice.js"></script>
+  <script defer src="luch-voice.js?v=website-hea-r5"></script>
 </head>
 <body class="home-pearl">
 <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
@@ -340,19 +340,17 @@
             <form id="setup-service-search" role="search">
               <label for="setup-service-query" data-i18n="appSearchLabel">App name</label>
               <div class="workspace-app-search">
-                <input id="setup-service-query" type="search" maxlength="80" autocomplete="off" placeholder="GitHub, GetCourse, Mail.ru">
+                <input id="setup-service-query" type="search" maxlength="80" autocomplete="off" placeholder="GitHub, GetCourse, Telegram">
                 <button class="button primary" id="setup-open-services" type="submit" data-i18n="findConnectedApps">Find an app</button>
               </div>
             </form>
             <details class="workspace-app-examples">
-              <summary data-i18n="appExamples">What can I ask LUCH to do?</summary>
-              <p class="field-note" data-i18n="appExamplesIntro">Choose an example to check the app’s availability.</p>
+              <summary data-i18n="appExamples">What can I do with apps?</summary>
+              <p class="field-note" data-i18n="appExamplesIntro">Open an app to see what your account can use.</p>
               <ul>
-                <li><button type="button" class="button secondary" data-service-query="GitHub" data-i18n="exampleGithub">Read the README in my chosen GitHub repository.</button></li>
-                <li><button type="button" class="button secondary" data-service-query="GetCourse" data-i18n="exampleGetCourse">Summarize last week’s orders in GetCourse.</button></li>
-                <li><button type="button" class="button secondary" data-service-query="Mail.ru" data-i18n="exampleMailRu">Find the venue confirmation in my Mail.ru inbox.</button></li>
-                <li><button type="button" class="button secondary" data-service-query="Yandex Disk" data-service-query-ru="Яндекс Диск" data-i18n="exampleYandex">Find yesterday’s presentation on Yandex Disk.</button></li>
-                <li><button type="button" class="button secondary" data-service-query="Google Calendar" data-i18n="exampleGoogle">Show my meetings for tomorrow in Google Calendar.</button></li>
+                <li><button type="button" class="button secondary" data-service-id="github" data-i18n="exampleGithub">Read the README in my chosen GitHub repository.</button></li>
+                <li><button type="button" class="button secondary" data-service-id="getcourse" data-i18n="exampleGetCourse">See which GetCourse functions I can use.</button></li>
+                <li><button type="button" class="button secondary" data-service-id="telegram" data-i18n="exampleTelegram">Check events from my connected services in Telegram.</button></li>
               </ul>
             </details>
           </section>

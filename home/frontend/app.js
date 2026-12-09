@@ -196,13 +196,11 @@ Object.assign(RU, {
  workspaceAccount: 'Аккаунт', findConnectedApps: 'Найти приложение', refreshFiles: 'Обновить список', fileLookup: 'Поиск по ID задачи', workspaceConversations: 'Чаты подключённых помощников',
  fileLookupNote: 'Возьмите ID задачи в приложении, где сохранили файл.',
  openAgentCredits: 'Посмотреть кредиты в веб-агенте',
- appSearchLabel: 'Название приложения', appExamples: 'Что можно поручить LUCH?',
- appExamplesIntro: 'Выберите пример, чтобы проверить доступность приложения.',
+ appSearchLabel: 'Название приложения', appExamples: 'Что можно сделать с приложениями?',
+ appExamplesIntro: 'Откройте карточку приложения, чтобы увидеть доступные действия для своего аккаунта.',
  exampleGithub: 'Прочитай README в выбранном репозитории GitHub.',
- exampleGetCourse: 'Подведи итоги заказов в GetCourse за прошлую неделю.',
- exampleMailRu: 'Найди в моей почте Mail.ru письмо с подтверждением места встречи.',
- exampleYandex: 'Найди вчерашнюю презентацию на Яндекс Диске.',
- exampleGoogle: 'Покажи мои завтрашние встречи в Google Календаре.',
+ exampleGetCourse: 'Посмотреть доступные функции GetCourse.',
+ exampleTelegram: 'Посмотреть в Telegram события подключённых сервисов.',
 });
 const taskIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const chatIdPattern = /^[a-f0-9]{32}$/;
@@ -1076,6 +1074,7 @@ function showCoreArtifact(available=!coreArtifactForm.hidden){
  }
 }
 function clearCoreArtifact(){
+ offeredFileId='';
  coreArtifactId.value='';
  showCoreArtifact(false);
 }
@@ -1653,8 +1652,8 @@ serviceSearch?.addEventListener('submit',event=>{
  openSetupServices(null,$('setup-service-query').value.trim());
 });
 if(!serviceSearch)$('setup-open-services')?.addEventListener('click',()=>openSetupServices());
-for(const example of document.querySelectorAll('[data-service-query]')){
- example.addEventListener('click',()=>openSetupServices(null,lang==='ru'&&example.dataset.serviceQueryRu||example.dataset.serviceQuery));
+for(const example of document.querySelectorAll('[data-service-id]')){
+ example.addEventListener('click',()=>openSetupServices(example.dataset.serviceId));
 }
 $('setup-check-devices')?.addEventListener('click',()=>{
  const view=workspaceConnectionView;
@@ -1839,7 +1838,7 @@ async function refreshCore(){
  const current=()=>epoch===coreEpoch&&coreIdentity()===identity;
  try{
   const v=await request('core');if(!current())return;
-  if(coreArtifactForm.hidden&&coreArtifactId.value&&coreArtifactAvailable(v)){
+  if(coreArtifactForm.hidden&&(coreArtifactId.value||linkedFileId())&&coreArtifactAvailable(v)){
    // A login in another tab can replace the cookie while this form is suspended.
    const next=await request('state');if(!current())return;
    if(coreIdentity(next)!==identity){applyWorkspaceState(next);return;}

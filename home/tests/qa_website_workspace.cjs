@@ -10,7 +10,9 @@ const baseline = process.env.LUCH_HOME_BASELINE;
 const output = process.env.LUCH_HOME_EVIDENCE;
 const frontend = process.env.LUCH_HOME_FRONTEND || path.resolve(__dirname, '../frontend');
 const githubAppPanel = process.env.LUCH_HOME_GITHUB_APP_PANEL;
+const voiceAsset = process.env.LUCH_HOME_VOICE_ASSET;
 const r4Only = process.argv.includes('--r4');
+const r5Only = process.argv.includes('--r5');
 if (!baseline || !output) throw new Error('Set LUCH_HOME_BASELINE and LUCH_HOME_EVIDENCE.');
 fs.mkdirSync(output, { recursive: true });
 
@@ -60,8 +62,12 @@ const oldNames = { 'index.html': 'home-signed-in.html', 'app.css': 'home.css', '
 function serve(req, res, name) {
   const kind = { '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.html': 'text/html' }[path.extname(name)];
   const candidate = path.join(frontend, name);
-  const source = build === 'candidate' && name === 'core-settings-panel.js' && githubAppPanel ? githubAppPanel :
-    build === 'candidate' && (name in oldNames || name === 'recovery-tasks.js') ? candidate : path.join(baseline, oldNames[name] || name);
+  let source = path.join(baseline, oldNames[name] || name);
+  if(build==='candidate'){
+    if(name in oldNames||name==='recovery-tasks.js')source=candidate;
+    if(name==='core-settings-panel.js'&&githubAppPanel&&(!r5Only||githubApp))source=githubAppPanel;
+    if(name==='luch-voice.js'&&voiceAsset)source=voiceAsset;
+  }
   if (!kind || !fs.existsSync(source)) { res.writeHead(404).end(); return; }
   res.writeHead(200, { 'Content-Type': kind, 'Cache-Control': kind === 'text/html' ? 'no-store' : 'public,max-age=600',
     'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'" });
@@ -215,7 +221,7 @@ const server = http.createServer(async (req, res) => {
   return json({ ok: true, enabled: false });
 });
 
-const samples = [], scenarios = [];
+const samples = [], scenarios = [], catalogWitness = [];
 const millis = n => Math.round(n * 10) / 10;
 async function pageFor(browser, width, locale = 'en') {
   const context = await browser.newContext({ viewport: { width, height: width < 761 ? 844 : 900 }, locale: `${locale}-${locale === 'en' ? 'US' : 'RU'}`, acceptDownloads: true });
@@ -937,28 +943,32 @@ async function appExamples(browser,baseUrl){
     const run=await pageFor(browser,width,locale);
     const {page}=run;
     await page.goto(`${baseUrl}/home/?lang=${locale}#permissions`);
-    const input=page.locator('#setup-service-query');
-    await input.fill(locale==='ru'?'ФАЙЛЫ РЕПОЗИТОРИЯ':'Repository files');
-    await input.press('Enter');
     const dialog=page.locator('.integrations-dialog[open]');
-    const dialogSearch=dialog.locator('input[type="search"]');
-    await dialog.getByRole('button',{name:/GitHub/}).click();
-    await dialog.getByRole('heading',{name:'GitHub'}).waitFor();
-    assert.match(await dialog.innerText(),/access not yet active|доступ ещё не активирован/);
-    await dialog.locator('.integration-close').click();
-    await dialog.waitFor({state:'hidden'});
-    await page.locator('.workspace-app-examples summary').click();
-    if(locale==='en')await page.screenshot({path:path.join(output,'app-discovery-en-1280.png'),fullPage:true});
-    await page.locator('[data-service-query="Yandex Disk"]').click();
-    assert.equal(await dialogSearch.inputValue(),locale==='ru'?'Яндекс Диск':'Yandex Disk');
+    await page.locator('.workspace-app-examples summary').press('Enter');
+    assert.equal(await page.locator('.workspace-app-examples[open]').count(),1);
+    for(const [id,title,state] of [
+      ['github','GitHub',/access not yet active|доступ ещё не активирован/],
+      ['getcourse','GetCourse',/CORE functions|Функции CORE/],
+      ['telegram','Telegram',/LUCH Agent on Telegram|LUCH Agent в Telegram/]
+    ]){
+      const before=calls.filter(([,route])=>route==='integrations').length;
+      const started=Date.now();
+      await page.locator(`[data-service-id="${id}"]`).press('Enter');
+      await dialog.getByRole('heading',{name:title,exact:true}).waitFor();
+      assert.match(await dialog.locator('.integration-detail .integration-state').first().innerText(),state);
+      assert.equal(calls.filter(([,route])=>route==='integrations').length-before,1);
+      if(id==='telegram')assert.equal(await dialog.getByRole('link',{name:/Open LUCH Agent|Открыть LUCH Agent/}).getAttribute('href'),'https://t.me/LuchAgentBot');
+      catalogWitness.push({locale,width,service:id,activationSteps:1,directoryReads:1,fixtureWallMs:Date.now()-started});
+      if(r5Only&&locale==='ru'&&id==='getcourse')await page.screenshot({path:path.join(output,'app-shortcut-ru-390.png')});
+      await dialog.locator('.integration-close').click();
+      await dialog.waitFor({state:'hidden'});
+    }
+    const input=page.locator('#setup-service-query');
+    await input.fill('Mail.ru');
+    await input.press('Enter');
     await dialog.getByText(locale==='ru'?'Ничего не найдено.':'No matches.').waitFor();
-    await dialog.locator('.integration-close').click();
-    await dialog.waitFor({state:'hidden'});
-    await page.locator('[data-service-query="GetCourse"]').click();
-    await dialog.getByRole('button',{name:/GetCourse/}).click();
-    await dialog.getByRole('heading',{name:'GetCourse'}).waitFor();
     assert.equal(calls.filter(([method])=>method==='POST').filter(([,route])=>route.startsWith('integrations')||route.includes('login')||route.endsWith('/submit')).length,0);
-    scenarios.push(`${locale} ${width}px app discovery uses the current catalogue with useful examples and no implied authorization`);
+    scenarios.push(`${locale} ${width}px keyboard shortcuts open actual app status in one action and an unavailable provider stays absent`);
     await clean(run);
   }
 }
@@ -1234,16 +1244,147 @@ async function githubAppJourney(browser,baseUrl){
   }
 }
 
+async function fileLinkReconnect(browser,baseUrl){
+  for(const [width,locale] of [[1280,'en'],[390,'ru']]){
+    reset();coreAccount='fixture-core-a';
+    const run=await pageFor(browser,width,locale);
+    const {page}=run;
+    const exact=`/home/api/core/artifacts/${jobId}`;
+    const reads=()=>calls.filter(([,route])=>route.startsWith('core/artifacts/'));
+    const downloads=[];
+    page.on('download',download=>downloads.push(download));
+    await page.goto(`${baseUrl}/home/?lang=${locale}#files=${jobId}`);
+    const form=page.locator('#workspace-file-lookup #home-core-artifact');
+    const input=form.locator('input');
+    const submit=form.locator('button[type="submit"]');
+    const offered=()=>page.waitForFunction(id=>{
+      const input=document.getElementById('home-core-artifact-id');
+      return input.value===id && !input.form.hidden && !input.form.querySelector('button').disabled;
+    },jobId);
+    const refresh=async()=>{
+      const result=page.waitForResponse(response=>response.url().endsWith('/api/core')&&response.ok());
+      await page.locator('#core-settings-panel').dispatchEvent('luch-connection-change');
+      await result;
+    };
+    await offered();
+    assert.equal(reads().length,0);
+
+    fileReadStatus=403;
+    await submit.click();
+    await form.waitFor({state:'hidden'});
+    assert.equal(await input.inputValue(),'');
+    assert.equal(reads().length,1);
+    await refresh();
+    await offered();
+    assert.equal(reads().length,1);
+
+    const gate=fileGate={...deferred(),started:deferred()};
+    fileReadStatus=200;
+    await submit.click();await gate.started.wait;
+    const cancelled=page.waitForEvent('requestfailed',{predicate:request=>request.url().endsWith(exact)});
+    coreAccount='fixture-core-b';fileReadStatus=403;
+    await refresh();
+    await cancelled;
+    gate.release();
+    await offered();
+    assert.equal(downloads.length,0);
+    assert.equal(reads().length,2);
+    assert.ok(page.url().endsWith(`#files=${jobId}`));
+
+    await submit.click();
+    await form.waitFor({state:'hidden'});
+    assert.equal(downloads.length,0);
+    assert.equal(reads().length,3);
+
+    coreAccount='fixture-core-a';fileReadStatus=200;
+    await refresh();
+    await offered();
+    assert.equal(reads().length,3);
+    const accepted=page.waitForEvent('download');
+    await submit.click();
+    assert.deepEqual(fs.readFileSync(await (await accepted).path()),file);
+    assert.deepEqual(reads(),Array(4).fill(['GET',`core/artifacts/${jobId}`]));
+    assert.equal(calls.filter(([,route])=>route==='core/native-jobs'||route.startsWith('login')).length,0);
+    scenarios.push(`${locale} ${width}px the same Files URL recovers after denial and account change, aborts the old download, and reads only on explicit action`);
+    await clean(run);
+  }
+}
+
+async function voiceAcrossHomeNavigation(browser,baseUrl){
+  for(const [width,locale] of [[1280,'en'],[390,'ru']]){
+    reset();chats=seedRoutes();
+    const run=await pageFor(browser,width,locale);
+    const {page,context}=run;
+    await context.addInitScript(()=>{
+      window.fixtureVoice=[];
+      window.webkit={messageHandlers:{luchVoice:{postMessage:value=>window.fixtureVoice.push(value)}}};
+    });
+    await page.goto(`${baseUrl}/home/?lang=${locale}#chat=${routeA}`);
+    await resolvedChat(page,locale,'device-one');
+    const input=page.locator('#account-chat-message');
+    const record=page.locator('#account-chat-message-voice');
+    await input.fill('Original draft');
+    await record.click();
+    const original=await page.evaluate(()=>window.fixtureVoice[0]);
+    assert.equal(original.action,'start');assert.equal(original.lang,locale==='ru'?'ru-RU':'en-US');
+    await page.evaluate(id=>{location.hash='files='+id},jobId);
+    await page.locator('#workspace-file-lookup #home-core-artifact').waitFor();
+    await page.waitForFunction(()=>window.fixtureVoice.some(x=>x.action==='cancel'));
+    await page.evaluate(id=>{location.hash='chat='+id},routeA);
+    await input.waitFor();
+    await page.evaluate(id=>window.LUCHVoice.receive(id,'result','Stale speech'),original.id);
+    assert.equal(await input.inputValue(),'Original draft');
+    assert.equal(await record.getAttribute('aria-pressed'),'false');
+    await record.click();
+    const fresh=await page.evaluate(()=>window.fixtureVoice.at(-1));
+    await page.evaluate(id=>{
+      document.getElementById('account-chat-message').setSelectionRange(14,14);
+      window.LUCHVoice.receive(id,'result','fresh speech');
+    },fresh.id);
+    assert.equal(await input.inputValue(),'Original draft fresh speech');
+    assert.deepEqual(await page.evaluate(()=>window.fixtureVoice.map(x=>[x.action,x.id])),
+      [['start',original.id],['cancel',original.id],['start',fresh.id]]);
+    assert.equal(calls.filter(([,route])=>route.startsWith('core/artifacts/')||route.endsWith('/send')).length,0);
+    scenarios.push(`${locale} ${width}px the owner voice delta composes with the real Home Files route and preserves the editable chat draft`);
+    await clean(run);
+  }
+}
+
+async function githubAppShortcut(browser,baseUrl){
+  reset();seedGithubApp();
+  const run=await pageFor(browser,1280);
+  const {page}=run;
+  await page.goto(`${baseUrl}/home/#permissions`);
+  await page.locator('.workspace-app-examples summary').press('Enter');
+  await page.locator('[data-service-id="github"]').press('Enter');
+  const dialog=page.locator('.integrations-dialog[open]');
+  await dialog.getByRole('heading',{name:'GitHub repositories',exact:true}).waitFor();
+  await dialog.getByText(/Example request:.*fixture\/alpha/).waitFor();
+  assert.equal(await dialog.getByRole('link',{name:'Open Telegram'}).getAttribute('href'),'https://t.me/LuchAgentBot');
+  assert.equal(calls.filter(([,route])=>route==='integrations').length,1);
+  assert.equal(calls.filter(([,route])=>route.startsWith('login')||route.startsWith('inbox/')||route.startsWith('integrations/github/')).length,0);
+  scenarios.push('The GitHub shortcut is compatible with the exact PR35 owner overlay and displays its saved-repository example');
+  await clean(run);
+}
+
 (async () => {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch({executablePath:process.env.LUCH_CHROMIUM || '/usr/bin/chromium', args:['--no-sandbox']});
   try {
-    await exactResult404(browser,baseUrl);
-    await linkedFileLookup(browser,baseUrl);
-    await creditsOnRestoredPage(browser,baseUrl);
-    if(githubAppPanel)await githubAppJourney(browser,baseUrl);
+    if(!r5Only){
+      await exactResult404(browser,baseUrl);
+      await linkedFileLookup(browser,baseUrl);
+      await creditsOnRestoredPage(browser,baseUrl);
+      if(githubAppPanel)await githubAppJourney(browser,baseUrl);
+    }
     if(!r4Only){
+      await fileLinkReconnect(browser,baseUrl);
+      await appExamples(browser,baseUrl);
+      if(voiceAsset)await voiceAcrossHomeNavigation(browser,baseUrl);
+      if(githubAppPanel&&r5Only)await githubAppShortcut(browser,baseUrl);
+    }
+    if(!r4Only&&!r5Only){
       await savedConversationDestination(browser,baseUrl);
       await savedConversationRevoke(browser,baseUrl);
       await ambiguousChatReceipt(browser,baseUrl);
@@ -1260,17 +1401,16 @@ async function githubAppJourney(browser,baseUrl){
       await grantContinuation(browser,baseUrl);
       await nativeNavigation(browser,baseUrl);
       await integrationSearch(browser,baseUrl);
-      await appExamples(browser,baseUrl);
       await filesWithOldCatalogue(browser,baseUrl);
       await fileCoreAccountChange(browser,baseUrl);
       await accountCreditStatus(browser,baseUrl);
       await benchmark(browser,baseUrl);
     }
   } finally { await browser.close(); }
-  if (!r4Only && fs.existsSync(webkit.executablePath())) {
+  if (!r4Only && !r5Only && fs.existsSync(webkit.executablePath())) {
     const browser = await webkit.launch();
     try { await layouts(browser,baseUrl,'webkit'); } finally { await browser.close(); }
   }
-  fs.writeFileSync(path.join(output,'home-workspace-qa.json'),JSON.stringify({scenarios,samples},null,2)+'\n');
+  fs.writeFileSync(path.join(output,'home-workspace-qa.json'),JSON.stringify({scenarios,samples,catalogWitness},null,2)+'\n');
   console.log(`${scenarios.length} scenarios passed; ${samples.length} timing samples`);
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>server.close());

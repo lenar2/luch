@@ -1,0 +1,37 @@
+{
+  "public_entry_checks": [
+    {
+      "product": "ChatGPT",
+      "requested": "https://chatgpt.com/",
+      "http_document": 200,
+      "final": "https://chatgpt.com/",
+      "title": "ChatGPT: Chat, Work, Create & Code with AI",
+      "navigation_tool_ms": 5144,
+      "entry_observed": true
+    },
+    {
+      "product": "Claude",
+      "requested": "https://claude.ai/",
+      "http_document": 200,
+      "final": "https://claude.ai/login",
+      "title": "Sign in or create an account | Claude.ai",
+      "navigation_tool_ms": 5793,
+      "entry_observed": true
+    },
+    {
+      "product": "Perplexity",
+      "requested": "https://www.perplexity.ai/",
+      "http_document": 200,
+      "final": "https://www.perplexity.ai/",
+      "title": "Perplexity",
+      "navigation_tool_ms": 5876,
+      "entry_observed": true
+    }
+  ],
+  "public_task_test": {
+    "product": "ChatGPT",
+    "step": "Enter the LUCH Home release checklist prompt on the public page",
+    "status": "rejected_before_submission",
+    "reason": "Automatic approval review identified a risk of disclosing internal project workflow details to a public service."
+  }
+}

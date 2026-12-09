@@ -1,0 +1,59 @@
+{
+  "date": "2026-12-09",
+  "route": "LUCH AWS isolated Firefox, public guest, empty session per product",
+  "prompt": "Write exactly three numbered instructions for setting up a craft table. In this order: wipe the table with a damp cloth, put the blue cards on the left, and put the yellow cards on the right. Use at most eight words per item. Return only the numbered list.",
+  "criteria": {
+    "numberedItems": 3,
+    "wordLimitPerItem": 8,
+    "order": [
+      "wipe the table with a damp cloth",
+      "blue cards on the left",
+      "yellow cards on the right"
+    ],
+    "extraText": false
+  },
+  "timing": "Tool-mediated observations from the single finished submission per product. Tool scheduling, polling and page capture differ.",
+  "runs": [
+    {
+      "product": "LUCH",
+      "entry": "https://luchone.com/",
+      "entryStatus": 200,
+      "readinessWallMs": 10699,
+      "submissions": 1,
+      "resultVerified": true,
+      "resultObservedByMs": 25532,
+      "orderedList": [
+        "Wipe the table with a damp cloth.",
+        "Put the blue cards on the left.",
+        "Put the yellow cards on the right."
+      ],
+      "session": "released"
+    },
+    {
+      "product": "ChatGPT",
+      "entry": "https://chatgpt.com/",
+      "entryStatus": 200,
+      "readinessWallMs": 12770,
+      "submissions": 1,
+      "resultVerified": true,
+      "resultObservedByMs": 30190,
+      "orderedList": [
+        "Wipe the table with a damp cloth.",
+        "Put the blue cards on the left.",
+        "Put the yellow cards on the right."
+      ],
+      "session": "released",
+      "evidence": "Separate initial entry run had zero submissions. The successful run used the visible composer control. Body text was read at the recorded upper bound. Ordered-list markup was checked afterward."
+    },
+    {
+      "product": "Perplexity",
+      "entry": "https://www.perplexity.ai/",
+      "entryStatus": 200,
+      "readinessWallMs": 10200,
+      "submissions": 1,
+      "resultVerified": false,
+      "observation": "Browser target ended after input dispatch. Admission and result unverified.",
+      "session": "released"
+    }
+  ]
+}

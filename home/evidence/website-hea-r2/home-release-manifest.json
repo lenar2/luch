@@ -1,0 +1,43 @@
+{
+  "candidate": "de465ca559e462f070578982f45da66955f64ab4",
+  "supersedes": "e8f69124a06ac79f448e0e2bad9e1288c1971335",
+  "deployed_frontend_snapshot": "3b0fcbde35eafdb9d859ad4770afe9639fb3bb2e",
+  "publisher": "https://github.com/lenar2/ai-factory-evidence/issues/4113",
+  "version_query": "website-hea-r2",
+  "archive": {
+    "name": "home-website-hea-r2-de465ca.tar.gz",
+    "sha256": "b404c210a4783632b6436ee9836d621d0b30208560cbc6007b6f6aed425e25a3",
+    "bytes": 75371
+  },
+  "files": {
+    "frontend/index.html": {
+      "live_preimage_sha256": "a75771dec59d35f399f2f2cca5b09af138d7b2ea328428e311e9692fd0e84fa0",
+      "candidate_sha256": "e29c04e9f745858ca77b83bc8089171c5448ae4a4e6362ee16b2ec4e5bde5da4",
+      "bytes": 52186
+    },
+    "frontend/app.css": {
+      "live_preimage_sha256": "b54262cefcbc8a5a110781035c1344c6c42ab22bd01cafce5473a305084e681c",
+      "candidate_sha256": "5395d80ef262f07afb59ad5c99c30dff060c03ceffd5007604313b4571f7386d",
+      "bytes": 58858
+    },
+    "frontend/app.js": {
+      "live_preimage_sha256": "12f29aa63f356988d17005f1f59380e66e22a976f01a14adc6a2eb5cd135a800",
+      "candidate_sha256": "0c84a20ba5e6086a7380c422c59512d6d5fd0b141e1fc26378823f6aabab3132",
+      "bytes": 151707
+    },
+    "frontend/recovery-tasks.js": {
+      "live_preimage_sha256": "7a962aae36c75e522458e3c3ae9175f01f0677711e3b077246a6da5c954a5bd3",
+      "candidate_sha256": "71bc413f7ce51c3d7a9370614fcf86ea9dca0aa6062098feaf04faa8c5470ed8",
+      "bytes": 22297
+    }
+  },
+  "optional_backend": {
+    "candidate": "c519e6f6b2e79c3878c348e430d5b3d55eaedf82",
+    "path": "app/recovery_tasks.py",
+    "before": "ef4d2fac7b8eae08527ae52cdc049e4994d7b4d8784538c2e29fbcf8b77f3205",
+    "after": "c1dcbc1d0304daafb4ad02d6295669c512d854a518db7deac99cd91aa98ce6b4",
+    "bytes": 25729,
+    "owner": "Home Core / identity owners",
+    "requires_existing_owner_promotion": true
+  }
+}

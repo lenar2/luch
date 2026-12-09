@@ -8,7 +8,7 @@ const { chromium, webkit } = require('playwright');
 // This server is reachable only from the test machine. It makes no production requests.
 const baseline = process.env.LUCH_HOME_BASELINE;
 const output = process.env.LUCH_HOME_EVIDENCE;
-const frontend = path.resolve(__dirname, '../frontend');
+const frontend = process.env.LUCH_HOME_FRONTEND || path.resolve(__dirname, '../frontend');
 if (!baseline || !output) throw new Error('Set LUCH_HOME_BASELINE and LUCH_HOME_EVIDENCE.');
 fs.mkdirSync(output, { recursive: true });
 
@@ -29,6 +29,13 @@ const rows = [
 ];
 let build = 'candidate';
 let account, tasks, calls, delay, rejectFirstResponse, historyUnavailable, pagedHistory, historyRequests, chats;
+let chatRequests, chatResultRequests, chatRevoked, chatListGate, chatSendGate, loseChatReceipt;
+let detailGate, exactHistoryStatus, grantTarget, grantState, detailFaultAfterGrant;
+function deferred(){
+  let release;
+  const wait=new Promise(resolve=>{release=resolve;});
+  return {wait,release};
+}
 function reset() {
   account = 'a';
   tasks = structuredClone(rows);
@@ -37,6 +44,8 @@ function reset() {
   rejectFirstResponse = false;
   historyUnavailable = false;
   pagedHistory = false; historyRequests = []; chats = [];
+  chatRequests=[];chatResultRequests=[];chatRevoked=false;chatListGate=chatSendGate=null;loseChatReceipt=false;
+  detailGate=null;exactHistoryStatus=detailFaultAfterGrant=0;grantTarget=waitingId;grantState='VERIFIED';
 }
 reset();
 const core = { session_ready: true, configured: true, linked: true, jobs: [], catalog: { observed_at: 1796780000,
@@ -73,7 +82,7 @@ const server = http.createServer(async (req, res) => {
     await pause(delay);
     return json(current ? { authenticated: true, username: `workspace-${current}`, display_name: 'Your account', csrf: `csrf-${current}`, checks: [], activity: [] } : { authenticated: false });
   }
-  if (route === 'core') { await pause(delay); return json(core); }
+  if (route === 'core') { await pause(delay); return json({...core,session_ready:!chatRevoked}); }
   if (route === 'core/tasks/history') {
     await pause(delay);
     if (historyUnavailable) return json({ error: 'Temporarily unavailable' }, 503);
@@ -81,7 +90,10 @@ const server = http.createServer(async (req, res) => {
     const scope = `test-scope-${current}`;
     if (pagedHistory && body.view === 'workspace-task') {
       historyRequests.push(body);
-      return json({scope,task:owned.find(task=>task.id===body.id)||null});
+      if(exactHistoryStatus){const status=exactHistoryStatus;exactHistoryStatus=0;return json({error:'Saved task unavailable'},status);}
+      const task=structuredClone(owned.find(task=>task.id===body.id)||null);
+      if(detailGate){const gate=detailGate;detailGate=null;await gate.wait;}
+      return json({scope,task});
     }
     if (pagedHistory && body.view === 'workspace-history') {
       historyRequests.push(body);
@@ -109,7 +121,9 @@ const server = http.createServer(async (req, res) => {
   }
   if (route === 'integrations/github/issues/connect') {
     assert.deepEqual(body,{repo:'fixture/consented',token:'fixture-scope-token'});
-    tasks=tasks.map(task=>task.id===waitingId?{...task,state:'VERIFIED',github_connection_required:false,result:'https://github.com/fixture/consented/issues/1'}:task);
+    tasks=tasks.map(task=>task.id===grantTarget?{...task,state:grantState,github_connection_required:false,
+      result:grantState==='VERIFIED'?'https://github.com/fixture/consented/issues/1':''}:task);
+    if(detailFaultAfterGrant){exactHistoryStatus=detailFaultAfterGrant;detailFaultAfterGrant=0;}
     return json({ok:true});
   }
   if (route === 'integrations') return json({ ok: true, inbox_state: 'available', services: [
@@ -118,9 +132,30 @@ const server = http.createServer(async (req, res) => {
   ] });
   if (route.endsWith('/grants')) return json({ grants: [] });
   if (route === 'agent') return json({ jobs: [], authorized: false, configured: false });
-  if (route === 'core/chats') return json({ jobs: current==='a' ? chats : [] });
-  if (route === 'core/chats/options') return json(body.deviceId ? {ready:true,threads:[{provider:'chatgpt',thread:'Release'}]} :
-    {devices:[{id:'device-one',name:'Device one'},{id:'device-two',name:'Device two'}]});
+  if (route === 'core/chats') return chatRevoked ? json({error:'Core connection revoked'},403) : json({jobs:current==='a'?chats:[]});
+  if (route === 'core/chats/options') {
+    if(chatRevoked)return json({error:'Core connection revoked'},403);
+    if(body.deviceId&&chatListGate){const gate=chatListGate;chatListGate=null;await gate.wait;}
+    return json(body.deviceId ? {ready:true,threads:[{provider:'chatgpt',thread:'Release'}]} :
+      {devices:[{id:'device-one',name:'Device one'},{id:'device-two',name:'Device two'}]});
+  }
+  if (route === 'core/chats/send') {
+    if(chatRevoked)return json({error:'Core connection revoked'},403);
+    chatRequests.push(body);
+    const job={id:body.id,device:body.deviceId,provider:body.provider,thread:body.thread,message:body.message,
+      state:loseChatReceipt?'pending':'done',job_id:loseChatReceipt?jobId:null,reply:loseChatReceipt?'':'Exact fixture reply',created:1796780175};
+    chats.push(job);
+    if(chatSendGate){const gate=chatSendGate;chatSendGate=null;await gate.wait;}
+    if(loseChatReceipt){loseChatReceipt=false;return json({error:'Receipt unavailable'},503);}
+    return json({ok:true,job});
+  }
+  if (route === 'core/chats/result') {
+    chatResultRequests.push(body.id);
+    const job=current==='a'?chats.find(chat=>chat.id===body.id):null;
+    if(!job)return json({error:'Saved message unavailable'},404);
+    job.state='done';job.reply='Verified chat receipt';
+    return json({ok:true,job});
+  }
   if (route === 'logout') { account = null; return json({ ok: true }); }
   return json({ ok: true, enabled: false });
 });
@@ -382,6 +417,221 @@ async function connectedChats(browser,baseUrl) {
   await clean(run);
 }
 
+const routeA='ab000000000000000000000000000011';
+const routeB='ab000000000000000000000000000012';
+const missingRoute='ab000000000000000000000000000013';
+const seedRoutes=()=>[
+  {id:routeA,device:'device-one',provider:'chatgpt',thread:'Release',created:1796780130,state:'done',message:'Device one conversation',reply:'Device one saved reply'},
+  {id:routeB,device:'device-two',provider:'chatgpt',thread:'Release',created:1796780140,state:'done',message:'Device two conversation',reply:'Device two saved reply'},
+];
+async function openSavedRoute(page,id){
+  if(await page.locator('#workspace-sidebar-close').count() && !await page.locator('#workspace-conversations').isVisible()){
+    await page.locator('#workspace-menu-button').click();
+  }
+  const details=page.locator('#workspace-conversations');
+  if(!await details.evaluate(node=>node.open))await details.locator('summary').click();
+  await details.locator(`a[href="#chat=${id}"]`).click();
+}
+async function tryStaleChatSend(page){
+  await page.evaluate(()=>{
+    const button=document.getElementById('account-chat-send');
+    button.disabled=false;button.click();
+  });
+}
+async function resolvedChat(page,locale,device){
+  await page.getByRole('button',{name:locale==='ru'?'Продолжить в этом чате':'Use this conversation',exact:true}).click();
+  await page.waitForFunction(value=>document.getElementById('account-chat-device').value===value &&
+    !document.getElementById('account-chat-message').disabled, device);
+}
+async function savedConversationDestination(browser,baseUrl){
+  for(const [width,locale] of [[390,'en'],[390,'ru'],[1280,'en'],[1280,'ru']]){
+    reset();chats=seedRoutes();
+    const run=await pageFor(browser,width,locale);
+    const {page}=run, input=page.locator('#account-chat-message'), send=page.locator('#account-chat-send');
+    await page.goto(`${baseUrl}/home/?lang=${locale}`);
+    await openSavedRoute(page,routeA);
+    await resolvedChat(page,locale,'device-one');
+    await input.fill('Draft for device one');
+    await openSavedRoute(page,routeB);
+    await page.locator('#account-chat-history').getByText('Device two saved reply').waitFor();
+    assert.equal(await page.locator('#account-chat-history').getByText('Device one saved reply').count(),0);
+    assert.equal(await input.isVisible(),false);
+    assert.equal(await input.inputValue(),'');
+    assert.equal(await send.isDisabled(),true);
+    await tryStaleChatSend(page);
+    assert.equal(chatRequests.length,0);
+    await page.goBack();
+    await page.waitForFunction(()=>document.getElementById('account-chat-message').value==='Draft for device one');
+    assert.equal(await input.isEnabled(),true);
+    await page.goForward();
+    await page.waitForFunction(()=>document.getElementById('account-chat-message').disabled);
+    assert.equal(await input.inputValue(),'');
+    await resolvedChat(page,locale,'device-two');
+    await input.fill('Reply to device two only');
+    const accepted=page.waitForRequest(request=>request.url().endsWith('/core/chats/send'));
+    const gate=chatSendGate=deferred();
+    await send.evaluate(button=>{button.click();button.click();});
+    await accepted;
+    await openSavedRoute(page,routeA);
+    assert.equal(await input.isVisible(),false);
+    gate.release();
+    await resolvedChat(page,locale,'device-one');
+    assert.equal(await input.inputValue(),'Draft for device one');
+    assert.equal(chatRequests.length,1);
+    const {id,...destination}=chatRequests[0];
+    assert.match(id,/^[a-f0-9]{32}$/);
+    assert.deepEqual(destination,{deviceId:'device-two',provider:'chatgpt',thread:'Release',message:'Reply to device two only'});
+    // Change the URL and attempt a stale click in the same browser turn.
+    await page.evaluate(missing=>{
+      location.hash='chat='+missing;
+      const button=document.getElementById('account-chat-send');button.disabled=false;button.click();
+    },missingRoute);
+    await page.locator('#account-chat-history').getByText(locale==='ru'?'Этот сохранённый чат недоступен.':'This saved conversation is unavailable.').waitFor();
+    await tryStaleChatSend(page);
+    assert.equal(await input.inputValue(),'');
+    assert.equal(chatRequests.length,1);
+    await page.goBack();
+    await page.waitForFunction(()=>document.getElementById('account-chat-message').value==='Draft for device one');
+    account='b';await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    await page.locator('#account-chat-history').getByText(locale==='ru'?'Этот сохранённый чат недоступен.':'This saved conversation is unavailable.').waitFor();
+    await tryStaleChatSend(page);
+    assert.equal(await input.inputValue(),'');
+    assert.equal(chatRequests.length,1);
+    scenarios.push(`${locale} ${width}px saved conversation binds the exact device, preserves drafts, fences stale sends, history navigation and account changes`);
+    await clean(run);
+  }
+}
+async function savedConversationRevoke(browser,baseUrl){
+  reset();chats=seedRoutes();
+  const run=await pageFor(browser,390,'ru');
+  const {page}=run;
+  await page.goto(`${baseUrl}/home/?lang=ru#chat=${routeA}`);
+  await resolvedChat(page,'ru','device-one');
+  await page.locator('#account-chat-message').fill('Draft before access was revoked');
+  await openSavedRoute(page,routeB);
+  const gate=chatListGate=deferred();
+  const threads=page.waitForRequest(request=>request.url().endsWith('/core/chats/options')&&request.postDataJSON()?.deviceId==='device-two');
+  await page.getByRole('button',{name:'Продолжить в этом чате',exact:true}).click();
+  const response=(await threads).response();
+  chatRevoked=true;
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await page.locator('#account-chat-connect').waitFor();
+  gate.release();
+  await (await response).finished();
+  await tryStaleChatSend(page);
+  assert.equal(await page.locator('#account-chat-message').inputValue(),'');
+  assert.equal(await page.locator('#account-chat-history').getByText(/saved reply/).count(),0);
+  assert.equal(chatRequests.length,0);
+  scenarios.push('ru 390px revoke clears the drafts and invalidates a delayed device response');
+  await clean(run);
+}
+async function ambiguousChatReceipt(browser,baseUrl){
+  reset();chats=seedRoutes();loseChatReceipt=true;
+  const run=await pageFor(browser,1280);
+  const {page}=run;
+  await page.goto(`${baseUrl}/home/#chat=${routeB}`);
+  await resolvedChat(page,'en','device-two');
+  await page.locator('#account-chat-message').fill('Check the original receipt');
+  await page.locator('#account-chat-send').click();
+  await page.getByRole('button',{name:'Read result',exact:true}).click();
+  await page.locator('#account-chat-history').getByText('Verified chat receipt').waitFor();
+  assert.equal(chatRequests.length,1);
+  assert.deepEqual(chatResultRequests,[chatRequests[0].id]);
+  assert.equal(await page.locator('#account-chat-message').inputValue(),'');
+  scenarios.push('en 1280px uncertain chat admission recovers the original message ID without issuing another send');
+  await clean(run);
+}
+
+const archiveTaskId='c0a80100-0000-4000-8000-000000000077';
+function seedArchivedGrant(){
+  pagedHistory=true;grantTarget=archiveTaskId;
+  tasks=tasks.map(task=>({...task,state:'VERIFIED'}));
+  tasks.push({id:archiveTaskId,intent:'Create an issue for archived conversation',workflow_kind:'github_issue',github_repo:'fixture/consented',
+    github_connection_required:true,created:1796500000,state:'WAITING_INPUT',surface:'extension',result:'An existing repository is required'});
+}
+async function startArchivedGrant(page){
+  await page.locator('#core-task-list').getByRole('button',{name:/Connect GitHub Issues|Подключить GitHub Issues/}).click();
+  const form=page.locator('#workspace-task-action form');
+  await form.locator('input').fill('fixture-scope-token');
+  await form.locator('button[type="submit"]').click();
+}
+function verifyArchivedTask(){
+  tasks=tasks.map(task=>task.id===archiveTaskId?{...task,state:'VERIFIED',result:'https://github.com/fixture/consented/issues/1'}:task);
+}
+async function archivedTaskContinuation(browser,baseUrl){
+  for(const [width,locale,progresses,transient] of [[390,'en',true,false],[390,'ru',false,true],[1280,'en',false,false],[1280,'ru',true,true]]){
+    reset();seedArchivedGrant();
+    grantState=progresses?'PENDING':'VERIFIED';
+    if(transient)detailFaultAfterGrant=503;
+    const run=await pageFor(browser,width,locale);
+    const {page}=run;
+    await page.clock.install();
+    await page.goto(`${baseUrl}/home/?lang=${locale}#task=${archiveTaskId}`);
+    await startArchivedGrant(page);
+    if(transient){
+      const retry=page.locator('#core-task-list').getByRole('button',{name:/Check saved result|Проверить сохранённый результат/});
+      await retry.waitFor();
+      assert.equal(await page.locator('#core-task-list').getByRole('button',{name:/Connect GitHub Issues|Подключить GitHub Issues/}).count(),0);
+      await retry.click();
+    }
+    if(progresses){
+      await page.locator('#core-task-list strong').filter({hasText:locale==='ru'?'Выполняется':'In progress'}).waitFor();
+      verifyArchivedTask();
+      await page.clock.fastForward(4100);
+    }
+    await page.locator('#core-task-list a[href="https://github.com/fixture/consented/issues/1"]').waitFor();
+    assert.ok(page.url().endsWith(`#task=${archiveTaskId}`));
+    const reads=historyRequests.filter(request=>request.view==='workspace-task');
+    assert.ok(reads.length>1&&reads.every(request=>request.id===archiveTaskId));
+    assert.equal(calls.filter(([,route])=>route==='integrations/github/issues/connect').length,1);
+    assert.equal(calls.filter(([,route])=>route==='core/tasks/submit').length,0);
+    await page.clock.fastForward(12000);
+    assert.equal(historyRequests.filter(request=>request.view==='workspace-task').length,reads.length);
+    scenarios.push(`${locale} ${width}px older task preserves ID through ${progresses?'pending to ':''}verified${transient?' and exact retry':''}, with polling stopped after completion`);
+    await clean(run);
+  }
+}
+async function archivedTaskObsoleteRead(browser,baseUrl){
+  reset();seedArchivedGrant();
+  const run=await pageFor(browser,1280);
+  const {page}=run;
+  await page.goto(`${baseUrl}/home/#task=${archiveTaskId}`);
+  await page.locator('#core-task-list').getByText('An existing repository is required').waitFor();
+  const gate=detailGate=deferred();
+  const requested=page.waitForRequest(request=>request.url().endsWith('/core/tasks/history')&&request.postDataJSON()?.id===archiveTaskId);
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  const stale=(await requested).response();
+  await startArchivedGrant(page);
+  await page.locator('#core-task-list a[href="https://github.com/fixture/consented/issues/1"]').waitFor();
+  gate.release();await (await stale).finished();
+  assert.equal(await page.locator('#core-task-list').getByRole('button',{name:/Connect GitHub/}).count(),0);
+  exactHistoryStatus=403;
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await page.locator('#core-task-list').getByText('Could not refresh this task.').waitFor();
+  assert.equal(await page.locator('#core-task-list a[href*="/issues/"]').count(),0);
+  assert.equal(calls.filter(([,route])=>route==='core/tasks/submit').length,0);
+  scenarios.push('en 1280px confirmed grant supersedes a stale detail response and revocation removes the exact result');
+  await clean(run);
+}
+
+async function archivedTaskAccountSwitch(browser,baseUrl){
+  reset();seedArchivedGrant();
+  const run=await pageFor(browser,390,'ru');
+  const {page}=run;
+  const gate=detailGate=deferred();
+  const first=page.waitForRequest(request=>request.url().endsWith('/core/tasks/history')&&request.postDataJSON()?.id===archiveTaskId);
+  await page.goto(`${baseUrl}/home/?lang=ru#task=${archiveTaskId}`);
+  const response=(await first).response();
+  account='b';await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await page.locator('#core-task-list').getByText('Эта задача недоступна в вашей истории.').waitFor();
+  gate.release();await (await response).finished();
+  assert.equal(await page.locator('#core-task-list').getByText('An existing repository is required').count(),0);
+  assert.equal(await page.locator('#workspace-task-action form').count(),0);
+  assert.equal(calls.filter(([,route])=>route==='integrations/github/issues/connect'||route==='core/tasks/submit').length,0);
+  scenarios.push('ru 390px an in-flight archived result cannot reappear after changing accounts');
+  await clean(run);
+}
+
 async function grantContinuation(browser,baseUrl) {
   for(const [width,locale] of [[390,'ru'],[1280,'en']]){
     reset();
@@ -491,6 +741,12 @@ async function integrationSearch(browser,baseUrl){
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch({executablePath:process.env.LUCH_CHROMIUM || '/usr/bin/chromium', args:['--no-sandbox']});
   try {
+    await savedConversationDestination(browser,baseUrl);
+    await savedConversationRevoke(browser,baseUrl);
+    await ambiguousChatReceipt(browser,baseUrl);
+    await archivedTaskContinuation(browser,baseUrl);
+    await archivedTaskObsoleteRead(browser,baseUrl);
+    await archivedTaskAccountSwitch(browser,baseUrl);
     await layouts(browser,baseUrl,'chromium');
     await tasksAndFiles(browser,baseUrl);
     await pagedTasks(browser,baseUrl);

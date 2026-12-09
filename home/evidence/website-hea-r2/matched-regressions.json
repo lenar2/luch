@@ -1,0 +1,144 @@
+{
+  "browser": "Chromium",
+  "mode": "Same fixture and desktop/mobile viewport across both exact Git trees. Provider and Core requests stay on localhost.",
+  "e8f69124": [
+    {
+      "width": 390,
+      "locale": "en",
+      "case": "saved device B with device A draft",
+      "sendAvailable": true,
+      "transportDevices": [
+        "device-one"
+      ]
+    },
+    {
+      "width": 390,
+      "locale": "en",
+      "case": "archive task after GitHub grant",
+      "verifiedResult": false,
+      "exactReads": 1,
+      "grantRequests": 1,
+      "submitRequests": 0
+    },
+    {
+      "width": 390,
+      "locale": "ru",
+      "case": "saved device B with device A draft",
+      "sendAvailable": true,
+      "transportDevices": [
+        "device-one"
+      ]
+    },
+    {
+      "width": 390,
+      "locale": "ru",
+      "case": "archive task after GitHub grant",
+      "verifiedResult": false,
+      "exactReads": 1,
+      "grantRequests": 1,
+      "submitRequests": 0
+    },
+    {
+      "width": 1280,
+      "locale": "en",
+      "case": "saved device B with device A draft",
+      "sendAvailable": true,
+      "transportDevices": [
+        "device-one"
+      ]
+    },
+    {
+      "width": 1280,
+      "locale": "en",
+      "case": "archive task after GitHub grant",
+      "verifiedResult": false,
+      "exactReads": 1,
+      "grantRequests": 1,
+      "submitRequests": 0
+    },
+    {
+      "width": 1280,
+      "locale": "ru",
+      "case": "saved device B with device A draft",
+      "sendAvailable": true,
+      "transportDevices": [
+        "device-one"
+      ]
+    },
+    {
+      "width": 1280,
+      "locale": "ru",
+      "case": "archive task after GitHub grant",
+      "verifiedResult": false,
+      "exactReads": 1,
+      "grantRequests": 1,
+      "submitRequests": 0
+    }
+  ],
+  "de465ca": [
+    {
+      "width": 390,
+      "locale": "en",
+      "case": "saved device B with device A draft",
+      "sendAvailable": false,
+      "transportDevices": []
+    },
+    {
+      "width": 390,
+      "locale": "en",
+      "case": "archive task after GitHub grant",
+      "verifiedResult": true,
+      "exactReads": 2,
+      "grantRequests": 1,
+      "submitRequests": 0
+    },
+    {
+      "width": 390,
+      "locale": "ru",
+      "case": "saved device B with device A draft",
+      "sendAvailable": false,
+      "transportDevices": []
+    },
+    {
+      "width": 390,
+      "locale": "ru",
+      "case": "archive task after GitHub grant",
+      "verifiedResult": true,
+      "exactReads": 2,
+      "grantRequests": 1,
+      "submitRequests": 0
+    },
+    {
+      "width": 1280,
+      "locale": "en",
+      "case": "saved device B with device A draft",
+      "sendAvailable": false,
+      "transportDevices": []
+    },
+    {
+      "width": 1280,
+      "locale": "en",
+      "case": "archive task after GitHub grant",
+      "verifiedResult": true,
+      "exactReads": 2,
+      "grantRequests": 1,
+      "submitRequests": 0
+    },
+    {
+      "width": 1280,
+      "locale": "ru",
+      "case": "saved device B with device A draft",
+      "sendAvailable": false,
+      "transportDevices": []
+    },
+    {
+      "width": 1280,
+      "locale": "ru",
+      "case": "archive task after GitHub grant",
+      "verifiedResult": true,
+      "exactReads": 2,
+      "grantRequests": 1,
+      "submitRequests": 0
+    }
+  ]
+}

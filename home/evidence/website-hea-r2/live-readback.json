@@ -1,0 +1,85 @@
+{
+  "observedAt": "2026-12-09T08:14:14+00:00",
+  "host": "https://luchone.com",
+  "candidate": "de465ca559e462f070578982f45da66955f64ab4",
+  "observations": [
+    {
+      "path": "/home/",
+      "httpStatus": 200,
+      "finalUrl": "https://luchone.com/home/",
+      "sha256": "0d973c7fec003f2010724eb5810fac6188bf2a28a05590cc9c87b05b3463005c",
+      "matches": "anonymous_representation",
+      "detail": "Signed-in Home HTML was checked separately in the approved browser."
+    },
+    {
+      "path": "/home/app.css",
+      "httpStatus": 200,
+      "finalUrl": "https://luchone.com/home/app.css",
+      "sha256": "b54262cefcbc8a5a110781035c1344c6c42ab22bd01cafce5473a305084e681c",
+      "matches": "preimage"
+    },
+    {
+      "path": "/home/app.css?v=website-hea-r2",
+      "httpStatus": 200,
+      "finalUrl": "https://luchone.com/home/app.css?v=website-hea-r2",
+      "sha256": "b54262cefcbc8a5a110781035c1344c6c42ab22bd01cafce5473a305084e681c",
+      "matches": "preimage"
+    },
+    {
+      "path": "/home/app.js",
+      "httpStatus": 200,
+      "finalUrl": "https://luchone.com/home/app.js",
+      "sha256": "12f29aa63f356988d17005f1f59380e66e22a976f01a14adc6a2eb5cd135a800",
+      "matches": "preimage"
+    },
+    {
+      "path": "/home/app.js?v=website-hea-r2",
+      "httpStatus": 200,
+      "finalUrl": "https://luchone.com/home/app.js?v=website-hea-r2",
+      "sha256": "12f29aa63f356988d17005f1f59380e66e22a976f01a14adc6a2eb5cd135a800",
+      "matches": "preimage"
+    },
+    {
+      "path": "/home/recovery-tasks.js",
+      "httpStatus": 200,
+      "finalUrl": "https://luchone.com/home/recovery-tasks.js",
+      "sha256": "7a962aae36c75e522458e3c3ae9175f01f0677711e3b077246a6da5c954a5bd3",
+      "matches": "preimage"
+    },
+    {
+      "path": "/home/recovery-tasks.js?v=website-hea-r2",
+      "httpStatus": 200,
+      "finalUrl": "https://luchone.com/home/recovery-tasks.js?v=website-hea-r2",
+      "sha256": "7a962aae36c75e522458e3c3ae9175f01f0677711e3b077246a6da5c954a5bd3",
+      "matches": "preimage"
+    },
+    {
+      "path": "/",
+      "httpStatus": 200,
+      "finalUrl": "https://luchone.com/",
+      "sha256": "5cff5f63582629a56b618996ece1c591ffb5c102e1f674bf7321cdf5d94fb544",
+      "matches": "preimage"
+    },
+    {
+      "path": "/ru/",
+      "httpStatus": 200,
+      "finalUrl": "https://luchone.com/ru/",
+      "sha256": "b7c20b07f894c134c639ea8bbf371df1c95223f1d9159427889df1a024d31c0b",
+      "matches": "preimage"
+    },
+    {
+      "path": "/home/telegram/oauth/agent/app/panel-chat.js",
+      "httpStatus": 200,
+      "finalUrl": "https://luchone.com/home/telegram/oauth/agent/app/panel-chat.js",
+      "sha256": "eb1b8f82e6a39b027595d5dd827eb7557b41776e05da2ed8ee81316ec7746464",
+      "matches": "preimage"
+    }
+  ],
+  "signedInHome": {
+    "stylesheetQuery": "workspace-pearl-20261207",
+    "coreSessionReady": true,
+    "filesPagePresent": false,
+    "recentCoreJobsControlVisible": false,
+    "savedArtifactControlVisible": false
+  }
+}

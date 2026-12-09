@@ -1,0 +1,903 @@
+{
+  "scenarios": [
+    "en 390px saved conversation binds the exact device, preserves drafts, fences stale sends, history navigation and account changes",
+    "ru 390px saved conversation binds the exact device, preserves drafts, fences stale sends, history navigation and account changes",
+    "en 1280px saved conversation binds the exact device, preserves drafts, fences stale sends, history navigation and account changes",
+    "ru 1280px saved conversation binds the exact device, preserves drafts, fences stale sends, history navigation and account changes",
+    "ru 390px revoke clears the drafts and invalidates a delayed device response",
+    "en 1280px uncertain chat admission recovers the original message ID without issuing another send",
+    "en 390px older task preserves ID through pending to verified, with polling stopped after completion",
+    "ru 390px older task preserves ID through verified and exact retry, with polling stopped after completion",
+    "en 1280px older task preserves ID through verified, with polling stopped after completion",
+    "ru 1280px older task preserves ID through pending to verified and exact retry, with polling stopped after completion",
+    "en 1280px confirmed grant supersedes a stale detail response and revocation removes the exact result",
+    "ru 390px an in-flight archived result cannot reappear after changing accounts",
+    "chromium en 320px layout, drawer, keyboard and draft reload",
+    "chromium ru 320px layout, drawer, keyboard and draft reload",
+    "chromium en 390px layout, drawer, keyboard and draft reload",
+    "chromium ru 390px layout, drawer, keyboard and draft reload",
+    "chromium en 768px layout, drawer, keyboard and draft reload",
+    "chromium ru 768px layout, drawer, keyboard and draft reload",
+    "chromium en 1280px layout, drawer, keyboard and draft reload",
+    "chromium ru 1280px layout, drawer, keyboard and draft reload",
+    "Read-only exact-task reopen, source separation, search and history expansion",
+    "Lost submission response recovers the original saved task ID without another write",
+    "Files uses the existing artifact route and preserves every byte in the attachment",
+    "Account B sees neither account A draft nor result, even through the exact URL",
+    "Server cursor pages, Cyrillic search past the legacy limit, exact Extension reopen and revocation",
+    "Connected conversations group by exact device/provider/thread, reopen without sending, retain in-tab drafts and reject cross-account links",
+    "ru 390px visible GitHub continuation, scope cleanup, and authorized fixture resumes the same task",
+    "en 1280px visible GitHub continuation, scope cleanup, and authorized fixture resumes the same task",
+    "en 390px exact PR37 Home, account and artifact scripts in Chromium",
+    "ru 390px exact PR37 Home, account and artifact scripts in Chromium",
+    "en 768px exact PR37 Home, account and artifact scripts in Chromium",
+    "ru 768px exact PR37 Home, account and artifact scripts in Chromium",
+    "Connected-app search opens on the existing directory and preserves the provider’s exact authorization state"
+  ],
+  "samples": [
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "cold",
+      "sample": 0,
+      "shell": 188.5,
+      "ready": 382.5,
+      "lcp": 192,
+      "shift": 0.03369868103513813,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 0,
+      "shell": 130.6,
+      "ready": 391.4,
+      "lcp": 120,
+      "shift": 0.03354500193728802,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "cold",
+      "sample": 0,
+      "shell": 183.3,
+      "ready": 346.2,
+      "lcp": 180,
+      "shift": 1.0191246854336673,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 0,
+      "shell": 127.7,
+      "ready": 288.5,
+      "lcp": 124,
+      "shift": 1.0189710063358173,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "cold",
+      "sample": 1,
+      "shell": 232.5,
+      "ready": 389.9,
+      "lcp": 212,
+      "shift": 1.0191246854336673,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 1,
+      "shell": 130.2,
+      "ready": 297.4,
+      "lcp": 124,
+      "shift": 1.0189710063358173,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "cold",
+      "sample": 1,
+      "shell": 257.9,
+      "ready": 534.2,
+      "lcp": 252,
+      "shift": 0.033687747344382,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 1,
+      "shell": 123.8,
+      "ready": 384.3,
+      "lcp": 116,
+      "shift": 0.03354500193728802,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "cold",
+      "sample": 2,
+      "shell": 223,
+      "ready": 436,
+      "lcp": 196,
+      "shift": 0.03369868103513813,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 2,
+      "shell": 139.5,
+      "ready": 343.3,
+      "lcp": 120,
+      "shift": 0.03354500193728802,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "cold",
+      "sample": 2,
+      "shell": 263.8,
+      "ready": 416.5,
+      "lcp": 248,
+      "shift": 1.0191137517429112,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 2,
+      "shell": 136.8,
+      "ready": 297.5,
+      "lcp": 128,
+      "shift": 1.0189710063358173,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "cold",
+      "sample": 3,
+      "shell": 237.5,
+      "ready": 385.8,
+      "lcp": 208,
+      "shift": 1.0191246854336673,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 3,
+      "shell": 131.8,
+      "ready": 296,
+      "lcp": 128,
+      "shift": 1.0189710063358173,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "cold",
+      "sample": 3,
+      "shell": 236.7,
+      "ready": 412.6,
+      "lcp": 220,
+      "shift": 0.033687747344382,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 3,
+      "shell": 140.4,
+      "ready": 355.7,
+      "lcp": 132,
+      "shift": 0.03354500193728802,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "cold",
+      "sample": 4,
+      "shell": 210.5,
+      "ready": 384.6,
+      "lcp": 176,
+      "shift": 0.03369868103513813,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 4,
+      "shell": 192.4,
+      "ready": 445.8,
+      "lcp": 184,
+      "shift": 0.03354500193728802,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "cold",
+      "sample": 4,
+      "shell": 222.5,
+      "ready": 389.6,
+      "lcp": 212,
+      "shift": 1.0191246854336673,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 4,
+      "shell": 132.2,
+      "ready": 293.2,
+      "lcp": 124,
+      "shift": 1.0189710063358173,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "cold",
+      "sample": 5,
+      "shell": 258.7,
+      "ready": 411.9,
+      "lcp": 236,
+      "shift": 1.0191137517429112,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 5,
+      "shell": 124.7,
+      "ready": 297.9,
+      "lcp": 124,
+      "shift": 1.0189710063358173,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "cold",
+      "sample": 5,
+      "shell": 195.8,
+      "ready": 364.4,
+      "lcp": 168,
+      "shift": 0.03354500193728802,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 5,
+      "shell": 126.3,
+      "ready": 370.3,
+      "lcp": 124,
+      "shift": 0.03354500193728802,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 0,
+      "shell": 256.9,
+      "ready": 430.2,
+      "lcp": 228,
+      "shift": 0.010450871700710719,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 0,
+      "shell": 145.6,
+      "ready": 388.4,
+      "lcp": 128,
+      "shift": 0.010151779090033636,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 0,
+      "shell": 258,
+      "ready": 377.3,
+      "lcp": 216,
+      "shift": 0.11935969432195026,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 0,
+      "shell": 146.9,
+      "ready": 294.1,
+      "lcp": 140,
+      "shift": 0.11934056997299194,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 1,
+      "shell": 253.7,
+      "ready": 420.9,
+      "lcp": 248,
+      "shift": 0.11935969432195026,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 1,
+      "shell": 153.9,
+      "ready": 297.4,
+      "lcp": 156,
+      "shift": 0.11934056997299194,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 1,
+      "shell": 204.8,
+      "ready": 396.9,
+      "lcp": 228,
+      "shift": 0.010450871700710719,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 1,
+      "shell": 133.9,
+      "ready": 408,
+      "lcp": 136,
+      "shift": 0.010151779090033636,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 2,
+      "shell": 199.3,
+      "ready": 474.9,
+      "lcp": 172,
+      "shift": 0.010450871700710719,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 2,
+      "shell": 130.5,
+      "ready": 407.3,
+      "lcp": 120,
+      "shift": 0.010151779090033636,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 2,
+      "shell": 263,
+      "ready": 390.2,
+      "lcp": 228,
+      "shift": 0.11935969432195026,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 2,
+      "shell": 137.2,
+      "ready": 296,
+      "lcp": 128,
+      "shift": 0.11934056997299194,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 3,
+      "shell": 263.2,
+      "ready": 433,
+      "lcp": 268,
+      "shift": 0.11935969432195026,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 3,
+      "shell": 133.8,
+      "ready": 295.4,
+      "lcp": 132,
+      "shift": 0.11934056997299194,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 3,
+      "shell": 261.2,
+      "ready": 577.2,
+      "lcp": 260,
+      "shift": 0.010450871700710719,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 3,
+      "shell": 143.7,
+      "ready": 394.6,
+      "lcp": 120,
+      "shift": 0.010151779090033636,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 4,
+      "shell": 233.8,
+      "ready": 484.1,
+      "lcp": 224,
+      "shift": 0.010450871700710719,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 4,
+      "shell": 138.1,
+      "ready": 388.6,
+      "lcp": 128,
+      "shift": 0.010151779090033636,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 4,
+      "shell": 213.1,
+      "ready": 375.9,
+      "lcp": 212,
+      "shift": 0.11935969432195026,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 4,
+      "shell": 148.9,
+      "ready": 295.8,
+      "lcp": 140,
+      "shift": 0.11934056997299194,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 5,
+      "shell": 230.3,
+      "ready": 403.8,
+      "lcp": 236,
+      "shift": 0.11935969432195026,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 5,
+      "shell": 133.3,
+      "ready": 295.4,
+      "lcp": 132,
+      "shift": 0.11934056997299194,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 5,
+      "shell": 256,
+      "ready": 411.4,
+      "lcp": 212,
+      "shift": 0.010450871700710719,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 5,
+      "shell": 134.6,
+      "ready": 440.7,
+      "lcp": 120,
+      "shift": 0.010151779090033636,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    }
+  ]
+}

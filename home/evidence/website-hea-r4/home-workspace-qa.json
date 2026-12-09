@@ -1,0 +1,14 @@
+{
+  "scenarios": [
+    "en 1280px result 404 (transport) separates a gateway miss from an account-scoped absence without resending",
+    "ru 390px result 404 (scoped) separates a gateway miss from an account-scoped absence without resending",
+    "ru 390px result 404 (unknown) separates a gateway miss from an account-scoped absence without resending",
+    "en 1280px exact file URL opens the original lookup, requires an explicit download and verifies the returned bytes",
+    "ru 390px exact file URL opens the original lookup, requires an explicit download and honors current access denial",
+    "Restoring Home from the Web Agent checks credits again and clears the previous account amount",
+    "ru 390px pending GitHub save holds controls, preserves the draft on rejection and shows the verified selection for Telegram",
+    "en 1280px pending GitHub save holds controls, preserves the draft on rejection and shows the verified selection for Telegram",
+    "RU phone independent-account fixture shows GitHub App access entry without an invented grant or task"
+  ],
+  "samples": []
+}

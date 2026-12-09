@@ -1,0 +1,7 @@
+{
+  "checks": 7,
+  "source_sha256": "9af7c0ea2a22776ccaf752060f989d357f6914ff79a0d5e901cf125be3882358",
+  "upstream_reads": 3,
+  "scoped_absence_http": 404,
+  "upstream_missing_http": 503
+}

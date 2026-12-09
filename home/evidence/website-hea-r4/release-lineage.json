@@ -1,0 +1,27 @@
+{
+  "existing_r3_stage": {
+    "source": "1bb20ff88745250ebaf7bb670620c2bd77356318",
+    "archive_sha256": "1c8e544ede37753dc69e588cbb7500beead971da46aacbc70fa0a2b8759706dc",
+    "owner": "https://github.com/lenar2/ai-factory-evidence/issues/4113#issuecomment-7544689893",
+    "qa": "https://github.com/lenar2/ai-factory-evidence/issues/4247#issuecomment-7547988395",
+    "independent_archive": "https://github.com/lenar2/ai-factory-evidence/issues/4247#issuecomment-7548638536",
+    "status": "staged; prior Home assets observed"
+  },
+  "r4_home": {
+    "source": "c16382e85c9e7a586f925de84c8f78444b248733",
+    "path": "home/frontend/app.js",
+    "r3_sha256": "05abc8f9e2b3a8c1e354d6ec3d1f06df2aeb3b373056fcfe83b0435cad3d353c",
+    "r4_sha256": "46bca30ca6afafbbc5fcc4e5de45279910ef669bab1dcd3ece38ed6f72f3a9eb",
+    "status": "source and browser verification in the existing Cloud workspace"
+  },
+  "r4_picker": {
+    "owner_source": "https://github.com/lenar2/ai-factory-evidence/blob/8195e086623caf23f20c176d0d95b85114fc7176/ops/p029/20261209-github-app-multiuser/home.patch",
+    "owner_fix": "https://github.com/lenar2/luch/pull/35#issuecomment-7550688819",
+    "deployed_panel_sha256": "921e72afdb8f82ef9505faaa0b19489f724253cf8de85b5afb144d6bc459662c",
+    "owner_panel_sha256": "5d61103c34ed676463fc72870cdfe2467e1f4c4b388eec3b7d0a3ef30df44b5c",
+    "composed_panel_sha256": "196ae820cef661cb222ce330871b1b531db784d4a2ab74a37cf27465d01fb638",
+    "patch": "github-picker-owner.patch",
+    "patch_sha256": "22f5556787d18fd65e12e01df07868ec6d5a438f7ac3c41c32e927a3498225bd",
+    "status": "Home presentation delta for PR35; production activation remains with existing owner"
+  }
+}

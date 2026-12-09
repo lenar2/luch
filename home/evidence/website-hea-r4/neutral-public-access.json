@@ -1,0 +1,61 @@
+{
+  "task": "For a library display, return a Markdown table with exactly two columns, Time and Activity, and two rows: 09:00 — Set up the chairs; 10:00 — Check in volunteers. Return only the table.",
+  "conditions": "Fresh, signed-out public routes. The run required no human intervention. Browser-tool wall times include dispatch, network and tool overhead. AWS HTTP document timings measure only the document response.",
+  "observations": [
+    {
+      "product": "Perplexity",
+      "url": "https://www.perplexity.ai/",
+      "route": "existing AWS Firefox guest Search",
+      "documentHttp": 200,
+      "composerObservedMs": 10582,
+      "operatorToolMs": {
+        "fill": 6153,
+        "submit": 5503
+      },
+      "submissionsDispatched": 1,
+      "elapsedThroughResultWaitMs": 22846,
+      "resultVerified": false,
+      "observation": "Security verification appeared after the single input dispatch. Admission and result remain unverified."
+    },
+    {
+      "product": "Poke",
+      "url": "https://poke.com/",
+      "route": "existing AWS Firefox",
+      "documentHttp": 200,
+      "entryObservedMs": 10360,
+      "submissionsDispatched": 0,
+      "resultVerified": false,
+      "observation": "Public product page with Get Started and chat via messaging. No guest task composer in the observed page."
+    },
+    {
+      "product": "Manus",
+      "url": "https://manus.im/app",
+      "route": "existing AWS Firefox",
+      "documentHttp": 200,
+      "navigationToolMs": 6334,
+      "submissionsDispatched": 0,
+      "resultVerified": false,
+      "observation": "Application document returned 200. Browser lost the tab before an executable composer or reply could be observed."
+    },
+    {
+      "product": "Claude",
+      "url": "https://claude.ai/new",
+      "route": "existing AWS Firefox",
+      "entryAttemptMs": 16653,
+      "submissionsDispatched": 0,
+      "resultVerified": false,
+      "observation": "Browser context closed during Claude entry, with challenge resources in the browser log. The earlier neutral entry read reached the sign-in wall."
+    },
+    {
+      "product": "Genspark",
+      "url": "https://www.genspark.ai/",
+      "route": "existing AWS public HTTPS",
+      "documentHttp": 403,
+      "documentProbeMs": 96,
+      "submissionsDispatched": 0,
+      "resultVerified": false,
+      "observation": "Public HTTP access returned 403 from AWS. The ordinary Cloud browser route also failed at the network tunnel."
+    }
+  ],
+  "publishedTaskComparisons": "R2 remains the measured completed neutral LUCH/ChatGPT comparison."
+}

@@ -9,6 +9,8 @@ const { chromium, webkit } = require('playwright');
 const baseline = process.env.LUCH_HOME_BASELINE;
 const output = process.env.LUCH_HOME_EVIDENCE;
 const frontend = process.env.LUCH_HOME_FRONTEND || path.resolve(__dirname, '../frontend');
+const githubAppPanel = process.env.LUCH_HOME_GITHUB_APP_PANEL;
+const r4Only = process.argv.includes('--r4');
 if (!baseline || !output) throw new Error('Set LUCH_HOME_BASELINE and LUCH_HOME_EVIDENCE.');
 fs.mkdirSync(output, { recursive: true });
 
@@ -31,7 +33,8 @@ let build = 'candidate';
 let account, tasks, calls, delay, rejectFirstResponse, historyUnavailable, pagedHistory, historyRequests, chats;
 let chatRequests, chatResultRequests, chatRevoked, chatListGate, chatSendGate, loseChatReceipt, chatWaits;
 let detailGate, exactHistoryStatus, grantTarget, grantState, detailFaultAfterGrant;
-let coreCatalogue, fileListStatus, fileGate, coreAccount, creditReply, creditGate;
+let coreCatalogue, fileListStatus, fileReadStatus, fileGate, coreAccount, creditReply, creditGate;
+let githubApp;
 function deferred(){
   let release;
   const wait=new Promise(resolve=>{release=resolve;});
@@ -47,7 +50,7 @@ function reset() {
   pagedHistory = false; historyRequests = []; chats = [];
   chatRequests=[];chatResultRequests=[];chatRevoked=false;chatListGate=chatSendGate=null;loseChatReceipt=chatWaits=false;
   detailGate=null;exactHistoryStatus=detailFaultAfterGrant=0;grantTarget=waitingId;grantState='VERIFIED';
-  coreCatalogue=fileGate=coreAccount=null;fileListStatus=200;
+  coreCatalogue=fileGate=coreAccount=githubApp=null;fileListStatus=fileReadStatus=200;
   creditReply={status:401,body:{ok:false,error:'personal_sign_in_required'}};creditGate=null;
 }
 reset();
@@ -57,7 +60,8 @@ const oldNames = { 'index.html': 'home-signed-in.html', 'app.css': 'home.css', '
 function serve(req, res, name) {
   const kind = { '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.html': 'text/html' }[path.extname(name)];
   const candidate = path.join(frontend, name);
-  const source = build === 'candidate' && (name in oldNames || name === 'recovery-tasks.js') ? candidate : path.join(baseline, oldNames[name] || name);
+  const source = build === 'candidate' && name === 'core-settings-panel.js' && githubAppPanel ? githubAppPanel :
+    build === 'candidate' && (name in oldNames || name === 'recovery-tasks.js') ? candidate : path.join(baseline, oldNames[name] || name);
   if (!kind || !fs.existsSync(source)) { res.writeHead(404).end(); return; }
   res.writeHead(200, { 'Content-Type': kind, 'Cache-Control': kind === 'text/html' ? 'no-store' : 'public,max-age=600',
     'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'" });
@@ -132,6 +136,7 @@ const server = http.createServer(async (req, res) => {
     return json({ jobs: [{ id: jobId, tool: 'files_read', state: 'DONE' }], canCancel: false });
   }
   if (route === `core/artifacts/${jobId}`) {
+    if(fileReadStatus!==200)return json({error:'Verified artifact unavailable'},fileReadStatus);
     if(fileGate){const gate=fileGate;fileGate=null;gate.started.release();await gate.wait;}
     res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${fileName}"` });
     return res.end(file);
@@ -142,6 +147,36 @@ const server = http.createServer(async (req, res) => {
       result:grantState==='VERIFIED'?'https://github.com/fixture/consented/issues/1':''}:task);
     if(detailFaultAfterGrant){exactHistoryStatus=detailFaultAfterGrant;detailFaultAfterGrant=0;}
     return json({ok:true});
+  }
+  if(route==='integrations'&&githubApp){
+    const connections=current==='a'?[{
+      id:'fixture-github',account:'fixture-linked',status:'active',renewal:'automatic',expires_at:1800000000,
+      mode:'github_app',selected_repositories:githubApp.chosen,selection_revision:githubApp.revision
+    }]:[];
+    return json({ok:true,inbox_state:'available',services:[{
+      id:'github',name:'GitHub',category:'developer',description:{en:'Repository files',ru:'Файлы репозитория'},
+      status:connections.length?'active':'ready',can_connect:!connections.length,origin:'https://github.com',path:'/login/oauth/authorize',
+      github_app_ready:true,install_url:'https://github.com/apps/luch-one/installations/new',connections
+    }]});
+  }
+  if(route==='integrations/github/app/inventory'&&githubApp){
+    assert.equal(body.connection_id,'fixture-github');
+    githubApp.inventory.push({installation:body.installation_id,page:body.page});
+    const result={ok:true,connection_id:'fixture-github',selection_revision:githubApp.revision,next_page:body.page===1?2:null};
+    if(body.installation_id===null)result.installations=[{installation_id:1,account:'fixture-organization'}];
+    else result.repositories=body.page===1?githubApp.repos.slice(0,2):githubApp.repos.slice(2);
+    return json(result);
+  }
+  if(route==='integrations/github/app/select'&&githubApp){
+    const fixture=githubApp;
+    fixture.saves.push(body);
+    const gate=fixture.gate;
+    if(gate){fixture.gate=null;gate.started.release();await gate.wait;}
+    if(fixture.fails)return json({error:'provider_operation_unavailable'},503);
+    assert.equal(body.expected_revision,fixture.revision);
+    fixture.chosen=fixture.repos.filter(repo=>body.repositories.some(r=>r.repo_id===repo.repo_id));
+    fixture.revision++;
+    return json({ok:true,connection_id:'fixture-github',selection_revision:fixture.revision});
   }
   if (route === 'integrations') return json({ ok: true, inbox_state: 'available', services: [
     {id:'github',name:'GitHub',category:'developer',description:{en:'Repository files and issues',ru:'Файлы репозитория и задачи'},status:'authorized',can_connect:false,origin:'https://github.com',path:'/'},
@@ -171,7 +206,7 @@ const server = http.createServer(async (req, res) => {
     chatResultRequests.push(body.id);
     if(chatRevoked)return json({error:'Core connection revoked'},403);
     const job=current==='a'?chats.find(chat=>chat.id===body.id):null;
-    if(!job)return json({error:'Saved message unavailable'},404);
+    if(!job)return json({error:'Message not found.'},404);
     if(chatWaits)return json({ok:true,job});
     job.state='done';job.reply='Verified chat receipt';
     return json({ok:true,job});
@@ -1034,34 +1069,205 @@ async function accountCreditStatus(browser,baseUrl){
   await clean(run);
 }
 
+async function exactResult404(browser,baseUrl){
+  for(const [width,locale,kind] of [[1280,'en','transport'],[390,'ru','scoped'],[390,'ru','unknown']]){
+    reset();chats=seedRoutes();chatWaits=kind!=='unknown';loseChatReceipt=kind==='unknown';
+    const run=await pageFor(browser,width,locale);
+    const {page}=run;
+    await page.clock.install();
+    await page.goto(`${baseUrl}/home/?lang=${locale}#chat=${routeA}`);
+    await resolvedChat(page,locale,'device-one');
+    const history=page.locator('#account-chat-history');
+    const notice=page.locator('#account-chat-state');
+    const recover=history.getByRole('button',{name:locale==='ru'?'Получить ответ':'Read result',exact:true});
+    const resultPath=/\/home\/api\/core\/chats\/result$/;
+    const reads=[];
+    page.on('request',request=>{if(resultPath.test(request.url()))reads.push(request.postDataJSON().id);});
+    let proxy404=kind==='transport';
+    if(proxy404)await page.route(resultPath,route=>proxy404
+      ?route.fulfill({status:404,contentType:'text/html',body:'<p>Route unavailable</p>'}):route.continue());
+    if(kind==='unknown')await page.route(/\/home\/api\/core\/chats$/,route=>route.fulfill({json:{jobs:seedRoutes()}}),{times:1});
+    await page.locator('#account-chat-message').fill('Keep the original message');
+    await page.locator('#account-chat-send').click();
+    await history.getByText('Keep the original message',{exact:false}).waitFor();
+    const id=chatRequests[0].id;
+    if(kind==='transport'){
+      for(let index=0;index<6;index++){
+        const reply=page.waitForResponse(response=>resultPath.test(response.url())&&response.status()===404);
+        await page.clock.fastForward(index===0?1100:3200);
+        await reply;
+        await notice.filter({hasText:'Could not read the saved reply.'}).waitFor();
+        await history.getByText('Keep the original message',{exact:false}).waitFor();
+      }
+      await page.clock.fastForward(25000);
+      assert.deepEqual(reads,Array(6).fill(id));
+      proxy404=false;chatWaits=false;
+      await recover.click();
+      await history.getByText('Verified chat receipt',{exact:true}).waitFor();
+      assert.deepEqual(reads,Array(7).fill(id));
+    }else{
+      chats=chats.filter(job=>job.id!==id);
+      await recover.click();
+      await notice.filter({hasText:'Это сохранённое сообщение недоступно.'}).waitFor();
+      await page.clock.fastForward(8000);
+      assert.equal(await history.getByText('Keep the original message',{exact:false}).count(),kind==='unknown'?1:0);
+      assert.equal(await history.getByText('Device one saved reply',{exact:true}).count(),1);
+      assert.deepEqual(reads,[id]);
+    }
+    assert.equal(chatRequests.length,1);
+    scenarios.push(`${locale} ${width}px result 404 (${kind}) separates a gateway miss from an account-scoped absence without resending`);
+    await clean(run);
+  }
+}
+
+async function linkedFileLookup(browser,baseUrl){
+  for(const [width,locale,allowed] of [[1280,'en',true],[390,'ru',false]]){
+    reset();fileListStatus=503;fileReadStatus=allowed?200:403;
+    const run=await pageFor(browser,width,locale);
+    const {page}=run;
+    await page.goto(`${baseUrl}/home/?lang=${locale}#files=${jobId.toUpperCase()}`);
+    const form=page.locator('#workspace-file-lookup #home-core-artifact');
+    const id=form.locator('input');
+    await id.waitFor();
+    assert.equal(await id.inputValue(),jobId);
+    assert.equal(calls.filter(([,route])=>route==='core/native-jobs'||route.startsWith('core/artifacts/')).length,0);
+    if(allowed){
+      const received=page.waitForEvent('download');
+      await form.locator('button[type="submit"]').click();
+      assert.deepEqual(fs.readFileSync(await (await received).path()),file);
+      await page.evaluate(()=>{location.hash='files=invalid-file-id';});
+      await page.waitForFunction(()=>document.querySelector('#home-core-artifact-id').value==='');
+    }else{
+      const downloads=[];
+      page.on('download',download=>downloads.push(download));
+      await form.locator('button[type="submit"]').click();
+      await form.waitFor({state:'hidden'});
+      assert.equal(downloads.length,0);
+    }
+    assert.deepEqual(calls.filter(([,route])=>route.startsWith('core/artifacts/')),[['GET',`core/artifacts/${jobId}`]]);
+    scenarios.push(`${locale} ${width}px exact file URL opens the original lookup, requires an explicit download and ${allowed?'verifies the returned bytes':'honors current access denial'}`);
+    await clean(run);
+  }
+}
+
+async function creditsOnRestoredPage(browser,baseUrl){
+  reset();
+  const run=await pageFor(browser,390,'ru');
+  const {page}=run;
+  await page.goto(`${baseUrl}/home/?lang=ru#permissions`);
+  const balance=page.locator('[data-page="permissions"] [data-credit-balance]');
+  await balance.and(page.locator('[data-credit-status="personal_sign_in_required"]')).waitFor();
+  creditReply={status:200,body:{ok:true,spent_microusd:2800000,remaining_microusd:200000,allowance_microusd:3000000,microusd_per_credit:10000}};
+  const returned=()=>page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+  await returned();
+  await balance.filter({hasText:'20 / 300'}).waitFor();
+  account='b';
+  creditReply={status:403,body:{ok:false,error:'account_mismatch'}};
+  await returned();
+  await balance.and(page.locator('[data-credit-status="account_mismatch"]')).waitFor();
+  assert.doesNotMatch(await balance.innerText(),/20 \/ 300/);
+  assert.equal(calls.filter(([,route])=>route==='credits').length,3);
+  assert.equal(calls.filter(([,route])=>route.startsWith('login')).length,0);
+  scenarios.push('Restoring Home from the Web Agent checks credits again and clears the previous account amount');
+  await clean(run);
+}
+
+function seedGithubApp(){
+  const repos=['alpha','beta','gamma'].map((name,index)=>({repo:`fixture/${name}`,repo_id:index+1,installation_id:1,private:false}));
+  githubApp={repos,chosen:[repos[0]],revision:1,inventory:[],saves:[],gate:null,fails:false};
+}
+
+async function githubAppJourney(browser,baseUrl){
+  for(const [width,locale,linked] of [[390,'ru',true],[1280,'en',true],[390,'ru',false]]){
+    reset();seedGithubApp();
+    if(!linked)account='b';
+    const run=await pageFor(browser,width,locale);
+    const {page}=run;
+    await page.goto(`${baseUrl}/home/?lang=${locale}#permissions`);
+    await page.locator('#setup-open-services').click();
+    const dialog=page.locator('.integrations-dialog[open]');
+    await dialog.getByRole('button',{name:/GitHub/}).click();
+    await dialog.getByRole('heading',{name:'GitHub',exact:true}).waitFor();
+    if(!linked){
+      await dialog.getByRole('button',{name:'Подключить GitHub',exact:true}).waitFor();
+      assert.equal(await dialog.getByText(/fixture\//).count(),0);
+      assert.equal(await dialog.getByRole('link',{name:'Выбрать доступ в GitHub'}).getAttribute('href'),
+        'https://github.com/apps/luch-one/installations/new');
+      assert.equal(calls.filter(([method])=>method==='POST').filter(([,route])=>route.startsWith('integrations')||route.includes('login')).length,0);
+      scenarios.push('RU phone independent-account fixture shows GitHub App access entry without an invented grant or task');
+      await clean(run);
+      continue;
+    }
+
+    await dialog.getByRole('button',{name:/Select repositories in LUCH|Выбрать репозитории в LUCH/}).click();
+    await dialog.getByRole('button',{name:'fixture-organization',exact:true}).click();
+    const alpha=dialog.getByRole('checkbox',{name:'fixture/alpha',exact:true});
+    const beta=dialog.getByRole('checkbox',{name:'fixture/beta',exact:true});
+    await alpha.uncheck();await beta.check();
+    const save=dialog.getByRole('button',{name:/Save selection|Сохранить выбор/});
+    const back=dialog.getByRole('button',{name:/Accounts and organizations|Аккаунты и организации/});
+    const next=dialog.getByRole('button',{name:/^Next$|^Далее$/});
+    const gate=githubApp.gate={...deferred(),started:deferred()};
+    githubApp.fails=true;
+    await save.click();await gate.started.wait;
+    for(const control of [alpha,beta,back,next,save])assert.equal(await control.isDisabled(),true);
+    for(const control of [alpha,beta,back,next,save])await control.evaluate(node=>node.click());
+    assert.equal(await beta.isChecked(),true);
+    assert.deepEqual(githubApp.inventory,[{installation:null,page:1},{installation:1,page:1}]);
+    assert.equal(githubApp.saves.length,1);
+    gate.release();
+    await dialog.getByText(/Could not save your selection|Не удалось сохранить выбор/, {exact:false}).waitFor();
+    assert.equal(await beta.isChecked(),true);
+    assert.deepEqual(githubApp.chosen.map(repo=>repo.repo),['fixture/alpha']);
+    await next.click();
+    await dialog.getByRole('checkbox',{name:'fixture/gamma'}).waitFor();
+    assert.deepEqual(githubApp.inventory.at(-1),{installation:1,page:2});
+    githubApp.fails=false;
+    await save.click();
+    await dialog.getByText(locale==='ru'?/Пример запроса:.*fixture\/beta/:/Example request:.*fixture\/beta/).waitFor();
+    assert.deepEqual(githubApp.saves.map(x=>x.repositories),Array(2).fill([{installation_id:1,repo_id:2}]));
+    assert.equal(await dialog.getByRole('link',{name:/Open Telegram|Открыть Telegram/}).getAttribute('href'),'https://t.me/LuchAgentBot');
+    assert.equal(calls.filter(([,route])=>route.includes('login')||route.startsWith('inbox/')||route.endsWith('/submit')).length,0);
+    if(locale==='ru')await page.screenshot({path:path.join(output,'github-selected-ru-390.png')});
+    scenarios.push(`${locale} ${width}px pending GitHub save holds controls, preserves the draft on rejection and shows the verified selection for Telegram`);
+    await clean(run);
+  }
+}
+
 (async () => {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch({executablePath:process.env.LUCH_CHROMIUM || '/usr/bin/chromium', args:['--no-sandbox']});
   try {
-    await savedConversationDestination(browser,baseUrl);
-    await savedConversationRevoke(browser,baseUrl);
-    await ambiguousChatReceipt(browser,baseUrl);
-    await delayedConversationReceipts(browser,baseUrl);
-    await delayedConversationAuthorization(browser,baseUrl);
-    await boundedConversationReads(browser,baseUrl);
-    await archivedTaskContinuation(browser,baseUrl);
-    await archivedTaskObsoleteRead(browser,baseUrl);
-    await archivedTaskAccountSwitch(browser,baseUrl);
-    await layouts(browser,baseUrl,'chromium');
-    await tasksAndFiles(browser,baseUrl);
-    await pagedTasks(browser,baseUrl);
-    await connectedChats(browser,baseUrl);
-    await grantContinuation(browser,baseUrl);
-    await nativeNavigation(browser,baseUrl);
-    await integrationSearch(browser,baseUrl);
-    await appExamples(browser,baseUrl);
-    await filesWithOldCatalogue(browser,baseUrl);
-    await fileCoreAccountChange(browser,baseUrl);
-    await accountCreditStatus(browser,baseUrl);
-    await benchmark(browser,baseUrl);
+    await exactResult404(browser,baseUrl);
+    await linkedFileLookup(browser,baseUrl);
+    await creditsOnRestoredPage(browser,baseUrl);
+    if(githubAppPanel)await githubAppJourney(browser,baseUrl);
+    if(!r4Only){
+      await savedConversationDestination(browser,baseUrl);
+      await savedConversationRevoke(browser,baseUrl);
+      await ambiguousChatReceipt(browser,baseUrl);
+      await delayedConversationReceipts(browser,baseUrl);
+      await delayedConversationAuthorization(browser,baseUrl);
+      await boundedConversationReads(browser,baseUrl);
+      await archivedTaskContinuation(browser,baseUrl);
+      await archivedTaskObsoleteRead(browser,baseUrl);
+      await archivedTaskAccountSwitch(browser,baseUrl);
+      await layouts(browser,baseUrl,'chromium');
+      await tasksAndFiles(browser,baseUrl);
+      await pagedTasks(browser,baseUrl);
+      await connectedChats(browser,baseUrl);
+      await grantContinuation(browser,baseUrl);
+      await nativeNavigation(browser,baseUrl);
+      await integrationSearch(browser,baseUrl);
+      await appExamples(browser,baseUrl);
+      await filesWithOldCatalogue(browser,baseUrl);
+      await fileCoreAccountChange(browser,baseUrl);
+      await accountCreditStatus(browser,baseUrl);
+      await benchmark(browser,baseUrl);
+    }
   } finally { await browser.close(); }
-  if (fs.existsSync(webkit.executablePath())) {
+  if (!r4Only && fs.existsSync(webkit.executablePath())) {
     const browser = await webkit.launch();
     try { await layouts(browser,baseUrl,'webkit'); } finally { await browser.close(); }
   }

@@ -1,0 +1,43 @@
+--- a/home/frontend/core-settings-panel.js
++++ b/home/frontend/core-settings-panel.js
+@@ -157,5 +157,5 @@
+     const t=(ru,en)=>lang==="ru"?ru:en;
+     const save=button(t("Сохранить выбор","Save selection"),async()=>{
+-      if(busy||!currentPanel())return;busy=true;save.disabled=true;note.textContent=t("Сохраняем…","Saving…");
++      if(busy||!currentPanel())return;setSaving(true);note.textContent=t("Сохраняем…","Saving…");
+       try{
+         const result=await request("integrations/github/app/select",{connection_id:connection.id,
+@@ -166,9 +166,13 @@
+         ?t("Выбор изменился. Обновите список и повторите.","Selection changed. Refresh and try again.")
+         :t("Не удалось сохранить выбор. Проверьте доступ в GitHub.","Could not save your selection. Check GitHub access.")}
+-      finally{if(currentPanel()){busy=false;save.disabled=false}}
++      finally{if(currentPanel())setSaving(false)}
+     },"button primary");
+     const back=button(t("Аккаунты и организации","Accounts and organizations"),()=>{installation=null;page=1;load()});
+     const previous=button(t("Назад","Previous"),()=>{if(page>1){page--;load()}});
+     const following=button(t("Далее","Next"),()=>{if(nextPage!==null){page=nextPage;load()}});
++    function setSaving(value){
++      busy=value;save.disabled=value;back.disabled=value||installation===null;previous.disabled=value||page<=1;following.disabled=value||nextPage===null;
++      for(const control of list.querySelectorAll('button,input[type="checkbox"]'))control.disabled=value;
++    }
+     const summary=el("p","field-note");
+     function selectionCount(){summary.textContent=t("Выбрано: ","Selected: ")+chosen.size}
+@@ -210,7 +214,15 @@
+     choose.disabled=dirBusy;actions.append(choose);
+     if(connection.selected_repositories?.length){
+-      const after=el("p","field-note");
+-      after.textContent=t("В Telegram один раз выполните /connect github. Далее можно просто попросить прочитать файл.","In Telegram, run /connect github once. Then ask LUCH to read a file.");
+-      panel.append(after,botLink(t("Открыть Telegram","Open Telegram"),"button secondary"));
++      const example=el("p","field-note"), after=el("p","field-note");
++      const repo=connection.selected_repositories[0].repo;
++      example.textContent=t(
++        "Пример запроса: Прочитай README.md из "+repo+" и сообщи размер файла.",
++        "Example request: Read README.md from "+repo+" and tell me its file size."
++      );
++      after.textContent=t(
++        "Откройте Telegram. Если он запросит разрешение на чтение GitHub, проверьте его там.",
++        "Open Telegram. If it asks for GitHub read access, review the permission there."
++      );
++      panel.append(example,after,botLink(t("Открыть Telegram","Open Telegram"),"button secondary"));
+     }
+   }

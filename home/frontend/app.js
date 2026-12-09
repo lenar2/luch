@@ -699,7 +699,8 @@ function showPage(next, writeHash=true){
  }
  workspace.render();
  if(next==='overview'||next==='task'||previous==='task')recoveryTasks?.repaint();
- if(next==='files'&&!filesRequested&&!coreJobsRefresh.hidden)void refreshCoreJobs();
+ if(next==='files'||previous==='files')showCoreArtifact();
+ if(next==='files'&&!linkedFileId()&&!filesRequested&&!coreJobsRefresh.hidden)void refreshCoreJobs();
  if(next==='assistants'&&previous!==next)refreshAgent();
  if((next==='assistants'||next==='conversation')&&previous!==next&&accountChatReady)accountChatHistory();
  accountChatViewChanged();
@@ -1020,6 +1021,11 @@ const coreArtifactState=$('home-core-artifact-state');
 const coreJobsRefresh=$('home-core-jobs-refresh'),coreJobs=$('home-core-jobs');
 const filesRefresh=$('workspace-files-refresh'),filesList=$('workspace-files-list'),filesStatus=$('workspace-files-status');
 let filesRequested=false, filesView=null;
+let offeredFileId='';
+function linkedFileId(){
+ const id=location.hash.startsWith('#files=')?location.hash.slice(7):'';
+ return nativeCoreJobId.test(id)?id.toLowerCase():'';
+}
 function paintFileTasks() {
  const identity=coreIdentity();
  filesList.replaceChildren();
@@ -1051,6 +1057,17 @@ function showCoreArtifact(available=!coreArtifactForm.hidden){
  if(!available){
   coreArtifactRequest?.abort();coreArtifactRequest=null;
   setCoreArtifactState('');
+ }
+ const linked=page==='files'?linkedFileId():'';
+ if(linked!==offeredFileId&&(!linked||available)){
+  if(coreArtifactId.value===offeredFileId)coreArtifactId.value='';
+  offeredFileId=linked;
+  if(linked){
+   coreArtifactRequest?.abort();coreArtifactRequest=null;
+   coreArtifactId.value=linked;
+   $('workspace-file-lookup').open=true;
+   setCoreArtifactState('');
+  }
  }
  const disabled=!available||busy||coreBusy||Boolean(coreArtifactRequest);
  coreArtifactDownload.disabled=disabled||!nativeCoreJobId.test(coreArtifactId.value.trim());
@@ -1469,12 +1486,18 @@ async function accountChatResult(id,remaining=0){
   if(error.status===401||error.status===403)clearAccountChat();
   else{
    const receipt=accountChatReceipts.get(id);
-   if(error.status===404&&!receipt?.attempt&&accountChatRows.find(job=>job.id===id)===source){
+   // The Home result handler reports this after checking the exact ID under the current binding.
+   const missing=error.status===404&&error.message==='Message not found.';
+   if(missing&&!receipt?.attempt&&accountChatRows.find(job=>job.id===id)===source){
     accountChatReceipts.delete(id);stopChatRead(id);
     accountChatRows=accountChatRows.filter(job=>job.id!==id);
     accountChatRender();workspace.renderChats();
+   }else if(error.status===404&&!missing&&source.state==='pending'&&remaining){
+    scheduleChatRead(id,remaining,3000);
    }
-   if(view===accountChatViewEpoch)text('account-chat-state',al('Saved result is unavailable.','Сохранённый результат недоступен.'));
+   if(view===accountChatViewEpoch)text('account-chat-state',missing
+    ?al('This saved message is unavailable.','Это сохранённое сообщение недоступно.')
+    :al('Could not read the saved reply. Check again.','Не удалось получить сохранённый ответ. Проверьте ещё раз.'));
   }
  }finally{
   if(accountChatCurrent(epoch))accountChatResultReads.delete(id);
@@ -1594,6 +1617,19 @@ async function refreshCredits(){
  finally{if(current()){creditsBusy=false;paintCredits();}}
 }
 for(const el of document.querySelectorAll('[data-credit-refresh]'))el.addEventListener('click',refreshCredits);
+window.addEventListener('pageshow',async event=>{
+ const identity=coreIdentity();
+ if(!event.persisted||!identity||!workspaceConnectionView?.session_ready)return;
+ clearCredits();
+ try{
+  const active=await request('state');
+  if(coreIdentity()!==identity)return;
+  if(coreIdentity(active)!==identity)applyWorkspaceState(active);
+  else void refreshCredits();
+ }catch{
+  if(coreIdentity()===identity){creditsProblem='state_unavailable';paintCredits();}
+ }
+});
 
 function requestedService(params){
  const values=params.getAll('service');
@@ -1767,7 +1803,7 @@ function renderCore(v){
  if(coreArtifactAvailable(v))showCoreArtifact(true);
  else clearCoreArtifact();
  showCoreJobs(active);
- if(page==='files'&&!filesRequested&&!coreJobsRefresh.hidden)void refreshCoreJobs();
+ if(page==='files'&&!linkedFileId()&&!filesRequested&&!coreJobsRefresh.hidden)void refreshCoreJobs();
  text('home-core-artifact-label',al('Task ID','ID задачи'));
  text('home-core-artifact-download',al('Download saved file','Скачать сохранённый файл'));
  text('home-core-link',linked?al('Reconnect my LUCH account','Переподключить мой аккаунт LUCH'):al('Connect my LUCH account','Подключить мой аккаунт LUCH'));
@@ -2175,7 +2211,7 @@ function readWorkspaceHash(){
  const hash=location.hash.slice(1);
  const id=hash.startsWith('task=') ? hash.slice(5) : '';
  const chat=hash.startsWith('chat=') ? hash.slice(5) : '';
- const next=taskIdPattern.test(id) ? 'task' : chatIdPattern.test(chat) ? 'conversation' : hash || 'overview';
+ const next=taskIdPattern.test(id) ? 'task' : chatIdPattern.test(chat) ? 'conversation' : hash.startsWith('files=') ? 'files' : hash || 'overview';
  if(!['overview','browser','check','permissions','activity','assistants','files'].includes(next) && !taskIdPattern.test(id) && !chatIdPattern.test(chat))return;
  workspace.readHash(id,chat);
  if(!state.authenticated){page=next;return;}

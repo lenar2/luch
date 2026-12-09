@@ -187,21 +187,250 @@ Object.assign(RU,{
  workspaceTools:'Аккаунт и инструменты', deviceHeading:'Ваши устройства', mainSiteLabel:'Основной сайт',
  deviceIntro:'Подключите устройство, когда Лучу понадобятся ваш браузер или файлы.'
 });
-const menuButton=$('workspace-menu-button'), menuNav=$('side-nav');
-function setMenu(open){
- menuButton.setAttribute('aria-expanded',String(open));
- menuNav.classList.toggle('mobile-open',open);
-}
-menuButton?.addEventListener('click',()=>setMenu(menuButton.getAttribute('aria-expanded')!=='true'));
-menuNav.addEventListener('click',event=>{if(menuButton&&event.target.closest('[data-go]'))setMenu(false)});
-document.addEventListener('keydown',event=>{
- if(event.key==='Escape'&&menuButton?.getAttribute('aria-expanded')==='true'){setMenu(false);menuButton.focus()}
+Object.assign(RU, {
+ newTask: 'Новая задача', taskHistory: 'История', searchHistory: 'Поиск по истории', historySources: 'Источники задач',
+ sourceAll: 'Все', sourceWeb: 'Веб', sourceExtension: 'Расширение', moreWorkspace: 'Ещё', savedFiles: 'Файлы',
+ showOlder: 'Показать ещё', tryAgain: 'Повторить', openWebAgent: 'Открыть веб-агента', sourceTelegram: 'Telegram',
+ workspacePrompt: 'Чем займёмся?', workspaceIntro: 'Составьте чек-лист или создайте задачу в GitHub.',
+ fileIntro: 'Открывайте сохранённые файлы из задач LUCH.', recentFileTasks: 'Недавние задачи с файлами',
+ refreshFiles: 'Обновить список', fileLookup: 'Поиск по ID задачи',
 });
+const taskIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const workspace = (() => {
+ const menuButton = $('workspace-menu-button'), drawer = $('workspace-sidebar'), menuNav = $('side-nav');
+ const scrim = $('workspace-scrim'), closeButton = $('workspace-sidebar-close'), search = $('workspace-search');
+ const list = $('workspace-history-list'), status = $('workspace-history-status'), more = $('workspace-history-more');
+ const retry = $('workspace-history-retry'), sourceLink = $('workspace-history-surface');
+ const compact = matchMedia('(max-width: 760px)');
+ const batchSize = 6;
+ let drawerOpen = false, collapsed = false, choice = 'all', shown = batchSize;
+ let snapshot = null, pending = null, problem = '', selected = null, accountReady = null;
+ try { collapsed = localStorage.getItem('luch.home.sidebar-collapsed') === 'true'; } catch {}
+
+ function labels() {
+  const names = {
+   openSidebar: al('Open sidebar','Открыть боковую панель'), closeSidebar: al('Close sidebar','Закрыть боковую панель'),
+   newTask: al('New task','Новая задача'), historySources: al('Task sources','Источники задач'),
+   searchHistory: al('Search history','Поиск по истории'),
+   files: al('Files','Файлы'), integrations: al('Integrations','Подключения'),
+  };
+  for (const node of document.querySelectorAll('[data-workspace-label]')) node.setAttribute('aria-label',names[node.dataset.workspaceLabel]);
+  search.placeholder = names.searchHistory;
+  menuButton.setAttribute('aria-label', isExpanded() ? names.closeSidebar : names.openSidebar);
+  menuNav.setAttribute('aria-label', al('Workspace','Рабочее пространство'));
+ }
+ function isExpanded() { return compact.matches ? drawerOpen : !collapsed; }
+ function menu() {
+  const signed = Boolean(coreIdentity());
+  const modal = signed && compact.matches && drawerOpen;
+  document.body.classList.toggle('workspace-sidebar-collapsed', signed && !compact.matches && collapsed);
+  document.body.classList.toggle('workspace-drawer-open', modal);
+  scrim.hidden = !modal;
+  menuNav.classList.toggle('mobile-open', modal);
+  document.querySelector('.canvas').inert = modal;
+  drawer.inert = signed && compact.matches && !modal;
+  if (modal) {
+   drawer.setAttribute('role','dialog');
+   drawer.setAttribute('aria-modal','true');
+  } else {
+   drawer.removeAttribute('role');
+   drawer.removeAttribute('aria-modal');
+  }
+  menuButton.hidden = !signed;
+  closeButton.hidden = !modal;
+  menuButton.setAttribute('aria-expanded', String(isExpanded()));
+  labels();
+ }
+ function closeDrawer(restore = false) {
+  if (!drawerOpen) return;
+  drawerOpen = false;
+  menu();
+  if (restore) menuButton.focus();
+ }
+ menuButton.addEventListener('click', () => {
+  if (compact.matches) {
+   drawerOpen = true;
+   menu();
+   closeButton.focus();
+  } else {
+   collapsed = !collapsed;
+   try { localStorage.setItem('luch.home.sidebar-collapsed',String(collapsed)); } catch {}
+   menu();
+  }
+ });
+ closeButton.addEventListener('click', () => closeDrawer(true));
+ scrim.addEventListener('click', () => closeDrawer(true));
+ compact.addEventListener('change', () => {
+  const hadDrawerFocus = drawer.contains(document.activeElement);
+  closeDrawer();
+  menu();
+  if (compact.matches && hadDrawerFocus) menuButton.focus();
+ });
+ document.addEventListener('keydown', event => {
+  if (!drawerOpen) return;
+  if (event.key === 'Escape') {
+   event.preventDefault();
+   closeDrawer(true);
+  }
+  if (event.key !== 'Tab') return;
+  const items = [...drawer.querySelectorAll('a[href],button:not(:disabled),input,summary')].filter(n => n.getClientRects().length);
+  const first = items[0], last = items.at(-1);
+  if (!first) return;
+  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+  if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+ });
+
+ function title(task) {
+  const line = task.intent.trim().split('\n').map(s => s.trim()).find(s => s && !/^(?:run workflow|выполни поручение|create a checklist|prepare a checklist|собери чек-лист|подготовь чек-лист):?$/i.test(s));
+  const value = line?.replace(/^[-•]\s+/u,'') || al('Task','Задача');
+  return value.length > 78 ? value.slice(0,77).trimEnd()+'…' : value;
+ }
+ function stateLabel(task) {
+  const names = {
+   SAVED: al('Saved','Сохранено'), ACCEPTED: al('Queued','В очереди'), PENDING: al('In progress','В работе'),
+   WAITING_INPUT: al('Needs attention','Требуется ответ'), VERIFIED: al('Ready','Готово'), REJECTED: al('Could not complete','Не выполнено'),
+   UNCONFIRMED: al('Checking submission','Проверяем отправку'),
+  };
+  return names[task.state] || al('Status unavailable','Статус недоступен');
+ }
+ function taskSource(task) { return task.surface === 'extension' ? 'extension' : 'web'; }
+ function sourceName(source) {
+  return source === 'extension' ? al('Extension','Расширение') : source === 'telegram' ? 'Telegram' : al('Web','Веб');
+ }
+ function taskGroup(sectionTitle, tasks) {
+  const group = document.createElement('section'), heading = document.createElement('h3');
+  heading.textContent = sectionTitle;
+  group.append(heading);
+  for (const task of tasks) {
+   const link = document.createElement('a'), label = document.createElement('span'), meta = document.createElement('small');
+   link.href = '#task=' + task.id;
+   link.className = 'workspace-history-item';
+   if (selected === task.id && page === 'overview') link.setAttribute('aria-current','page');
+   label.textContent = title(task);
+   meta.textContent = sourceName(taskSource(task)) + ' · ' + stateLabel(task);
+   link.append(label,meta);
+   link.addEventListener('click', event => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    openTask(task.id, true);
+   });
+   group.append(link);
+  }
+  list.append(group);
+ }
+ function tasks() {
+  const entries = Array.isArray(snapshot?.tasks) ? snapshot.tasks.filter(task =>
+   taskIdPattern.test(task?.id) && typeof task.intent === 'string') : [];
+  if (pending && !entries.some(task => task.id === pending.id)) {
+   return [{id:pending.id,intent:pending.text,state:'UNCONFIRMED'}, ...entries];
+  }
+  return entries;
+ }
+ function renderHistory() {
+  const focused = list.contains(document.activeElement) ? document.activeElement.getAttribute('href') : null;
+  list.replaceChildren();
+  more.hidden = true;
+  retry.hidden = !problem;
+  sourceLink.hidden = true;
+  document.querySelectorAll('#workspace-filters [data-source]').forEach(button => {
+   button.setAttribute('aria-pressed',String(button.dataset.source === choice));
+  });
+  const query = search.value.trim().toLocaleLowerCase(lang);
+  const matching = tasks().filter(task => (choice === 'all' || choice === taskSource(task)) &&
+   (!query || `${task.intent}\n${task.result || ''}`.toLocaleLowerCase(lang).includes(query)));
+  const visible = matching.slice(0,shown);
+  const isRecent = task => ['VERIFIED','REJECTED'].includes(task.state);
+  const active = visible.filter(task => !isRecent(task)), recent = visible.filter(isRecent);
+  if (active.length) taskGroup(al('In progress','Текущие'),active);
+  if (recent.length) taskGroup(al('Recent','Недавние'),recent);
+  more.hidden = matching.length <= shown;
+  let message = problem;
+  if (!matching.length && !message) {
+   if (choice === 'telegram') {
+    message = al('Open your Telegram conversation to find its tasks.','Задачи из Telegram доступны в вашем чате.');
+    sourceLink.href = 'https://t.me/LuchAgentBot';
+    sourceLink.textContent = al('Open Telegram','Открыть Telegram');
+    sourceLink.hidden = false;
+   } else if (choice === 'extension' && !snapshot?.workspace_history) {
+    message = al('Open the browser workspace for extension activity.','Действия расширения доступны в рабочем пространстве браузера.');
+    sourceLink.href = '#browser';
+    sourceLink.textContent = al('Open browser workspace','Открыть браузер');
+    sourceLink.hidden = false;
+   } else if (accountReady === false) message = al('Connect your LUCH account to see saved tasks.','Подключите аккаунт LUCH, чтобы увидеть сохранённые задачи.');
+   else if (!snapshot) message = al('Loading task history…','Загружаем историю задач…');
+   else message = query ? al('No matching tasks.','Ничего не найдено.') : al('No tasks yet.','Задач пока нет.');
+  }
+  status.hidden = !message;
+  if (status.textContent !== message) status.textContent = message;
+  if (focused) [...list.querySelectorAll('a')].find(link => link.getAttribute('href') === focused)?.focus({preventScroll:true});
+ }
+ function render() {
+  const item = selected && tasks().find(task => task.id === selected);
+  $('workspace-title').parentElement.hidden = Boolean(selected);
+  $('workspace-other-surfaces').hidden = Boolean(selected);
+  $('workspace-open-task').hidden = !selected;
+  if (selected) {
+   text('workspace-result-title', item ? title(item) : al('Task','Задача'));
+   text('workspace-result-meta', item ? sourceName(taskSource(item))+' · '+stateLabel(item) : '');
+  }
+  const note = accountReady === false && !selected ? al('Connect your LUCH account in Integrations to start a task.',
+   'Подключите аккаунт LUCH в разделе «Подключения», чтобы начать задачу.') : '';
+  $('workspace-link-note').hidden = !note;
+  text('workspace-link-note',note);
+  renderHistory();
+ }
+ function openTask(id, focus = false) {
+  if (!coreIdentity() || (id && !taskIdPattern.test(id))) return;
+  selected = id;
+  closeDrawer();
+  const url = new URL(location.href);
+  url.hash = id ? 'task='+id : '';
+  if (url.href !== location.href) history.pushState(null,'',url.pathname+url.search+url.hash);
+  showPage('overview', false);
+  recoveryTasks?.repaint();
+  if (focus) {
+   const input = $('core-task-lines');
+   (id ? $('workspace-result-title') : input.disabled || $('core-task-panel').hidden ? $('workspace-title') : input).focus();
+  }
+ }
+ $('workspace-new').addEventListener('click', () => openTask(null,true));
+ search.addEventListener('input', () => { shown = batchSize; renderHistory(); });
+ $('workspace-filters').addEventListener('click', event => {
+  const source = event.target.closest('button[data-source]');
+  if (!source) return;
+  choice = source.dataset.source;
+  shown = batchSize;
+  renderHistory();
+ });
+ more.addEventListener('click', () => {
+  const before = list.querySelectorAll('a').length;
+  shown += batchSize;
+  renderHistory();
+  const firstNew = list.querySelectorAll('a')[before];
+  if (firstNew) firstNew.focus({preventScroll:true});
+ });
+ retry.addEventListener('click', () => recoveryTasks?.refresh());
+ return {
+  menu, render, closeDrawer, openTask,
+  selected: () => selected,
+  readHash: value => { selected = taskIdPattern.test(value) ? value : null; },
+  update: (data, unconfirmed, error, ready) => {
+   snapshot = data; pending = unconfirmed; problem = error; accountReady = ready;
+   if (state.authenticated) render();
+  },
+  clear: () => {
+   snapshot = pending = accountReady = null; problem = '';
+   search.value = ''; choice = 'all'; shown = batchSize;
+   list.replaceChildren();
+   closeDrawer();
+  },
+ };
+})();
 function updateLocation(){
  const locationLabel=$('workspace-location');
  if(!locationLabel)return;
- const current=Array.from(document.querySelectorAll('#side-nav .nav-link')).find(item=>item.dataset.go===page);
- locationLabel.textContent=state.authenticated&&current ? current.querySelector('[data-i18n]').textContent : (lang==='ru'?'Вход в аккаунт':'Account sign-in');
+ const current=document.querySelector(`#side-nav [data-go="${page}"] [data-i18n]`);
+ locationLabel.textContent=state.authenticated ? (current?.textContent || al('Workspace','Рабочее пространство')) : al('Account sign-in','Вход в аккаунт');
 }
 function translate(){
  document.documentElement.lang=lang;
@@ -229,7 +458,13 @@ function translate(){
  $('agent-input').placeholder=lang==='ru'?'Чат недоступен':'Chat unavailable';
  document.querySelector('[data-privacy]').href=lang==='ru'?'/ru/privacy/':'/en/privacy/';
  document.querySelector('[data-terms]').href=lang==='ru'?'/ru/terms/':'/en/terms/';
- if(state.authenticated)render();
+ if(state.authenticated){
+  workspace.menu();
+  workspace.render();
+  recoveryTasks?.repaint();
+  if(filesView)paintFileTasks();
+  render();
+ }
 }
 function switchLanguage(){
  lang=lang==='en'?'ru':'en';
@@ -255,7 +490,7 @@ async function request(path,payload=null,needsCsrf=true){
  return json;
 }
 const extensionConsent=window.createExtensionConsent?.(request,al,coreIdentity,()=>coreAction('link',{}),showToast,()=>showPage('assistants'));
-const recoveryTasks=window.createHomeRecoveryTasks?.(request,al,coreIdentity);
+const recoveryTasks=window.createHomeRecoveryTasks?.(request, al, coreIdentity, workspace);
 const directoryIntentKey='luch.home.integration-return.v1';
 function clearDirectoryIntent(){
  try{sessionStorage.removeItem(directoryIntentKey)}catch{}
@@ -320,6 +555,7 @@ function setBusy(on){
 }
 function showPage(next, writeHash=true){
  if(!state.authenticated)return;
+ const previous=page;
  page=next;
  updateLocation();
  if(next==='permissions')corePanel.enter();
@@ -331,8 +567,13 @@ function showPage(next, writeHash=true){
  });
  if(writeHash){
   const u=new URL(location.href);u.hash=next==='overview'?'':next;
-  history.replaceState(null,'',u.pathname+u.search+u.hash);
+  if(u.href!==location.href)history.pushState(null,'',u.pathname+u.search+u.hash);
+  workspace.readHash('');
  }
+ workspace.render();
+ if(next==='overview')recoveryTasks?.repaint();
+ if(next==='files'&&!filesRequested&&!coreJobsRefresh.hidden)void refreshCoreJobs();
+ if(next==='assistants'&&previous!==next){refreshAgent();if(accountChatReady)accountChatHistory();}
  window.LUCHDirectBrowser?.sync(true,lang,page,coreIdentity());
  window.scrollTo({top:0,behavior:'instant'});
 }
@@ -647,6 +888,26 @@ const coreArtifactForm=$('home-core-artifact'),coreArtifactId=$('home-core-artif
 const coreArtifactDownload=$('home-core-artifact-download');
 const coreArtifactState=$('home-core-artifact-state');
 const coreJobsRefresh=$('home-core-jobs-refresh'),coreJobs=$('home-core-jobs');
+const filesRefresh=$('workspace-files-refresh'),filesList=$('workspace-files-list'),filesStatus=$('workspace-files-status');
+let filesRequested=false, filesView=null;
+function paintFileTasks() {
+ const identity=coreIdentity();
+ filesList.replaceChildren();
+ for(const job of filesView?.jobs||[]){
+  if(job.tool!=='files_read'||job.state!=='DONE'||job.error||job.outcomeUnknown||!nativeCoreJobId.test(job.id))continue;
+  const row=document.createElement('li'),check=document.createElement('button');
+  check.type='button';check.className='button secondary';check.dataset.coreArtifactCheck='';
+  check.textContent=al('Check for saved file','Проверить сохранённый файл');
+  const summary=document.createElement('p'),id=document.createElement('code');
+  summary.textContent=al('File task','Задача с файлом');id.textContent=job.id;
+  check.addEventListener('click',()=>downloadCoreArtifact(job.id.toLowerCase(),identity));
+  row.append(summary,id,check);filesList.append(row);
+ }
+ filesList.hidden=!filesList.childElementCount;
+ if(filesView)filesStatus.textContent=filesView.partial?al('Only part of your file activity is available.','Доступна только часть истории файлов.'):
+  filesList.hidden?al('No recent file tasks.','Недавних задач с файлами нет.'):'';
+ showCoreArtifact();
+}
 let coreArtifactRequest=null;
 let coreJobsEpoch=0;
 let coreEpoch=0,coreTimer=null,coreBusy=false,coreRetry=null;
@@ -656,13 +917,14 @@ function setCoreArtifactState(message){
 }
 function showCoreArtifact(available=!coreArtifactForm.hidden){
  coreArtifactForm.hidden=!available;
+ $('workspace-file-lookup').hidden=!available;
  if(!available){
   coreArtifactRequest?.abort();coreArtifactRequest=null;
   setCoreArtifactState('');
  }
  const disabled=!available||busy||coreBusy||Boolean(coreArtifactRequest);
  coreArtifactDownload.disabled=disabled||!nativeCoreJobId.test(coreArtifactId.value.trim());
- for(const button of coreJobs.querySelectorAll('[data-core-artifact-check]')){
+ for(const button of document.querySelectorAll('[data-core-artifact-check]')){
   button.hidden=!available;button.disabled=disabled;
  }
 }
@@ -711,15 +973,19 @@ async function downloadCoreArtifact(id,identity){
 }
 function showCoreJobs(available){
  coreJobsRefresh.hidden=!available;
+ filesRefresh.disabled=!available||coreJobsRefresh.disabled;
  text('home-core-jobs-refresh',al('Check recent Core jobs','Проверить недавние задания Core'));
  if(!available){
   coreJobsEpoch++;coreJobsRefresh.disabled=false;coreJobs.replaceChildren();coreJobs.hidden=true;
+  filesRequested=false;filesView=null;filesList.replaceChildren();filesList.hidden=true;
+  filesStatus.textContent=al('Connect your LUCH account to see recent file tasks.','Подключите аккаунт LUCH, чтобы увидеть недавние задачи с файлами.');
   $('home-core-jobs-state').hidden=true;text('home-core-jobs-state','');
  }
 }
 function renderCoreJobs(view){
  const identity=coreIdentity();
  const descriptions={PENDING:al('Waiting','В очереди'),CLAIMED:al('Dispatched','Передано исполнителю'),DONE:al('Completed','Выполнено')};
+ filesView=view;paintFileTasks();
  coreJobs.replaceChildren();
  for(const job of view.jobs){
   if(!nativeCoreJobId.test(job.id))continue;
@@ -756,7 +1022,7 @@ async function cancelCoreJob(id,view,button){
  if(!identity||coreJobsRefresh.disabled||button.disabled||!nativeCoreJobId.test(id))return;
  const epoch=++coreJobsEpoch;
  const current=()=>epoch===coreJobsEpoch&&coreIdentity()===identity;
- button.disabled=true;coreJobsRefresh.disabled=true;
+ button.disabled=true;coreJobsRefresh.disabled=true;filesRefresh.disabled=true;
  $('home-core-jobs-state').hidden=false;text('home-core-jobs-state',al('Cancelling…','Отменяем…'));
  try{
   const result=await request('core/native-jobs/cancel',{jobId:id});if(!current())return;
@@ -768,22 +1034,27 @@ async function cancelCoreJob(id,view,button){
   if(!current())return;
   text('home-core-jobs-state',e.status===409?al('Already dispatched. Check saved status.','Уже передано исполнителю. Проверьте статус.')
    :al('Cancellation was not confirmed. Check saved status.','Отмена не подтверждена. Проверьте статус.'));
- }finally{if(current())coreJobsRefresh.disabled=false;}
+ }finally{if(current()){coreJobsRefresh.disabled=false;filesRefresh.disabled=false;}}
 }
 async function refreshCoreJobs(){
  const identity=coreIdentity();
  if(!identity||coreJobsRefresh.hidden||coreJobsRefresh.disabled)return;
  const epoch=++coreJobsEpoch;
  const current=()=>epoch===coreJobsEpoch&&coreIdentity()===identity;
- coreJobsRefresh.disabled=true;
+ filesRequested=true;coreJobsRefresh.disabled=true;filesRefresh.disabled=true;
  $('home-core-jobs-state').hidden=false;text('home-core-jobs-state',al('Checking saved status…','Проверяем сохранённый статус…'));
+ filesStatus.textContent=al('Loading file tasks…','Загружаем задачи с файлами…');
  try{
-  const view=await request('core/native-jobs');if(current())renderCoreJobs(view);
+  const view=await request('core/native-jobs');if(!current())return;
+  const active=await request('state');if(!current())return;
+  if(coreIdentity(active)!==identity){applyWorkspaceState(active);return;}
+  renderCoreJobs(view);
  }catch(e){
   if(!current())return;
-  coreJobs.replaceChildren();coreJobs.hidden=true;
+  if(e.status===401||e.status===403){filesView=null;paintFileTasks();coreJobs.replaceChildren();coreJobs.hidden=true;}
   text('home-core-jobs-state',al('Recent Core jobs are unavailable.','Недавние задания Core недоступны.'));
- }finally{if(current())coreJobsRefresh.disabled=false;}
+  filesStatus.textContent=al('File tasks could not be refreshed.','Не удалось обновить задачи с файлами.');
+ }finally{if(current()){coreJobsRefresh.disabled=false;filesRefresh.disabled=false;}}
 }
 
 let accountChatIdentity=null,accountChatReady=false,accountChatBusy=false,accountChatEpoch=0,accountChatTimer=null,accountChatRows=[],accountChatThreads=[];
@@ -841,7 +1112,7 @@ function syncAccountChat(v){
  if(identity!==accountChatIdentity||accountChatReady!==Boolean(v.session_ready)){
   clearAccountChat();accountChatIdentity=identity;accountChatReady=Boolean(v.session_ready);
   text('account-chat-state',accountChatReady?al('Choose one of your connected devices.','Выберите одно из подключённых устройств.'):al('Connect your Core account first.','Сначала подключите свой аккаунт CORE.'));
-  accountChatControls();if(accountChatReady)accountChatHistory();
+  accountChatControls();if(accountChatReady&&page==='assistants')accountChatHistory();
  }else{accountChatLabels();accountChatRender();accountChatControls();}
 }
 ac('connect').addEventListener('click',()=>coreAction('link',{}));
@@ -1077,7 +1348,8 @@ function renderCore(v){
  if(coreArtifactAvailable(v))showCoreArtifact(true);
  else clearCoreArtifact();
  showCoreJobs(active&&catalog.some(t=>t.name==='job_list'&&t.available===true));
- text('home-core-artifact-label',al('Core job UUID','UUID задания Core'));
+ if(page==='files'&&!filesRequested&&!coreJobsRefresh.hidden)void refreshCoreJobs();
+ text('home-core-artifact-label',al('Task ID','ID задачи'));
  text('home-core-artifact-download',al('Download saved file','Скачать сохранённый файл'));
  text('home-core-link',linked?al('Reconnect my LUCH account','Переподключить мой аккаунт LUCH'):al('Connect my LUCH account','Подключить мой аккаунт LUCH'));
  text('home-core-read',al('Read my devices','Получить список моих устройств'));
@@ -1188,6 +1460,7 @@ $('home-core-read').addEventListener('click',()=>{
 });
 $('home-core-revoke').addEventListener('click',()=>coreAction('revoke',{}));
 coreJobsRefresh.addEventListener('click',refreshCoreJobs);
+filesRefresh.addEventListener('click',refreshCoreJobs);
 coreArtifactId.addEventListener('input',()=>showCoreArtifact());
 coreArtifactForm.addEventListener('submit',e=>{
  e.preventDefault();
@@ -1200,6 +1473,7 @@ function render(){
  $('guest').hidden=signed;$('workspace').hidden=!signed;
  $('side-nav').hidden=!signed;$('user-chip').hidden=!signed;$('logout').hidden=!signed;
  document.body.classList.toggle('signed-in',signed);
+ workspace.menu();
  corePanel.sync(signed,lang,signed?state.csrf:null);
  window.LUCHDirectBrowser?.sync(signed,lang,page,coreIdentity());
  if(!signed){
@@ -1236,10 +1510,11 @@ function render(){
  const matchingResult=activeOrigin&&!choosing?ownChecks.find(c=>c.origin===activeOrigin)?.result:null;
  displayResult(matchingResult||null);renderAttemptNotice();
  showPage(page,false);
- refreshAgent();refreshCore();
+ if(page==='assistants')refreshAgent();
+ refreshCore();
 }
 function applyWorkspaceState(next){
- if(!next.authenticated||coreIdentity()!==coreIdentity(next)){clearAgent();clearCore();lastResult=null;selectingOtherSite=false;failedAttempt=null;}
+ if(!next.authenticated||coreIdentity()!==coreIdentity(next)){workspace.clear();clearAgent();clearCore();lastResult=null;selectingOtherSite=false;failedAttempt=null;}
  state=next;render();
  if(next.authenticated){
   resumeDirectory();resumeSetupServices();
@@ -1372,7 +1647,7 @@ async function revoke(){
 }
 async function logout(){
  if(busy)return;setBusy(true);
- try{await request('logout',{});state={authenticated:false};page='overview';lastResult=null;pendingGuestSite='';selectingOtherSite=false;$('guest-website-url').value='';$('website-url').value='';$('consent-box').checked=false;render();showToast(tx('signedOut'))}
+ try{await request('logout',{});state={authenticated:false};workspace.clear();recoveryTasks?.sync(null);page='overview';lastResult=null;pendingGuestSite='';selectingOtherSite=false;$('guest-website-url').value='';$('website-url').value='';$('consent-box').checked=false;render();showToast(tx('signedOut'))}
  catch(e){showToast(tx('error'))}
  finally{setBusy(false)}
 }
@@ -1414,7 +1689,12 @@ async function rotateRecovery(){
 }
 $('guest-website-intent').addEventListener('submit',prepareGuestWebsite);
 document.querySelectorAll('[data-language]').forEach(x=>x.addEventListener('click',switchLanguage));
-document.querySelectorAll('[data-go]').forEach(x=>x.addEventListener('click',()=>showPage(x.dataset.go)));
+document.querySelectorAll('[data-go]').forEach(control=>control.addEventListener('click',()=>{
+ const insideDrawer=document.body.classList.contains('workspace-drawer-open') && control.closest('#workspace-sidebar');
+ workspace.closeDrawer();
+ showPage(control.dataset.go);
+ if(insideDrawer){const heading=document.querySelector('[data-page]:not([hidden]) h1');heading?.setAttribute('tabindex','-1');heading?.focus();}
+}));
 $('show-login').addEventListener('click',()=>toggleAuth(true));
 $('show-register').addEventListener('click',()=>toggleAuth(false));
 $('show-recovery').addEventListener('click',toggleRecovery);
@@ -1473,13 +1753,25 @@ document.querySelectorAll('[data-google-signin]').forEach(button=>button.addEven
 }));
 translate();
 function readWorkspaceHash(){
- const next=location.hash.slice(1)||'overview';
- if(!['overview','browser','check','permissions','activity','assistants'].includes(next))return;
+ const hash=location.hash.slice(1);
+ const id=hash.startsWith('task=') ? hash.slice(5) : '';
+ const next=taskIdPattern.test(id) ? 'overview' : hash || 'overview';
+ if(!['overview','browser','check','permissions','activity','assistants','files'].includes(next))return;
+ workspace.readHash(id);
  if(!state.authenticated){page=next;return;}
- if(page!==next)showPage(next,false);
+ showPage(next,false);
+ recoveryTasks?.repaint();
 }
 if(extensionConsent?.hasRequest())page='assistants';
 else readWorkspaceHash();
 window.addEventListener('hashchange',readWorkspaceHash);
+window.addEventListener('focus',async()=>{
+ const identity=coreIdentity();
+ if(!identity)return;
+ try {
+  const active=await request('state');
+  if(coreIdentity()===identity&&coreIdentity(active)!==identity)applyWorkspaceState(active);
+ } catch {}
+});
 refresh();
 })();

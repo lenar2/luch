@@ -1,0 +1,278 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+const { chromium, webkit } = require('playwright');
+
+// Exercises both signed-in HTML builds against the same controlled account and routes.
+// This server is reachable only from the test machine. It makes no production requests.
+const baseline = process.env.LUCH_HOME_BASELINE;
+const output = process.env.LUCH_HOME_EVIDENCE;
+const frontend = path.resolve(__dirname, '../frontend');
+if (!baseline || !output) throw new Error('Set LUCH_HOME_BASELINE and LUCH_HOME_EVIDENCE.');
+fs.mkdirSync(output, { recursive: true });
+
+const jobId = 'c0a80100-0000-4000-8000-000000000001';
+const readyId = 'c0a80100-0000-4000-8000-000000000002';
+const waitingId = 'c0a80100-0000-4000-8000-000000000003';
+const file = Buffer.from('local fixture: verified attachment\n');
+const rows = [
+  { id: waitingId, intent: 'Prepare a checklist:\nSort the paperwork\nContact the venue', created: 1796780170, state: 'WAITING_INPUT', result: 'Which venue is confirmed?' },
+  { id: readyId, intent: 'Travel checklist', created: 1796780140, state: 'VERIFIED', result: '1. Bring your passport.\n2. Save your ticket offline.' },
+  ...Array.from({ length: 10 }, (_, n) => ({
+    id: `c0a80100-0000-4000-8000-${String(n + 11).padStart(12, '0')}`,
+    intent: `Checklist for project ${n + 1}`, created: 1796780000 - n, state: 'VERIFIED', result: `Project ${n + 1} result`,
+  })),
+];
+let build = 'candidate';
+let account, tasks, calls, delay, rejectFirstResponse, historyUnavailable;
+function reset() {
+  account = 'a';
+  tasks = structuredClone(rows);
+  calls = [];
+  delay = 0;
+  rejectFirstResponse = false;
+  historyUnavailable = false;
+}
+reset();
+const core = { session_ready: true, configured: true, linked: true, jobs: [], catalog: { observed_at: 1796780000,
+  tools: [{ name: 'job_status', available: true }, { name: 'job_list', available: true }] } };
+const oldNames = { 'index.html': 'home-signed-in.html', 'app.css': 'home.css', 'app.js': 'home.js' };
+function serve(req, res, name) {
+  const kind = { '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.html': 'text/html' }[path.extname(name)];
+  const candidate = path.join(frontend, name);
+  const source = build === 'candidate' && (name in oldNames || name === 'recovery-tasks.js') ? candidate : path.join(baseline, oldNames[name] || name);
+  if (!kind || !fs.existsSync(source)) { res.writeHead(404).end(); return; }
+  res.writeHead(200, { 'Content-Type': kind, 'Cache-Control': kind === 'text/html' ? 'no-store' : 'public,max-age=600',
+    'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'" });
+  res.end(fs.readFileSync(source));
+}
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://127.0.0.1');
+  const current = account;
+  const json = (body, status = 200) => res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
+  if (url.pathname === '/home/' && account === null) return serve(req, res, 'consent.html');
+  if (url.pathname === '/home/') return serve(req, res, 'index.html');
+  if (url.pathname.startsWith('/assets/')) return serve(req, res, path.basename(url.pathname));
+  if (!url.pathname.startsWith('/home/api/')) return serve(req, res, path.basename(url.pathname));
+  const route = url.pathname.slice('/home/api/'.length);
+  calls.push([req.method, route]);
+  let body = {};
+  if (req.method === 'POST') {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    body = JSON.parse(Buffer.concat(chunks).toString());
+    if (req.headers['x-luch-csrf'] !== `csrf-${current}`) return json({ error: 'Session validation failed' }, 403);
+  }
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  if (route === 'state') {
+    await pause(delay);
+    return json(current ? { authenticated: true, username: `workspace-${current}`, display_name: 'Your account', csrf: `csrf-${current}`, checks: [], activity: [] } : { authenticated: false });
+  }
+  if (route === 'core') { await pause(delay); return json(core); }
+  if (route === 'core/tasks/history') {
+    await pause(delay);
+    if (historyUnavailable) return json({ error: 'Temporarily unavailable' }, 503);
+    return json({ scope: `test-scope-${current}`, available: true, tasks: current === 'a' ? tasks : [] });
+  }
+  if (route === 'core/tasks/submit') {
+    assert.equal(body.scope, `test-scope-${current}`);
+    if (!tasks.some(task => task.id === body.id)) tasks.unshift({ id: body.id, state: 'VERIFIED', intent: body.text, result: 'Saved checklist result', created: 1796780150 });
+    if (rejectFirstResponse) { rejectFirstResponse = false; return json({error:'Receipt unavailable'}, 503); }
+    return json({ ok: true, id: body.id, scope: body.scope }, 202);
+  }
+  if (route === 'core/native-jobs') return json({ jobs: [{ id: jobId, tool: 'files_read', state: 'DONE' }], canCancel: false });
+  if (route === `core/artifacts/${jobId}`) {
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="workspace-file.txt"' });
+    return res.end(file);
+  }
+  if (route === 'integrations') return json({ ok: true, inbox_state: 'available', services: [] });
+  if (route.endsWith('/grants')) return json({ grants: [] });
+  if (route === 'agent') return json({ jobs: [], authorized: false, configured: false });
+  if (route === 'core/chats') return json({ jobs: [] });
+  if (route === 'logout') { account = null; return json({ ok: true }); }
+  return json({ ok: true, enabled: false });
+});
+
+const samples = [], scenarios = [];
+const millis = n => Math.round(n * 10) / 10;
+async function pageFor(browser, width, locale = 'en') {
+  const context = await browser.newContext({ viewport: { width, height: width < 761 ? 844 : 900 }, locale: `${locale}-${locale === 'en' ? 'US' : 'RU'}`, acceptDownloads: true });
+  await context.addInitScript(() => {
+    window.fixtureVitals = { lcp: null, shift: 0 };
+    try {
+      new PerformanceObserver(list => { for (const entry of list.getEntries()) window.fixtureVitals.lcp = entry.startTime; }).observe({ type: 'largest-contentful-paint', buffered: true });
+      new PerformanceObserver(list => { for (const entry of list.getEntries()) if (!entry.hadRecentInput) window.fixtureVitals.shift += entry.value; }).observe({ type: 'layout-shift', buffered: true });
+    } catch {}
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.stack || error.message));
+  return { context, page, errors };
+}
+function visible(page, selector) { return page.locator(selector).waitFor({ state: 'visible', timeout: 5000 }); }
+async function clean(run) { assert.deepEqual(run.errors, []); await run.context.close(); }
+
+async function benchmark(browser, baseUrl) {
+  for (const width of [390, 1280]) {
+    for (let i = 0; i < 6; i++) {
+      for (const version of i % 2 ? ['candidate', 'baseline'] : ['baseline', 'candidate']) {
+        build = version;
+        reset();
+        delay = 80;
+        const run = await pageFor(browser, width);
+        const { page } = run;
+        for (const pass of ['cold','repeat']) {
+          calls.length = 0;
+          const began = performance.now();
+          await page.goto(baseUrl + '/home/', { waitUntil: 'commit' });
+          await visible(page, '#workspace');
+          const shell = millis(performance.now()-began);
+          const canCompose = version === 'candidate';
+          if (!canCompose) {
+            if (width <= 760) await page.locator('#workspace-menu-button').click();
+            await page.locator('#side-nav [data-go="assistants"]').click();
+          }
+          await visible(page, '#core-task-lines');
+          await page.locator('#core-task-lines').fill('Prepare a checklist:\nPack\nCheck tickets');
+          await page.waitForFunction(() => !document.getElementById('core-task-submit').disabled);
+          const ready = millis(performance.now()-began);
+          const metrics = await page.evaluate(() => ({...window.fixtureVitals, resources:performance.getEntriesByType('resource').length}));
+          samples.push({ version, width, pass, sample:i, shell, ready, ...metrics, api: calls.map(call => call[1]) });
+          if (i === 0 && pass === 'cold') {
+            await page.locator('#core-task-lines').fill('');
+            await page.screenshot({path: path.join(output, `comparison-${version}-${width}.png`)});
+          }
+        }
+        await clean(run);
+      }
+    }
+  }
+}
+
+async function layouts(browser, baseUrl, engine) {
+  build = 'candidate';
+  for (const width of [320,390,768,1280]) {
+    for (const locale of ['en','ru']) {
+      reset();
+      const run = await pageFor(browser,width,locale);
+      const { page } = run;
+      await page.goto(`${baseUrl}/home/?lang=${locale}`);
+      await visible(page,'#core-task-lines');
+      assert.equal(await page.locator('html').getAttribute('lang'),locale);
+      const styles = await page.evaluate(() => ({
+        width: document.documentElement.scrollWidth, viewport: innerWidth,
+        ink: getComputedStyle(document.body).color, fill: getComputedStyle(document.querySelector('#core-task-submit')).backgroundColor,
+        button: document.querySelector('#core-task-submit').getBoundingClientRect().height,
+      }));
+      assert.equal(styles.width, styles.viewport);
+      assert.equal(styles.ink,'rgb(11, 41, 48)');
+      assert.equal(styles.fill,'rgb(20, 60, 67)');
+      assert.ok(styles.button >= 44);
+      await page.locator('#core-task-lines').fill('Draft in this tab');
+      const sidebar = page.locator('#workspace-menu-button');
+      await sidebar.click();
+      if (width <= 760) {
+        await visible(page,'#workspace-history');
+        assert.equal(await page.locator('.canvas').evaluate(node => node.inert),true);
+        await page.locator('#workspace-sidebar-close').focus();
+        await page.keyboard.press('Shift+Tab');
+        assert.ok(await page.locator('#workspace-sidebar').evaluate(node => node.contains(document.activeElement)));
+        if (locale === 'en') await page.screenshot({path:path.join(output,`drawer-${engine}-${width}.png`)});
+        await page.keyboard.press('Escape');
+        assert.equal(await sidebar.evaluate(node=>document.activeElement===node),true);
+      } else {
+        assert.equal(await sidebar.getAttribute('aria-expanded'),'false');
+        assert.equal(await page.locator('#workspace-history').isVisible(),false);
+        await sidebar.click();
+        await visible(page,'#workspace-history');
+      }
+      assert.equal(await page.locator('#core-task-lines').inputValue(),'Draft in this tab');
+      await page.reload();
+      await page.waitForFunction(() => document.getElementById('core-task-lines').value === 'Draft in this tab');
+      await page.locator('#core-task-lines').fill('');
+      await page.screenshot({path:path.join(output,`home-${engine}-${locale}-${width}.png`)});
+      await clean(run);
+      scenarios.push(`${engine} ${locale} ${width}px layout, drawer, keyboard and draft reload`);
+    }
+  }
+}
+
+async function tasksAndFiles(browser,baseUrl) {
+  reset();
+  const run = await pageFor(browser, 1280);
+  const { page } = run;
+  const writes = () => calls.filter(([,route])=>route==='core/tasks/submit').length;
+  await page.goto(baseUrl+'/home/');
+  const search = page.locator('#workspace-search');
+  await visible(page, `a[href="#task=${waitingId}"]`);
+  assert.match(await page.locator(`a[href="#task=${waitingId}"]`).innerText(),/Needs attention/);
+  assert.equal(await page.locator('#workspace-history-list a').count(),6);
+  await page.locator('#workspace-history-more').click();
+  assert.equal(await page.locator('#workspace-history-list a').count(),12);
+  await search.fill('passport');
+  assert.equal(await page.locator('#workspace-history-list a').count(),1);
+  await page.locator(`a[href="#task=${readyId}"]`).click();
+  await visible(page,'#workspace-open-task');
+  assert.match(await page.locator('#core-task-list').innerText(),/Bring your passport/);
+  assert.equal(await page.locator('#core-task-lines').isVisible(),false);
+  await page.reload();
+  await page.locator('#core-task-list').getByText(/Bring your passport/).waitFor();
+  assert.equal(writes(),0);
+  await page.locator('#workspace-new').click();
+  await page.locator('#workspace-filters [data-source="telegram"]').click();
+  assert.equal(await page.locator('#workspace-history-list a').count(),0);
+  assert.equal(await page.locator('#workspace-history-surface').getAttribute('href'),'https://t.me/LuchAgentBot');
+  await page.locator('#workspace-filters [data-source="all"]').click();
+  scenarios.push('Read-only exact-task reopen, source separation, search and history expansion');
+
+  await page.locator('#core-task-lines').fill('Prepare a checklist:\nPack\nCheck tickets');
+  rejectFirstResponse = true;
+  await page.locator('#core-task-submit').click();
+  await visible(page,'#workspace-history-retry');
+  await page.locator('#workspace-history-retry').click();
+  await page.locator('#core-task-list').getByText('Saved checklist result').waitFor();
+  assert.equal(writes(),1);
+  scenarios.push('Lost submission response recovers the original saved task ID without another write');
+
+  const uploaded = page.locator('#workspace-files-list [data-core-artifact-check]');
+  await page.locator('[data-go="files"]').click();
+  await uploaded.waitFor();
+  const downloading = page.waitForEvent('download');
+  await uploaded.click();
+  const downloaded = await downloading;
+  assert.equal(downloaded.suggestedFilename(),'workspace-file.txt');
+  assert.deepEqual(fs.readFileSync(await downloaded.path()),file);
+  assert.equal(writes(),1);
+  scenarios.push('Files uses the existing artifact route and preserves every byte in the attachment');
+
+  await page.locator('#workspace-new').click();
+  await page.locator('#core-task-lines').fill('Account A draft');
+  account = 'b';
+  await page.reload();
+  await page.getByText('No tasks yet.',{exact:true}).waitFor();
+  assert.equal(await page.locator('#core-task-lines').inputValue(),'');
+  await page.goto(`${baseUrl}/home/#task=${readyId}`);
+  await page.getByText('This task is unavailable in your history.').waitFor();
+  assert.equal(await page.getByText(/passport/).count(),0);
+  assert.equal(writes(),1);
+  scenarios.push('Account B sees neither account A draft nor result, even through the exact URL');
+  await clean(run);
+}
+
+(async () => {
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch({executablePath:process.env.LUCH_CHROMIUM || '/usr/bin/chromium', args:['--no-sandbox']});
+  try {
+    await layouts(browser,baseUrl,'chromium');
+    await tasksAndFiles(browser,baseUrl);
+    await benchmark(browser,baseUrl);
+  } finally { await browser.close(); }
+  if (fs.existsSync(webkit.executablePath())) {
+    const browser = await webkit.launch();
+    try { await layouts(browser,baseUrl,'webkit'); } finally { await browser.close(); }
+  }
+  fs.writeFileSync(path.join(output,'home-workspace-qa.json'),JSON.stringify({scenarios,samples},null,2)+'\n');
+  console.log(`${scenarios.length} scenarios passed; ${samples.length} timing samples`);
+})().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>server.close());

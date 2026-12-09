@@ -1,5 +1,5 @@
 'use strict';
-window.createHomeRecoveryTasks = function(request, translate, identity) {
+window.createHomeRecoveryTasks = function(request, translate, identity, workspace) {
   const panel = document.getElementById('core-task-panel');
   if (!panel) return null;
   const element = name => document.getElementById('core-task-' + name);
@@ -10,10 +10,28 @@ window.createHomeRecoveryTasks = function(request, translate, identity) {
     PENDING: ['In progress', 'Выполняется'],
     WAITING_INPUT: ['Your response is needed', 'Требуется ваш ответ'],
     VERIFIED: ['Result verified', 'Результат подтверждён'],
-    REJECTED: ['Request declined', 'Запрос отклонён'],
+    REJECTED: ['Could not complete the task', 'Не удалось выполнить задачу'],
+    UNCONFIRMED: ['Checking submission', 'Проверяем отправку'],
   };
   let session, scope, timer, generation = 0, pending, inProgress = false, snapshot;
   let grantForm;
+  let historyProblem = false;
+  const lines = element('lines');
+  const draftKey = () => 'luch.home.task-draft.v1.' + scope;
+  function saveDraft() {
+    if (!scope) return;
+    try {
+      if (lines.value) sessionStorage.setItem(draftKey(), lines.value);
+      else sessionStorage.removeItem(draftKey());
+    } catch {}
+  }
+  function restoreDraft() {
+    try { lines.value = sessionStorage.getItem(draftKey()) || ''; } catch { lines.value = ''; }
+  }
+  lines.addEventListener('input', () => {
+    saveDraft();
+    element('submit').disabled = !scope || inProgress || !!pending || !snapshot?.available || !lines.value.trim();
+  });
   // Persist unacknowledged intents across tabs, not just reloads of one tab.
   // One key per account scope and intent prevents concurrent tabs overwriting
   // each other. The server already deduplicates (scope,id).
@@ -143,21 +161,38 @@ window.createHomeRecoveryTasks = function(request, translate, identity) {
     field.focus();
   }
   function render() {
-    element('title').textContent = translate('CORE tasks', 'Поручения CORE');
-    element('label').textContent = translate('Describe a checklist, or ask to create a GitHub issue and send its link to your Telegram. Include the repository and issue title. For a custom workflow, begin with “Run workflow” on its own line.',
-                                             'Опишите чек-лист или попросите создать задачу в GitHub и прислать ссылку в ваш Telegram. Укажите репозиторий и название задачи. Для произвольного сценария начните со строки «Выполни поручение».');
-    element('submit').textContent = translate('Run task', 'Выполнить');
-    element('note').textContent = translate('Your result will appear here, even if you close Home after saving the task.',
-                                               'После сохранения задачи можно закрыть Home. Результат появится здесь.');
-    element('submit').disabled = !scope || inProgress || !!pending || !snapshot?.available;
-    element('lines').disabled = !scope || !snapshot?.available || !!pending;
+    const selected = workspace.selected();
+    panel.hidden = !session || Boolean(selected);
+    element('title').textContent = translate('New task', 'Новая задача');
+    element('label').textContent = translate('Describe your task', 'Опишите задачу');
+    lines.placeholder = translate('Describe your task', 'Опишите задачу');
+    element('submit').textContent = translate('Start task', 'Запустить задачу');
+    element('note').textContent = snapshot?.available
+      ? translate('Your result will be saved here, even if you leave Home.', 'Результат сохранится здесь, даже если вы закроете Home.')
+      : '';
+    element('submit').disabled = !scope || inProgress || !!pending || !snapshot?.available || !lines.value.trim();
+    lines.disabled = !session || (!!scope && !snapshot?.available) || !!pending;
+    workspace.update(snapshot, pending, historyProblem
+      ? translate('Task history could not be refreshed.', 'Не удалось обновить историю задач.') : '', Boolean(session));
     const list = element('list');
     list.replaceChildren();
-    for (const task of snapshot?.tasks || []) {
+    if (!selected) return;
+    let task = snapshot?.tasks?.find(item => item.id === selected);
+    if (!task && pending?.id === selected) task = {id:selected, intent:pending.text, state:'UNCONFIRMED'};
+    if (!task) {
+      const message = document.createElement('p');
+      message.textContent = !session
+        ? translate('Connect your LUCH account to open this task.', 'Подключите аккаунт LUCH, чтобы открыть задачу.')
+        : snapshot ? translate('This task is unavailable in your history.', 'Эта задача недоступна в вашей истории.')
+        : historyProblem ? translate('Task history is unavailable. Try again from the sidebar.', 'История задач недоступна. Повторите попытку в боковой панели.')
+        : translate('Loading task…', 'Загружаем задачу…');
+      list.append(message);
+      return;
+    }
       const row = document.createElement('article');
       row.className = 'agent-history-row';
       const status = document.createElement('strong');
-      let stateLabel = translate(...labels[task.state]);
+      let stateLabel = translate(...(labels[task.state] || ['Status unavailable','Статус недоступен']));
       if (task.workflow_kind === 'github_issue') {
         if (task.state !== 'REJECTED' && (task.delivery_activity || task.state === 'VERIFIED')) {
           stateLabel = translate('GitHub issue created', 'Задача GitHub создана');
@@ -167,13 +202,17 @@ window.createHomeRecoveryTasks = function(request, translate, identity) {
       } else if ((task.state === 'VERIFIED' || task.delivery_activity) && task.delivery === 'self_telegram') {
         stateLabel = translate('Checklist ready', 'Чек-лист готов');
       }
-      status.textContent = stateLabel + ' · ' + new Date(task.created * 1000).toLocaleString();
+      status.textContent = stateLabel + (task.created ? ' · ' + new Date(task.created * 1000).toLocaleString(document.documentElement.lang) : '');
+      const requestText = document.createElement('pre');
+      requestText.className = 'workspace-original-request';
+      requestText.textContent = showIntent(task.intent);
+      row.append(requestText,status);
       const issueLink = task.workflow_kind === 'github_issue' && typeof task.result === 'string' &&
         /^https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+\/issues\/[1-9][0-9]*$/.test(task.result);
       const content = document.createElement(issueLink ? 'a' : 'pre');
-      content.textContent = task.result || showIntent(task.intent);
+      content.textContent = task.result || '';
       if (issueLink) content.href = task.result;
-      row.append(status, content);
+      if (task.result) row.append(content);
       if (task.github_repo && task.github_connection_required) {
         const connect = document.createElement('button');
         connect.type = 'button';
@@ -187,7 +226,6 @@ window.createHomeRecoveryTasks = function(request, translate, identity) {
         row.append(delivery);
       }
       list.append(row);
-    }
   }
 
   function deliveryText(task) {
@@ -229,10 +267,13 @@ window.createHomeRecoveryTasks = function(request, translate, identity) {
     try {
       const data = await request('core/tasks/history', {});
       if (!current(epoch)) return;
+      historyProblem = false;
       if (scope !== data.scope) {
+        const initialText = !scope ? lines.value : '';
+        if (scope) saveDraft();
         scope = data.scope;
-        pending = null;
-        element('lines').value = '';
+        restoreDraft();
+        if (initialText) { lines.value = initialText; saveDraft(); }
         pending = savedPending();
       }
       snapshot = data;
@@ -252,8 +293,11 @@ window.createHomeRecoveryTasks = function(request, translate, identity) {
             throw new Error('Unconfirmed task receipt');
           }
         }
+        if (!existing) snapshot = {...data,tasks:[{id:intent.id,intent:intent.text,state:'SAVED'}, ...data.tasks]};
         store(null);
-        element('lines').value = '';
+        lines.value = '';
+        saveDraft();
+        if (!workspace.selected() || workspace.selected() === intent.id) workspace.openTask(intent.id);
         schedule(700, epoch);
       } else if (data.tasks.some(t => !['VERIFIED','REJECTED'].includes(t.state) ||
                  (t.state === 'VERIFIED' && t.delivery === 'self_telegram' &&
@@ -265,9 +309,13 @@ window.createHomeRecoveryTasks = function(request, translate, identity) {
     } catch (error) {
       if (!current(epoch)) return;
       if ([400,409].includes(error.status) && pending) {
-        element('lines').value = showIntent(pending.text);
+        const id = pending.id;
+        lines.value = showIntent(pending.text);
+        saveDraft();
         store(null);
+        if (workspace.selected() === id) workspace.openTask(null);
       }
+      historyProblem = true;
       if ([401,403].includes(error.status)) {
         snapshot = null;
         scope = null;
@@ -304,7 +352,7 @@ window.createHomeRecoveryTasks = function(request, translate, identity) {
   window.addEventListener('storage', event => {
     if (scope && event.key?.startsWith(prefix())) progress();
   });
-  return {sync(view) {
+  return {refresh:progress, repaint:render, sync(view) {
     const key = view?.session_ready ? identity() : null;
     if (key !== session) {
       closeGrant();
@@ -314,6 +362,7 @@ window.createHomeRecoveryTasks = function(request, translate, identity) {
       scope = null;
       pending = null;
       snapshot = null;
+      historyProblem = false;
       inProgress = false;
       element('status').textContent = '';
       element('lines').value = '';

@@ -29,8 +29,9 @@ const rows = [
 ];
 let build = 'candidate';
 let account, tasks, calls, delay, rejectFirstResponse, historyUnavailable, pagedHistory, historyRequests, chats;
-let chatRequests, chatResultRequests, chatRevoked, chatListGate, chatSendGate, loseChatReceipt;
+let chatRequests, chatResultRequests, chatRevoked, chatListGate, chatSendGate, loseChatReceipt, chatWaits;
 let detailGate, exactHistoryStatus, grantTarget, grantState, detailFaultAfterGrant;
+let coreCatalogue, fileListStatus, fileGate, coreAccount, creditReply, creditGate;
 function deferred(){
   let release;
   const wait=new Promise(resolve=>{release=resolve;});
@@ -44,8 +45,10 @@ function reset() {
   rejectFirstResponse = false;
   historyUnavailable = false;
   pagedHistory = false; historyRequests = []; chats = [];
-  chatRequests=[];chatResultRequests=[];chatRevoked=false;chatListGate=chatSendGate=null;loseChatReceipt=false;
+  chatRequests=[];chatResultRequests=[];chatRevoked=false;chatListGate=chatSendGate=null;loseChatReceipt=chatWaits=false;
   detailGate=null;exactHistoryStatus=detailFaultAfterGrant=0;grantTarget=waitingId;grantState='VERIFIED';
+  coreCatalogue=fileGate=coreAccount=null;fileListStatus=200;
+  creditReply={status:401,body:{ok:false,error:'personal_sign_in_required'}};creditGate=null;
 }
 reset();
 const core = { session_ready: true, configured: true, linked: true, jobs: [], catalog: { observed_at: 1796780000,
@@ -67,6 +70,12 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/home/' && account === null) return serve(req, res, 'consent.html');
   if (url.pathname === '/home/') return serve(req, res, 'index.html');
   if (url.pathname.startsWith('/assets/')) return serve(req, res, path.basename(url.pathname));
+  if (url.pathname === '/home/telegram/oauth/agent/personal/home-browser/credits') {
+    calls.push([req.method,'credits']);
+    const reply=creditReply;
+    if(creditGate){const gate=creditGate;creditGate=null;gate.started.release();await gate.wait;}
+    return json(reply.body,reply.status);
+  }
   if (!url.pathname.startsWith('/home/api/')) return serve(req, res, path.basename(url.pathname));
   const route = url.pathname.slice('/home/api/'.length);
   calls.push([req.method, route]);
@@ -82,7 +91,11 @@ const server = http.createServer(async (req, res) => {
     await pause(delay);
     return json(current ? { authenticated: true, username: `workspace-${current}`, display_name: 'Your account', csrf: `csrf-${current}`, checks: [], activity: [] } : { authenticated: false });
   }
-  if (route === 'core') { await pause(delay); return json({...core,session_ready:!chatRevoked}); }
+  if (route === 'core') {
+    await pause(delay);
+    const connection=coreAccount?{account:coreAccount,settings_stage:'LINKED',same_account:true}:undefined;
+    return json({...core,session_ready:!chatRevoked,catalog:coreCatalogue||core.catalog,connection});
+  }
   if (route === 'core/tasks/history') {
     await pause(delay);
     if (historyUnavailable) return json({ error: 'Temporarily unavailable' }, 503);
@@ -114,8 +127,12 @@ const server = http.createServer(async (req, res) => {
     if (rejectFirstResponse) { rejectFirstResponse = false; return json({error:'Receipt unavailable'}, 503); }
     return json({ ok: true, id: body.id, scope: body.scope }, 202);
   }
-  if (route === 'core/native-jobs') return json({ jobs: [{ id: jobId, tool: 'files_read', state: 'DONE' }], canCancel: false });
+  if (route === 'core/native-jobs') {
+    if(fileListStatus!==200)return json({error:'Recent jobs unavailable'},fileListStatus);
+    return json({ jobs: [{ id: jobId, tool: 'files_read', state: 'DONE' }], canCancel: false });
+  }
   if (route === `core/artifacts/${jobId}`) {
+    if(fileGate){const gate=fileGate;fileGate=null;gate.started.release();await gate.wait;}
     res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${fileName}"` });
     return res.end(file);
   }
@@ -142,8 +159,9 @@ const server = http.createServer(async (req, res) => {
   if (route === 'core/chats/send') {
     if(chatRevoked)return json({error:'Core connection revoked'},403);
     chatRequests.push(body);
+    const pending=loseChatReceipt||chatWaits;
     const job={id:body.id,device:body.deviceId,provider:body.provider,thread:body.thread,message:body.message,
-      state:loseChatReceipt?'pending':'done',job_id:loseChatReceipt?jobId:null,reply:loseChatReceipt?'':'Exact fixture reply',created:1796780175};
+      state:pending?'pending':'done',job_id:pending?jobId:null,reply:pending?'':'Exact fixture reply',created:1796780175};
     chats.push(job);
     if(chatSendGate){const gate=chatSendGate;chatSendGate=null;await gate.wait;}
     if(loseChatReceipt){loseChatReceipt=false;return json({error:'Receipt unavailable'},503);}
@@ -151,8 +169,10 @@ const server = http.createServer(async (req, res) => {
   }
   if (route === 'core/chats/result') {
     chatResultRequests.push(body.id);
+    if(chatRevoked)return json({error:'Core connection revoked'},403);
     const job=current==='a'?chats.find(chat=>chat.id===body.id):null;
     if(!job)return json({error:'Saved message unavailable'},404);
+    if(chatWaits)return json({ok:true,job});
     job.state='done';job.reply='Verified chat receipt';
     return json({ok:true,job});
   }
@@ -542,6 +562,146 @@ async function ambiguousChatReceipt(browser,baseUrl){
   await clean(run);
 }
 
+async function holdConversationHistory(page,{holdState=false,empty=false}={}){
+  const ready=deferred(), released=deferred(), finished=deferred();
+  await page.route(/\/home\/api\/core\/chats$/,async route=>{
+    const response=await route.fetch();
+    const payload=await response.json();
+    if(holdState){
+      await page.route(/\/home\/api\/state$/,async check=>{
+        const state=await check.fetch();
+        ready.release();
+        await released.wait;
+        await check.fulfill({response:state});
+        finished.release();
+      },{times:1});
+    }else{
+      ready.release();
+      await released.wait;
+    }
+    await route.fulfill({response,json:empty?{jobs:[]}:payload});
+    if(!holdState)finished.release();
+  },{times:1});
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await ready.wait;
+  return async()=>{
+    released.release();await finished.wait;
+  };
+}
+async function watchConversation(page){
+  await page.evaluate(()=>{
+    const history=document.getElementById('account-chat-history');
+    window.fixtureConversation=[];
+    new MutationObserver(()=>window.fixtureConversation.push(history.textContent)).observe(history,{childList:true,subtree:true});
+  });
+}
+async function releaseConversationHistory(page,release,expected){
+  const before=await page.evaluate(()=>window.fixtureConversation.length);
+  await release();
+  await page.waitForFunction(length=>window.fixtureConversation.length>length,before,{timeout:5000});
+  const snapshots=await page.evaluate(length=>window.fixtureConversation.slice(length),before);
+  for(const snapshot of snapshots)assert.match(snapshot,expected);
+}
+async function delayedConversationReceipts(browser,baseUrl){
+  for(const [width,locale] of [[390,'en'],[390,'ru'],[1280,'en'],[1280,'ru']]){
+    reset();chats=seedRoutes();chatWaits=true;
+    const run=await pageFor(browser,width,locale);
+    const {page}=run;
+    await page.goto(`${baseUrl}/home/?lang=${locale}#chat=${routeA}`);
+    await resolvedChat(page,locale,'device-one');
+    const missing=await holdConversationHistory(page,{holdState:width===390,empty:true});
+    await page.locator('#account-chat-message').fill('Keep the acknowledged message');
+    await page.locator('#account-chat-send').click();
+    const history=page.locator('#account-chat-history');
+    await history.getByText('Keep the acknowledged message',{exact:false}).waitFor();
+    await watchConversation(page);
+    const historyReads=calls.filter(([,route])=>route==='core/chats').length;
+    const refresh=page.waitForResponse(async response=>response.url().endsWith('/core/chats')&&response.ok()&&
+      (await response.json()).jobs.some(job=>job.id===chatRequests[0].id));
+    await releaseConversationHistory(page,missing,/Keep the acknowledged message/);
+    await refresh;
+    assert.equal(calls.filter(([,route])=>route==='core/chats').length,historyReads+1);
+    await history.getByRole('button',{name:locale==='ru'?'Получить ответ':'Read result',exact:true}).waitFor();
+    const pending=await holdConversationHistory(page,{holdState:width===1280});
+    chatWaits=false;
+    await history.getByRole('button',{name:locale==='ru'?'Получить ответ':'Read result',exact:true}).click();
+    await history.getByText('Verified chat receipt',{exact:true}).waitFor();
+    await watchConversation(page);
+    await releaseConversationHistory(page,pending,/Verified chat receipt/);
+    assert.equal(await history.getByRole('button',{name:locale==='ru'?'Получить ответ':'Read result',exact:true}).count(),0);
+    if(width===1280&&locale==='en'){
+      await page.reload();
+      await history.getByText('Verified chat receipt',{exact:true}).waitFor();
+    }
+    assert.equal(chatRequests.length,1);
+    assert.ok(chatResultRequests.length>=1);
+    assert.deepEqual([...new Set(chatResultRequests)],[chatRequests[0].id]);
+    scenarios.push(`${locale} ${width}px an acknowledged ID survives an empty snapshot and its completed reply survives delayed pending history`);
+    await clean(run);
+  }
+}
+
+async function boundedConversationReads(browser,baseUrl){
+  reset();chats=seedRoutes();chatWaits=true;
+  const run=await pageFor(browser,1280);
+  const {page}=run;
+  await page.clock.install();
+  await page.goto(`${baseUrl}/home/#chat=${routeA}`);
+  await resolvedChat(page,'en','device-one');
+  await page.locator('#account-chat-message').fill('Still waiting for the original reply');
+  await page.locator('#account-chat-send').click();
+  const history=page.locator('#account-chat-history');
+  await history.getByText('Still waiting for the original reply',{exact:false}).waitFor();
+  for(let i=0;i<6;i++){
+    const receipt=page.waitForResponse(response=>response.url().endsWith('/core/chats/result')&&response.ok());
+    await page.clock.fastForward(i===0?1100:3200);
+    await receipt;
+    await history.getByRole('button',{name:'Read result',exact:true}).waitFor();
+  }
+  await page.clock.fastForward(25000);
+  assert.equal(chatResultRequests.length,6);
+  chatWaits=false;
+  await history.getByRole('button',{name:'Read result',exact:true}).click();
+  await history.getByText('Verified chat receipt',{exact:true}).waitFor();
+  assert.equal(chatResultRequests.length,7);
+  assert.deepEqual([...new Set(chatResultRequests)],[chatRequests[0].id]);
+  assert.equal(chatRequests.length,1);
+  scenarios.push('Automatic exact chat reads stop after six attempts and manual recovery checks the same ID');
+  await clean(run);
+}
+
+async function delayedConversationAuthorization(browser,baseUrl){
+  for(const [width,locale,revoke] of [[390,'ru',true],[1280,'en',false]]){
+    reset();chats=seedRoutes();loseChatReceipt=true;
+    const run=await pageFor(browser,width,locale);
+    const {page}=run;
+    await page.goto(`${baseUrl}/home/?lang=${locale}#chat=${routeA}`);
+    await resolvedChat(page,locale,'device-one');
+    const missing=await holdConversationHistory(page,{empty:true});
+    await page.locator('#account-chat-message').fill('Unconfirmed private message');
+    await page.locator('#account-chat-send').click();
+    const history=page.locator('#account-chat-history');
+    await history.getByText('Unconfirmed private message',{exact:false}).waitFor();
+    await watchConversation(page);
+    await releaseConversationHistory(page,missing,/Unconfirmed private message/);
+    const pending=await holdConversationHistory(page,{holdState:revoke});
+    if(revoke){
+      chatRevoked=true;
+      await history.getByRole('button',{name:'Получить ответ',exact:true}).click();
+      await page.locator('#account-chat-connect').waitFor();
+    }else{
+      account='b';
+      await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+      await history.getByText('This saved conversation is unavailable.').waitFor();
+    }
+    await pending();
+    assert.equal(await history.getByText('Unconfirmed private message',{exact:false}).count(),0);
+    assert.equal(chatRequests.length,1);
+    scenarios.push(`${locale} ${width}px uncertain receipt survives delayed history, then disappears on ${revoke?'revocation':'account change'}`);
+    await clean(run);
+  }
+}
+
 const archiveTaskId='c0a80100-0000-4000-8000-000000000077';
 function seedArchivedGrant(){
   pagedHistory=true;grantTarget=archiveTaskId;
@@ -736,6 +896,144 @@ async function integrationSearch(browser,baseUrl){
   await clean(run);
 }
 
+async function appExamples(browser,baseUrl){
+  for(const [width,locale] of [[390,'ru'],[1280,'en']]){
+    reset();
+    const run=await pageFor(browser,width,locale);
+    const {page}=run;
+    await page.goto(`${baseUrl}/home/?lang=${locale}#permissions`);
+    const input=page.locator('#setup-service-query');
+    await input.fill(locale==='ru'?'ФАЙЛЫ РЕПОЗИТОРИЯ':'Repository files');
+    await input.press('Enter');
+    const dialog=page.locator('.integrations-dialog[open]');
+    const dialogSearch=dialog.locator('input[type="search"]');
+    await dialog.getByRole('button',{name:/GitHub/}).click();
+    await dialog.getByRole('heading',{name:'GitHub'}).waitFor();
+    assert.match(await dialog.innerText(),/access not yet active|доступ ещё не активирован/);
+    await dialog.locator('.integration-close').click();
+    await dialog.waitFor({state:'hidden'});
+    await page.locator('.workspace-app-examples summary').click();
+    if(locale==='en')await page.screenshot({path:path.join(output,'app-discovery-en-1280.png'),fullPage:true});
+    await page.locator('[data-service-query="Yandex Disk"]').click();
+    assert.equal(await dialogSearch.inputValue(),locale==='ru'?'Яндекс Диск':'Yandex Disk');
+    await dialog.getByText(locale==='ru'?'Ничего не найдено.':'No matches.').waitFor();
+    await dialog.locator('.integration-close').click();
+    await dialog.waitFor({state:'hidden'});
+    await page.locator('[data-service-query="GetCourse"]').click();
+    await dialog.getByRole('button',{name:/GetCourse/}).click();
+    await dialog.getByRole('heading',{name:'GetCourse'}).waitFor();
+    assert.equal(calls.filter(([method])=>method==='POST').filter(([,route])=>route.startsWith('integrations')||route.includes('login')||route.endsWith('/submit')).length,0);
+    scenarios.push(`${locale} ${width}px app discovery uses the current catalogue with useful examples and no implied authorization`);
+    await clean(run);
+  }
+}
+
+async function filesWithOldCatalogue(browser,baseUrl){
+  for(const [width,locale,listStatus] of [[390,'ru',503],[1280,'en',200]]){
+    reset();
+    coreCatalogue={...core.catalog,tools:[{name:'device_list',available:true}]};
+    fileListStatus=listStatus;
+    const run=await pageFor(browser,width,locale);
+    const {page}=run;
+    await page.goto(`${baseUrl}/home/?lang=${locale}#files`);
+    const lookup=page.locator('#workspace-file-lookup'), refresh=page.locator('#workspace-files-refresh');
+    await lookup.locator('summary').waitFor();
+    const download=page.waitForEvent('download');
+    if(listStatus===200)await page.locator('#workspace-files-list [data-core-artifact-check]').click();
+    else{
+      await page.locator('#workspace-files-status').filter({hasText:/Можно проверить файл/}).waitFor();
+      await lookup.locator('summary').click();
+      await page.screenshot({path:path.join(output,'files-lookup-ru-390.png'),fullPage:true});
+      await lookup.locator('#home-core-artifact-id').fill(jobId);
+      await lookup.locator('#home-core-artifact-download').click();
+    }
+    assert.deepEqual(fs.readFileSync(await (await download).path()),file);
+    fileListStatus=403;
+    await refresh.click();
+    await lookup.waitFor({state:'hidden'});
+    assert.match(await page.locator('#workspace-files-status').innerText(),/could not be verified|Не удалось подтвердить/);
+    assert.equal(await page.locator('#workspace-files-list').isVisible(),false);
+    assert.equal(calls.filter(([,route])=>route==='core/native-jobs').length,2);
+    scenarios.push(`${locale} ${width}px linked Files works with an old tool catalogue and clears on explicit denial`);
+    await clean(run);
+  }
+}
+
+async function fileCoreAccountChange(browser,baseUrl){
+  for(const [width,locale,changes] of [[390,'ru',true],[1280,'en',false]]){
+    reset();coreAccount='fixture-core-a';
+    const run=await pageFor(browser,width,locale);
+    const {page}=run;
+    await page.goto(`${baseUrl}/home/?lang=${locale}#files`);
+    const check=page.locator('#workspace-files-list [data-core-artifact-check]');
+    await check.waitFor();
+    const downloads=[];
+    page.on('download',download=>downloads.push(download));
+    const gate=fileGate={...deferred(),started:deferred()};
+    await check.click();await gate.started.wait;
+    if(changes)coreAccount='fixture-core-b';
+    const recheck=page.waitForResponse(response=>response.url().endsWith('/api/core')&&response.ok());
+    await page.evaluate(()=>document.getElementById('core-settings-panel').dispatchEvent(new Event('luch-connection-change')));
+    await recheck;
+    if(changes){
+      await page.waitForFunction(()=>document.querySelector('[data-connection-account]').textContent==='fixture-core-b');
+      gate.release();
+      await check.waitFor();
+      assert.equal(downloads.length,0);
+    }else{
+      const completed=page.waitForEvent('download');
+      gate.release();assert.deepEqual(fs.readFileSync(await (await completed).path()),file);
+    }
+    if(changes){
+      const completed=page.waitForEvent('download');
+      await check.click();
+      assert.deepEqual(fs.readFileSync(await (await completed).path()),file);
+      assert.equal(downloads.length,1);
+    }
+    scenarios.push(`${locale} ${width}px an in-flight file download ${changes?'is retired on a Core account change in the same Home login':'completes across a same-account status refresh'}`);
+    await clean(run);
+  }
+}
+
+async function accountCreditStatus(browser,baseUrl){
+  reset();
+  const run=await pageFor(browser,390,'ru');
+  const {page}=run;
+  await page.goto(`${baseUrl}/home/?lang=ru#permissions`);
+  const credits=page.locator('[data-page="permissions"] [data-credit-balance]');
+  const refresh=page.locator('[data-page="permissions"] [data-credit-refresh]');
+  const agentLink=page.locator('[data-page="permissions"] [data-credit-agent]');
+  await credits.filter({hasText:/Баланс недоступен в Home/}).waitFor();
+  assert.equal(await credits.getAttribute('data-credit-status'),'personal_sign_in_required');
+  assert.equal(await agentLink.getAttribute('href'),'/home/telegram/oauth/agent/app/?lang=ru');
+  assert.equal(await agentLink.isVisible(),true);
+  creditReply={status:200,body:{ok:true,spent_microusd:2876544,remaining_microusd:123456,allowance_microusd:3000000,microusd_per_credit:10000,checkout_status:'unavailable'}};
+  await refresh.click();
+  await credits.filter({hasText:/12,3456 \/ 300/}).waitFor();
+  assert.equal(await credits.getAttribute('data-credit-status'),'available');
+  assert.equal(await agentLink.isVisible(),false);
+  creditReply={status:503,body:{ok:false}};
+  await refresh.click();
+  await credits.filter({hasText:/Не удалось обновить баланс/}).waitFor();
+  assert.match(await credits.innerText(),/12,3456 \/ 300.*Проверено:/);
+  assert.equal(await credits.getAttribute('data-credit-status'),'http_503');
+  creditReply={status:200,body:{ok:true,spent_microusd:1,remaining_microusd:2999999,allowance_microusd:3000000,microusd_per_credit:10000}};
+  const gate=creditGate={...deferred(),started:deferred()};
+  await refresh.click();await gate.started.wait;
+  account='b';
+  creditReply={status:403,body:{ok:false,error:'account_mismatch'}};
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await credits.filter({hasText:/нужен один аккаунт LUCH/}).waitFor();
+  assert.equal(await credits.getAttribute('data-credit-status'),'account_mismatch');
+  const old=page.waitForResponse(response=>response.url().endsWith('/home-browser/credits')&&response.status()===200);
+  gate.release();await old;
+  assert.doesNotMatch(await credits.innerText(),/12,3456|299,9999/);
+  assert.equal(await agentLink.isVisible(),true);
+  assert.deepEqual([...new Set(calls.filter(([,route])=>route==='credits').map(([method])=>method))],['POST']);
+  scenarios.push('Home credits show the verified amount, retain checked time on transient failure, and clear after an account switch');
+  await clean(run);
+}
+
 (async () => {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -744,6 +1042,9 @@ async function integrationSearch(browser,baseUrl){
     await savedConversationDestination(browser,baseUrl);
     await savedConversationRevoke(browser,baseUrl);
     await ambiguousChatReceipt(browser,baseUrl);
+    await delayedConversationReceipts(browser,baseUrl);
+    await delayedConversationAuthorization(browser,baseUrl);
+    await boundedConversationReads(browser,baseUrl);
     await archivedTaskContinuation(browser,baseUrl);
     await archivedTaskObsoleteRead(browser,baseUrl);
     await archivedTaskAccountSwitch(browser,baseUrl);
@@ -754,6 +1055,10 @@ async function integrationSearch(browser,baseUrl){
     await grantContinuation(browser,baseUrl);
     await nativeNavigation(browser,baseUrl);
     await integrationSearch(browser,baseUrl);
+    await appExamples(browser,baseUrl);
+    await filesWithOldCatalogue(browser,baseUrl);
+    await fileCoreAccountChange(browser,baseUrl);
+    await accountCreditStatus(browser,baseUrl);
     await benchmark(browser,baseUrl);
   } finally { await browser.close(); }
   if (fs.existsSync(webkit.executablePath())) {

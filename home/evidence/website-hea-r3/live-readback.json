@@ -1,0 +1,86 @@
+{
+  "at": "2026-12-09T10:13:34+00:00",
+  "candidate": "1bb20ff88745250ebaf7bb670620c2bd77356318",
+  "observations": [
+    {
+      "path": "/home/app.css",
+      "status": 200,
+      "sha256": "b54262cefcbc8a5a110781035c1344c6c42ab22bd01cafce5473a305084e681c",
+      "match": "preimage"
+    },
+    {
+      "path": "/home/app.css?v=website-hea-r3",
+      "status": 200,
+      "sha256": "b54262cefcbc8a5a110781035c1344c6c42ab22bd01cafce5473a305084e681c",
+      "match": "preimage"
+    },
+    {
+      "path": "/home/app.js",
+      "status": 200,
+      "sha256": "12f29aa63f356988d17005f1f59380e66e22a976f01a14adc6a2eb5cd135a800",
+      "match": "preimage"
+    },
+    {
+      "path": "/home/app.js?v=website-hea-r3",
+      "status": 200,
+      "sha256": "12f29aa63f356988d17005f1f59380e66e22a976f01a14adc6a2eb5cd135a800",
+      "match": "preimage"
+    },
+    {
+      "path": "/home/recovery-tasks.js",
+      "status": 200,
+      "sha256": "7a962aae36c75e522458e3c3ae9175f01f0677711e3b077246a6da5c954a5bd3",
+      "match": "preimage"
+    },
+    {
+      "path": "/home/recovery-tasks.js?v=website-hea-r3",
+      "status": 200,
+      "sha256": "7a962aae36c75e522458e3c3ae9175f01f0677711e3b077246a6da5c954a5bd3",
+      "match": "preimage"
+    },
+    {
+      "path": "/",
+      "status": 200,
+      "sha256": "5cff5f63582629a56b618996ece1c591ffb5c102e1f674bf7321cdf5d94fb544",
+      "match": "preimage"
+    },
+    {
+      "path": "/ru/",
+      "status": 200,
+      "sha256": "b7c20b07f894c134c639ea8bbf371df1c95223f1d9159427889df1a024d31c0b",
+      "match": "preimage"
+    },
+    {
+      "path": "/home/telegram/oauth/agent/app/panel-chat.js",
+      "status": 200,
+      "sha256": "eb1b8f82e6a39b027595d5dd827eb7557b41776e05da2ed8ee81316ec7746464",
+      "match": "preimage"
+    }
+  ],
+  "signed_in_home": {
+    "stylesheet_version": "workspace-pearl-20261207",
+    "core_session": "connected",
+    "provider_cards": {
+      "Instagram": "setup incomplete",
+      "Avito": "setup incomplete",
+      "GitHub": "sign-in confirmed, access not active in Home directory",
+      "GetCourse": "settings for Core functions",
+      "Google": "Home sign-in",
+      "Telegram": "LUCH Agent"
+    },
+    "home_credits": "unavailable",
+    "web_agent_displayed_credits": "74.1601 / 300",
+    "native_jobs": "Native job status is unavailable.",
+    "home_readme_task": "Waiting for the user’s reply",
+    "existing_delivery": "GitHub issue #4238, Telegram receipt #542"
+  },
+  "native_github_control": {
+    "repo": "lenar2/luch",
+    "path": "README.md",
+    "commit": "299c27eb900b3b9748b8ba988d4734e1534d197d",
+    "git_blob": "527e075f8a929b6a6dfddd58614f521e286a25d0",
+    "bytes": 6325,
+    "separate_ordinary_telegram_update": "818445586 UNKNOWN",
+    "source": "https://github.com/lenar2/ai-factory-evidence/issues/4187#issuecomment-7544791157"
+  }
+}

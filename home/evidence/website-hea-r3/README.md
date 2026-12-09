@@ -1,0 +1,33 @@
+# WEBSITE-HEA-R3 · Home release and acceptance
+
+The four-file candidate at `1bb20ff88745250ebaf7bb670620c2bd77356318` supersedes R2 `de465ca`. The AWS stage `/home/lenar/.local/share/luch-release-staging/website-hea-r3-home-1bb20ff-wdyncfew` verified four mounted preimages and four candidate postimages. The archive SHA-256 is `1c8e544ede37753dc69e588cbb7500beead971da46aacbc70fa0a2b8759706dc`. [Candidate commit](https://github.com/lenar2/luch/commit/1bb20ff88745250ebaf7bb670620c2bd77356318) · [Manifest](home-release-manifest.json) · [Existing publisher intake](https://github.com/lenar2/ai-factory-evidence/issues/4113#issuecomment-7544689893)
+
+## What changed
+
+- Home reconciles the recent conversation snapshot with the original same-account, same-route message receipt. A stale list can omit an acknowledged ID or carry an earlier state while the original message and verified result remain visible. A stale merge can trigger one fresh history read. Exact automatic reads stop after six attempts, and manual recovery checks the same ID. Revocation and account changes clear the local receipts and timers. [Independent race report](https://github.com/lenar2/ai-factory-evidence/issues/4247#issuecomment-7545103908)
+- The linked Home session can open Files and try the existing list or exact task-ID route even when the last observed tool list is sparse. The server verifies both permissions. List failure leaves the exact lookup available, an explicit denial clears the controls and a Core account change within the same Home login retires in-flight downloads and old job rows. [RU Files browser fixture](files-lookup-ru-390.png) · [Existing Office receipt owner](https://github.com/lenar2/ai-factory-evidence/issues/4187#issuecomment-7544613318)
+- A direct app search and five examples open the existing verified directory. Results use its actual authorization state. Home credits keep the last checked balance through a transient failure, clear it on a scope change and expose a fixed diagnostic state. The Web Agent link gives users a path to its separate balance display. [EN browser fixture](app-discovery-en-1280.png) · [Home credits diagnostic](https://github.com/lenar2/ai-factory-evidence/issues/4187#issuecomment-7544826911)
+
+## Tests and performance
+
+47 Chromium scenarios passed, including matched EN/RU at 390 and 1280 px for delayed history, a persisted reply after reload, stale authorization, bounded recovery and no duplicate send. The suite retained the R2 route drafts, archived IDs, GitHub form, four exact PR37 routing checks and byte-identical download of the archived 29,724-byte PPTX. It also checked the new Files and directory flows using the actual current directory script `921e72af…`. Five SQLite history tests and 30 Home API cases passed. [Browser report](home-workspace-qa.json) · [Browser suite](../../tests/qa_website_workspace.cjs) · [Deployed dependency hashes](live-dependencies.json)
+
+The before/after fixture used six samples for each build, viewport and cache state. Composer readiness is in milliseconds.
+
+| Viewport and cache | Live-preimage fixture p50 / p95 | R3 fixture p50 / p95 |
+| --- | ---: | ---: |
+| 390 px cold | 489 / 502 | 388 / 409 |
+| 390 px repeat | 384 / 400 | 296 / 343 |
+| 1280 px cold | 488 / 560 | 413 / 424 |
+| 1280 px repeat | 401 / 409 | 298 / 303 |
+
+The existing matched neutral guest benchmark provides measured LUCH and ChatGPT task outcomes and an unverified Perplexity result. Other products and longer cross-surface workflows are recorded with their public access or documentation limits. [R2 public task](../website-hea-r2/neutral-public-match.json) · [Comparative evidence](../website-hea-r1/README.md)
+
+## Production and native readback
+
+- At 17:13 Altai on 9 December, HTTPS still served all three prior Home assets, including under the R3 query. The authorized Home HTML referenced the previous stylesheet, and both approved landing hashes matched their preimages. The publisher stage also verified the old optional backend digest `ef4d2fac…`. [Live readback](live-readback.json) · [Optional Home/Core projection](https://github.com/lenar2/ai-factory-evidence/issues/4244#issuecomment-7540973684)
+- In the authorized Home directory, GitHub sign-in is confirmed and access is inactive in that view. Instagram and Avito show incomplete setup, GetCourse shows function settings, Google shows Home sign-in and Telegram links to its Agent. The signed-in recent-job endpoint returned “Native job status is unavailable.” A live editable-file check still needs the A3 producer’s verified file ID. Home credits are unavailable in the authorized view. The existing Web Agent displays `74.1601 / 300`. [Readback and exact provider labels](live-readback.json) · [File owner](https://github.com/lenar2/ai-factory-evidence/issues/4187#issuecomment-7544613318)
+- The authorized native connection control successfully read `lenar2/luch/README.md`, 6,325 bytes, at `299c27eb900b3b9748b8ba988d4734e1534d197d`, blob `527e075f8a929b6a6dfddd58614f521e286a25d0`. Immutable GitHub metadata matched. The ordinary Telegram request `818445586` remains unknown in that receipt. The original Home README task still asks for an answer. The prior GitHub issue and Telegram receipt `#542` remain visible. Exact Home/Extension/Telegram task return, the repeated iPhone sign-in and ordinary provider task acceptance remain with the existing owners. [Native control read](https://github.com/lenar2/ai-factory-evidence/issues/4187#issuecomment-7544791157) · [Founder iPhone witness](https://github.com/lenar2/ai-factory-evidence/issues/4244#issuecomment-7544972908)
+- The native bot's latest owner install is the punctuation correction at 09:19 UTC after the combined GitHub/voice release. Hosted R12 supersedes the earlier hosted R11 stage, and the public Agent still serves the earlier script. Guest approval remains in its existing lane. [Native install](https://github.com/lenar2/ai-factory-evidence/pull/4209#issuecomment-7546206676) · [Hosted R12](https://github.com/lenar2/ai-factory-evidence/issues/4113#issuecomment-7547296258) · [Guest QA](https://github.com/lenar2/ai-factory-evidence/issues/4113#issuecomment-7542437262)
+
+The existing independent reviewer and #4113 publisher have the replacement intake. Signed-in acceptance follows their QA and installation receipts. It includes the saved conversation, exact result, file controls and scoped credits state. The existing Core and native owners retain the artifact producer and exact cross-surface account and task acceptance. [Current publisher intake](https://github.com/lenar2/ai-factory-evidence/issues/4113#issuecomment-7544689893)

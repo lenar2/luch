@@ -1,0 +1,891 @@
+{
+  "scenarios": [
+    "chromium en 320px layout, drawer, keyboard and draft reload",
+    "chromium ru 320px layout, drawer, keyboard and draft reload",
+    "chromium en 390px layout, drawer, keyboard and draft reload",
+    "chromium ru 390px layout, drawer, keyboard and draft reload",
+    "chromium en 768px layout, drawer, keyboard and draft reload",
+    "chromium ru 768px layout, drawer, keyboard and draft reload",
+    "chromium en 1280px layout, drawer, keyboard and draft reload",
+    "chromium ru 1280px layout, drawer, keyboard and draft reload",
+    "Read-only exact-task reopen, source separation, search and history expansion",
+    "Lost submission response recovers the original saved task ID without another write",
+    "Files uses the existing artifact route and preserves every byte in the attachment",
+    "Account B sees neither account A draft nor result, even through the exact URL",
+    "Server cursor pages, Cyrillic search past the legacy limit, exact Extension reopen and revocation",
+    "Connected conversations group by exact device/provider/thread, reopen without sending, retain in-tab drafts and reject cross-account links",
+    "ru 390px visible GitHub continuation, scope cleanup, and authorized fixture resumes the same task",
+    "en 1280px visible GitHub continuation, scope cleanup, and authorized fixture resumes the same task",
+    "en 390px exact PR37 Home, account and artifact scripts in Chromium",
+    "ru 390px exact PR37 Home, account and artifact scripts in Chromium",
+    "en 768px exact PR37 Home, account and artifact scripts in Chromium",
+    "ru 768px exact PR37 Home, account and artifact scripts in Chromium",
+    "Connected-app search opens on the existing directory and preserves the provider’s exact authorization state"
+  ],
+  "samples": [
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "cold",
+      "sample": 0,
+      "shell": 211.2,
+      "ready": 515,
+      "lcp": 204,
+      "shift": 0.033687747344382,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 0,
+      "shell": 132.5,
+      "ready": 373,
+      "lcp": 120,
+      "shift": 0.03354500193728802,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "cold",
+      "sample": 0,
+      "shell": 241.4,
+      "ready": 462.9,
+      "lcp": 236,
+      "shift": 1.0191137517429112,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 0,
+      "shell": 125.6,
+      "ready": 289.5,
+      "lcp": 120,
+      "shift": 1.0189710063358173,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "cold",
+      "sample": 1,
+      "shell": 206.8,
+      "ready": 367.4,
+      "lcp": 184,
+      "shift": 1.0191246854336673,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 1,
+      "shell": 157.8,
+      "ready": 331.8,
+      "lcp": 156,
+      "shift": 1.0189710063358173,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "cold",
+      "sample": 1,
+      "shell": 195.9,
+      "ready": 447.9,
+      "lcp": 176,
+      "shift": 0.03369868103513813,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 1,
+      "shell": 119.3,
+      "ready": 366.5,
+      "lcp": 112,
+      "shift": 0.03354500193728802,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "cold",
+      "sample": 2,
+      "shell": 208.5,
+      "ready": 376.5,
+      "lcp": 184,
+      "shift": 0.03369868103513813,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 2,
+      "shell": 124.7,
+      "ready": 366.3,
+      "lcp": 124,
+      "shift": 0.03354500193728802,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "cold",
+      "sample": 2,
+      "shell": 204,
+      "ready": 370.9,
+      "lcp": 204,
+      "shift": 1.0189710063358173,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 2,
+      "shell": 127.8,
+      "ready": 296.8,
+      "lcp": 116,
+      "shift": 1.0161804044936442,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "cold",
+      "sample": 3,
+      "shell": 189.7,
+      "ready": 350.8,
+      "lcp": 184,
+      "shift": 1.0191246854336673,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 3,
+      "shell": 129.6,
+      "ready": 297.2,
+      "lcp": 124,
+      "shift": 1.0189710063358173,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "cold",
+      "sample": 3,
+      "shell": 209.5,
+      "ready": 459.8,
+      "lcp": 188,
+      "shift": 0.03369868103513813,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 3,
+      "shell": 125.5,
+      "ready": 367.1,
+      "lcp": 116,
+      "shift": 0.03354500193728802,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "cold",
+      "sample": 4,
+      "shell": 227.2,
+      "ready": 412.4,
+      "lcp": 212,
+      "shift": 0.03369868103513813,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 4,
+      "shell": 169.5,
+      "ready": 423.3,
+      "lcp": 156,
+      "shift": 0.03354500193728802,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "cold",
+      "sample": 4,
+      "shell": 203.9,
+      "ready": 373.2,
+      "lcp": 204,
+      "shift": 1.0191137517429112,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 4,
+      "shell": 125,
+      "ready": 298.3,
+      "lcp": 120,
+      "shift": 1.0189710063358173,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "cold",
+      "sample": 5,
+      "shell": 208.7,
+      "ready": 377.4,
+      "lcp": 208,
+      "shift": 1.0191137517429112,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 5,
+      "shell": 130.5,
+      "ready": 337.1,
+      "lcp": 128,
+      "shift": 1.0189710063358173,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "cold",
+      "sample": 5,
+      "shell": 221.6,
+      "ready": 384.3,
+      "lcp": 188,
+      "shift": 0.03369868103513813,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 390,
+      "pass": "repeat",
+      "sample": 5,
+      "shell": 182.2,
+      "ready": 416.5,
+      "lcp": 168,
+      "shift": 0.03354500193728802,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 0,
+      "shell": 237.5,
+      "ready": 503,
+      "lcp": 204,
+      "shift": 0.010412389034695095,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 0,
+      "shell": 143.1,
+      "ready": 401.9,
+      "lcp": 128,
+      "shift": 0.010151779090033636,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 0,
+      "shell": 274.8,
+      "ready": 449.8,
+      "lcp": 280,
+      "shift": 0.11935969432195026,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 0,
+      "shell": 141.6,
+      "ready": 303.4,
+      "lcp": 132,
+      "shift": 0.11934056997299194,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 1,
+      "shell": 281.1,
+      "ready": 398.9,
+      "lcp": 240,
+      "shift": 0.11935969432195026,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 1,
+      "shell": 130.9,
+      "ready": 295.1,
+      "lcp": 140,
+      "shift": 0.11934056997299194,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 1,
+      "shell": 292.3,
+      "ready": 568.8,
+      "lcp": 300,
+      "shift": 0.010450871700710719,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 1,
+      "shell": 147.8,
+      "ready": 322.1,
+      "lcp": 136,
+      "shift": 0.010151779090033636,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 2,
+      "shell": 204.2,
+      "ready": 409.4,
+      "lcp": 176,
+      "shift": 0.010450871700710719,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 2,
+      "shell": 144.6,
+      "ready": 399.1,
+      "lcp": 136,
+      "shift": 0.010151779090033636,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 2,
+      "shell": 197.6,
+      "ready": 374.1,
+      "lcp": 204,
+      "shift": 0.11935969432195026,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 2,
+      "shell": 136.7,
+      "ready": 297.6,
+      "lcp": 132,
+      "shift": 0.11934056997299194,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 3,
+      "shell": 200.9,
+      "ready": 383.3,
+      "lcp": 216,
+      "shift": 0.11935969432195026,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 3,
+      "shell": 147.8,
+      "ready": 296.4,
+      "lcp": 148,
+      "shift": 0.11934056997299194,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 3,
+      "shell": 204.1,
+      "ready": 374.6,
+      "lcp": 184,
+      "shift": 0.010151779090033636,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 3,
+      "shell": 133,
+      "ready": 383.2,
+      "lcp": 128,
+      "shift": 0.010151779090033636,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 4,
+      "shell": 221.7,
+      "ready": 486.3,
+      "lcp": 224,
+      "shift": 0.010450871700710719,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 4,
+      "shell": 144.8,
+      "ready": 395.8,
+      "lcp": 124,
+      "shift": 0.010151779090033636,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 4,
+      "shell": 281,
+      "ready": 449.6,
+      "lcp": 264,
+      "shift": 0.11935969432195026,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 4,
+      "shell": 136.6,
+      "ready": 300.6,
+      "lcp": 128,
+      "shift": 0.11934056997299194,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 5,
+      "shell": 218,
+      "ready": 379.6,
+      "lcp": 220,
+      "shift": 0.11935969432195026,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "candidate",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 5,
+      "shell": 138.7,
+      "ready": 299.6,
+      "lcp": 140,
+      "shift": 0.11934056997299194,
+      "resources": 21,
+      "api": [
+        "state",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "cold",
+      "sample": 5,
+      "shell": 233.4,
+      "ready": 513.4,
+      "lcp": 220,
+      "shift": 0.010450871700710719,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    },
+    {
+      "version": "baseline",
+      "width": 1280,
+      "pass": "repeat",
+      "sample": 5,
+      "shell": 136,
+      "ready": 422.1,
+      "lcp": 136,
+      "shift": 0.010151779090033636,
+      "resources": 24,
+      "api": [
+        "state",
+        "agent",
+        "core",
+        "core/tasks/extension/grants",
+        "core/tasks/history",
+        "core/chats"
+      ]
+    }
+  ]
+}

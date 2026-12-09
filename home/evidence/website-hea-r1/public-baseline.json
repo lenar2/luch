@@ -1,0 +1,1682 @@
+[
+  {
+    "id": "landing",
+    "width": 1280,
+    "run": 0,
+    "pass": "cold",
+    "finalPath": "/",
+    "ready": 302,
+    "navigations": [
+      [
+        "/",
+        200
+      ]
+    ],
+    "lcp": 292,
+    "shift": 0.00016832939783732097,
+    "ttfb": 213.29999999998836,
+    "fcp": 292,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing",
+    "width": 1280,
+    "run": 0,
+    "pass": "repeat",
+    "finalPath": "/",
+    "ready": 45,
+    "navigations": [
+      [
+        "/",
+        200
+      ]
+    ],
+    "lcp": null,
+    "shift": 0,
+    "ttfb": 1.099999999976717,
+    "fcp": null,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing",
+    "width": 1280,
+    "run": 1,
+    "pass": "cold",
+    "finalPath": "/",
+    "ready": 143,
+    "navigations": [
+      [
+        "/",
+        200
+      ]
+    ],
+    "lcp": 136,
+    "shift": 0.00017241827646891276,
+    "ttfb": 85.29999999998836,
+    "fcp": 136,
+    "resourceRequests": 5,
+    "overflow": false
+  },
+  {
+    "id": "landing",
+    "width": 1280,
+    "run": 1,
+    "pass": "repeat",
+    "finalPath": "/",
+    "ready": 54,
+    "navigations": [
+      [
+        "/",
+        200
+      ]
+    ],
+    "lcp": null,
+    "shift": 0,
+    "ttfb": 4.399999999965075,
+    "fcp": null,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing",
+    "width": 1280,
+    "run": 2,
+    "pass": "cold",
+    "finalPath": "/",
+    "ready": 131,
+    "navigations": [
+      [
+        "/",
+        200
+      ]
+    ],
+    "lcp": 128,
+    "shift": 0.00017241827646891276,
+    "ttfb": 57.5,
+    "fcp": 128,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing",
+    "width": 1280,
+    "run": 2,
+    "pass": "repeat",
+    "finalPath": "/",
+    "ready": 63,
+    "navigations": [
+      [
+        "/",
+        200
+      ]
+    ],
+    "lcp": null,
+    "shift": 0,
+    "ttfb": 3,
+    "fcp": null,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing",
+    "width": 1280,
+    "run": 3,
+    "pass": "cold",
+    "finalPath": "/",
+    "ready": 144,
+    "navigations": [
+      [
+        "/",
+        200
+      ]
+    ],
+    "lcp": 124,
+    "shift": 0.00016832939783732097,
+    "ttfb": 51.20000000001164,
+    "fcp": 124,
+    "resourceRequests": 5,
+    "overflow": false
+  },
+  {
+    "id": "landing",
+    "width": 1280,
+    "run": 3,
+    "pass": "repeat",
+    "finalPath": "/",
+    "ready": 57,
+    "navigations": [
+      [
+        "/",
+        200
+      ]
+    ],
+    "lcp": null,
+    "shift": 0,
+    "ttfb": 1.099999999976717,
+    "fcp": null,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing",
+    "width": 1280,
+    "run": 4,
+    "pass": "cold",
+    "finalPath": "/",
+    "ready": 137,
+    "navigations": [
+      [
+        "/",
+        200
+      ]
+    ],
+    "lcp": 124,
+    "shift": 0.00016832939783732097,
+    "ttfb": 62.600000000034925,
+    "fcp": 124,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing",
+    "width": 1280,
+    "run": 4,
+    "pass": "repeat",
+    "finalPath": "/",
+    "ready": 45,
+    "navigations": [
+      [
+        "/",
+        200
+      ]
+    ],
+    "lcp": null,
+    "shift": 0,
+    "ttfb": 1.099999999976717,
+    "fcp": null,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing",
+    "width": 390,
+    "run": 0,
+    "pass": "cold",
+    "finalPath": "/",
+    "ready": 123,
+    "navigations": [
+      [
+        "/",
+        200
+      ]
+    ],
+    "lcp": 108,
+    "shift": 0,
+    "ttfb": 59,
+    "fcp": 108,
+    "resourceRequests": 5,
+    "overflow": false
+  },
+  {
+    "id": "landing",
+    "width": 390,
+    "run": 0,
+    "pass": "repeat",
+    "finalPath": "/",
+    "ready": 46,
+    "navigations": [
+      [
+        "/",
+        200
+      ]
+    ],
+    "lcp": 40,
+    "shift": 0,
+    "ttfb": 1.099999999976717,
+    "fcp": 40,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing",
+    "width": 390,
+    "run": 1,
+    "pass": "cold",
+    "finalPath": "/",
+    "ready": 121,
+    "navigations": [
+      [
+        "/",
+        200
+      ]
+    ],
+    "lcp": 108,
+    "shift": 0,
+    "ttfb": 58.29999999998836,
+    "fcp": 108,
+    "resourceRequests": 5,
+    "overflow": false
+  },
+  {
+    "id": "landing",
+    "width": 390,
+    "run": 1,
+    "pass": "repeat",
+    "finalPath": "/",
+    "ready": 48,
+    "navigations": [
+      [
+        "/",
+        200
+      ]
+    ],
+    "lcp": null,
+    "shift": 0,
+    "ttfb": 1.2000000000116415,
+    "fcp": null,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing",
+    "width": 390,
+    "run": 2,
+    "pass": "cold",
+    "finalPath": "/",
+    "ready": 117,
+    "navigations": [
+      [
+        "/",
+        200
+      ]
+    ],
+    "lcp": 104,
+    "shift": 0.0008394256713124144,
+    "ttfb": 49.699999999953434,
+    "fcp": 104,
+    "resourceRequests": 5,
+    "overflow": false
+  },
+  {
+    "id": "landing",
+    "width": 390,
+    "run": 2,
+    "pass": "repeat",
+    "finalPath": "/",
+    "ready": 46,
+    "navigations": [
+      [
+        "/",
+        200
+      ]
+    ],
+    "lcp": 40,
+    "shift": 0,
+    "ttfb": 1.2000000000116415,
+    "fcp": 40,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing",
+    "width": 390,
+    "run": 3,
+    "pass": "cold",
+    "finalPath": "/",
+    "ready": 138,
+    "navigations": [
+      [
+        "/",
+        200
+      ]
+    ],
+    "lcp": 136,
+    "shift": 0.0008394256713124144,
+    "ttfb": 58,
+    "fcp": 136,
+    "resourceRequests": 5,
+    "overflow": false
+  },
+  {
+    "id": "landing",
+    "width": 390,
+    "run": 3,
+    "pass": "repeat",
+    "finalPath": "/",
+    "ready": 51,
+    "navigations": [
+      [
+        "/",
+        200
+      ]
+    ],
+    "lcp": null,
+    "shift": 0,
+    "ttfb": 2.1000000000349246,
+    "fcp": null,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing",
+    "width": 390,
+    "run": 4,
+    "pass": "cold",
+    "finalPath": "/",
+    "ready": 139,
+    "navigations": [
+      [
+        "/",
+        200
+      ]
+    ],
+    "lcp": 128,
+    "shift": 0,
+    "ttfb": 52.5,
+    "fcp": 128,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing",
+    "width": 390,
+    "run": 4,
+    "pass": "repeat",
+    "finalPath": "/",
+    "ready": 48,
+    "navigations": [
+      [
+        "/",
+        200
+      ]
+    ],
+    "lcp": null,
+    "shift": 0,
+    "ttfb": 1.099999999976717,
+    "fcp": null,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing-ru",
+    "width": 1280,
+    "run": 0,
+    "pass": "cold",
+    "finalPath": "/ru/",
+    "ready": 161,
+    "navigations": [
+      [
+        "/ru/",
+        200
+      ]
+    ],
+    "lcp": 132,
+    "shift": 0,
+    "ttfb": 57.29999999998836,
+    "fcp": 132,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing-ru",
+    "width": 1280,
+    "run": 0,
+    "pass": "repeat",
+    "finalPath": "/ru/",
+    "ready": 60,
+    "navigations": [
+      [
+        "/ru/",
+        200
+      ]
+    ],
+    "lcp": null,
+    "shift": 0,
+    "ttfb": 1.2000000000116415,
+    "fcp": null,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing-ru",
+    "width": 1280,
+    "run": 1,
+    "pass": "cold",
+    "finalPath": "/ru/",
+    "ready": 160,
+    "navigations": [
+      [
+        "/ru/",
+        200
+      ]
+    ],
+    "lcp": 128,
+    "shift": 0.00017915609147813586,
+    "ttfb": 66.20000000001164,
+    "fcp": 128,
+    "resourceRequests": 5,
+    "overflow": false
+  },
+  {
+    "id": "landing-ru",
+    "width": 1280,
+    "run": 1,
+    "pass": "repeat",
+    "finalPath": "/ru/",
+    "ready": 53,
+    "navigations": [
+      [
+        "/ru/",
+        200
+      ]
+    ],
+    "lcp": 40,
+    "shift": 0,
+    "ttfb": 1.400000000023283,
+    "fcp": 40,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing-ru",
+    "width": 1280,
+    "run": 2,
+    "pass": "cold",
+    "finalPath": "/ru/",
+    "ready": 139,
+    "navigations": [
+      [
+        "/ru/",
+        200
+      ]
+    ],
+    "lcp": 124,
+    "shift": 0.00018311004638671877,
+    "ttfb": 56.79999999998836,
+    "fcp": 124,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing-ru",
+    "width": 1280,
+    "run": 2,
+    "pass": "repeat",
+    "finalPath": "/ru/",
+    "ready": 66,
+    "navigations": [
+      [
+        "/ru/",
+        200
+      ]
+    ],
+    "lcp": 60,
+    "shift": 0,
+    "ttfb": 1.1000000000349246,
+    "fcp": 60,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing-ru",
+    "width": 1280,
+    "run": 3,
+    "pass": "cold",
+    "finalPath": "/ru/",
+    "ready": 172,
+    "navigations": [
+      [
+        "/ru/",
+        200
+      ]
+    ],
+    "lcp": 160,
+    "shift": 0.00017915609147813586,
+    "ttfb": 73.40000000002328,
+    "fcp": 160,
+    "resourceRequests": 5,
+    "overflow": false
+  },
+  {
+    "id": "landing-ru",
+    "width": 1280,
+    "run": 3,
+    "pass": "repeat",
+    "finalPath": "/ru/",
+    "ready": 61,
+    "navigations": [
+      [
+        "/ru/",
+        200
+      ]
+    ],
+    "lcp": 56,
+    "shift": 0,
+    "ttfb": 2,
+    "fcp": 56,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing-ru",
+    "width": 1280,
+    "run": 4,
+    "pass": "cold",
+    "finalPath": "/ru/",
+    "ready": 139,
+    "navigations": [
+      [
+        "/ru/",
+        200
+      ]
+    ],
+    "lcp": 136,
+    "shift": 0.00017915609147813586,
+    "ttfb": 62,
+    "fcp": 136,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing-ru",
+    "width": 1280,
+    "run": 4,
+    "pass": "repeat",
+    "finalPath": "/ru/",
+    "ready": 60,
+    "navigations": [
+      [
+        "/ru/",
+        200
+      ]
+    ],
+    "lcp": null,
+    "shift": 0,
+    "ttfb": 1.099999999976717,
+    "fcp": null,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing-ru",
+    "width": 390,
+    "run": 0,
+    "pass": "cold",
+    "finalPath": "/ru/",
+    "ready": 146,
+    "navigations": [
+      [
+        "/ru/",
+        200
+      ]
+    ],
+    "lcp": 120,
+    "shift": 0.09004044743416245,
+    "ttfb": 57.70000000001164,
+    "fcp": 120,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing-ru",
+    "width": 390,
+    "run": 0,
+    "pass": "repeat",
+    "finalPath": "/ru/",
+    "ready": 43,
+    "navigations": [
+      [
+        "/ru/",
+        200
+      ]
+    ],
+    "lcp": 36,
+    "shift": 0,
+    "ttfb": 1.2000000000116415,
+    "fcp": 36,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing-ru",
+    "width": 390,
+    "run": 1,
+    "pass": "cold",
+    "finalPath": "/ru/",
+    "ready": 124,
+    "navigations": [
+      [
+        "/ru/",
+        200
+      ]
+    ],
+    "lcp": 108,
+    "shift": 0.09004044743416245,
+    "ttfb": 55.40000000002328,
+    "fcp": 108,
+    "resourceRequests": 5,
+    "overflow": false
+  },
+  {
+    "id": "landing-ru",
+    "width": 390,
+    "run": 1,
+    "pass": "repeat",
+    "finalPath": "/ru/",
+    "ready": 53,
+    "navigations": [
+      [
+        "/ru/",
+        200
+      ]
+    ],
+    "lcp": null,
+    "shift": 0,
+    "ttfb": 1,
+    "fcp": null,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing-ru",
+    "width": 390,
+    "run": 2,
+    "pass": "cold",
+    "finalPath": "/ru/",
+    "ready": 127,
+    "navigations": [
+      [
+        "/ru/",
+        200
+      ]
+    ],
+    "lcp": 120,
+    "shift": 0.09004044743416245,
+    "ttfb": 61,
+    "fcp": 120,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing-ru",
+    "width": 390,
+    "run": 2,
+    "pass": "repeat",
+    "finalPath": "/ru/",
+    "ready": 56,
+    "navigations": [
+      [
+        "/ru/",
+        200
+      ]
+    ],
+    "lcp": 52,
+    "shift": 0,
+    "ttfb": 1.7000000000116415,
+    "fcp": 52,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing-ru",
+    "width": 390,
+    "run": 3,
+    "pass": "cold",
+    "finalPath": "/ru/",
+    "ready": 138,
+    "navigations": [
+      [
+        "/ru/",
+        200
+      ]
+    ],
+    "lcp": 124,
+    "shift": 0,
+    "ttfb": 61.90000000002328,
+    "fcp": 124,
+    "resourceRequests": 5,
+    "overflow": false
+  },
+  {
+    "id": "landing-ru",
+    "width": 390,
+    "run": 3,
+    "pass": "repeat",
+    "finalPath": "/ru/",
+    "ready": 48,
+    "navigations": [
+      [
+        "/ru/",
+        200
+      ]
+    ],
+    "lcp": null,
+    "shift": 0,
+    "ttfb": 1.2000000000116415,
+    "fcp": null,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "landing-ru",
+    "width": 390,
+    "run": 4,
+    "pass": "cold",
+    "finalPath": "/ru/",
+    "ready": 147,
+    "navigations": [
+      [
+        "/ru/",
+        200
+      ]
+    ],
+    "lcp": 112,
+    "shift": 0.09004044743416245,
+    "ttfb": 58.5,
+    "fcp": 112,
+    "resourceRequests": 5,
+    "overflow": false
+  },
+  {
+    "id": "landing-ru",
+    "width": 390,
+    "run": 4,
+    "pass": "repeat",
+    "finalPath": "/ru/",
+    "ready": 51,
+    "navigations": [
+      [
+        "/ru/",
+        200
+      ]
+    ],
+    "lcp": null,
+    "shift": 0,
+    "ttfb": 1.2999999999883585,
+    "fcp": null,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "home-entry",
+    "width": 1280,
+    "run": 0,
+    "pass": "cold",
+    "finalPath": "/browser-bridge-v1/oauth/consent",
+    "ready": 370,
+    "navigations": [
+      [
+        "/home/",
+        200
+      ],
+      [
+        "/browser-bridge-v1/oauth/consent",
+        200
+      ]
+    ],
+    "lcp": 164,
+    "shift": 0.024957172648111977,
+    "ttfb": 56.29999999998836,
+    "fcp": 164,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "home-entry",
+    "width": 1280,
+    "run": 0,
+    "pass": "repeat",
+    "finalPath": "/browser-bridge-v1/oauth/consent",
+    "ready": 221,
+    "navigations": [
+      [
+        "/home/",
+        200
+      ],
+      [
+        "/browser-bridge-v1/oauth/consent",
+        200
+      ]
+    ],
+    "lcp": 92,
+    "shift": 0.024909000396728515,
+    "ttfb": 57.70000000001164,
+    "fcp": 92,
+    "resourceRequests": 7,
+    "overflow": false
+  },
+  {
+    "id": "home-entry",
+    "width": 1280,
+    "run": 1,
+    "pass": "cold",
+    "finalPath": "/browser-bridge-v1/oauth/consent",
+    "ready": 249,
+    "navigations": [
+      [
+        "/home/",
+        200
+      ],
+      [
+        "/browser-bridge-v1/oauth/consent",
+        200
+      ]
+    ],
+    "lcp": 156,
+    "shift": 0.024957172648111977,
+    "ttfb": 52.09999999997672,
+    "fcp": 156,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "home-entry",
+    "width": 1280,
+    "run": 1,
+    "pass": "repeat",
+    "finalPath": "/browser-bridge-v1/oauth/consent",
+    "ready": 237,
+    "navigations": [
+      [
+        "/home/",
+        200
+      ],
+      [
+        "/browser-bridge-v1/oauth/consent",
+        200
+      ]
+    ],
+    "lcp": 92,
+    "shift": 0.024909000396728515,
+    "ttfb": 51.600000000034925,
+    "fcp": 92,
+    "resourceRequests": 7,
+    "overflow": false
+  },
+  {
+    "id": "home-entry",
+    "width": 1280,
+    "run": 2,
+    "pass": "cold",
+    "finalPath": "/browser-bridge-v1/oauth/consent",
+    "ready": 285,
+    "navigations": [
+      [
+        "/home/",
+        200
+      ],
+      [
+        "/browser-bridge-v1/oauth/consent",
+        200
+      ]
+    ],
+    "lcp": 148,
+    "shift": 0.024958642938401963,
+    "ttfb": 57.29999999998836,
+    "fcp": 148,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "home-entry",
+    "width": 1280,
+    "run": 2,
+    "pass": "repeat",
+    "finalPath": "/browser-bridge-v1/oauth/consent",
+    "ready": 230,
+    "navigations": [
+      [
+        "/home/",
+        200
+      ],
+      [
+        "/browser-bridge-v1/oauth/consent",
+        200
+      ]
+    ],
+    "lcp": 84,
+    "shift": 0.024909000396728515,
+    "ttfb": 48.29999999998836,
+    "fcp": 84,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "home-entry",
+    "width": 1280,
+    "run": 3,
+    "pass": "cold",
+    "finalPath": "/browser-bridge-v1/oauth/consent",
+    "ready": 334,
+    "navigations": [
+      [
+        "/home/",
+        200
+      ],
+      [
+        "/browser-bridge-v1/oauth/consent",
+        200
+      ]
+    ],
+    "lcp": 176,
+    "shift": 0.024958642938401963,
+    "ttfb": 47.79999999998836,
+    "fcp": 176,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "home-entry",
+    "width": 1280,
+    "run": 3,
+    "pass": "repeat",
+    "finalPath": "/browser-bridge-v1/oauth/consent",
+    "ready": 234,
+    "navigations": [
+      [
+        "/home/",
+        200
+      ],
+      [
+        "/browser-bridge-v1/oauth/consent",
+        200
+      ]
+    ],
+    "lcp": 88,
+    "shift": 0.024909000396728515,
+    "ttfb": 51.79999999998836,
+    "fcp": 88,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "home-entry",
+    "width": 1280,
+    "run": 4,
+    "pass": "cold",
+    "finalPath": "/browser-bridge-v1/oauth/consent",
+    "ready": 349,
+    "navigations": [
+      [
+        "/home/",
+        200
+      ],
+      [
+        "/browser-bridge-v1/oauth/consent",
+        200
+      ]
+    ],
+    "lcp": 200,
+    "shift": 0.024949328358968098,
+    "ttfb": 61.70000000001164,
+    "fcp": 200,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "home-entry",
+    "width": 1280,
+    "run": 4,
+    "pass": "repeat",
+    "finalPath": "/browser-bridge-v1/oauth/consent",
+    "ready": 222,
+    "navigations": [
+      [
+        "/home/",
+        200
+      ],
+      [
+        "/browser-bridge-v1/oauth/consent",
+        200
+      ]
+    ],
+    "lcp": 80,
+    "shift": 0.024909000396728515,
+    "ttfb": 49.40000000002328,
+    "fcp": 80,
+    "resourceRequests": 7,
+    "overflow": false
+  },
+  {
+    "id": "home-entry",
+    "width": 390,
+    "run": 0,
+    "pass": "cold",
+    "finalPath": "/browser-bridge-v1/oauth/consent",
+    "ready": 263,
+    "navigations": [
+      [
+        "/home/",
+        200
+      ],
+      [
+        "/browser-bridge-v1/oauth/consent",
+        200
+      ]
+    ],
+    "lcp": 200,
+    "shift": 0.10111036359687146,
+    "ttfb": 48.70000000001164,
+    "fcp": 180,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "home-entry",
+    "width": 390,
+    "run": 0,
+    "pass": "repeat",
+    "finalPath": "/browser-bridge-v1/oauth/consent",
+    "ready": 201,
+    "navigations": [
+      [
+        "/home/",
+        200
+      ],
+      [
+        "/browser-bridge-v1/oauth/consent",
+        200
+      ]
+    ],
+    "lcp": 76,
+    "shift": 0.10106690346971094,
+    "ttfb": 48.899999999965075,
+    "fcp": 76,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "home-entry",
+    "width": 390,
+    "run": 1,
+    "pass": "cold",
+    "finalPath": "/browser-bridge-v1/oauth/consent",
+    "ready": 253,
+    "navigations": [
+      [
+        "/home/",
+        200
+      ],
+      [
+        "/browser-bridge-v1/oauth/consent",
+        200
+      ]
+    ],
+    "lcp": 180,
+    "shift": 0.10106690346971094,
+    "ttfb": 53.5,
+    "fcp": 136,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "home-entry",
+    "width": 390,
+    "run": 1,
+    "pass": "repeat",
+    "finalPath": "/browser-bridge-v1/oauth/consent",
+    "ready": 249,
+    "navigations": [
+      [
+        "/home/",
+        200
+      ],
+      [
+        "/browser-bridge-v1/oauth/consent",
+        200
+      ]
+    ],
+    "lcp": 168,
+    "shift": 0.10106690346971094,
+    "ttfb": 102.79999999998836,
+    "fcp": 140,
+    "resourceRequests": 5,
+    "overflow": false
+  },
+  {
+    "id": "home-entry",
+    "width": 390,
+    "run": 2,
+    "pass": "cold",
+    "finalPath": "/browser-bridge-v1/oauth/consent",
+    "ready": 239,
+    "navigations": [
+      [
+        "/home/",
+        200
+      ],
+      [
+        "/browser-bridge-v1/oauth/consent",
+        200
+      ]
+    ],
+    "lcp": 164,
+    "shift": 0.10111036359687146,
+    "ttfb": 46.70000000001164,
+    "fcp": 140,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "home-entry",
+    "width": 390,
+    "run": 2,
+    "pass": "repeat",
+    "finalPath": "/browser-bridge-v1/oauth/consent",
+    "ready": 222,
+    "navigations": [
+      [
+        "/home/",
+        200
+      ],
+      [
+        "/browser-bridge-v1/oauth/consent",
+        200
+      ]
+    ],
+    "lcp": 116,
+    "shift": 0.10106690346971094,
+    "ttfb": 49.29999999998836,
+    "fcp": 76,
+    "resourceRequests": 7,
+    "overflow": false
+  },
+  {
+    "id": "home-entry",
+    "width": 390,
+    "run": 3,
+    "pass": "cold",
+    "finalPath": "/browser-bridge-v1/oauth/consent",
+    "ready": 327,
+    "navigations": [
+      [
+        "/home/",
+        200
+      ],
+      [
+        "/browser-bridge-v1/oauth/consent",
+        200
+      ]
+    ],
+    "lcp": 176,
+    "shift": 0.10111036359687146,
+    "ttfb": 45.5,
+    "fcp": 140,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "home-entry",
+    "width": 390,
+    "run": 3,
+    "pass": "repeat",
+    "finalPath": "/browser-bridge-v1/oauth/consent",
+    "ready": 208,
+    "navigations": [
+      [
+        "/home/",
+        200
+      ],
+      [
+        "/browser-bridge-v1/oauth/consent",
+        200
+      ]
+    ],
+    "lcp": 116,
+    "shift": 0.10106690346971094,
+    "ttfb": 51.600000000034925,
+    "fcp": 80,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "home-entry",
+    "width": 390,
+    "run": 4,
+    "pass": "cold",
+    "finalPath": "/browser-bridge-v1/oauth/consent",
+    "ready": 242,
+    "navigations": [
+      [
+        "/home/",
+        200
+      ],
+      [
+        "/browser-bridge-v1/oauth/consent",
+        200
+      ]
+    ],
+    "lcp": 168,
+    "shift": 0.10106690346971094,
+    "ttfb": 49.199999999953434,
+    "fcp": 152,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "home-entry",
+    "width": 390,
+    "run": 4,
+    "pass": "repeat",
+    "finalPath": "/browser-bridge-v1/oauth/consent",
+    "ready": 222,
+    "navigations": [
+      [
+        "/home/",
+        200
+      ],
+      [
+        "/browser-bridge-v1/oauth/consent",
+        200
+      ]
+    ],
+    "lcp": 116,
+    "shift": 0.10106690346971094,
+    "ttfb": 48.20000000001164,
+    "fcp": 76,
+    "resourceRequests": 6,
+    "overflow": false
+  },
+  {
+    "id": "agent",
+    "width": 1280,
+    "run": 0,
+    "pass": "cold",
+    "finalPath": "/home/telegram/oauth/agent/app/",
+    "ready": 197,
+    "navigations": [
+      [
+        "/home/telegram/oauth/agent/app/",
+        200
+      ]
+    ],
+    "lcp": 212,
+    "shift": 0.6290606046676636,
+    "ttfb": 59.29999999998836,
+    "fcp": 212,
+    "resourceRequests": 10,
+    "overflow": false
+  },
+  {
+    "id": "agent",
+    "width": 1280,
+    "run": 0,
+    "pass": "repeat",
+    "finalPath": "/home/telegram/oauth/agent/app/",
+    "ready": 88,
+    "navigations": [
+      [
+        "/home/telegram/oauth/agent/app/",
+        200
+      ]
+    ],
+    "lcp": null,
+    "shift": 0,
+    "ttfb": 47.79999999998836,
+    "fcp": null,
+    "resourceRequests": 8,
+    "overflow": false
+  },
+  {
+    "id": "agent",
+    "width": 1280,
+    "run": 1,
+    "pass": "cold",
+    "finalPath": "/home/telegram/oauth/agent/app/",
+    "ready": 132,
+    "navigations": [
+      [
+        "/home/telegram/oauth/agent/app/",
+        200
+      ]
+    ],
+    "lcp": 188,
+    "shift": 0.6293120548672146,
+    "ttfb": 67.20000000001164,
+    "fcp": 188,
+    "resourceRequests": 10,
+    "overflow": false
+  },
+  {
+    "id": "agent",
+    "width": 1280,
+    "run": 1,
+    "pass": "repeat",
+    "finalPath": "/home/telegram/oauth/agent/app/",
+    "ready": 108,
+    "navigations": [
+      [
+        "/home/telegram/oauth/agent/app/",
+        200
+      ]
+    ],
+    "lcp": null,
+    "shift": 0,
+    "ttfb": 66.40000000002328,
+    "fcp": null,
+    "resourceRequests": 9,
+    "overflow": false
+  },
+  {
+    "id": "agent",
+    "width": 1280,
+    "run": 2,
+    "pass": "cold",
+    "finalPath": "/home/telegram/oauth/agent/app/",
+    "ready": 127,
+    "navigations": [
+      [
+        "/home/telegram/oauth/agent/app/",
+        200
+      ]
+    ],
+    "lcp": 196,
+    "shift": 0.005182656669616699,
+    "ttfb": 56.5,
+    "fcp": 196,
+    "resourceRequests": 9,
+    "overflow": false
+  },
+  {
+    "id": "agent",
+    "width": 1280,
+    "run": 2,
+    "pass": "repeat",
+    "finalPath": "/home/telegram/oauth/agent/app/",
+    "ready": 127,
+    "navigations": [
+      [
+        "/home/telegram/oauth/agent/app/",
+        200
+      ]
+    ],
+    "lcp": 184,
+    "shift": 0.6238392808702257,
+    "ttfb": 69.39999999996508,
+    "fcp": 184,
+    "resourceRequests": 9,
+    "overflow": false
+  },
+  {
+    "id": "agent",
+    "width": 1280,
+    "run": 3,
+    "pass": "cold",
+    "finalPath": "/home/telegram/oauth/agent/app/",
+    "ready": 125,
+    "navigations": [
+      [
+        "/home/telegram/oauth/agent/app/",
+        200
+      ]
+    ],
+    "lcp": 212,
+    "shift": 0.6293120548672146,
+    "ttfb": 58.5,
+    "fcp": 212,
+    "resourceRequests": 10,
+    "overflow": false
+  },
+  {
+    "id": "agent",
+    "width": 1280,
+    "run": 3,
+    "pass": "repeat",
+    "finalPath": "/home/telegram/oauth/agent/app/",
+    "ready": 141,
+    "navigations": [
+      [
+        "/home/telegram/oauth/agent/app/",
+        200
+      ]
+    ],
+    "lcp": null,
+    "shift": 0,
+    "ttfb": 99.90000000002328,
+    "fcp": null,
+    "resourceRequests": 9,
+    "overflow": false
+  },
+  {
+    "id": "agent",
+    "width": 1280,
+    "run": 4,
+    "pass": "cold",
+    "finalPath": "/home/telegram/oauth/agent/app/",
+    "ready": 176,
+    "navigations": [
+      [
+        "/home/telegram/oauth/agent/app/",
+        200
+      ]
+    ],
+    "lcp": 220,
+    "shift": 0.6293120548672146,
+    "ttfb": 82.40000000002328,
+    "fcp": 220,
+    "resourceRequests": 10,
+    "overflow": false
+  },
+  {
+    "id": "agent",
+    "width": 1280,
+    "run": 4,
+    "pass": "repeat",
+    "finalPath": "/home/telegram/oauth/agent/app/",
+    "ready": 81,
+    "navigations": [
+      [
+        "/home/telegram/oauth/agent/app/",
+        200
+      ]
+    ],
+    "lcp": null,
+    "shift": 0.6238392808702257,
+    "ttfb": 46.399999999965075,
+    "fcp": null,
+    "resourceRequests": 8,
+    "overflow": false
+  },
+  {
+    "id": "agent",
+    "width": 390,
+    "run": 0,
+    "pass": "cold",
+    "finalPath": "/home/telegram/oauth/agent/app/",
+    "ready": 145,
+    "navigations": [
+      [
+        "/home/telegram/oauth/agent/app/",
+        200
+      ]
+    ],
+    "lcp": 200,
+    "shift": 0.26331929823145256,
+    "ttfb": 62.399999999965075,
+    "fcp": 200,
+    "resourceRequests": 10,
+    "overflow": false
+  },
+  {
+    "id": "agent",
+    "width": 390,
+    "run": 0,
+    "pass": "repeat",
+    "finalPath": "/home/telegram/oauth/agent/app/",
+    "ready": 132,
+    "navigations": [
+      [
+        "/home/telegram/oauth/agent/app/",
+        200
+      ]
+    ],
+    "lcp": null,
+    "shift": 0,
+    "ttfb": 90.89999999996508,
+    "fcp": null,
+    "resourceRequests": 9,
+    "overflow": false
+  },
+  {
+    "id": "agent",
+    "width": 390,
+    "run": 1,
+    "pass": "cold",
+    "finalPath": "/home/telegram/oauth/agent/app/",
+    "ready": 139,
+    "navigations": [
+      [
+        "/home/telegram/oauth/agent/app/",
+        200
+      ]
+    ],
+    "lcp": 196,
+    "shift": 0.27078187423275185,
+    "ttfb": 51.800000000046566,
+    "fcp": 196,
+    "resourceRequests": 10,
+    "overflow": false
+  },
+  {
+    "id": "agent",
+    "width": 390,
+    "run": 1,
+    "pass": "repeat",
+    "finalPath": "/home/telegram/oauth/agent/app/",
+    "ready": 90,
+    "navigations": [
+      [
+        "/home/telegram/oauth/agent/app/",
+        200
+      ]
+    ],
+    "lcp": null,
+    "shift": 0.24796041942753608,
+    "ttfb": 49.100000000034925,
+    "fcp": null,
+    "resourceRequests": 9,
+    "overflow": false
+  },
+  {
+    "id": "agent",
+    "width": 390,
+    "run": 2,
+    "pass": "cold",
+    "finalPath": "/home/telegram/oauth/agent/app/",
+    "ready": 135,
+    "navigations": [
+      [
+        "/home/telegram/oauth/agent/app/",
+        200
+      ]
+    ],
+    "lcp": 172,
+    "shift": 0.2635680356466395,
+    "ttfb": 51.29999999998836,
+    "fcp": 172,
+    "resourceRequests": 10,
+    "overflow": false
+  },
+  {
+    "id": "agent",
+    "width": 390,
+    "run": 2,
+    "pass": "repeat",
+    "finalPath": "/home/telegram/oauth/agent/app/",
+    "ready": 96,
+    "navigations": [
+      [
+        "/home/telegram/oauth/agent/app/",
+        200
+      ]
+    ],
+    "lcp": 152,
+    "shift": 0.24796041942753608,
+    "ttfb": 61.70000000001164,
+    "fcp": 152,
+    "resourceRequests": 9,
+    "overflow": false
+  },
+  {
+    "id": "agent",
+    "width": 390,
+    "run": 3,
+    "pass": "cold",
+    "finalPath": "/home/telegram/oauth/agent/app/",
+    "ready": 116,
+    "navigations": [
+      [
+        "/home/telegram/oauth/agent/app/",
+        200
+      ]
+    ],
+    "lcp": 208,
+    "shift": 0.015535225287483176,
+    "ttfb": 53.59999999997672,
+    "fcp": 208,
+    "resourceRequests": 10,
+    "overflow": false
+  },
+  {
+    "id": "agent",
+    "width": 390,
+    "run": 3,
+    "pass": "repeat",
+    "finalPath": "/home/telegram/oauth/agent/app/",
+    "ready": 100,
+    "navigations": [
+      [
+        "/home/telegram/oauth/agent/app/",
+        200
+      ]
+    ],
+    "lcp": 144,
+    "shift": 0.24796041942753608,
+    "ttfb": 55.399999999965075,
+    "fcp": 144,
+    "resourceRequests": 8,
+    "overflow": false
+  },
+  {
+    "id": "agent",
+    "width": 390,
+    "run": 4,
+    "pass": "cold",
+    "finalPath": "/home/telegram/oauth/agent/app/",
+    "ready": 125,
+    "navigations": [
+      [
+        "/home/telegram/oauth/agent/app/",
+        200
+      ]
+    ],
+    "lcp": 216,
+    "shift": 0.015535225287483176,
+    "ttfb": 56.600000000034925,
+    "fcp": 216,
+    "resourceRequests": 10,
+    "overflow": false
+  },
+  {
+    "id": "agent",
+    "width": 390,
+    "run": 4,
+    "pass": "repeat",
+    "finalPath": "/home/telegram/oauth/agent/app/",
+    "ready": 106,
+    "navigations": [
+      [
+        "/home/telegram/oauth/agent/app/",
+        200
+      ]
+    ],
+    "lcp": 152,
+    "shift": 0.24796041942753608,
+    "ttfb": 69,
+    "fcp": 152,
+    "resourceRequests": 9,
+    "overflow": false
+  }
+]

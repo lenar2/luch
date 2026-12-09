@@ -1,0 +1,36 @@
+{
+  "candidate": "e8f69124a06ac79f448e0e2bad9e1288c1971335",
+  "deployed_frontend_snapshot": "3b0fcbde35eafdb9d859ad4770afe9639fb3bb2e",
+  "files": {
+    "frontend/index.html": {
+      "before": "a75771dec59d35f399f2f2cca5b09af138d7b2ea328428e311e9692fd0e84fa0",
+      "after": "623eedeec1b1cbb1fdcaab79097f52fef2fef95f6e7b6a8f84beaef4eb357150",
+      "bytes": 52023,
+      "owner": "site publisher #4113"
+    },
+    "frontend/app.css": {
+      "before": "b54262cefcbc8a5a110781035c1344c6c42ab22bd01cafce5473a305084e681c",
+      "after": "43ab894a3cf2ad29c682b0a4e1172bd52057e9eccf7502019fd811ff8e1013c0",
+      "bytes": 58717,
+      "owner": "site publisher #4113"
+    },
+    "frontend/app.js": {
+      "before": "12f29aa63f356988d17005f1f59380e66e22a976f01a14adc6a2eb5cd135a800",
+      "after": "6470cdb9cc2573e4ebde60f910760c311bf244ac8f4bcbf42197b47999a71188",
+      "bytes": 148085,
+      "owner": "site publisher #4113"
+    },
+    "frontend/recovery-tasks.js": {
+      "before": "7a962aae36c75e522458e3c3ae9175f01f0677711e3b077246a6da5c954a5bd3",
+      "after": "e7d9e5ac0a4f4ea460035a68f12702988f73067f0f08104276f38de70d1189f9",
+      "bytes": 20724,
+      "owner": "site publisher #4113"
+    },
+    "app/recovery_tasks.py": {
+      "before": "ef4d2fac7b8eae08527ae52cdc049e4994d7b4d8784538c2e29fbcf8b77f3205",
+      "after": "c1dcbc1d0304daafb4ad02d6295669c512d854a518db7deac99cd91aa98ce6b4",
+      "bytes": 25729,
+      "owner": "Home Core / identity owners"
+    }
+  }
+}

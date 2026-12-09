@@ -1,0 +1,83 @@
+{
+  "origin": "https://luchone.com",
+  "task": "Write a usable release checklist for the LUCH Home workspace. Use exactly three numbered items and cover these concrete checks in order: verify deployed file hashes, reopen the same saved task, check the mobile drawer with the keyboard. Give only the checklist.",
+  "transport": [
+    [
+      "suggestions",
+      200
+    ],
+    [
+      "status",
+      200
+    ],
+    [
+      "status",
+      200
+    ],
+    [
+      "status",
+      200
+    ],
+    [
+      "status",
+      200
+    ],
+    [
+      "status",
+      200
+    ],
+    [
+      "status",
+      200
+    ],
+    [
+      "status",
+      200
+    ],
+    [
+      "status",
+      200
+    ],
+    [
+      "status",
+      200
+    ],
+    [
+      "status",
+      200
+    ],
+    [
+      "status",
+      200
+    ],
+    [
+      "status",
+      200
+    ],
+    [
+      "status",
+      200
+    ],
+    [
+      "status",
+      200
+    ],
+    [
+      "status",
+      200
+    ],
+    [
+      "status",
+      200
+    ]
+  ],
+  "navigation": [
+    "/"
+  ],
+  "submissions": 1,
+  "visibleMs": 441,
+  "uiMs": 615,
+  "resultMs": 38659,
+  "status": "Your result",
+  "answer": "Verify deployed file hashes. Download each file listed in the release manifest from its deployed URL. Calculate its SHA-256 hash with sha256sum and compare it with the approved build’s manifest. Pass only if every file is present and every hash matches.\nReopen the same saved task. In LUCH Home, note a saved task’s ID or link and its saved details. Leave the task, reload the workspace, and reopen it from the saved-task list. Confirm that both the task identity and its saved details match.\nCheck the mobile drawer with the keyboard. At mobile width, Tab to the drawer button and open it with Enter or Space. Use Tab and Shift+Tab to verify that every control is reachable in a logical order with visible focus. Close the drawer by keyboard and confirm focus returns to the opener. If it’s modal, also confirm focus moves inside on opening, stays inside while open, and Esc closes it."
+}

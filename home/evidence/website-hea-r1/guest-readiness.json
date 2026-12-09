@@ -1,0 +1,74 @@
+[
+  {
+    "route": "/",
+    "width": 320,
+    "candidate": false,
+    "disabledBeforeReady": false,
+    "draftPreserved": false,
+    "documentNavigations": 1,
+    "fixtureSubmissions": 0
+  },
+  {
+    "route": "/",
+    "width": 320,
+    "candidate": true,
+    "disabledBeforeReady": true,
+    "draftPreserved": true,
+    "documentNavigations": 0,
+    "fixtureSubmissions": 1
+  },
+  {
+    "route": "/ru/",
+    "width": 320,
+    "candidate": false,
+    "disabledBeforeReady": false,
+    "draftPreserved": false,
+    "documentNavigations": 1,
+    "fixtureSubmissions": 0
+  },
+  {
+    "route": "/ru/",
+    "width": 320,
+    "candidate": true,
+    "disabledBeforeReady": true,
+    "draftPreserved": true,
+    "documentNavigations": 0,
+    "fixtureSubmissions": 1
+  },
+  {
+    "route": "/",
+    "width": 1280,
+    "candidate": false,
+    "disabledBeforeReady": false,
+    "draftPreserved": false,
+    "documentNavigations": 1,
+    "fixtureSubmissions": 0
+  },
+  {
+    "route": "/",
+    "width": 1280,
+    "candidate": true,
+    "disabledBeforeReady": true,
+    "draftPreserved": true,
+    "documentNavigations": 0,
+    "fixtureSubmissions": 1
+  },
+  {
+    "route": "/ru/",
+    "width": 1280,
+    "candidate": false,
+    "disabledBeforeReady": false,
+    "draftPreserved": false,
+    "documentNavigations": 1,
+    "fixtureSubmissions": 0
+  },
+  {
+    "route": "/ru/",
+    "width": 1280,
+    "candidate": true,
+    "disabledBeforeReady": true,
+    "draftPreserved": true,
+    "documentNavigations": 0,
+    "fixtureSubmissions": 1
+  }
+]

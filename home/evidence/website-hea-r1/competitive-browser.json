@@ -1,0 +1,128 @@
+{
+  "runner": "LUCH isolated AWS Firefox",
+  "first": [
+    {
+      "product": "Poke",
+      "requested": "https://poke.com/",
+      "tool_and_read_ms": 10626,
+      "http_document": 200,
+      "final": "https://poke.com/",
+      "title": "Poke – Chat with Poke",
+      "error": "locator.innerText: Error: strict mode violation: locator('h1') resolved to 2 elements:"
+    },
+    {
+      "product": "Manus",
+      "requested": "https://manus.im/app",
+      "tool_and_read_ms": 8102,
+      "http_document": 200,
+      "final": "https://manus.im/app",
+      "title": "Manus",
+      "error": "tab not found"
+    },
+    {
+      "product": "Genspark",
+      "requested": "https://www.genspark.ai/",
+      "tool_and_read_ms": 9677,
+      "http_document": null,
+      "final": null,
+      "title": null,
+      "error": "tab not found"
+    },
+    {
+      "product": "Perplexity",
+      "requested": "https://www.perplexity.ai/",
+      "tool_and_read_ms": 3848,
+      "http_document": null,
+      "final": null,
+      "title": null,
+      "error": "tab not found"
+    },
+    {
+      "product": "Claude",
+      "requested": "https://claude.ai/",
+      "tool_and_read_ms": 3129,
+      "http_document": null,
+      "final": null,
+      "title": null,
+      "error": "tab not found"
+    },
+    {
+      "product": "ChatGPT",
+      "requested": "https://chatgpt.com/",
+      "tool_and_read_ms": 3140,
+      "http_document": null,
+      "final": null,
+      "title": null,
+      "error": "tab not found"
+    },
+    {
+      "product": "LUCH",
+      "requested": "https://luchone.com/",
+      "tool_and_read_ms": 3947,
+      "http_document": null,
+      "final": null,
+      "title": null,
+      "error": "tab not found"
+    }
+  ],
+  "second": [
+    {
+      "product": "Poke",
+      "requested": "https://poke.com/",
+      "tool_and_read_ms": 8099,
+      "router_status": 201,
+      "final": "https://poke.com/",
+      "body_read": true,
+      "error": null
+    },
+    {
+      "product": "Genspark",
+      "requested": "https://www.genspark.ai/",
+      "tool_and_read_ms": 14266,
+      "router_status": 500,
+      "final": null,
+      "body_read": false,
+      "error": "page.goto: Target page, context or browser has been closed"
+    },
+    {
+      "product": "Perplexity",
+      "requested": "https://www.perplexity.ai/",
+      "tool_and_read_ms": 3843,
+      "router_status": 500,
+      "final": null,
+      "body_read": false,
+      "error": "browserContext.newPage: Target page, context or browser has been closed"
+    },
+    {
+      "product": "Claude",
+      "requested": "https://claude.ai/",
+      "tool_and_read_ms": 3624,
+      "router_status": 500,
+      "final": null,
+      "body_read": false,
+      "error": "browserContext.newPage: Target page, context or browser has been closed"
+    },
+    {
+      "product": "ChatGPT",
+      "requested": "https://chatgpt.com/",
+      "tool_and_read_ms": 3390,
+      "router_status": 500,
+      "final": null,
+      "body_read": false,
+      "error": "browserContext.newPage: Target page, context or browser has been closed"
+    },
+    {
+      "product": "Manus",
+      "requested": "https://manus.im/app",
+      "tool_and_read_ms": 3518,
+      "router_status": 500,
+      "final": null,
+      "body_read": false,
+      "error": "browserContext.newPage: Target page, context or browser has been closed"
+    }
+  ],
+  "sessions": [
+    "RELEASED",
+    "RELEASED"
+  ]
+}

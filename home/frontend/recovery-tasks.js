@@ -282,6 +282,18 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
       content.textContent = task.result || '';
       if (issueLink) content.href = task.result;
       if (task.result) row.append(content);
+      if (task.state !== 'UNCONFIRMED' && task.id === selected) {
+        const reference = document.createElement('p'), link = document.createElement('a'), id = document.createElement('code');
+        const url = new URL('/home/', location.origin);
+        url.searchParams.set('lang', document.documentElement.lang === 'ru' ? 'ru' : 'en');
+        url.hash = 'task=' + task.id;
+        reference.className = 'field-note';
+        link.href = url.href;
+        id.textContent = task.id;
+        link.append(id);
+        reference.append(translate('Task ID ', 'ID задачи '), link);
+        row.append(reference);
+      }
       if (acceptedGrant) {
         const checking=document.createElement('p');
         checking.textContent=translate('Checking your saved GitHub task…','Проверяем сохранённую задачу GitHub…');

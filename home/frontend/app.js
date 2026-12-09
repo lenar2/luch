@@ -194,7 +194,7 @@ Object.assign(RU, {
  workspacePrompt: 'Чем займёмся?', workspaceIntro: 'Составьте чек-лист или создайте задачу в GitHub.',
  fileIntro: 'Открывайте сохранённые файлы из задач LUCH.', recentFileTasks: 'Недавние задачи с файлами',
  workspaceAccount: 'Аккаунт', findConnectedApps: 'Найти приложение', refreshFiles: 'Обновить список', fileLookup: 'Поиск по ID задачи', workspaceConversations: 'Чаты подключённых помощников',
- fileLookupNote: 'Возьмите ID задачи в приложении, где сохранили файл.',
+ fileLookupNote: 'Возьмите исходный ID задачи в приложении, где сохранили файл.',
  openAgentCredits: 'Посмотреть кредиты в веб-агенте',
  appSearchLabel: 'Название приложения', appExamples: 'Что можно сделать с приложениями?',
  appExamplesIntro: 'Откройте карточку приложения, чтобы увидеть доступные действия для своего аккаунта.',
@@ -309,8 +309,10 @@ const workspace = (() => {
   return names[task.state] || al('Status unavailable','Статус недоступен');
  }
  function taskSource(task) { return task.surface === 'extension' ? 'extension' : 'web'; }
- function sourceName(source) {
-  return source === 'extension' ? al('Extension','Расширение') : source === 'telegram' ? 'Telegram' : al('Web','Веб');
+ function taskSourceLabel(task) {
+  if(task.surface==='extension')return al('Extension','Расширение');
+  if(task.surface==='agent_web')return al('Web Agent','Веб-агент');
+  return task.surface==='home'||!task.surface?'Home':al('Source unavailable','Источник недоступен');
  }
  function taskGroup(sectionTitle, tasks) {
   const group = document.createElement('section'), heading = document.createElement('h3');
@@ -322,7 +324,7 @@ const workspace = (() => {
    link.className = 'workspace-history-item';
    if (selected === task.id && page === 'task') link.setAttribute('aria-current','page');
    label.textContent = title(task);
-   meta.textContent = sourceName(taskSource(task)) + ' · ' + stateLabel(task);
+   meta.textContent = taskSourceLabel(task) + ' · ' + stateLabel(task);
    link.append(label,meta);
    link.addEventListener('click', event => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -465,7 +467,7 @@ const workspace = (() => {
 
   if (selected) {
    text('workspace-result-title', item ? title(item) : al('Task','Задача'));
-   text('workspace-result-meta', item ? sourceName(taskSource(item))+' · '+stateLabel(item) : '');
+   text('workspace-result-meta', item ? taskSourceLabel(item)+' · '+stateLabel(item) : '');
   }
   const note = accountReady === false && !selected ? al('Connect your LUCH account in Integrations to start a task.',
    'Подключите аккаунт LUCH в разделе «Подключения», чтобы начать задачу.') : '';
@@ -1018,6 +1020,7 @@ const coreArtifactDownload=$('home-core-artifact-download');
 const coreArtifactState=$('home-core-artifact-state');
 const coreJobsRefresh=$('home-core-jobs-refresh'),coreJobs=$('home-core-jobs');
 const filesRefresh=$('workspace-files-refresh'),filesList=$('workspace-files-list'),filesStatus=$('workspace-files-status');
+const filesLookup=$('workspace-file-lookup');
 let filesRequested=false, filesView=null;
 let offeredFileId='';
 function linkedFileId(){
@@ -1029,17 +1032,22 @@ function paintFileTasks() {
  filesList.replaceChildren();
  for(const job of filesView?.jobs||[]){
   if(job.tool!=='files_read'||job.state!=='DONE'||job.error||job.outcomeUnknown||!nativeCoreJobId.test(job.id))continue;
+  const taskId=job.id.toLowerCase();
   const row=document.createElement('li'),check=document.createElement('button');
   check.type='button';check.className='button secondary';check.dataset.coreArtifactCheck='';
-  check.textContent=al('Check for saved file','Проверить сохранённый файл');
-  const summary=document.createElement('p'),id=document.createElement('code');
-  summary.textContent=al('File task','Задача с файлом');id.textContent=job.id;
-  check.addEventListener('click',()=>downloadCoreArtifact(job.id.toLowerCase(),identity));
-  row.append(summary,id,check);filesList.append(row);
+  check.textContent=al('Download if saved','Скачать, если файл сохранён');
+  const summary=document.createElement('p'),id=document.createElement('code'),link=document.createElement('a');
+  summary.textContent=al('Core file task','Задача с файлом в Core');id.textContent=taskId;
+  link.href='#files='+taskId;
+  link.setAttribute('aria-label',al('Open file task ','Открыть задачу с файлом ')+taskId);
+  link.append(id);
+  check.addEventListener('click',()=>downloadCoreArtifact(taskId,identity));
+  row.append(summary,link,check);filesList.append(row);
  }
  filesList.hidden=!filesList.childElementCount;
  if(filesView)filesStatus.textContent=filesView.partial?al('Only part of your file activity is available.','Доступна только часть истории файлов.'):
   filesList.hidden?al('No recent file tasks.','Недавних задач с файлами нет.'):'';
+ if(filesView&&(filesView.partial||filesList.hidden)&&!coreArtifactForm.hidden)filesLookup.open=true;
  showCoreArtifact();
 }
 let coreArtifactRequest=null;
@@ -1051,7 +1059,7 @@ function setCoreArtifactState(message){
 }
 function showCoreArtifact(available=!coreArtifactForm.hidden){
  coreArtifactForm.hidden=!available;
- $('workspace-file-lookup').hidden=!available;
+ filesLookup.hidden=!available;
  if(!available){
   coreArtifactRequest?.abort();coreArtifactRequest=null;
   setCoreArtifactState('');
@@ -1063,7 +1071,7 @@ function showCoreArtifact(available=!coreArtifactForm.hidden){
   if(linked){
    coreArtifactRequest?.abort();coreArtifactRequest=null;
    coreArtifactId.value=linked;
-   $('workspace-file-lookup').open=true;
+   filesLookup.open=true;
    setCoreArtifactState('');
   }
  }
@@ -1205,8 +1213,10 @@ async function refreshCoreJobs(){
   if(!current())return;
   const denied=e.status===401||e.status===403;
   if(denied){clearCoreArtifact();filesView=null;paintFileTasks();coreJobs.replaceChildren();coreJobs.hidden=true;}
+  else if(!coreArtifactForm.hidden)filesLookup.open=true;
   text('home-core-jobs-state',al('Recent Core jobs are unavailable.','Недавние задания Core недоступны.'));
   filesStatus.textContent=denied?al('File access could not be verified for this session.','Не удалось подтвердить доступ к файлам в этой сессии.'):
+   !filesList.hidden?al('Could not refresh recent file tasks. Showing the last list.','Не удалось обновить список задач с файлами. Показан предыдущий список.'):
    coreArtifactForm.hidden?al('Recent file tasks are unavailable.','Список недавних задач недоступен.'):
    al('Recent file tasks are unavailable. You can still check a known task ID.','Список недавних задач недоступен. Можно проверить файл по известному ID задачи.');
  }finally{if(current()){coreJobsRefresh.disabled=false;filesRefresh.disabled=false;}}
@@ -1592,10 +1602,18 @@ async function refreshCredits(){
  const identity=coreIdentity();
  if(!identity||!workspaceConnectionView?.session_ready||workspaceConnectionView.connection?.same_account===false||creditsBusy)return;
  const epoch=++creditsEpoch;creditsBusy=true;creditsProblem='';paintCredits();
- const current=()=>epoch===creditsEpoch&&coreIdentity()===identity;
+ const current=()=>epoch===creditsEpoch&&coreIdentity()===identity&&workspaceConnectionView?.session_ready&&
+  workspaceConnectionView.connection?.same_account!==false;
+ const read=()=>fetch('/home/telegram/oauth/agent/personal/home-browser/credits',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:'{}'});
  let phase='network_error';
  try{
-  const r=await fetch('/home/telegram/oauth/agent/personal/home-browser/credits',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:'{}'});
+  let r=await read().catch(()=>null);
+  if(!current())return;
+  if(!r||[502,503,504].includes(r.status)){
+   await new Promise(resolve=>setTimeout(resolve,350));
+   if(!current())return;
+   r=await read();
+  }
   const v=await r.json().catch(()=>null);
   if(!current())return;
   if([401,403].includes(r.status)){

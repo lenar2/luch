@@ -1,0 +1,56 @@
+--- a/frontend/luch-voice.js
++++ b/frontend/luch-voice.js
+@@ -6,6 +6,12 @@
+   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+   let active = null;
+   const tr = (en,ru) => document.documentElement.lang.toLowerCase().startsWith('ru') ? ru : en;
++  const labelButton = button => {
++    const a=active?.button===button ? active : null;
++    const label=a ? (a.stopping ? tr('Recognizing speech','Распознавание речи') : tr('Stop recording','Остановить запись')) : tr('Record voice','Записать голос');
++    if(button.getAttribute('aria-label')!==label) {button.setAttribute('aria-label',label);button.title=label;}
++    if(a?.stopping) button.setAttribute('aria-disabled','true'); else button.removeAttribute('aria-disabled');
++  };
+   const context = () => ['account-chat-device','account-chat-thread'].map(id => {
+     const s = document.getElementById(id);
+     return s ? [s.value,s.selectedOptions[0]?.textContent] : null;
+@@ -18,7 +24,7 @@
+     active = null;
+     clearTimeout(a.deadline);
+     a.button.setAttribute('aria-pressed','false');
+-    a.button.textContent = '🎙';
++    a.button.textContent = '🎙'; labelButton(a.button);
+     if (error) { a.status.textContent = error; return; }
+     if (!eligible(a)) { a.status.textContent = tr('Chat changed; speech was not inserted.','Чат изменился; текст не вставлен.'); return; }
+     const spoken = String(value || '').trim();
+@@ -43,6 +49,7 @@
+       try { if(native) native.postMessage({action:'cancel',id:a.id}); else a.recognition?.abort(); } catch {}
+       return;
+     }
++    labelButton(a.button);
+     a.status.textContent = tr('Recognizing…','Распознавание…');
+     a.deadline = setTimeout(() => {
+       if (active !== a) return;
+@@ -61,7 +68,7 @@
+     }
+     const a = {id:crypto.randomUUID(),input,button,status,context:JSON.stringify(context()),stopping:false,final:'',interim:''};
+     active = a;
+-    button.setAttribute('aria-pressed','true'); button.textContent = '■';
++    button.setAttribute('aria-pressed','true'); button.textContent = '■'; labelButton(button);
+     status.textContent = tr('Opening microphone…','Подключение микрофона…');
+     const lang = tr('en-US','ru-RU');
+     try {
+@@ -107,12 +114,11 @@
+     const sync=()=>{
+       const disabled=input.disabled || input.readOnly;
+       if(button.disabled!==disabled) button.disabled=disabled;
+-      const label=tr('Record voice','Записать голос');
+-      if(button.getAttribute('aria-label')!==label) {button.setAttribute('aria-label',label);button.title=label;}
++      labelButton(button);
+       if(active?.input===input && !eligible(active)) stop(active,true);
+     };
+     new MutationObserver(sync).observe(input,{attributes:true,attributeFilter:['disabled','readonly']});
+-    new MutationObserver(sync).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
++    new MutationObserver(sync).observe(document.documentElement,{subtree:true,attributes:true,attributeFilter:['lang','hidden']});
+     document.addEventListener('change',sync); document.addEventListener('click',sync); sync();
+   }
+   ids.forEach(install);

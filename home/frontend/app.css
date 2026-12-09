@@ -856,8 +856,9 @@ body.home-pearl {
 .workspace-result-body a { color: var(--pearl-accent); text-decoration: underline; }
 .workspace-files { max-width: 960px; margin-inline: auto; }
 .workspace-files .page-heading { margin-bottom: 22px; }
-.workspace-files .workspace-options { margin-block: 12px 0; }
-.workspace-files .workspace-options summary { padding-bottom: 0; }
+.workspace-files .workspace-options { margin-block: 0 22px; }
+.workspace-files .workspace-options summary { padding: 0; border-top: 0; }
+#workspace-files-list a { justify-self: start; color: var(--pearl-accent); text-decoration: underline; }
 #workspace-files-list { margin-top: 16px; }
 .workspace-scrim { display: none; }
 @media (max-width:760px) {

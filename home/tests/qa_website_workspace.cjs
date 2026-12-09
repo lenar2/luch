@@ -13,7 +13,10 @@ const githubAppPanel = process.env.LUCH_HOME_GITHUB_APP_PANEL;
 const voiceAsset = process.env.LUCH_HOME_VOICE_ASSET;
 const r4Only = process.argv.includes('--r4');
 const r5Only = process.argv.includes('--r5');
+const r6Only = process.argv.includes('--r6');
+const allCases = !r4Only && !r5Only && !r6Only;
 if (!baseline || !output) throw new Error('Set LUCH_HOME_BASELINE and LUCH_HOME_EVIDENCE.');
+if (r6Only && !voiceAsset) throw new Error('Set LUCH_HOME_VOICE_ASSET to the composed Home voice script.');
 fs.mkdirSync(output, { recursive: true });
 
 const jobId = 'c0a80100-0000-4000-8000-000000000001';
@@ -36,7 +39,7 @@ let account, tasks, calls, delay, rejectFirstResponse, historyUnavailable, paged
 let chatRequests, chatResultRequests, chatRevoked, chatListGate, chatSendGate, loseChatReceipt, chatWaits;
 let detailGate, exactHistoryStatus, grantTarget, grantState, detailFaultAfterGrant;
 let coreCatalogue, fileListStatus, fileReadStatus, fileGate, coreAccount, creditReply, creditGate;
-let githubApp;
+let githubApp, agentEnabled;
 function deferred(){
   let release;
   const wait=new Promise(resolve=>{release=resolve;});
@@ -53,6 +56,7 @@ function reset() {
   chatRequests=[];chatResultRequests=[];chatRevoked=false;chatListGate=chatSendGate=null;loseChatReceipt=chatWaits=false;
   detailGate=null;exactHistoryStatus=detailFaultAfterGrant=0;grantTarget=waitingId;grantState='VERIFIED';
   coreCatalogue=fileGate=coreAccount=githubApp=null;fileListStatus=fileReadStatus=200;
+  agentEnabled=false;
   creditReply={status:401,body:{ok:false,error:'personal_sign_in_required'}};creditGate=null;
 }
 reset();
@@ -129,7 +133,7 @@ const server = http.createServer(async (req, res) => {
       const last = tasks.at(-1);
       return json({scope,tasks,next_cursor: list.length>start+12 ? {created:last.created,id:last.id} : null});
     }
-    return json({ scope, available: true, tasks: owned.filter(task=>task.surface!=='extension').slice(0,20), workspace_history:pagedHistory });
+    return json({ scope, available: true, tasks: owned.filter(task=>!task.surface||task.surface==='home').slice(0,20), workspace_history:pagedHistory });
   }
   if (route === 'core/tasks/submit') {
     assert.equal(body.scope, `test-scope-${current}`);
@@ -189,7 +193,7 @@ const server = http.createServer(async (req, res) => {
     {id:'avito',name:'Avito',category:'marketplace',description:{en:'Listings and messages',ru:'Объявления и сообщения'},status:'unconfigured',can_connect:false,origin:'https://www.avito.ru',path:'/'},
   ] });
   if (route.endsWith('/grants')) return json({ grants: [] });
-  if (route === 'agent') return json({ jobs: [], authorized: false, configured: false });
+  if (route === 'agent') return json({ jobs: [], authorized: agentEnabled, configured: agentEnabled });
   if (route === 'core/chats') return chatRevoked ? json({error:'Core connection revoked'},403) : json({jobs:current==='a'?chats:[]});
   if (route === 'core/chats/options') {
     if(chatRevoked)return json({error:'Core connection revoked'},403);
@@ -1367,24 +1371,223 @@ async function githubAppShortcut(browser,baseUrl){
   await clean(run);
 }
 
+async function creditsRetryAndZero(browser,baseUrl){
+  reset();coreAccount='fixture-core-a';
+  creditReply={status:503,body:{error:'credits_unavailable'}};
+  const gate=creditGate={...deferred(),started:deferred()};
+  const run=await pageFor(browser,1280);
+  const {page}=run;
+  const area=page.locator('[data-page="permissions"]');
+  const balance=area.locator('[data-credit-balance]');
+  const creditCalls=()=>calls.filter(([,route])=>route==='credits');
+  await page.goto(baseUrl+'/home/?lang=en#permissions');
+  await gate.started.wait;
+  assert.equal(await balance.getAttribute('data-credit-status'),'checking');
+  creditReply={status:200,body:{ok:true,microusd_per_credit:10000,spent_microusd:3000000,
+    allowance_microusd:3000000,remaining_microusd:0,checkout_status:'unavailable'}};
+  gate.release();
+  await area.locator('[data-credit-status="available"]').waitFor();
+  assert.match(await balance.innerText(),/LUCH Credits remaining: 0 \/ 300/);
+  assert.deepEqual(creditCalls(),[['POST','credits'],['POST','credits']]);
+
+  creditReply={status:401,body:{error:'personal_sign_in_required'}};
+  await area.locator('[data-credit-refresh]').click();
+  await area.locator('[data-credit-status="personal_sign_in_required"]').waitFor();
+  assert.match(await balance.innerText(),/Balance unavailable in Home/);
+  assert.doesNotMatch(await balance.innerText(),/0 \/ 300/);
+  await area.locator('[data-credit-agent]').waitFor();
+  await page.waitForTimeout(425);
+  assert.equal(creditCalls().length,3);
+  assert.equal(calls.filter(([,route])=>route.startsWith('login')||route.endsWith('/submit')).length,0);
+  scenarios.push('en 1280px one same-account credit retry recovers an exact zero, and an authorization failure clears the amount without retrying');
+  await clean(run);
+}
+
+async function creditsRetryAccountFence(browser,baseUrl){
+  reset();coreAccount='fixture-core-a';
+  creditReply={status:503,body:{error:'credits_unavailable'}};
+  const gate=creditGate={...deferred(),started:deferred()};
+  const run=await pageFor(browser,390,'ru');
+  const {page}=run;
+  await page.goto(baseUrl+'/home/?lang=ru#permissions');
+  await gate.started.wait;
+  const failed=page.waitForResponse(response=>response.url().endsWith('/credits')&&response.status()===503);
+  gate.release();
+  await failed;
+  coreAccount='fixture-core-b';
+  creditReply={status:200,body:{ok:true,microusd_per_credit:10000,spent_microusd:2258399,
+    allowance_microusd:3000000,remaining_microusd:741601}};
+  await page.locator('#core-settings-panel').dispatchEvent('luch-connection-change');
+  const balance=page.locator('[data-page="permissions"] [data-credit-status="available"]');
+  await balance.waitFor();
+  assert.match(await balance.innerText(),/74,1601 \/ 300/);
+  await page.waitForTimeout(425);
+  assert.equal(calls.filter(([,route])=>route==='credits').length,2);
+  scenarios.push('ru 390px changing the linked Core account retires the obsolete credit retry and formats the verified current balance');
+  await clean(run);
+}
+
+async function discoverOriginalFile(browser,baseUrl){
+  for(const [width,locale] of [[1280,'en'],[390,'ru']]){
+    reset();fileListStatus=503;
+    const run=await pageFor(browser,width,locale);
+    const {page}=run;
+    const lookup=page.locator('#workspace-file-lookup');
+    const status=page.locator('#workspace-files-status');
+    const list=page.locator('#workspace-files-list');
+    const artifactReads=()=>calls.filter(([,route])=>route.startsWith('core/artifacts/'));
+    await page.goto(baseUrl+'/home/?lang='+locale+'#files');
+    await status.getByText(locale==='ru'?/по известному ID/:/check a known task ID/).waitFor();
+    assert.equal(await lookup.getAttribute('open'),'');
+    assert.equal(await lookup.locator('#home-core-artifact-id').inputValue(),'');
+    assert.equal(artifactReads().length,0);
+
+    fileListStatus=200;
+    await page.locator('#workspace-files-refresh').click();
+    const exact=list.getByRole('link',{name:(locale==='ru'?'Открыть задачу с файлом ':'Open file task ')+jobId});
+    await exact.waitFor();
+    assert.equal(await exact.getAttribute('href'),'#files='+jobId);
+    await exact.click();
+    await page.waitForURL(url=>url.hash==='#files='+jobId);
+    const input=lookup.locator('#home-core-artifact-id');
+    await page.waitForFunction(id=>document.getElementById('home-core-artifact-id').value===id,jobId);
+    assert.equal(await input.inputValue(),jobId);
+    assert.equal(artifactReads().length,0);
+    if(r6Only&&locale==='ru')await page.screenshot({path:path.join(output,'files-original-id-ru-390.png')});
+    const downloaded=page.waitForEvent('download');
+    await lookup.locator('#home-core-artifact-download').click();
+    assert.deepEqual(fs.readFileSync(await (await downloaded).path()),file);
+    assert.deepEqual(artifactReads(),[['GET','core/artifacts/'+jobId]]);
+
+    fileListStatus=403;
+    await page.locator('#workspace-files-refresh').click();
+    await list.waitFor({state:'hidden'});
+    await lookup.waitFor({state:'hidden'});
+    assert.equal(await input.inputValue(),'');
+    assert.equal(artifactReads().length,1);
+    scenarios.push(locale+' '+width+'px Files recovers its authorized list, opens the original ID without a file fetch, and downloads only on explicit request');
+    await clean(run);
+  }
+}
+
+async function originalTaskPermalink(browser,baseUrl){
+  for(const [width,locale,surface,label] of [[1280,'en','agent_web','Web Agent'],[390,'ru','extension','Расширение']]){
+    reset();pagedHistory=true;
+    tasks.unshift({id:jobId,intent:'Read the project brief',result:'Saved result from the original task',state:'VERIFIED',
+      surface,created:1796780260});
+    const run=await pageFor(browser,width,locale);
+    const {page}=run;
+    const permanent=baseUrl+'/home/?lang='+locale+'#task='+jobId;
+    await page.goto(baseUrl+'/home/?lang='+locale+'&entry=history#task='+jobId);
+    const detail=page.locator('#core-task-list');
+    const link=detail.getByRole('link',{name:jobId,exact:true});
+    await link.waitFor();
+    assert.equal(await link.getAttribute('href'),permanent);
+    assert.match(await page.locator('#workspace-result-meta').innerText(),new RegExp(label));
+    assert.match(await detail.innerText(),/Saved result from the original task/);
+    assert.ok(historyRequests.some(request=>request.view==='workspace-task'&&request.id===jobId));
+
+    account='b';
+    await page.goto(permanent);
+    await detail.getByText(locale==='ru'?'Эта задача недоступна в вашей истории.':'This task is unavailable in your history.').waitFor();
+    assert.equal(await link.count(),0);
+    assert.doesNotMatch(await detail.innerText(),/Saved result from the original task/);
+    assert.equal(calls.filter(([,route])=>route.endsWith('/submit')||route.endsWith('/send')).length,0);
+    scenarios.push(locale+' '+width+'px the original '+surface+' history link keeps its ID and source and is unavailable to another account');
+    await clean(run);
+  }
+}
+
+async function voiceLabelsInHome(browser,baseUrl){
+  for(const [width,locale] of [[1280,'en'],[390,'ru']]){
+    reset();chats=seedRoutes();agentEnabled=true;
+    const run=await pageFor(browser,width,locale);
+    const {page,context}=run;
+    await context.addInitScript(()=>{
+      window.fixtureVoice=[];
+      window.webkit={messageHandlers:{luchVoice:{postMessage:value=>window.fixtureVoice.push(value)}}};
+    });
+    const labels=locale==='ru'?['Записать голос','Остановить запись','Распознавание речи']:
+      ['Record voice','Stop recording','Recognizing speech'];
+    const tail=()=>page.evaluate(()=>window.fixtureVoice.at(-1));
+    const confirmLabel=async(button,label)=>{
+      assert.equal(await button.getAttribute('aria-label'),label);
+      assert.equal(await button.getAttribute('title'),label);
+    };
+    const stop=async(button)=>{
+      await confirmLabel(button,labels[0]);
+      await button.click();
+      const start=await tail();
+      assert.equal(start.action,'start');
+      assert.equal(start.lang,locale==='ru'?'ru-RU':'en-US');
+      await confirmLabel(button,labels[1]);
+      assert.equal(await page.getByRole('button',{name:labels[1],exact:true}).count(),1);
+      await button.click();
+      assert.deepEqual(await tail(),{action:'stop',id:start.id});
+      await confirmLabel(button,labels[2]);
+      assert.equal(await button.getAttribute('aria-disabled'),'true');
+      return start.id;
+    };
+
+    await page.goto(baseUrl+'/home/?lang='+locale+'#chat='+routeA);
+    await resolvedChat(page,locale,'device-one');
+    const accountVoice=page.locator('#account-chat-message-voice');
+    const accountInput=page.locator('#account-chat-message');
+    await accountInput.fill('An existing draft');
+    const first=await stop(accountVoice);
+    await page.evaluate(id=>window.LUCHVoice.receive(id,'result','dictated text'),first);
+    assert.equal(await accountInput.inputValue(),'An existing draft dictated text');
+    await confirmLabel(accountVoice,labels[0]);
+    assert.equal(await accountVoice.getAttribute('aria-disabled'),null);
+    const cancelled=await stop(accountVoice);
+    await page.evaluate(id=>{location.hash='files='+id},jobId);
+    await page.waitForFunction(id=>window.fixtureVoice.some(x=>x.action==='cancel'&&x.id===id),cancelled);
+    await page.evaluate(id=>{location.hash='chat='+id},routeA);
+    await accountInput.waitFor();
+    await page.evaluate(id=>window.LUCHVoice.receive(id,'result','obsolete speech'),cancelled);
+    assert.equal(await accountInput.inputValue(),'An existing draft dictated text');
+    await confirmLabel(accountVoice,labels[0]);
+
+    await page.evaluate(()=>{location.hash='assistants'});
+    const agentVoice=page.locator('#agent-input-voice');
+    await agentVoice.waitFor();
+    await page.waitForFunction(()=>!document.getElementById('agent-input-voice').disabled);
+    const active=await stop(agentVoice);
+    await page.evaluate(id=>window.LUCHVoice.receive(id,'error','Fixture recognition error'),active);
+    await confirmLabel(agentVoice,labels[0]);
+    assert.equal(await agentVoice.getAttribute('aria-disabled'),null);
+    assert.equal(await agentVoice.getAttribute('aria-pressed'),'false');
+    assert.equal(calls.filter(([,route])=>route.endsWith('/send')||route.startsWith('core/artifacts/')).length,0);
+    scenarios.push(locale+' '+width+'px both Home composers expose the correct voice state and route changes cancel pending recognition');
+    await clean(run);
+  }
+}
+
 (async () => {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch({executablePath:process.env.LUCH_CHROMIUM || '/usr/bin/chromium', args:['--no-sandbox']});
   try {
-    if(!r5Only){
+    if(allCases||r4Only){
       await exactResult404(browser,baseUrl);
       await linkedFileLookup(browser,baseUrl);
       await creditsOnRestoredPage(browser,baseUrl);
       if(githubAppPanel)await githubAppJourney(browser,baseUrl);
     }
-    if(!r4Only){
+    if(allCases||r5Only){
       await fileLinkReconnect(browser,baseUrl);
       await appExamples(browser,baseUrl);
       if(voiceAsset)await voiceAcrossHomeNavigation(browser,baseUrl);
       if(githubAppPanel&&r5Only)await githubAppShortcut(browser,baseUrl);
     }
-    if(!r4Only&&!r5Only){
+    if(allCases||r6Only){
+      await creditsRetryAndZero(browser,baseUrl);
+      await creditsRetryAccountFence(browser,baseUrl);
+      await discoverOriginalFile(browser,baseUrl);
+      await originalTaskPermalink(browser,baseUrl);
+      if(voiceAsset)await voiceLabelsInHome(browser,baseUrl);
+    }
+    if(allCases){
       await savedConversationDestination(browser,baseUrl);
       await savedConversationRevoke(browser,baseUrl);
       await ambiguousChatReceipt(browser,baseUrl);
@@ -1407,7 +1610,7 @@ async function githubAppShortcut(browser,baseUrl){
       await benchmark(browser,baseUrl);
     }
   } finally { await browser.close(); }
-  if (!r4Only && !r5Only && fs.existsSync(webkit.executablePath())) {
+  if (allCases && fs.existsSync(webkit.executablePath())) {
     const browser = await webkit.launch();
     try { await layouts(browser,baseUrl,'webkit'); } finally { await browser.close(); }
   }

@@ -8,17 +8,17 @@
   <meta name="robots" content="noindex,nofollow">
   <title>LUCH Home — your workspace</title>
   <link rel="icon" type="image/svg+xml" href="mark.svg">
-  <link rel="stylesheet" href="app.css?v=website-hea-r5">
+  <link rel="stylesheet" href="app.css?v=website-hea-r6">
   <link rel="stylesheet" href="core-settings-panel.css">
   <link rel="stylesheet" href="direct-browser.css">
   <script defer src="login-return.js"></script>
   <script defer src="core-settings-panel.js"></script>
   <script defer src="direct-browser.js"></script>
-  <script defer src="recovery-tasks.js?v=website-hea-r5"></script>
+  <script defer src="recovery-tasks.js?v=website-hea-r6"></script>
   <script defer src="extension-consent.js"></script>
-  <script defer src="app.js?v=website-hea-r5"></script>
+  <script defer src="app.js?v=website-hea-r6"></script>
   <link rel="stylesheet" href="luch-voice.css">
-  <script defer src="luch-voice.js?v=website-hea-r5"></script>
+  <script defer src="luch-voice.js?v=website-hea-r6"></script>
 </head>
 <body class="home-pearl">
 <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
@@ -423,15 +423,15 @@
             <p data-i18n="fileIntro">Open saved files from your LUCH tasks.</p>
           </div>
           <section class="surface wide-surface">
+            <details class="workspace-options" id="workspace-file-lookup" hidden>
+              <summary data-i18n="fileLookup">Find by task ID</summary>
+              <p class="field-note" data-i18n="fileLookupNote">Use the original task ID from the app that saved the file.</p>
+            </details>
+            <div id="workspace-files-feedback"></div>
             <h2 data-i18n="recentFileTasks">Recent file tasks</h2>
             <button type="button" class="button secondary" id="workspace-files-refresh" data-i18n="refreshFiles" disabled>Refresh files</button>
             <p id="workspace-files-status" class="field-note" role="status"></p>
             <ul id="workspace-files-list" class="core-jobs" hidden></ul>
-            <div id="workspace-files-feedback"></div>
-            <details class="workspace-options" id="workspace-file-lookup" hidden>
-              <summary data-i18n="fileLookup">Find by task ID</summary>
-              <p class="field-note" data-i18n="fileLookupNote">Use the ID from the app that saved the file.</p>
-            </details>
           </section>
         </section>
 

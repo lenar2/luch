@@ -205,6 +205,9 @@ const workspace = (() => {
  const batchSize = 6;
  let drawerOpen = false, collapsed = false, choice = 'all', shown = batchSize;
  let snapshot = null, pending = null, problem = '', selected = null, accountReady = null;
+ let paged = null, pageEpoch = 0, pageTimer = null, pageBusy = false, pageProblem = false, detail = null;
+ const inputQuery = () => search.value.trim();
+ const wantsPage = () => snapshot?.workspace_history === true && choice !== 'telegram' && isExpanded();
  try { collapsed = localStorage.getItem('luch.home.sidebar-collapsed') === 'true'; } catch {}
 
  function labels() {
@@ -252,10 +255,12 @@ const workspace = (() => {
    drawerOpen = true;
    menu();
    closeButton.focus();
+   if(!paged)void loadHistory();
   } else {
    collapsed = !collapsed;
    try { localStorage.setItem('luch.home.sidebar-collapsed',String(collapsed)); } catch {}
    menu();
+   if(!paged)void loadHistory();
   }
  });
  closeButton.addEventListener('click', () => closeDrawer(true));
@@ -326,25 +331,60 @@ const workspace = (() => {
   }
   return entries;
  }
+ async function loadHistory(append = false) {
+  if (!wantsPage() || (append && (!paged?.next_cursor || pageBusy))) return;
+  const epoch = ++pageEpoch;
+  const scope = snapshot.scope;
+  const query = {view:'workspace-history',source:choice,q:inputQuery()};
+  if (append) query.cursor = paged.next_cursor;
+  pageBusy = true; pageProblem = false;
+  renderHistory();
+  try {
+   const data = await request('core/tasks/history',query);
+   if (epoch !== pageEpoch || snapshot?.scope !== scope) return;
+   if (data.scope !== scope || !Array.isArray(data.tasks)) throw new Error('History scope changed');
+   const incoming = data.tasks.filter(task=>taskIdPattern.test(task?.id) && typeof task.intent === 'string');
+   const tasks = append ? [...paged.tasks,...incoming.filter(task=>!paged.tasks.some(item=>item.id===task.id))] : incoming;
+   paged = {tasks,next_cursor:data.next_cursor};
+  } catch (error) {
+   if (epoch !== pageEpoch || snapshot?.scope !== scope) return;
+   if (error.status === 401 || error.status === 403) { paged = null; recoveryTasks?.refresh(); }
+   pageProblem = true;
+  } finally {
+   if (epoch === pageEpoch) { pageBusy = false; renderHistory(); }
+  }
+ }
+ function queryHistory() {
+  clearTimeout(pageTimer);
+  pageEpoch++; pageBusy = pageProblem = false; paged = null; shown = batchSize;
+  if (wantsPage()) pageTimer = setTimeout(loadHistory, 220);
+  renderHistory();
+ }
  function renderHistory() {
   const focused = list.contains(document.activeElement) ? document.activeElement.getAttribute('href') : null;
   list.replaceChildren();
   more.hidden = true;
-  retry.hidden = !problem;
+  retry.hidden = !problem && !pageProblem;
   sourceLink.hidden = true;
   document.querySelectorAll('#workspace-filters [data-source]').forEach(button => {
    button.setAttribute('aria-pressed',String(button.dataset.source === choice));
   });
-  const query = search.value.trim().toLocaleLowerCase(lang);
-  const matching = tasks().filter(task => (choice === 'all' || choice === taskSource(task)) &&
-   (!query || `${task.intent}\n${task.result || ''}`.toLocaleLowerCase(lang).includes(query)));
+  const query = inputQuery().toLocaleLowerCase(lang);
+  const localTasks = tasks();
+  const matches = task => (choice === 'all' || choice === taskSource(task)) &&
+   (!query || `${task.intent}\n${task.result || ''}`.toLocaleLowerCase(lang).includes(query));
+  const matching = paged ? paged.tasks.map(task => localTasks.find(row=>row.id===task.id) || task) : localTasks.filter(matches);
+  if (paged && pending && !matching.some(task=>task.id===pending.id) && localTasks[0]?.id===pending.id && matches(localTasks[0])) {
+   matching.unshift(localTasks[0]);
+  }
   const visible = matching.slice(0,shown);
   const isRecent = task => ['VERIFIED','REJECTED'].includes(task.state);
   const active = visible.filter(task => !isRecent(task)), recent = visible.filter(isRecent);
   if (active.length) taskGroup(al('In progress','Текущие'),active);
   if (recent.length) taskGroup(al('Recent','Недавние'),recent);
-  more.hidden = matching.length <= shown;
-  let message = problem;
+  more.hidden = matching.length <= shown && !paged?.next_cursor;
+  more.disabled = pageBusy && matching.length <= shown;
+  let message = pageProblem ? al('Could not load more task history.','Не удалось загрузить историю задач.') : problem;
   if (!matching.length && !message) {
    if (choice === 'telegram') {
     message = al('Open your Telegram conversation to find its tasks.','Задачи из Telegram доступны в вашем чате.');
@@ -357,7 +397,7 @@ const workspace = (() => {
     sourceLink.textContent = al('Open browser workspace','Открыть браузер');
     sourceLink.hidden = false;
    } else if (accountReady === false) message = al('Connect your LUCH account to see saved tasks.','Подключите аккаунт LUCH, чтобы увидеть сохранённые задачи.');
-   else if (!snapshot) message = al('Loading task history…','Загружаем историю задач…');
+   else if (!snapshot || pageBusy || (wantsPage() && !paged)) message = al('Loading task history…','Загружаем историю задач…');
    else message = query ? al('No matching tasks.','Ничего не найдено.') : al('No tasks yet.','Задач пока нет.');
   }
   status.hidden = !message;
@@ -365,7 +405,7 @@ const workspace = (() => {
   if (focused) [...list.querySelectorAll('a')].find(link => link.getAttribute('href') === focused)?.focus({preventScroll:true});
  }
  function render() {
-  const item = selected && tasks().find(task => task.id === selected);
+  const item = selected && (tasks().find(task=>task.id===selected) || (detail?.id===selected ? detail : null) || paged?.tasks.find(task=>task.id===selected));
   $('workspace-title').parentElement.hidden = Boolean(selected);
   $('workspace-other-surfaces').hidden = Boolean(selected);
   $('workspace-open-task').hidden = !selected;
@@ -382,6 +422,7 @@ const workspace = (() => {
  function openTask(id, focus = false) {
   if (!coreIdentity() || (id && !taskIdPattern.test(id))) return;
   selected = id;
+  if(detail?.id!==id)detail=null;
   closeDrawer();
   const url = new URL(location.href);
   url.hash = id ? 'task='+id : '';
@@ -394,32 +435,43 @@ const workspace = (() => {
   }
  }
  $('workspace-new').addEventListener('click', () => openTask(null,true));
- search.addEventListener('input', () => { shown = batchSize; renderHistory(); });
+ search.addEventListener('input',queryHistory);
  $('workspace-filters').addEventListener('click', event => {
   const source = event.target.closest('button[data-source]');
   if (!source) return;
   choice = source.dataset.source;
-  shown = batchSize;
-  renderHistory();
+  queryHistory();
  });
- more.addEventListener('click', () => {
+ more.addEventListener('click', async () => {
   const before = list.querySelectorAll('a').length;
-  shown += batchSize;
+  if (paged?.next_cursor && before >= paged.tasks.length) await loadHistory(true);
+  shown = Math.max(shown, before) + batchSize;
   renderHistory();
   const firstNew = list.querySelectorAll('a')[before];
   if (firstNew) firstNew.focus({preventScroll:true});
  });
- retry.addEventListener('click', () => recoveryTasks?.refresh());
+ retry.addEventListener('click', () => { recoveryTasks?.refresh(); if(wantsPage())void loadHistory(); });
+ window.addEventListener('focus',()=>{ if(wantsPage())void loadHistory(); });
  return {
   menu, render, closeDrawer, openTask,
   selected: () => selected,
-  readHash: value => { selected = taskIdPattern.test(value) ? value : null; },
-  update: (data, unconfirmed, error, ready) => {
-   snapshot = data; pending = unconfirmed; problem = error; accountReady = ready;
-   if (state.authenticated) render();
+  readHash: value => { selected = taskIdPattern.test(value) ? value : null; if(detail?.id!==selected)detail=null; },
+  update: (data, unconfirmed, error, ready, inspected) => {
+   const feedChanged = snapshot?.scope!==data?.scope || snapshot?.workspace_history!==data?.workspace_history;
+   const latest = data?.tasks?.[0]?.id;
+   const newTask = Boolean(latest && latest!==snapshot?.tasks?.[0]?.id);
+   snapshot = data; pending = unconfirmed; problem = error; accountReady = ready; detail = inspected;
+   if (feedChanged) {
+    clearTimeout(pageTimer); pageEpoch++; paged=null; pageBusy=pageProblem=false;
+   }
+   if (state.authenticated) {
+    render();
+    if((feedChanged||newTask)&&wantsPage())void loadHistory();
+   }
   },
   clear: () => {
-   snapshot = pending = accountReady = null; problem = '';
+   snapshot = pending = accountReady = detail = paged = null; problem = '';
+   clearTimeout(pageTimer); pageEpoch++; pageBusy=pageProblem=false;
    search.value = ''; choice = 'all'; shown = batchSize;
    list.replaceChildren();
    closeDrawer();
@@ -960,6 +1012,8 @@ async function downloadCoreArtifact(id,identity){
   if(!/^[\p{L}\p{M}\p{N}._ -]+$/u.test(filename)||/^[ .]|[ .]$/.test(filename))throw new Error('Artifact filename unavailable');
   const blob=await response.blob();
   if(!current())return;
+  const active=await request('state');if(!current())return;
+  if(coreIdentity(active)!==identity){applyWorkspaceState(active);return;}
   const link=document.createElement('a'),url=URL.createObjectURL(blob);
   link.href=url;link.download=filename;
   document.body.append(link);link.click();link.remove();

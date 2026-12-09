@@ -25,7 +25,7 @@ const rows = [
   })),
 ];
 let build = 'candidate';
-let account, tasks, calls, delay, rejectFirstResponse, historyUnavailable;
+let account, tasks, calls, delay, rejectFirstResponse, historyUnavailable, pagedHistory, historyRequests;
 function reset() {
   account = 'a';
   tasks = structuredClone(rows);
@@ -33,6 +33,7 @@ function reset() {
   delay = 0;
   rejectFirstResponse = false;
   historyUnavailable = false;
+  pagedHistory = false; historyRequests = [];
 }
 reset();
 const core = { session_ready: true, configured: true, linked: true, jobs: [], catalog: { observed_at: 1796780000,
@@ -73,7 +74,24 @@ const server = http.createServer(async (req, res) => {
   if (route === 'core/tasks/history') {
     await pause(delay);
     if (historyUnavailable) return json({ error: 'Temporarily unavailable' }, 503);
-    return json({ scope: `test-scope-${current}`, available: true, tasks: current === 'a' ? tasks : [] });
+    const owned = current === 'a' ? tasks : [];
+    const scope = `test-scope-${current}`;
+    if (pagedHistory && body.view === 'workspace-task') {
+      historyRequests.push(body);
+      return json({scope,task:owned.find(task=>task.id===body.id)||null});
+    }
+    if (pagedHistory && body.view === 'workspace-history') {
+      historyRequests.push(body);
+      const q = body.q.toLowerCase();
+      const list = owned.filter(task => (body.source === 'all' || (task.surface === 'extension' ? body.source === 'extension' : body.source === 'web')) &&
+        (!q || `${task.intent}\n${task.result}`.toLowerCase().includes(q)))
+        .sort((a,b)=>b.created-a.created || b.id.localeCompare(a.id));
+      const start = body.cursor ? list.findIndex(task=>task.id===body.cursor.id)+1 : 0;
+      const tasks = list.slice(start,start+12).map(({result,...task})=>task);
+      const last = tasks.at(-1);
+      return json({scope,tasks,next_cursor: list.length>start+12 ? {created:last.created,id:last.id} : null});
+    }
+    return json({ scope, available: true, tasks: owned.filter(task=>task.surface!=='extension').slice(0,20), workspace_history:pagedHistory });
   }
   if (route === 'core/tasks/submit') {
     assert.equal(body.scope, `test-scope-${current}`);
@@ -260,6 +278,44 @@ async function tasksAndFiles(browser,baseUrl) {
   await clean(run);
 }
 
+async function pagedTasks(browser,baseUrl) {
+  reset(); pagedHistory = true;
+  const oldest = 'c0a80100-0000-4000-8000-000000000033';
+  const extension = 'c0a80100-0000-4000-8000-000000000034';
+  for (let n=0;n<23;n++) tasks.push({id:`c0a80100-0000-4000-8000-${String(n+40).padStart(12,'0')}`,
+    intent:`Older checklist ${n}`,created:1796600000-n,state:'VERIFIED',result:`Recovered result ${n}`});
+  tasks.push({id:oldest,intent:'Oldest task with Cyrillic',created:1796500000,state:'VERIFIED',result:'АРХИВНЫЙ РЕЗУЛЬТАТ'});
+  tasks.push({id:extension,intent:'Extension task',created:1796780200,state:'VERIFIED',surface:'extension',result:'Result from the exact extension task'});
+  const run = await pageFor(browser,1280);
+  const {page} = run;
+  await page.goto(baseUrl+'/home/');
+  await visible(page,`a[href="#task=${extension}"]`);
+  for (let n=0;n<4;n++) await page.locator('#workspace-history-more').click();
+  assert.ok(historyRequests.some(request=>request.cursor));
+  const links = await page.locator('#workspace-history-list a').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href')));
+  assert.equal(links.length,new Set(links).size);
+  await page.locator('#workspace-search').fill('архивный результат');
+  await visible(page,`a[href="#task=${oldest}"]`);
+  await page.locator(`a[href="#task=${oldest}"]`).click();
+  await page.getByText('АРХИВНЫЙ РЕЗУЛЬТАТ',{exact:true}).waitFor();
+  assert.ok(historyRequests.some(request=>request.view==='workspace-task'&&request.id===oldest));
+  await page.locator('#workspace-search').fill('');
+  await page.locator('#workspace-filters [data-source="extension"]').click();
+  await visible(page,`a[href="#task=${extension}"]`);
+  assert.match(await page.locator('#workspace-history-list').innerText(),/Extension · Ready/);
+  await page.locator(`a[href="#task=${extension}"]`).click();
+  await page.getByText('Result from the exact extension task',{exact:true}).waitFor();
+  await page.reload();
+  await page.getByText('Result from the exact extension task',{exact:true}).waitFor();
+  tasks = tasks.filter(task=>task.id!==extension);
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await page.getByText('This task is unavailable in your history.').waitFor();
+  assert.equal(await page.getByText('Result from the exact extension task',{exact:true}).count(),0);
+  assert.equal(calls.filter(([,route])=>route==='core/tasks/submit').length,0);
+  scenarios.push('Server cursor pages, Cyrillic search past the legacy limit, exact Extension reopen and revocation');
+  await clean(run);
+}
+
 (async () => {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -267,6 +323,7 @@ async function tasksAndFiles(browser,baseUrl) {
   try {
     await layouts(browser,baseUrl,'chromium');
     await tasksAndFiles(browser,baseUrl);
+    await pagedTasks(browser,baseUrl);
     await benchmark(browser,baseUrl);
   } finally { await browser.close(); }
   if (fs.existsSync(webkit.executablePath())) {

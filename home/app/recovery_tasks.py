@@ -66,8 +66,89 @@ def source(binding, panel_subject):
     return None
 
 
+# These projections read the existing scoped tasks. The execution ledger stays unchanged.
+TASK_DETAILS = """SELECT t.id,t.intent,t.created,t.state,t.result,t.operation,t.delivery,t.surface,
+                   d.state AS delivery_state,d.telegram_message_id,t.delivery_activity,
+                   CASE WHEN json_valid(t.workflow) THEN
+                     CASE WHEN json_extract(t.workflow,'$.steps[0].input.name')='home_github_issue'
+                          THEN 'github_issue' END END AS workflow_kind,
+                   CASE WHEN json_valid(t.workflow) THEN
+                     CASE WHEN json_extract(t.workflow,'$.steps[0].input.name')='home_github_issue'
+                          THEN json_extract(t.workflow,'$.steps[0].input.args.repo') END END AS github_repo
+            FROM home_recovery_tasks AS t LEFT JOIN home_telegram_delivery AS d
+              ON d.scope=t.scope AND d.id=t.id AND d.operation=t.operation"""
+PAGE_SIZE = 12
+WORKSPACE_SOURCES = {"all": ("home", "agent_web", "extension"), "web": ("home", "agent_web"), "extension": ("extension",)}
+
+
+def history_details(core, c, uid, sid, binding, rows):
+    tasks = [dict(row) for row in rows]
+    for task in tasks:
+        if task["workflow_kind"] == "github_issue":
+            waiting = task["state"] in OPEN_STATES and not task["delivery_activity"]
+            authorized = waiting and github_session(core,c,uid,sid,binding,task["github_repo"])
+            unavailable = task["state"] == "WAITING_INPUT" and bool(task["result"])
+            task["github_connection_required"] = waiting and (not authorized or unavailable)
+    return tasks
+
+
+def workspace_history(core, c, uid, sid, data):
+    options = {"error": "Invalid history request."}
+    view = data.get("view")
+    task_id = data.get("id")
+    source_name = data.get("source", "all")
+    query = data.get("q", "")
+    cursor = data.get("cursor")
+    if view == "workspace-task":
+        if set(data) != {"view", "id"} or not isinstance(task_id, str) or not UUID.fullmatch(task_id):
+            return 400, options
+    elif view == "workspace-history":
+        if (set(data) - {"view", "source", "q", "cursor"} or not isinstance(source_name, str)
+                or source_name not in WORKSPACE_SOURCES or not isinstance(query, str) or len(query) > 120 or "\0" in query):
+            return 400, options
+        if cursor is not None and (not isinstance(cursor, dict) or set(cursor) != {"created", "id"}
+                or type(cursor["created"]) is not int or not 0 <= cursor["created"] <= (1 << 53) - 1
+                or not isinstance(cursor["id"], str) or not UUID.fullmatch(cursor["id"])):
+            return 400, options
+    else:
+        return 400, options
+
+    with core.lock:
+        _, binding = core._binding(c, uid, sid)
+        if not source(binding, None):
+            return 403, {"error": "Reconnect the matching LUCH account."}
+        scope = account_scope(core, c, uid, binding)
+        if not scope:
+            return 403, {"error": "Account connection changed."}
+        c.commit()
+        if view == "workspace-task":
+            rows = c.execute(TASK_DETAILS + """ WHERE t.scope=? AND t.id=?
+                AND t.surface IN ('home','agent_web','extension')""", (scope, task_id)).fetchall()
+            tasks = history_details(core, c, uid, sid, binding, rows)
+            return 200, {"scope": scope, "task": tasks[0] if tasks else None}
+
+        home, web, extension = (scope_name if scope_name in WORKSPACE_SOURCES[source_name] else ''
+                                for scope_name in ("home", "agent_web", "extension"))
+        needle = query.strip().casefold()
+        c.create_function("luch_history_matches", 1, lambda value: needle in (value or '').casefold())
+        before_created = cursor["created"] if cursor else None
+        before_id = cursor["id"] if cursor else None
+        rows = c.execute("""SELECT id, SUBSTR(intent, 1, 260) AS intent, created, state, surface
+            FROM home_recovery_tasks
+            WHERE scope=? AND surface IN (?,?,?)
+              AND (?='' OR luch_history_matches(intent) OR luch_history_matches(result))
+              AND (? IS NULL OR (created,id) < (?,?))
+            ORDER BY created DESC,id DESC LIMIT ?""",
+            (scope, home, web, extension, needle, before_created, before_created, before_id, PAGE_SIZE + 1)).fetchall()
+        items = [dict(row) for row in rows[:PAGE_SIZE]]
+        next_cursor = ({"created":items[-1]["created"], "id":items[-1]["id"]} if len(rows) > PAGE_SIZE else None)
+        return 200, {"scope": scope, "tasks": items, "next_cursor": next_cursor}
+
+
 def history(core, c, uid, sid, data, *, panel_subject=None):
     if data:
+        if panel_subject is None and data.get("view") in ("workspace-history", "workspace-task"):
+            return workspace_history(core, c, uid, sid, data)
         return 400, {"error":"Unexpected fields."}
     with core.lock:
         _, binding = core._binding(c, uid, sid)
@@ -78,28 +159,18 @@ def history(core, c, uid, sid, data, *, panel_subject=None):
         if not scope:
             return 403, {"error":"Account connection changed."}
         c.commit()
-        rows = c.execute("""SELECT t.id,t.intent,t.created,t.state,t.result,t.operation,t.delivery,
-                   d.state AS delivery_state,d.telegram_message_id,t.delivery_activity,
-                   CASE WHEN json_valid(t.workflow) THEN
-                     CASE WHEN json_extract(t.workflow,'$.steps[0].input.name')='home_github_issue'
-                          THEN 'github_issue' END END AS workflow_kind,
-                   CASE WHEN json_valid(t.workflow) THEN
-                     CASE WHEN json_extract(t.workflow,'$.steps[0].input.name')='home_github_issue'
-                          THEN json_extract(t.workflow,'$.steps[0].input.args.repo') END END AS github_repo
-            FROM home_recovery_tasks AS t LEFT JOIN home_telegram_delivery AS d
-              ON d.scope=t.scope AND d.id=t.id AND d.operation=t.operation
+        rows = c.execute(TASK_DETAILS + """
             WHERE t.scope=? AND t.surface=? AND (t.state IN ('SAVED','PENDING','ACCEPTED','WAITING_INPUT') OR t.id IN (
                 SELECT id FROM home_recovery_tasks WHERE scope=? AND surface=? AND state IN ('VERIFIED','REJECTED')
                 ORDER BY created DESC,rowid DESC LIMIT 20)) ORDER BY t.created DESC,t.rowid DESC""",
             (scope, surface, scope, surface)).fetchall()
-        tasks = [dict(row) for row in rows]
+        tasks = history_details(core, c, uid, sid, binding, rows)
         for task in tasks:
-            if task["workflow_kind"] == "github_issue":
-                waiting = task["state"] in OPEN_STATES and not task["delivery_activity"]
-                authorized = waiting and github_session(core,c,uid,sid,binding,task["github_repo"])
-                unavailable = task["state"] == "WAITING_INPUT" and bool(task["result"])
-                task["github_connection_required"] = waiting and (not authorized or unavailable)
-        return 200, {"scope":scope, "available":available(binding), "tasks":tasks}
+            task.pop("surface")  # Keep the existing clients' result projection.
+        result = {"scope":scope, "available":available(binding), "tasks":tasks}
+        if panel_subject is None:
+            result["workspace_history"] = True
+        return 200, result
 
 
 def submit(core, c, uid, sid, data, *, panel_subject=None):

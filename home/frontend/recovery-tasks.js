@@ -16,6 +16,7 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
   let session, scope, timer, generation = 0, pending, inProgress = false, snapshot;
   let grantForm;
   let historyProblem = false;
+  let detail = null, detailKey = null, detailBusy = false, detailProblem = false, detailEpoch = 0;
   const lines = element('lines');
   const draftKey = () => 'luch.home.task-draft.v1.' + scope;
   function saveDraft() {
@@ -160,8 +161,32 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
     panel.append(form);
     field.focus();
   }
+  async function loadDetail(id, force = false) {
+    if (!id || !scope || !snapshot?.workspace_history || snapshot.tasks.some(task=>task.id===id)) return;
+    if (id===detailKey && (detailBusy || !force)) return;
+    if (id!==detailKey) detail = null;
+    detailKey = id;
+    detailBusy = true; detailProblem = false;
+    const epoch = generation, sequence = ++detailEpoch, owner = scope;
+    const stillCurrent = () => current(epoch) && scope === owner && sequence === detailEpoch;
+    try {
+      const data = await request('core/tasks/history',{view:'workspace-task',id});
+      if (!stillCurrent()) return;
+      if (data.scope!==owner || (data.task && data.task.id!==id)) throw new Error('Task scope changed');
+      detail = data.task || null;
+    } catch (error) {
+      if (!stillCurrent()) return;
+      if (error.status===401 || error.status===403) detail = null;
+      detailProblem = true;
+    } finally {
+      if (stillCurrent()) { detailBusy = false; render(); }
+    }
+  }
+
   function render() {
     const selected = workspace.selected();
+    if (detailKey!==selected) { detailKey=detail=null; detailBusy=detailProblem=false; detailEpoch++; }
+    void loadDetail(selected);
     panel.hidden = !session || Boolean(selected);
     element('title').textContent = translate('New task', 'Новая задача');
     element('label').textContent = translate('Describe your task', 'Опишите задачу');
@@ -173,16 +198,18 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
     element('submit').disabled = !scope || inProgress || !!pending || !snapshot?.available || !lines.value.trim();
     lines.disabled = !session || (!!scope && !snapshot?.available) || !!pending;
     workspace.update(snapshot, pending, historyProblem
-      ? translate('Task history could not be refreshed.', 'Не удалось обновить историю задач.') : '', Boolean(session));
+      ? translate('Task history could not be refreshed.', 'Не удалось обновить историю задач.') : '', Boolean(session), detail);
     const list = element('list');
     list.replaceChildren();
     if (!selected) return;
-    let task = snapshot?.tasks?.find(item => item.id === selected);
+    let task = snapshot?.tasks?.find(item => item.id === selected) || (detail?.id === selected ? detail : null);
     if (!task && pending?.id === selected) task = {id:selected, intent:pending.text, state:'UNCONFIRMED'};
     if (!task) {
       const message = document.createElement('p');
       message.textContent = !session
         ? translate('Connect your LUCH account to open this task.', 'Подключите аккаунт LUCH, чтобы открыть задачу.')
+        : detailBusy ? translate('Loading task…', 'Загружаем задачу…')
+        : detailProblem ? translate('Could not refresh this task.', 'Не удалось обновить задачу.')
         : snapshot ? translate('This task is unavailable in your history.', 'Эта задача недоступна в вашей истории.')
         : historyProblem ? translate('Task history is unavailable. Try again from the sidebar.', 'История задач недоступна. Повторите попытку в боковой панели.')
         : translate('Loading task…', 'Загружаем задачу…');
@@ -271,6 +298,7 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
       if (scope !== data.scope) {
         const initialText = !scope ? lines.value : '';
         if (scope) saveDraft();
+        detailKey=detail=null; detailBusy=detailProblem=false; detailEpoch++;
         scope = data.scope;
         restoreDraft();
         if (initialText) { lines.value = initialText; saveDraft(); }
@@ -318,6 +346,7 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
       historyProblem = true;
       if ([401,403].includes(error.status)) {
         snapshot = null;
+        detailKey=detail=null; detailBusy=detailProblem=false; detailEpoch++;
         scope = null;
         pending = null;
         element('lines').value = '';
@@ -348,11 +377,11 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
     progress();
   });
   window.addEventListener('online', progress);
-  window.addEventListener('focus', progress);
+  window.addEventListener('focus', () => { progress(); void loadDetail(workspace.selected(),true); });
   window.addEventListener('storage', event => {
     if (scope && event.key?.startsWith(prefix())) progress();
   });
-  return {refresh:progress, repaint:render, sync(view) {
+  return {refresh:()=>{progress();void loadDetail(workspace.selected(),true);}, repaint:render, sync(view) {
     const key = view?.session_ready ? identity() : null;
     if (key !== session) {
       closeGrant();
@@ -362,6 +391,7 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
       scope = null;
       pending = null;
       snapshot = null;
+      detailKey=detail=null; detailBusy=detailProblem=false; detailEpoch++;
       historyProblem = false;
       inProgress = false;
       element('status').textContent = '';

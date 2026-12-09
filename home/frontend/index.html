@@ -3,42 +3,51 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#143b35">
+  <meta name="theme-color" content="#f3f7f5">
   <meta name="description" content="LUCH Home. Personal workspace for assistants, tasks, permissions and results.">
   <meta name="robots" content="noindex,nofollow">
   <title>LUCH Home — your workspace</title>
   <link rel="icon" type="image/svg+xml" href="mark.svg">
-  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="app.css?v=workspace-pearl-20261207">
   <link rel="stylesheet" href="core-settings-panel.css">
+  <link rel="stylesheet" href="direct-browser.css">
+  <script defer src="login-return.js"></script>
   <script defer src="core-settings-panel.js"></script>
-  <script defer src="app.js"></script>
+  <script defer src="direct-browser.js"></script>
+  <script defer src="recovery-tasks.js"></script>
+  <script defer src="extension-consent.js"></script>
+  <script defer src="app.js?v=workspace-pearl-20261207-r35-nav1-google-profile1"></script>
+  <link rel="stylesheet" href="luch-voice.css">
+  <script defer src="luch-voice.js"></script>
 </head>
-<body>
+<body class="home-pearl">
 <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
 <div class="layout" id="layout">
   <aside class="sidebar" aria-label="LUCH Home">
     <div class="sidebar-head">
-      <a href="/" class="brand" aria-label="LUCH main website"><img src="mark.svg" alt="" width="40" height="40"><span>LUCH <small>Home</small></span></a>
+      <a href="/" class="brand" data-main-site aria-label="LUCH"><img src="/assets/luch-ray.svg" alt="LUCH" width="44" height="44"></a>
+      <button class="mobile-sections" type="button" id="workspace-menu-button" aria-expanded="false" aria-controls="side-nav" data-i18n="sectionsLabel">Menu</button>
       <button class="lang-button mobile-lang" data-language type="button" aria-label="Switch language">РУ</button>
     </div>
-    <div class="workspace-label" data-i18n="yourWorkspace">YOUR WORKSPACE</div>
+    
     <nav id="side-nav" class="side-nav" aria-label="Workspace sections" hidden>
       <button type="button" class="nav-link active" data-go="overview"><span aria-hidden="true">⌂</span><span data-i18n="overview">Overview</span></button>
       <button type="button" class="nav-link" data-go="assistants"><span aria-hidden="true">✧</span><span data-i18n="assistants">Assistants</span></button>
+      <button type="button" class="nav-link" data-go="browser"><span aria-hidden="true">◎</span><span data-i18n="browserNav">Browser</span></button>
       <button type="button" class="nav-link" data-go="check"><span aria-hidden="true">◇</span><span data-i18n="websiteCheck">Website check</span></button>
-      <button type="button" class="nav-link" data-go="permissions"><span aria-hidden="true">◈</span><span data-i18n="permissions">Permissions</span></button>
+      <button type="button" class="nav-link" data-go="permissions"><span aria-hidden="true">◈</span><span data-i18n="integrationsNav">Integrations</span></button>
       <button type="button" class="nav-link" data-go="activity"><span aria-hidden="true">◷</span><span data-i18n="activity">Activity</span></button>
     </nav>
-    <div class="side-bottom"><div class="platform-side-nav"><p data-i18n="platformNav">LUCH PLATFORM</p><a data-platform-path="platform" href="/en/platform/">LUCH Core ↗</a><a data-platform-path="studio" href="/en/studio/">Developer Studio ↗</a><a data-platform-path="apps" href="/en/apps/">LUCH Apps ↗</a></div>
-      <p class="side-note" data-i18n="controlLabel">Your choices. Your permissions. Verifiable results.</p>
-      <a href="/" class="site-link" data-i18n="backSite">← Explore LUCH website</a>
+    <div class="side-bottom"><div class="platform-side-nav"><p data-i18n="platformNav">LUCH PLATFORM</p><a data-platform-path="platform" href="/en/platform/">LUCH Core ↗</a><a data-studio-entry href="/home/studio?lang=en">Developer Studio ↗</a><a data-platform-path="apps" href="/en/apps/">LUCH Apps ↗</a></div>
+      
+      <a href="/" class="site-link" data-main-site data-i18n="mainSiteLabel">Main site</a>
     </div>
   </aside>
   <div class="canvas">
     <header class="topbar">
-      <div class="breadcrumb"><span>LUCH</span> <i aria-hidden="true">/</i> <strong>Home</strong></div>
+      <div class="breadcrumb" id="workspace-location" aria-live="off">Account</div>
       <div class="top-actions">
-        <span class="release-label" data-i18n="publicBeta">PUBLIC BETA</span>
+        
         <span class="user-chip" id="user-chip" hidden></span>
         <button class="lang-button desktop-lang" data-language type="button" aria-label="Switch language">РУ</button>
         <button type="button" class="logout-button" id="logout" data-i18n="signOut" hidden>Sign out</button>
@@ -46,13 +55,27 @@
     </header>
 
     <main id="main">
-      <section id="guest" class="guest-grid">
+      <section class="surface" id="extension-consent" aria-labelledby="extension-consent-title" hidden>
+        <h2 id="extension-consent-title"></h2>
+        <p id="extension-consent-note" role="status"></p>
+        <pre id="extension-consent-text"></pre>
+        <p class="field-note" id="extension-consent-expiry"></p>
+        <button class="button primary" type="button" id="extension-consent-allow" hidden></button>
+        <button class="button secondary" type="button" id="extension-consent-deny" hidden></button>
+        <button class="button secondary" type="button" id="extension-consent-connect" hidden></button>
+        <button class="button secondary" type="button" id="extension-consent-retry" hidden></button>
+      </section>
+      <section id="guest" class="guest-grid two-entry-home">
         <div class="welcome-text">
           <div class="hero-wordmark"><img src="brand-wordmark.svg" alt="LUCH" width="108" height="108"></div>
           <p class="eyebrow" data-i18n="heroEyebrow">LUCH HOME · YOUR WORKSPACE</p>
           <h1><span data-i18n="heroOne">Your AI.</span><br><em data-i18n="heroTwo">Your work.</em></h1>
-          <p class="hero-lead" data-i18n="heroLead">One place for assistants, tasks, tools and verifiable results. Connect the AI you already use through LUCH Core; use the public workspace for the tools currently available here.</p>
-          <div class="home-start-actions"><button type="button" class="button primary" data-create-shortcut><span data-i18n="openWorkspace">Open my workspace</span><span aria-hidden="true">↗</span></button><a class="button secondary" data-platform-path="connect" href="/en/connect/" data-i18n="connectExisting">Connect existing AI ↗</a></div>
+          <p class="hero-lead" data-i18n="twoEntryLead">Sign in to your LUCH account.</p>
+          <div class="home-start-actions two-entry-actions">
+            <button type="button" class="button primary" id="google-signin" data-google-signin data-i18n="googleSignin">Continue with Google</button>
+          </div>
+          <p class="field-note two-entry-legal"><span data-i18n="googleTerms">By continuing with Google you agree to the</span> <a href="/terms/#home-r72" data-i18n="terms">Terms</a> · <a href="/privacy/#home-r72" data-i18n="privacy">Privacy</a>.</p>
+          <p id="home-login-status" class="form-feedback" role="status" hidden></p>
           <details class="quick-tool"><summary data-i18n="quickWebsite">Use a public website check</summary>
           <form id="guest-website-intent" class="guest-website-intent">
             <label for="guest-website-url" data-i18n="guestSiteLabel">Which website would you like to check?</label>
@@ -67,7 +90,8 @@
             <div class="task-available"><span class="task-status" data-i18n="taskNow">AVAILABLE NOW</span><strong data-i18n="taskCheckTitle">Inspect a public website</strong><p data-i18n="taskCheckDesc">Understand the observed response, get practical next steps and save a report for your developer.</p></div>
             <div class="task-upcoming"><span class="task-status" data-i18n="taskLater">NOT CONNECTED</span><strong data-i18n="taskAiTitle">Delegate a task to AI</strong><p data-i18n="taskAiDesc">Agent 001 previously answered through ChatGPT in a private test. Personal agent chat and SO 6.2 are not connected to this public workspace.</p></div>
           </div>
-          <div class="hero-login"><button type="button" class="text-switch" data-login-shortcut data-i18n="existingAccount">Already have an account? Sign in</button></div>
+          <div class="browser-guest-entry"><div><strong data-i18n="browserGuestTitle">Work in a browser with LUCH</strong><p data-i18n="browserGuestCopy">Explore your connected browser or the personal cloud pilot.</p></div><a data-platform-path="browser" href="/en/browser/" data-i18n="browserExplore">Explore browser options ↗</a></div>
+          <div class="hero-login"><button type="button" class="text-switch" data-login-shortcut data-i18n="legacySignin">Sign in with a password</button></div>
         </div>
         <div class="sample-hero-card platform-preview" id="pre-auth-panel" aria-label="Workspace feature availability">
           <div class="sample-hero-top"><span data-i18n="workspacePreview">YOUR WORKSPACE</span><span class="sample-example-pill" data-i18n="publicBeta">PUBLIC BETA</span></div>
@@ -128,9 +152,23 @@
 
       <div id="workspace" hidden>
         <section class="page" data-page="overview">
-          <div class="page-heading"><p class="eyebrow" data-i18n="yourWorkspace">YOUR WORKSPACE</p>
-          <h1><span data-i18n="hello">Good to see you,</span> <span id="hello-name"></span><span class="period">.</span></h1>
-          <p data-i18n="overviewIntro">Your assistants, available tools and saved results live here. Use only the connections and permissions that belong to your workspace.</p></div>
+          <div class="page-heading">
+          <h1><span id="hello-greeting" data-i18n="hello">Good to see you,</span> <span id="hello-name"></span><span class="period">.</span></h1>
+          <div class="home-task-actions"><a class="button primary" href="https://t.me/LuchAgentBot" data-i18n="betaTelegram">Open LUCH in Telegram</a><a class="button secondary" data-web-agent href="/home/telegram/oauth/agent/app/?lang=en" data-i18n="webTask">Use the web agent</a><button class="button secondary" type="button" data-go="permissions" data-i18n="integrationsNav">Integrations</button></div></div>
+          <details class="workspace-options"><summary data-i18n="workspaceTools">Account and tools</summary>
+          <section class="surface wide-surface workspace-connection" data-workspace-connection>
+ <h2 data-connection-title>Your LUCH account</h2>
+ <p data-connection-account class="field-note" hidden></p>
+ <div class="workspace-connection-grid">
+ <div><span class="field-note" data-connection-task-label>CORE and connected AI</span><strong data-connection-task>Loading…</strong></div>
+ <div><span class="field-note" data-connection-settings-label>Function settings</span><strong data-connection-settings>Loading…</strong></div>
+ </div>
+ <p role="status" class="field-note" data-connection-summary>Loading your connection status.</p>
+ <p role="status" class="field-note" data-credit-balance>Credits balance unavailable</p>
+ <button type="button" class="button secondary" data-credit-refresh disabled>Refresh credits</button>
+ <div class="permission-buttons"><button type="button" class="button primary" data-connection-next disabled>Connect Core</button><button type="button" class="button secondary" data-connection-ai disabled>Open my AI</button></div>
+ </section>
+           <section class="browser-overview-entry"><div><p class="eyebrow" data-i18n="browserEyebrow">YOUR BROWSER</p><h2 data-i18n="browserOverviewTitle">A browser that works with you.</h2><p data-i18n="browserOverviewCopy">Connect your own browser, explore the cloud pilot or check a public website.</p></div><button type="button" class="button cream" data-go="browser"><span data-i18n="browserOpen">Open browser workspace</span><span aria-hidden="true">↗</span></button></section>
           <section class="workspace-agent-banner"><div class="workspace-agent-icon">✧</div><div><p class="eyebrow" data-i18n="assistants">ASSISTANTS</p><h2>LUCH Agent 001</h2><p data-i18n="agentPrivateExplanation">This assistant received a real ChatGPT response in an earlier private test. That personal relay is not available in this public workspace. No simulated replies.</p></div><button class="button secondary" data-go="assistants" type="button" data-i18n="openAssistants">Open assistants ↗</button></section>
           <div class="primary-mission">
             <div class="mission-copy"><p class="eyebrow" data-i18n="firstRealTask">YOUR FIRST REAL TASK</p>
@@ -144,10 +182,22 @@
           <div class="summary-grid">
             <button class="summary-card" data-go="permissions" type="button"><span data-i18n="permissionStatus">WEBSITE ACCESS</span><strong id="stat-permission" data-i18n="notGranted">Not granted</strong><small data-i18n="manageAccess">Review permissions ↗</small></button>
             <button class="summary-card" data-go="activity" type="button"><span data-i18n="checksRecorded">RECORDED CHECKS</span><strong id="stat-checks">0</strong><small data-i18n="viewActivity">See your activity ↗</small></button>
-            <button class="summary-card" data-go="assistants" type="button"><span data-i18n="aiConnection">AI CONNECTION</span><strong data-i18n="notConnected">Not connected</strong><small data-i18n="comingLater">SO 6.2 integration later ↗</small></button>
+            <button class="summary-card" data-go="assistants" type="button"><span data-i18n="aiConnection">AI CONNECTION</span><strong id="overview-core-connection">Not connected</strong><small data-i18n="openAssistants">Open assistants ↗</small></button>
           </div>
         </section>
 
+        <section class="page browser-page" data-page="browser" hidden><div class="page-heading browser-heading"><p class="eyebrow" data-i18n="browserEyebrow">YOUR BROWSER</p><h1 data-i18n="browserHeading">Work on the web.</h1><p data-i18n="browserIntro">Choose the workspace that fits your task.</p></div><section class="surface db-panel" id="db-panel" aria-label="Personal browser">
+  <header class="db-heading"><div><p class="eyebrow">LUCH BROWSER</p><h2 data-db-label="title">Your personal browser</h2><p data-db-label="intro">Continue the same browser session on any connected device.</p></div><div class="db-actions"><button type="button" class="button cream" id="db-open" data-db-label="open">Open browser</button><button type="button" class="button secondary" id="db-close" data-db-label="close" hidden>Disconnect</button></div></header>
+  <div class="db-status-row"><p id="db-status" role="status" aria-live="polite">Ready to connect</p><button type="button" class="button secondary" id="db-connect" data-db-label="connect" hidden>Connect browser account</button><button type="button" class="button secondary" id="db-core" data-go="assistants" data-db-label="core" hidden>Connect LUCH Core</button></div>
+  <div id="db-live" hidden>
+    <div class="db-owner-row"><span id="db-owner"></span><button type="button" class="button secondary" id="db-control">Give control to AI</button></div>
+    <p id="db-manual" class="db-note" data-db-label="manual" hidden>AI control is not enabled for this browser provider yet.</p>
+    <div class="db-tabs-row"><div id="db-tabs" class="db-tabs" role="tablist"></div><button id="db-new-tab" type="button" data-db-title="newTab" data-db-human>+</button></div>
+    <form id="db-address-form" class="db-toolbar"><button type="button" id="db-back" data-db-human data-db-title="back">‹</button><button type="button" id="db-forward" data-db-human data-db-title="forward">›</button><button type="button" id="db-reload" data-db-human data-db-title="reload">↻</button><input id="db-address" data-db-human type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Website address"><button type="submit" data-db-human data-db-label="go">Go</button></form>
+    <div id="db-frame-wrap"><canvas id="db-frame" width="1100" height="720" tabindex="0" role="img" aria-label="Live remote browser page"></canvas></div>
+    <input id="db-input" type="text" data-db-human autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Remote keyboard input">
+  </div>
+</section><div class="browser-mode-grid" id="browser-mode-grid"><article class="browser-mode browser-mode-cloud"><div class="browser-mode-top"><span class="browser-mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17a4 4 0 0 1-.5-8 6.5 6.5 0 0 1 12.5 1 3.5 3.5 0 0 1 .5 7z"/></svg></span><span class="browser-mode-status" data-i18n="cloudPilot">PERSONAL CHROME</span></div><h2 data-i18n="cloudTitle">Personal cloud browser</h2><p data-i18n="cloudCopy">Open your graphical cloud browser using your connected LUCH account.</p><a class="button cream full" data-personal-cloud-entry href="/home/telegram/oauth/agent/personal/?mode=login&amp;entry=home&amp;lang=en"><span data-i18n="cloudOpen">Open personal Chrome</span><span aria-hidden="true">↗</span></a><p class="browser-mode-note" data-i18n="cloudLimit">Use your existing LUCH account.</p></article><article class="browser-mode"><div class="browser-mode-top"><span class="browser-mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span><span class="browser-mode-status" data-i18n="localMode">ON YOUR DEVICE</span></div><h2 data-i18n="localTitle">Your own browser</h2><p data-i18n="localCopy">Connect a supported desktop browser with LUCH Browser Companion. Work with the sites you already use.</p><a class="button secondary full" data-platform-path="connect" href="/en/connect/"><span data-i18n="localOpen">Connect my browser</span><span aria-hidden="true">↗</span></a><p class="browser-mode-note" data-i18n="localLimit">Connecting Core alone does not establish access to a browser tab.</p></article><article class="browser-mode"><div class="browser-mode-top"><span class="browser-mode-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg></span><span class="browser-mode-status" data-i18n="browserReady">AVAILABLE NOW</span></div><h2 data-i18n="browserCheckTitle">Check a public website</h2><p data-i18n="browserCheckCopy">Get a real observation of a public HTTPS homepage and save the result in your workspace.</p><button class="button secondary full" type="button" data-go="check"><span data-i18n="startWebsiteCheck">Open website check</span><span aria-hidden="true">↗</span></button><p class="browser-mode-note" data-i18n="browserCheckLimit">A read-only check, not an interactive signed-in browser.</p></article></div><section class="browser-account"><div><p class="eyebrow" data-i18n="browserConnection">YOUR CONNECTION</p><h2 data-i18n="browserAccountTitle">Your LUCH account</h2><p id="browser-core-status" role="status" data-i18n="browserCoreUnknown">Checking your account connection…</p></div><button class="button secondary" type="button" data-go="assistants"><span data-i18n="browserManageConnection">Manage Core connection</span><span aria-hidden="true">↗</span></button></section><a class="browser-details" data-platform-path="browser" href="/en/browser/" data-i18n="browserCompare">Compare browser modes ↗</a></section>
         <section class="page" data-page="check" hidden>
           <div class="page-heading"><p class="eyebrow" data-i18n="websiteCheck">WEBSITE CHECK</p>
             <h1><span data-i18n="checkHeadOne">What does your</span><br><em data-i18n="checkHeadTwo">website show?</em></h1>
@@ -209,12 +259,43 @@
               </div>
             </div>
           </div>
+          </details>
         </section>
 
         <section class="page" data-page="permissions" hidden>
-          <div class="page-heading"><p class="eyebrow" data-i18n="permissions">PERMISSIONS</p><h1><span data-i18n="permissionHeadOne">Your tools.</span><br><em data-i18n="permissionHeadTwo">Your choice.</em></h1>
-            <p data-i18n="permissionIntro">Access is limited to a public HTTPS homepage you selected. You can stop further checks immediately.</p></div>
-          <div class="surface wide-surface" id="core-settings-panel" hidden></div>
+          <div class="page-heading"><h1 data-i18n="integrationsNav">Integrations</h1>
+            <p data-i18n="connectionsIntro">Connect a service to use it with LUCH, or manage access you have already granted.</p>
+            <button class="button primary" id="setup-open-services" type="button" data-i18n="browseServices">Browse services</button></div>
+          <section class="surface wide-surface workspace-connection" data-workspace-connection>
+ <h2 data-connection-title>Your LUCH account</h2>
+ <p data-connection-account class="field-note" hidden></p>
+ <div class="workspace-connection-grid">
+ <div><span class="field-note" data-connection-task-label>CORE and connected AI</span><strong data-connection-task>Loading…</strong></div>
+ <div><span class="field-note" data-connection-settings-label>Function settings</span><strong data-connection-settings>Loading…</strong></div>
+ </div>
+ <p role="status" class="field-note" data-connection-summary>Loading your connection status.</p>
+ <p role="status" class="field-note" data-credit-balance>Credits balance unavailable</p>
+ <button type="button" class="button secondary" data-credit-refresh disabled>Refresh credits</button>
+ <div class="permission-buttons"><button type="button" class="button primary" data-connection-next disabled>Connect Core</button><button type="button" class="button secondary" data-connection-ai disabled>Open my AI</button></div>
+ </section>
+           <div class="surface wide-surface" id="core-settings-panel" hidden></div>
+          <section class="surface wide-surface setup-guide" aria-labelledby="setup-title">
+            <h2 id="setup-title" data-i18n="deviceHeading">Your devices</h2>
+            <p class="field-note" data-i18n="deviceIntro">Connect a device when you want LUCH to use your own browser or files.</p>
+            <details>
+              <summary data-i18n="setupBrowser">Browser extension</summary>
+              <p data-i18n="setupBrowserNote">Open the Chrome Web Store on your computer, install LUCH Browser Companion, then enter your pairing code in the extension. You can start the pairing from your phone.</p>
+              <div class="permission-buttons"><a class="button secondary" href="https://chromewebstore.google.com/detail/lbijjcmjnlcbooadjgjignfmhaiealpd" target="_blank" rel="noopener noreferrer" data-i18n="setupInstallChrome">Install for desktop Chrome</a><a class="button secondary" href="https://t.me/LuchAgentBot?start=setup_browser" target="_blank" rel="noopener noreferrer" data-i18n="setupPairBrowser">Get pairing code in Telegram</a></div>
+            </details>
+            <details>
+              <summary data-i18n="setupComputer">Mac or other device</summary>
+              <p data-i18n="setupMacNote">On a Mac, download and install LUCH Setup, then open the pairing instructions in Telegram. On a phone, you can keep working in LUCH and connect the Mac later.</p>
+              <div class="permission-buttons"><a class="button secondary" href="/assets/downloads/r14.5-beta/LUCH-Setup-R14.5-notarized.zip" download data-i18n="setupDownloadMac">Download LUCH Setup for Mac</a><a class="button secondary" href="https://t.me/LuchAgentBot?start=setup_mac" target="_blank" rel="noopener noreferrer" data-i18n="setupPairMac">Pair my Mac</a></div>
+              <p class="field-note" id="setup-inventory" role="status"></p>
+              <button class="button secondary" type="button" id="setup-check-devices"></button>
+            </details>
+          </section>
+
           <div class="surface wide-surface">
             <div class="surface-top"><span class="eyebrow" data-i18n="activeGrant">WEBSITE CHECK PERMISSION</span><span class="tiny-badge" id="permission-badge" data-i18n="notGranted">NOT GRANTED</span></div>
             <h2 id="permission-title" data-i18n="noPermission">No website selected.</h2>
@@ -223,7 +304,7 @@
               <button class="button danger" id="revoke-grant" type="button" hidden data-i18n="revoke">Revoke access</button></div>
             <p class="field-note" data-i18n="revokeNote">Once revoked, the previous permission cannot be used for another check.</p>
             <p id="permission-feedback" class="form-feedback" role="status" aria-live="polite"></p>
-            <div class="account-danger-zone"><h3 data-i18n="accountControl">Your account and data</h3>
+            <div class="account-danger-zone"><h3 data-i18n="accountControl">Your account and data</h3><button type="button" class="button secondary" data-google-signin data-i18n="linkGoogle">Connect Google account</button>
               <p data-i18n="retention">Checks and activity are retained for up to 90 days. You can delete your account and all its data at any time.</p>
               <div class="recovery-rotate">
                 <h4 data-i18n="recoverySettings">Account recovery</h4>
@@ -250,8 +331,35 @@
         <section class="page" data-page="assistants" hidden>
           <div class="page-heading"><p class="eyebrow" data-i18n="assistants">ASSISTANTS</p><h1><span data-i18n="assistantHeadOne">Your AI.</span><br><em data-i18n="assistantHeadTwo">With your permission.</em></h1>
             <p data-i18n="assistantIntro">This is where AI assistants will work with the connections and permissions you choose.</p></div>
+          <section class="surface" id="extension-grants" aria-labelledby="extension-grants-title" hidden>
+            <h2 id="extension-grants-title"></h2><div id="extension-grants-list" aria-live="polite"></div>
+          </section>
+          <section class="surface" id="core-task-panel" hidden aria-labelledby="core-task-title">
+            <h2 id="core-task-title">Create a checklist</h2>
+            <p id="core-task-note"></p>
+            <form id="core-task-form" class="agent-compose">
+              <label id="core-task-label" for="core-task-lines">Items, one per line</label>
+              <textarea id="core-task-lines" rows="4" maxlength="3950" required></textarea>
+              <button id="core-task-submit" class="button primary" type="submit">Create checklist</button>
+            </form>
+            <p id="core-task-status" class="field-note" role="status"></p>
+            <div id="core-task-list" aria-live="polite"></div>
+          </section>
           <div class="agent-shell public-agent-shell">
-            <section class="surface agent-thread"><div class="agent-topline"><div class="workspace-agent-icon">✧</div><div><h2>LUCH Agent 001</h2><p>ChatGPT · <span id="agent-state-label">Not connected</span></p></div></div>
+            <section class="surface agent-thread"><section id="account-chat-panel" class="surface" aria-label="Connected AI conversations">
+              <div class="agent-topline"><div class="workspace-agent-icon">✧</div><div><h2 id="account-chat-title">Your connected AI</h2><p id="account-chat-state" role="status">Connect your Core account first.</p></div></div>
+              <div class="agent-compose">
+                <button id="account-chat-connect" class="button secondary" type="button">Connect Core</button>
+                <button id="account-chat-load" class="button secondary" type="button" disabled>Load my connected devices</button>
+                <label id="account-chat-device-label" for="account-chat-device">Device</label><select id="account-chat-device" disabled></select>
+                <label id="account-chat-thread-label" for="account-chat-thread">Conversation</label><select id="account-chat-thread" disabled></select>
+                <label id="account-chat-message-label" for="account-chat-message">Message</label><textarea id="account-chat-message" rows="4" disabled></textarea>
+                <button id="account-chat-send" class="button primary" type="button" disabled>Send to selected AI</button>
+                <p id="account-chat-note" class="field-note">Replies are retrieved from your selected AI conversation through Core.</p>
+              </div>
+              <div id="account-chat-history" class="agent-dialogue" aria-live="polite"></div>
+            </section>
+            <div class="agent-topline"><div class="workspace-agent-icon">✧</div><div><h2>LUCH Agent 001</h2><p>ChatGPT · <span id="agent-state-label">Not connected</span></p></div></div>
               <div class="agent-dialogue" id="agent-dialogue"><h3 data-i18n="agentPrivateProof">Previously verified in private testing</h3><p data-i18n="agentPrivateExplanation">This assistant received a real ChatGPT response in an earlier private test. That personal relay is not available in this public workspace. No simulated replies.</p><p data-i18n="agentUnavailable">To send messages here, a personal model connection must be established. The owner’s private ChatGPT conversation is never shared with public accounts.</p></div>
               <div class="agent-compose"><label for="agent-input" data-i18n="agentMessage">Message your assistant</label><textarea id="agent-input" rows="3" maxlength="450" disabled aria-describedby="agent-blocked" placeholder="Chat unavailable"></textarea><button id="agent-send" class="button primary" type="button" disabled data-i18n="agentSend">Send</button><button id="agent-core-status" class="button secondary" type="button" hidden>Check Agent 001 connection</button><button id="agent-grant" class="button secondary" type="button" hidden>Authorize private chat</button><button id="agent-revoke" class="button secondary" type="button" hidden>Revoke private chat</button><p class="field-note" id="agent-blocked" data-i18n="agentUnavailableShort">Sending disabled until a personal connection is available.</p></div>
             </section>
@@ -262,6 +370,15 @@
 <button id="home-core-revoke" class="button secondary" type="button" hidden>Disconnect from Home</button>
 <p class="field-note" id="home-core-note"></p>
 <p class="field-note" id="home-core-scope"></p>
+<button id="home-core-jobs-refresh" class="button secondary" type="button" aria-controls="home-core-jobs" hidden>Check recent Core jobs</button>
+<p class="field-note" id="home-core-jobs-state" role="status" hidden></p>
+<ul id="home-core-jobs" class="core-jobs" hidden></ul>
+<p class="field-note" id="home-core-artifact-state" role="status" hidden></p>
+<form id="home-core-artifact" hidden>
+  <label id="home-core-artifact-label" for="home-core-artifact-id">Core job UUID</label>
+  <input id="home-core-artifact-id" type="text" maxlength="64" required autocomplete="off" autocapitalize="off" spellcheck="false">
+  <button id="home-core-artifact-download" class="button secondary" type="submit" disabled>Download saved file</button>
+</form>
 <details id="home-core-catalog" hidden><summary id="home-core-count"></summary><ul id="home-core-tools"></ul></details>
 <div id="home-core-history" aria-live="polite"></div>
 </section><p data-i18n="agentCoreDescription">You can connect compatible AI clients separately through Core, with your own authorization. This does not automatically connect the Home chat.</p><a class="button secondary" data-platform-path="connect" href="/en/connect/" data-i18n="connectExisting">Connect existing AI ↗</a><h3>SO 6.2</h3><p data-i18n="soPlanned">Planned model integration. Not connected.</p><button class="button secondary" data-go="check" type="button" data-i18n="useAvailableTool">Use the available website check</button></aside>
@@ -269,7 +386,7 @@
         </section>
       </div>
     </main>
-    <footer class="app-footer"><nav class="footer-platform" aria-label="LUCH platform"><a href="/en/platform/" data-platform-path="platform">Core</a><a href="/en/studio/" data-platform-path="studio">Studio</a><a href="/en/apps/" data-platform-path="apps">Apps</a><a href="/" data-i18n="backSite">Main site</a></nav><span>LUCH Home · <span data-i18n="publicBeta">Public beta</span></span><span><a href="/en/privacy/" data-privacy data-i18n="privacy">Privacy</a> · <a href="/en/terms/" data-terms data-i18n="terms">Terms</a> · <a href="/" data-i18n="backSite">Main site</a></span></footer>
+    <footer class="app-footer"><nav class="footer-platform" aria-label="LUCH platform"><a href="/en/platform/" data-platform-path="platform">Core</a><a href="/home/studio?lang=en" data-studio-entry>Studio</a><a href="/en/apps/" data-platform-path="apps">Apps</a></nav><span><a href="/en/privacy/" data-privacy data-i18n="privacy">Privacy</a> · <a href="/en/terms/" data-terms data-i18n="terms">Terms</a> · <a href="/" data-main-site data-i18n="mainSiteLabel">Main site</a></span></footer>
   </div>
 </div>
 <dialog id="recovery-dialog" class="recovery-dialog" aria-labelledby="recovery-dialog-title">

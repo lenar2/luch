@@ -193,7 +193,7 @@ Object.assign(RU, {
  showOlder: 'Показать ещё', tryAgain: 'Повторить', openWebAgent: 'Открыть веб-агента', sourceTelegram: 'Telegram',
  workspacePrompt: 'Чем займёмся?', workspaceIntro: 'Составьте чек-лист или создайте задачу в GitHub.',
  fileIntro: 'Открывайте сохранённые файлы из задач LUCH.', recentFileTasks: 'Недавние задачи с файлами',
- refreshFiles: 'Обновить список', fileLookup: 'Поиск по ID задачи', workspaceConversations: 'Чаты подключённых помощников',
+ workspaceAccount: 'Аккаунт', findConnectedApps: 'Найти приложение', refreshFiles: 'Обновить список', fileLookup: 'Поиск по ID задачи', workspaceConversations: 'Чаты подключённых помощников',
 });
 const taskIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const chatIdPattern = /^[a-f0-9]{32}$/;
@@ -313,7 +313,7 @@ const workspace = (() => {
    const link = document.createElement('a'), label = document.createElement('span'), meta = document.createElement('small');
    link.href = '#task=' + task.id;
    link.className = 'workspace-history-item';
-   if (selected === task.id && page === 'overview') link.setAttribute('aria-current','page');
+   if (selected === task.id && page === 'task') link.setAttribute('aria-current','page');
    label.textContent = title(task);
    meta.textContent = sourceName(taskSource(task)) + ' · ' + stateLabel(task);
    link.append(label,meta);
@@ -425,7 +425,7 @@ const workspace = (() => {
   for(const job of [...unique.values()].slice(0,8)){
    const link=document.createElement('a'), label=document.createElement('span'), meta=document.createElement('small');
    link.className='workspace-history-item';link.href='#chat='+job.id;
-   if(selectedChat===job.id && page==='assistants')link.setAttribute('aria-current','page');
+   if(selectedChat===job.id && page==='conversation')link.setAttribute('aria-current','page');
    label.textContent=title({intent:job.message});
    meta.textContent=job.provider==='chatgpt' ? 'ChatGPT' : job.provider==='claude' ? 'Claude' : al('Connected assistant','Подключённый помощник');
    link.append(label,meta);chatList.append(link);
@@ -450,16 +450,12 @@ const workspace = (() => {
   selectedChat=link.hash.slice(6);selected=null;
   closeDrawer();
   history.pushState(null,'',link.hash);
-  showPage('assistants',false);
-  accountChatRender();
+  showPage('conversation',false);
   ac('title').setAttribute('tabindex','-1');ac('title').focus();
  });
  function render() {
   const item = selected && (tasks().find(task=>task.id===selected) || (detail?.id===selected ? detail : null) || paged?.tasks.find(task=>task.id===selected));
-  document.body.classList.toggle('workspace-chat-open',Boolean(selectedChat)&&page==='assistants');
-  $('workspace-title').parentElement.hidden = Boolean(selected);
-  $('workspace-other-surfaces').hidden = Boolean(selected);
-  $('workspace-open-task').hidden = !selected;
+
   if (selected) {
    text('workspace-result-title', item ? title(item) : al('Task','Задача'));
    text('workspace-result-meta', item ? sourceName(taskSource(item))+' · '+stateLabel(item) : '');
@@ -478,14 +474,21 @@ const workspace = (() => {
   const url = new URL(location.href);
   url.hash = id ? 'task='+id : '';
   if (url.href !== location.href) history.pushState(null,'',url.pathname+url.search+url.hash);
-  showPage('overview', false);
-  recoveryTasks?.repaint();
+  showPage(id?'task':'overview', false);
   if (focus) {
    const input = $('core-task-lines');
    (id ? $('workspace-result-title') : input.disabled || $('core-task-panel').hidden ? $('workspace-title') : input).focus();
   }
  }
  $('workspace-new').addEventListener('click', () => openTask(null,true));
+ function openAccount() {
+  openTask(null);
+  const card=$('workspace-account-card');
+  card.scrollIntoView({block:'start'});
+  card.querySelector('h2').setAttribute('tabindex','-1');card.querySelector('h2').focus({preventScroll:true});
+ }
+ $('user-chip').addEventListener('click',openAccount);
+ $('workspace-account-mobile').addEventListener('click',openAccount);
  search.addEventListener('input',queryHistory);
  $('workspace-filters').addEventListener('click', event => {
   const source = event.target.closest('button[data-source]');
@@ -538,8 +541,8 @@ const workspace = (() => {
 function updateLocation(){
  const locationLabel=$('workspace-location');
  if(!locationLabel)return;
- const current=document.querySelector(`#side-nav [data-go="${page}"] [data-i18n]`);
- locationLabel.textContent=state.authenticated ? (current?.textContent || al('Workspace','Рабочее пространство')) : al('Account sign-in','Вход в аккаунт');
+ const current=page==='overview'?null:document.querySelector(`#side-nav [data-go="${page}"] [data-i18n]`);
+ locationLabel.textContent=state.authenticated ? (current?.textContent || (page==='conversation'?al('Conversation','Чат'):page==='task'?al('Task','Задача'):al('Workspace','Рабочее пространство'))) : al('Account sign-in','Вход в аккаунт');
 }
 function translate(){
  document.documentElement.lang=lang;
@@ -666,6 +669,12 @@ function showPage(next, writeHash=true){
  if(!state.authenticated)return;
  const previous=page;
  page=next;
+ const chatHost=$(next==='conversation'?'workspace-open-conversation':'workspace-assistant-conversation');
+ const chat=$('account-chat-panel');
+ if(chat.parentElement!==chatHost)chatHost.append(chat);
+ const fileHost=$(next==='files'?'workspace-file-lookup':'workspace-assistant-file-lookup');
+ const feedbackHost=next==='files'?$('workspace-files-feedback'):fileHost;
+ if(coreArtifactForm.parentElement!==fileHost){feedbackHost.append(coreArtifactState);fileHost.append(coreArtifactForm);}
  updateLocation();
  if(next==='permissions')corePanel.enter();
  document.querySelectorAll('[data-page]').forEach(n=>n.hidden=n.dataset.page!==next);
@@ -680,10 +689,11 @@ function showPage(next, writeHash=true){
   workspace.readHash('');
  }
  workspace.render();
- if(next==='overview')recoveryTasks?.repaint();
+ if(next==='overview'||next==='task'||previous==='task')recoveryTasks?.repaint();
  if(next==='files'&&!filesRequested&&!coreJobsRefresh.hidden)void refreshCoreJobs();
- if(next==='assistants'&&previous!==next){refreshAgent();if(accountChatReady)accountChatHistory();}
- if(next==='assistants')accountChatRender();
+ if(next==='assistants'&&previous!==next)refreshAgent();
+ if((next==='assistants'||next==='conversation')&&previous!==next&&accountChatReady)accountChatHistory();
+ if(next==='assistants'||next==='conversation')accountChatRender();
  window.LUCHDirectBrowser?.sync(true,lang,page,coreIdentity());
  window.scrollTo({top:0,behavior:'instant'});
 }
@@ -1248,7 +1258,7 @@ async function accountChatHistory(){
   if(!accountChatCurrent(epoch))return;
   if(error.status===401||error.status===403)accountChatRows=[];
   accountChatReadFailed=true;
-  if(page==='assistants')text('account-chat-state',al('Saved conversations are unavailable.','Не удалось открыть сохранённые чаты.'));
+  if(page==='assistants'||page==='conversation')text('account-chat-state',al('Saved conversations are unavailable.','Не удалось открыть сохранённые чаты.'));
  }finally{
   if(accountChatCurrent(epoch)){accountChatReading=false;accountChatRender();workspace.renderChats();}
  }
@@ -1258,7 +1268,7 @@ function syncAccountChat(v){
  if(identity!==accountChatIdentity||accountChatReady!==Boolean(v.session_ready)){
   clearAccountChat();accountChatIdentity=identity;accountChatReady=Boolean(v.session_ready);
   text('account-chat-state',accountChatReady?al('Choose one of your connected devices.','Выберите одно из подключённых устройств.'):al('Connect your Core account first.','Сначала подключите свой аккаунт CORE.'));
-  accountChatControls();if(accountChatReady&&(page==='assistants'||workspace.showingChats()))accountChatHistory();
+  accountChatControls();if(accountChatReady&&(page==='assistants'||page==='conversation'||workspace.showingChats()))accountChatHistory();
  }else{accountChatLabels();accountChatRender();accountChatControls();}
 }
 ac('connect').addEventListener('click',()=>coreAction('link',{}));
@@ -1393,7 +1403,10 @@ function openSetupServices(service=null){
  showPage('permissions');
  corePanel.resumeDirectory(undefined,service);
 }
-$('setup-open-services')?.addEventListener('click',()=>openSetupServices());
+$('setup-open-services')?.addEventListener('click',()=>{
+ openSetupServices();
+ document.querySelector('.integrations-dialog[open] .integration-controls input[type="search"]')?.focus();
+});
 $('setup-check-devices')?.addEventListener('click',()=>{
  const view=workspaceConnectionView;
  if(!state.authenticated||!view||coreBusy)return;
@@ -1871,7 +1884,7 @@ async function rotateRecovery(){
 }
 $('guest-website-intent').addEventListener('submit',prepareGuestWebsite);
 document.querySelectorAll('[data-language]').forEach(x=>x.addEventListener('click',switchLanguage));
-document.querySelectorAll('[data-go]').forEach(control=>control.addEventListener('click',()=>{
+document.querySelectorAll('[data-go]:not(#workspace-new)').forEach(control=>control.addEventListener('click',()=>{
  const insideDrawer=document.body.classList.contains('workspace-drawer-open') && control.closest('#workspace-sidebar');
  workspace.closeDrawer();
  showPage(control.dataset.go);
@@ -1938,8 +1951,8 @@ function readWorkspaceHash(){
  const hash=location.hash.slice(1);
  const id=hash.startsWith('task=') ? hash.slice(5) : '';
  const chat=hash.startsWith('chat=') ? hash.slice(5) : '';
- const next=taskIdPattern.test(id) ? 'overview' : chatIdPattern.test(chat) ? 'assistants' : hash || 'overview';
- if(!['overview','browser','check','permissions','activity','assistants','files'].includes(next))return;
+ const next=taskIdPattern.test(id) ? 'task' : chatIdPattern.test(chat) ? 'conversation' : hash || 'overview';
+ if(!['overview','browser','check','permissions','activity','assistants','files'].includes(next) && !taskIdPattern.test(id) && !chatIdPattern.test(chat))return;
  workspace.readHash(id,chat);
  if(!state.authenticated){page=next;return;}
  showPage(next,false);

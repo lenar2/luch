@@ -107,7 +107,15 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${fileName}"` });
     return res.end(file);
   }
-  if (route === 'integrations') return json({ ok: true, inbox_state: 'available', services: [] });
+  if (route === 'integrations/github/issues/connect') {
+    assert.deepEqual(body,{repo:'fixture/consented',token:'fixture-scope-token'});
+    tasks=tasks.map(task=>task.id===waitingId?{...task,state:'VERIFIED',github_connection_required:false,result:'https://github.com/fixture/consented/issues/1'}:task);
+    return json({ok:true});
+  }
+  if (route === 'integrations') return json({ ok: true, inbox_state: 'available', services: [
+    {id:'github',name:'GitHub',category:'developer',description:{en:'Repository files and issues',ru:'Файлы репозитория и задачи'},status:'authorized',can_connect:false,origin:'https://github.com',path:'/'},
+    {id:'avito',name:'Avito',category:'marketplace',description:{en:'Listings and messages',ru:'Объявления и сообщения'},status:'unconfigured',can_connect:false,origin:'https://www.avito.ru',path:'/'},
+  ] });
   if (route.endsWith('/grants')) return json({ grants: [] });
   if (route === 'agent') return json({ jobs: [], authorized: false, configured: false });
   if (route === 'core/chats') return json({ jobs: current==='a' ? chats : [] });
@@ -204,6 +212,9 @@ async function layouts(browser, baseUrl, engine) {
         if (locale === 'en') await page.screenshot({path:path.join(output,`drawer-${engine}-${width}.png`)});
         await page.keyboard.press('Escape');
         assert.equal(await sidebar.evaluate(node=>document.activeElement===node),true);
+        await sidebar.click();
+        await page.locator('#workspace-account-mobile').click();
+        assert.equal(await page.locator('#workspace-account-card h2').evaluate(node=>document.activeElement===node),true);
       } else {
         assert.equal(await sidebar.getAttribute('aria-expanded'),'false');
         assert.equal(await page.locator('#workspace-history').isVisible(),false);
@@ -371,6 +382,110 @@ async function connectedChats(browser,baseUrl) {
   await clean(run);
 }
 
+async function grantContinuation(browser,baseUrl) {
+  for(const [width,locale] of [[390,'ru'],[1280,'en']]){
+    reset();
+    tasks[0]={...tasks[0],intent:'Create a GitHub issue in fixture/consented',workflow_kind:'github_issue',github_repo:'fixture/consented',github_connection_required:true};
+    const run=await pageFor(browser,width,locale);
+    const {page}=run;
+    await page.goto(`${baseUrl}/home/?lang=${locale}#task=${waitingId}`);
+    const connect=page.locator('#core-task-list button');
+    const action=page.locator('#workspace-task-action');
+    await connect.click();
+    const field=action.locator('input[type="password"]');
+    await field.waitFor();
+    assert.equal(await field.evaluate(node=>document.activeElement===node),true);
+    await field.fill('unsent token for this task');
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    assert.equal(await field.inputValue(),'unsent token for this task');
+    const cancel=action.getByRole('button',{name:locale==='ru'?'Отмена':'Cancel',exact:true});
+    await cancel.click();
+    assert.equal(await field.count(),0);
+    await connect.click();
+    assert.equal(await field.inputValue(),'');
+    await field.fill('unsent token for this task');
+    await page.evaluate(id=>{location.hash='task='+id;},readyId);
+    await page.locator('#core-task-list').getByText(/Bring your passport/).waitFor();
+    assert.equal(await field.count(),0);
+    await page.evaluate(id=>{location.hash='task='+id;},waitingId);
+    await connect.click();
+    await field.fill('unsent token for this task');
+    account='b';await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    await action.locator('form').waitFor({state:'detached'});
+    assert.equal(calls.filter(([,route])=>route==='integrations/github/issues/connect').length,0);
+    account='a';await page.reload();
+    await connect.click();
+    await field.fill('fixture-scope-token');
+    await action.locator('button[type="submit"]').click();
+    await page.locator('#core-task-list a[href="https://github.com/fixture/consented/issues/1"]').waitFor();
+    assert.ok(page.url().endsWith(`#task=${waitingId}`));
+    assert.equal(calls.filter(([,route])=>route==='integrations/github/issues/connect').length,1);
+    assert.equal(calls.filter(([,route])=>route==='core/tasks/submit').length,0);
+    scenarios.push(`${locale} ${width}px visible GitHub continuation, scope cleanup, and authorized fixture resumes the same task`);
+    await clean(run);
+  }
+}
+
+function routeScript(source,marker){
+  const start=source.indexOf(marker);
+  assert.ok(start>=0,marker);
+  return source.slice(start).match(/"""\s*\n([\s\S]*?)\n\s*"""/)[1];
+}
+async function nativeNavigation(browser,baseUrl){
+  const input=process.env.LUCH_IOS_ROUTE_SOURCE;
+  if(!input)return;
+  const source=fs.readFileSync(input,'utf8');
+  const home=routeScript(source,'        return """\n        (() => {\n          const visible')
+    .replaceAll('\\(section.rawValue)','overview').replace('\\(guestSignIn)','').replace('\\(focusID)','').replaceAll('\\(fallbackID)','');
+  const accountScript=routeScript(source,'static let accountOverviewScript');
+  const artifactScript=routeScript(source,'static func artifactAction(').replace('\\(id.uuidString.lowercased())',jobId);
+  for(const [width,locale] of [[390,'en'],[390,'ru'],[768,'en'],[768,'ru']]){
+    reset();
+    const run=await pageFor(browser,width,locale);
+    const {page}=run;
+    await page.goto(`${baseUrl}/home/?lang=${locale}#permissions`);
+    await visible(page,'[data-page="permissions"]');
+    assert.equal(await page.evaluate(home),'ready');
+    await page.locator('#core-task-lines').fill('Keep the draft through native navigation');
+    await page.evaluate(id=>{location.hash='task='+id;},readyId);
+    await visible(page,'#workspace-open-task');
+    assert.equal(await page.evaluate(home),'ready');
+    assert.equal(await page.locator('#core-task-lines').inputValue(),'Keep the draft through native navigation');
+    await page.evaluate(()=>{location.hash='browser';});
+    await visible(page,'[data-page="browser"]');
+    assert.equal(await page.evaluate(accountScript),'account');
+    assert.match(await page.locator('#workspace-account-card [data-credit-balance]').innerText(),/unavailable|недоступен|Подключите/);
+    await page.evaluate(id=>{location.hash='task='+id;},readyId);
+    await page.locator('#core-task-list').getByText(/Bring your passport/).waitFor();
+    const download=page.waitForEvent('download');
+    assert.equal(await page.evaluate(artifactScript),true);
+    assert.deepEqual(fs.readFileSync(await (await download).path()),file);
+    assert.equal(calls.filter(([,route])=>route==='core/tasks/submit'||route==='login/google').length,0);
+    scenarios.push(`${locale} ${width}px exact PR37 Home, account and artifact scripts in Chromium`);
+    await clean(run);
+  }
+}
+
+async function integrationSearch(browser,baseUrl){
+  reset();
+  const run=await pageFor(browser,390,'ru');
+  const {page}=run;
+  await page.goto(`${baseUrl}/home/?lang=ru#permissions`);
+  await page.locator('#setup-open-services').click();
+  const dialog=page.locator('.integrations-dialog[open]');
+  const search=dialog.locator('input[type="search"]');
+  assert.equal(await search.evaluate(node=>document.activeElement===node),true);
+  await search.fill('ФАЙЛЫ РЕПОЗИТОРИЯ');
+  await dialog.getByRole('button',{name:/GitHub/}).waitFor();
+  assert.equal(await dialog.getByRole('button',{name:/Avito/}).count(),0);
+  await dialog.getByRole('button',{name:/GitHub/}).click();
+  await dialog.getByRole('heading',{name:'GitHub'}).waitFor();
+  assert.match(await dialog.innerText(),/доступ ещё не активирован/);
+  assert.equal(calls.filter(([method,route])=>method==='POST' && (route.startsWith('integrations')||route.includes('login'))).length,0);
+  scenarios.push('Connected-app search opens on the existing directory and preserves the provider’s exact authorization state');
+  await clean(run);
+}
+
 (async () => {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -380,6 +495,9 @@ async function connectedChats(browser,baseUrl) {
     await tasksAndFiles(browser,baseUrl);
     await pagedTasks(browser,baseUrl);
     await connectedChats(browser,baseUrl);
+    await grantContinuation(browser,baseUrl);
+    await nativeNavigation(browser,baseUrl);
+    await integrationSearch(browser,baseUrl);
     await benchmark(browser,baseUrl);
   } finally { await browser.close(); }
   if (fs.existsSync(webkit.executablePath())) {

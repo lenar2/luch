@@ -14,7 +14,7 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
     UNCONFIRMED: ['Checking submission', 'Проверяем отправку'],
   };
   let session, scope, timer, generation = 0, pending, inProgress = false, snapshot;
-  let grantForm;
+  let grantForm, grantTask;
   let historyProblem = false;
   let detail = null, detailKey = null, detailBusy = false, detailProblem = false, detailEpoch = 0;
   const lines = element('lines');
@@ -105,12 +105,15 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
 
   function current(epoch) { return epoch === generation && identity() === session; }
   function closeGrant() {
-    if (grantForm) grantForm.remove();
-    grantForm = null;
+    if (grantForm) {
+      grantForm.querySelector('input').value = '';
+      grantForm.remove();
+    }
+    grantForm = grantTask = null;
   }
-  function connectIssueRepo(repo) {
+  function connectIssueRepo(task) {
     closeGrant();
-    const epoch = generation;
+    const epoch = generation, owner = scope, {id,github_repo:repo} = task;
     const form = document.createElement('form');
     const heading = document.createElement('p');
     heading.textContent = translate('Connect GitHub Issues for ', 'Подключение GitHub Issues для ') + repo;
@@ -141,24 +144,27 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
     const feedback = document.createElement('p');
     feedback.setAttribute('role','status');
     form.append(heading,link,hint,label,submit,cancel,feedback);
+    const valid = () => current(epoch) && scope === owner && workspace.selected() === id && grantForm === form;
     form.addEventListener('submit',async event=>{
       event.preventDefault();
-      if (!current(epoch) || grantForm !== form || submit.disabled) return;
-      submit.disabled = true;
+      if (!valid() || submit.disabled) return;
       const token = field.value.trim();
+      if (!token) return;
+      submit.disabled = true;
       field.value = '';
       try {
         await request('integrations/github/issues/connect',{repo,token});
-        if (current(epoch) && grantForm === form) {
+        if (valid()) {
           closeGrant();
           progress();
         }
       } catch (e) {
-        if (current(epoch) && grantForm === form) feedback.textContent = e.message;
+        if (valid()) feedback.textContent = e.message;
       } finally { submit.disabled = false; }
     });
     grantForm = form;
-    panel.append(form);
+    grantTask = {id,repo,scope:owner};
+    document.getElementById('workspace-task-action').append(form);
     field.focus();
   }
   async function loadDetail(id, force = false) {
@@ -201,8 +207,10 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
       ? translate('Task history could not be refreshed.', 'Не удалось обновить историю задач.') : '', Boolean(session), detail);
     const list = element('list');
     list.replaceChildren();
+    let task = selected && (snapshot?.tasks?.find(item => item.id === selected) || (detail?.id === selected ? detail : null));
+    if (grantTask && (!task?.github_connection_required || task.id!==grantTask.id ||
+        task.github_repo!==grantTask.repo || scope!==grantTask.scope)) closeGrant();
     if (!selected) return;
-    let task = snapshot?.tasks?.find(item => item.id === selected) || (detail?.id === selected ? detail : null);
     if (!task && pending?.id === selected) task = {id:selected, intent:pending.text, state:'UNCONFIRMED'};
     if (!task) {
       const message = document.createElement('p');
@@ -230,10 +238,7 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
         stateLabel = translate('Checklist ready', 'Чек-лист готов');
       }
       status.textContent = stateLabel + (task.created ? ' · ' + new Date(task.created * 1000).toLocaleString(document.documentElement.lang) : '');
-      const requestText = document.createElement('pre');
-      requestText.className = 'workspace-original-request';
-      requestText.textContent = showIntent(task.intent);
-      row.append(requestText,status);
+      row.append(status);
       const issueLink = task.workflow_kind === 'github_issue' && typeof task.result === 'string' &&
         /^https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+\/issues\/[1-9][0-9]*$/.test(task.result);
       const content = document.createElement(issueLink ? 'a' : 'pre');
@@ -244,7 +249,7 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
         const connect = document.createElement('button');
         connect.type = 'button';
         connect.textContent = translate('Connect GitHub Issues', 'Подключить GitHub Issues');
-        connect.addEventListener('click',()=>connectIssueRepo(task.github_repo));
+        connect.addEventListener('click',()=>connectIssueRepo(task));
         row.append(connect);
       }
       if (task.delivery === 'self_telegram' && task.state !== 'REJECTED') {
@@ -252,6 +257,13 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
         delivery.textContent = deliveryText(task);
         row.append(delivery);
       }
+      const requestDetail = document.createElement('details'), requestLabel = document.createElement('summary');
+      const requestText = document.createElement('pre');
+      requestDetail.className = 'workspace-original-request';
+      requestLabel.textContent = translate('Original request', 'Исходный запрос');
+      requestText.textContent = showIntent(task.intent);
+      requestDetail.append(requestLabel,requestText);
+      row.append(requestDetail);
       list.append(row);
   }
 

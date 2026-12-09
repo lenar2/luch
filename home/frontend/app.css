@@ -898,8 +898,23 @@ body.home-pearl {
 .workspace-conversations > summary::before { content: '›'; font-size: 18px; }
 .workspace-conversations[open] > summary::before { transform: rotate(90deg); }
 .workspace-conversations > summary::-webkit-details-marker { display: none; }
-.workspace-chat-open [data-page='assistants'] > :is(.page-heading,#extension-grants),
-.workspace-chat-open [data-page='assistants'] .public-agent-shell > .agent-info,
-.workspace-chat-open [data-page='assistants'] .agent-thread > :not(#account-chat-panel) { display: none; }
-.workspace-chat-open [data-page='assistants'] .public-agent-shell { grid-template-columns: minmax(0, 1fr); max-width: 760px; margin-inline: auto; }
-.workspace-chat-open [data-page='assistants'] .agent-thread { background: transparent; border: 0; box-shadow: none; padding: 0; }
+[data-page='overview'] > .workspace-stage { min-height: calc(100svh - 86px); }
+#workspace-account-card, .workspace-conversation { max-width: 760px; margin-inline: auto; }
+#workspace-account-card { scroll-margin-block-start: 20px; }
+#workspace-task-action:empty { display: none; }
+#workspace-task-action form { display: grid; justify-items: start; gap: 12px; margin-block: 20px; padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--white); }
+#workspace-task-action p { margin: 0; }
+#workspace-task-action a { color: var(--pearl-accent); text-decoration: underline; }
+#workspace-task-action label { display: grid; gap: 6px; width: 100%; }
+#workspace-task-action button { min-height: 44px; }
+.workspace-original-request > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 550; }
+.workspace-original-request > pre { margin-top: 6px; white-space: pre-wrap; }
+.home-pearl.signed-in #side-nav .workspace-new { gap: 10px; padding-inline: 8px; border: 1px solid var(--line); }
+.home-pearl.signed-in.workspace-sidebar-collapsed #side-nav .workspace-new { padding-inline: 0; }
+
+.home-pearl #core-settings-panel .integrations-hub { display: none; }
+
+.home-pearl.signed-in #side-nav .workspace-account-mobile { display: none; }
+@media (max-width:760px) {
+  .home-pearl.signed-in #side-nav .workspace-account-mobile { display: flex; }
+}

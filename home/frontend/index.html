@@ -8,15 +8,15 @@
   <meta name="robots" content="noindex,nofollow">
   <title>LUCH Home — your workspace</title>
   <link rel="icon" type="image/svg+xml" href="mark.svg">
-  <link rel="stylesheet" href="app.css?v=website-hea-r1-conversations">
+  <link rel="stylesheet" href="app.css?v=website-hea-r1-release-candidate2">
   <link rel="stylesheet" href="core-settings-panel.css">
   <link rel="stylesheet" href="direct-browser.css">
   <script defer src="login-return.js"></script>
   <script defer src="core-settings-panel.js"></script>
   <script defer src="direct-browser.js"></script>
-  <script defer src="recovery-tasks.js?v=website-hea-r1-conversations"></script>
+  <script defer src="recovery-tasks.js?v=website-hea-r1-release-candidate2"></script>
   <script defer src="extension-consent.js"></script>
-  <script defer src="app.js?v=website-hea-r1-conversations"></script>
+  <script defer src="app.js?v=website-hea-r1-release-candidate2"></script>
   <link rel="stylesheet" href="luch-voice.css">
   <script defer src="luch-voice.js"></script>
 </head>
@@ -32,7 +32,7 @@
     </div>
     
     <nav id="side-nav" class="side-nav" aria-label="Workspace" hidden>
-      <button type="button" class="workspace-new" id="workspace-new" data-workspace-label="newTask" aria-label="New task"><span class="workspace-plus" aria-hidden="true">+</span><span class="workspace-nav-copy" data-i18n="newTask">New task</span></button>
+      <button type="button" class="workspace-new nav-link" id="workspace-new" data-go="overview" data-workspace-label="newTask" aria-label="New task"><span class="workspace-plus" aria-hidden="true">+</span><span class="workspace-nav-copy" data-i18n="newTask">New task</span></button>
       <section id="workspace-history" class="workspace-history" aria-labelledby="workspace-history-title">
         <h2 id="workspace-history-title" data-i18n="taskHistory">History</h2>
         <label class="workspace-search">
@@ -59,6 +59,7 @@
       <div class="workspace-destinations">
         <button type="button" class="nav-link" data-go="files" data-workspace-label="files"><span aria-hidden="true">▤</span><span class="workspace-nav-copy" data-i18n="savedFiles">Files</span></button>
         <button type="button" class="nav-link" data-go="permissions" data-workspace-label="integrations"><span aria-hidden="true">◇</span><span class="workspace-nav-copy" data-i18n="integrationsNav">Integrations</span></button>
+        <button type="button" class="nav-link workspace-account-mobile" id="workspace-account-mobile"><span aria-hidden="true">○</span><span class="workspace-nav-copy" data-i18n="workspaceAccount">Account</span></button>
         <details class="workspace-more" id="workspace-more">
           <summary class="nav-link"><span aria-hidden="true">···</span><span class="workspace-nav-copy" data-i18n="moreWorkspace">More</span></summary>
           <button type="button" class="nav-link workspace-more-link" data-go="assistants"><span data-i18n="assistants">Assistants</span></button>
@@ -81,7 +82,7 @@
       </div>
       <div class="top-actions">
         
-        <button type="button" class="user-chip" id="user-chip" data-go="permissions" hidden></button>
+        <button type="button" class="user-chip" id="user-chip" hidden></button>
         <button class="lang-button workspace-language desktop-lang" data-language type="button" aria-label="Switch language">РУ</button>
         <button type="button" class="logout-button" id="logout" data-i18n="signOut" hidden>Sign out</button>
       </div>
@@ -190,13 +191,6 @@
               <h1 id="workspace-title" tabindex="-1" data-i18n="workspacePrompt">What would you like to do?</h1>
               <p id="workspace-intro" data-i18n="workspaceIntro">Make a checklist or create a GitHub issue.</p>
             </div>
-            <section id="workspace-open-task" aria-labelledby="workspace-result-title" hidden>
-              <div class="workspace-result-header">
-                <p id="workspace-result-meta" class="workspace-result-meta"></p>
-                <h1 id="workspace-result-title" tabindex="-1"></h1>
-              </div>
-              <div id="core-task-list" class="workspace-result-body" aria-live="polite"></div>
-            </section>
             <section id="core-task-panel" class="workspace-compose" aria-labelledby="core-task-title" hidden>
               <h2 id="core-task-title" class="workspace-sr-only">New task</h2>
               <form id="core-task-form" class="workspace-composer">
@@ -215,10 +209,7 @@
               <a href="https://t.me/LuchAgentBot" data-i18n="sourceTelegram">Telegram</a>
             </div>
           </div>
-          <details class="workspace-options">
-            <summary data-i18n="workspaceTools">Account and tools</summary>
-            <p class="workspace-greeting"><span id="hello-greeting" data-i18n="hello">Good to see you,</span> <span id="hello-name"></span></p>
-          <section class="surface wide-surface workspace-connection" data-workspace-connection>
+          <section class="surface wide-surface workspace-connection" data-workspace-connection id="workspace-account-card">
  <h2 data-connection-title>Your LUCH account</h2>
  <p data-connection-account class="field-note" hidden></p>
  <div class="workspace-connection-grid">
@@ -230,6 +221,9 @@
  <button type="button" class="button secondary" data-credit-refresh disabled>Refresh credits</button>
  <div class="permission-buttons"><button type="button" class="button primary" data-connection-next disabled>Connect Core</button><button type="button" class="button secondary" data-connection-ai disabled>Open my AI</button></div>
  </section>
+          <details class="workspace-options">
+            <summary data-i18n="workspaceTools">Account and tools</summary>
+            <p class="workspace-greeting"><span id="hello-greeting" data-i18n="hello">Good to see you,</span> <span id="hello-name"></span></p>
            <section class="browser-overview-entry"><div><p class="eyebrow" data-i18n="browserEyebrow">YOUR BROWSER</p><h2 data-i18n="browserOverviewTitle">A browser that works with you.</h2><p data-i18n="browserOverviewCopy">Connect your own browser, explore the cloud pilot or check a public website.</p></div><button type="button" class="button cream" data-go="browser"><span data-i18n="browserOpen">Open browser workspace</span><span aria-hidden="true">↗</span></button></section>
           <section class="workspace-agent-banner"><div class="workspace-agent-icon">✧</div><div><p class="eyebrow" data-i18n="assistants">ASSISTANTS</p><h2>LUCH Agent 001</h2><p data-i18n="agentPrivateExplanation">This assistant received a real ChatGPT response in an earlier private test. That personal relay is not available in this public workspace. No simulated replies.</p></div><button class="button secondary" data-go="assistants" type="button" data-i18n="openAssistants">Open assistants ↗</button></section>
           <div class="primary-mission">
@@ -247,6 +241,19 @@
             <button class="summary-card" data-go="assistants" type="button"><span data-i18n="aiConnection">AI CONNECTION</span><strong id="overview-core-connection">Not connected</strong><small data-i18n="openAssistants">Open assistants ↗</small></button>
           </div>
           </details>
+        </section>
+
+        <section class="page" data-page="task" hidden>
+          <div class="workspace-stage">
+            <section id="workspace-open-task" aria-labelledby="workspace-result-title">
+              <div class="workspace-result-header">
+                <p id="workspace-result-meta" class="workspace-result-meta"></p>
+                <h1 id="workspace-result-title" tabindex="-1"></h1>
+              </div>
+              <div id="core-task-list" class="workspace-result-body" aria-live="polite"></div>
+              <div id="workspace-task-action"></div>
+            </section>
+          </div>
         </section>
 
         <section class="page browser-page" data-page="browser" hidden><div class="page-heading browser-heading"><p class="eyebrow" data-i18n="browserEyebrow">YOUR BROWSER</p><h1 data-i18n="browserHeading">Work on the web.</h1><p data-i18n="browserIntro">Choose the workspace that fits your task.</p></div><section class="surface db-panel" id="db-panel" aria-label="Personal browser">
@@ -328,7 +335,7 @@
         <section class="page" data-page="permissions" hidden>
           <div class="page-heading"><h1 data-i18n="integrationsNav">Integrations</h1>
             <p data-i18n="connectionsIntro">Connect a service to use it with LUCH, or manage access you have already granted.</p>
-            <button class="button primary" id="setup-open-services" type="button" data-i18n="browseServices">Browse services</button></div>
+            <button class="button primary" id="setup-open-services" type="button" data-i18n="findConnectedApps">Find an app</button></div>
           <section class="surface wide-surface workspace-connection" data-workspace-connection>
  <h2 data-connection-title>Your LUCH account</h2>
  <p data-connection-account class="field-note" hidden></p>
@@ -401,16 +408,16 @@
             <button type="button" class="button secondary" id="workspace-files-refresh" data-i18n="refreshFiles" disabled>Refresh files</button>
             <p id="workspace-files-status" class="field-note" role="status"></p>
             <ul id="workspace-files-list" class="core-jobs" hidden></ul>
-            <p class="field-note" id="home-core-artifact-state" role="status" hidden></p>
+            <div id="workspace-files-feedback"></div>
             <details class="workspace-options" id="workspace-file-lookup" hidden>
               <summary data-i18n="fileLookup">Find by task ID</summary>
-<form id="home-core-artifact" hidden>
-  <label id="home-core-artifact-label" for="home-core-artifact-id">Core job UUID</label>
-  <input id="home-core-artifact-id" type="text" maxlength="64" required autocomplete="off" autocapitalize="off" spellcheck="false">
-  <button id="home-core-artifact-download" class="button secondary" type="submit" disabled>Download saved file</button>
-</form>
+
             </details>
           </section>
+        </section>
+
+        <section class="page workspace-conversation" data-page="conversation" hidden>
+          <div id="workspace-open-conversation"></div>
         </section>
 
         <section class="page" data-page="assistants" hidden>
@@ -420,7 +427,7 @@
             <h2 id="extension-grants-title"></h2><div id="extension-grants-list" aria-live="polite"></div>
           </section>
           <div class="agent-shell public-agent-shell">
-            <section class="surface agent-thread"><section id="account-chat-panel" class="surface" aria-label="Connected AI conversations">
+            <section class="surface agent-thread"><div id="workspace-assistant-conversation"><section id="account-chat-panel" class="surface" aria-label="Connected AI conversations">
               <div class="agent-topline"><div class="workspace-agent-icon">✧</div><div><h2 id="account-chat-title">Your connected AI</h2><p id="account-chat-state" role="status">Connect your Core account first.</p></div></div>
               <div class="agent-compose">
                 <button id="account-chat-connect" class="button secondary" type="button">Connect Core</button>
@@ -432,7 +439,7 @@
                 <p id="account-chat-note" class="field-note">Replies are retrieved from your selected AI conversation through Core.</p>
               </div>
               <div id="account-chat-history" class="agent-dialogue" aria-live="polite"></div>
-            </section>
+            </section></div>
             <div class="agent-topline"><div class="workspace-agent-icon">✧</div><div><h2>LUCH Agent 001</h2><p>ChatGPT · <span id="agent-state-label">Not connected</span></p></div></div>
               <div class="agent-dialogue" id="agent-dialogue"><h3 data-i18n="agentPrivateProof">Previously verified in private testing</h3><p data-i18n="agentPrivateExplanation">This assistant received a real ChatGPT response in an earlier private test. That personal relay is not available in this public workspace. No simulated replies.</p><p data-i18n="agentUnavailable">To send messages here, a personal model connection must be established. The owner’s private ChatGPT conversation is never shared with public accounts.</p></div>
               <div class="agent-compose"><label for="agent-input" data-i18n="agentMessage">Message your assistant</label><textarea id="agent-input" rows="3" maxlength="450" disabled aria-describedby="agent-blocked" placeholder="Chat unavailable"></textarea><button id="agent-send" class="button primary" type="button" disabled data-i18n="agentSend">Send</button><button id="agent-core-status" class="button secondary" type="button" hidden>Check Agent 001 connection</button><button id="agent-grant" class="button secondary" type="button" hidden>Authorize private chat</button><button id="agent-revoke" class="button secondary" type="button" hidden>Revoke private chat</button><p class="field-note" id="agent-blocked" data-i18n="agentUnavailableShort">Sending disabled until a personal connection is available.</p></div>
@@ -447,6 +454,14 @@
 <button id="home-core-jobs-refresh" class="button secondary" type="button" aria-controls="home-core-jobs" hidden>Check recent Core jobs</button>
 <p class="field-note" id="home-core-jobs-state" role="status" hidden></p>
 <ul id="home-core-jobs" class="core-jobs" hidden></ul>
+<div id="workspace-assistant-file-lookup">
+<p class="field-note" id="home-core-artifact-state" role="status" hidden></p>
+<form id="home-core-artifact" hidden>
+  <label id="home-core-artifact-label" for="home-core-artifact-id">Core job UUID</label>
+  <input id="home-core-artifact-id" type="text" maxlength="64" required autocomplete="off" autocapitalize="off" spellcheck="false">
+  <button id="home-core-artifact-download" class="button secondary" type="submit" disabled>Download saved file</button>
+</form>
+</div>
 <details id="home-core-catalog" hidden><summary id="home-core-count"></summary><ul id="home-core-tools"></ul></details>
 <div id="home-core-history" aria-live="polite"></div>
 </section><p data-i18n="agentCoreDescription">You can connect compatible AI clients separately through Core, with your own authorization. This does not automatically connect the Home chat.</p><a class="button secondary" data-platform-path="connect" href="/en/connect/" data-i18n="connectExisting">Connect existing AI ↗</a><h3>SO 6.2</h3><p data-i18n="soPlanned">Planned model integration. Not connected.</p><button class="button secondary" data-go="check" type="button" data-i18n="useAvailableTool">Use the available website check</button></aside>

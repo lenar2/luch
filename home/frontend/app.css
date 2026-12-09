@@ -918,3 +918,6 @@ body.home-pearl {
 @media (max-width:760px) {
   .home-pearl.signed-in #side-nav .workspace-account-mobile { display: flex; }
 }
+
+/* The same composer can be mounted in Assistants or in a saved conversation. */
+.account-chat-routing:not([hidden]) { display: contents; }

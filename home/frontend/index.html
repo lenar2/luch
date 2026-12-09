@@ -8,15 +8,15 @@
   <meta name="robots" content="noindex,nofollow">
   <title>LUCH Home — your workspace</title>
   <link rel="icon" type="image/svg+xml" href="mark.svg">
-  <link rel="stylesheet" href="app.css?v=website-hea-r1-release-candidate2">
+  <link rel="stylesheet" href="app.css?v=website-hea-r2">
   <link rel="stylesheet" href="core-settings-panel.css">
   <link rel="stylesheet" href="direct-browser.css">
   <script defer src="login-return.js"></script>
   <script defer src="core-settings-panel.js"></script>
   <script defer src="direct-browser.js"></script>
-  <script defer src="recovery-tasks.js?v=website-hea-r1-release-candidate2"></script>
+  <script defer src="recovery-tasks.js?v=website-hea-r2"></script>
   <script defer src="extension-consent.js"></script>
-  <script defer src="app.js?v=website-hea-r1-release-candidate2"></script>
+  <script defer src="app.js?v=website-hea-r2"></script>
   <link rel="stylesheet" href="luch-voice.css">
   <script defer src="luch-voice.js"></script>
 </head>
@@ -431,12 +431,16 @@
               <div class="agent-topline"><div class="workspace-agent-icon">✧</div><div><h2 id="account-chat-title">Your connected AI</h2><p id="account-chat-state" role="status">Connect your Core account first.</p></div></div>
               <div class="agent-compose">
                 <button id="account-chat-connect" class="button secondary" type="button">Connect Core</button>
-                <button id="account-chat-load" class="button secondary" type="button" disabled>Load my connected devices</button>
-                <label id="account-chat-device-label" for="account-chat-device">Device</label><select id="account-chat-device" disabled></select>
-                <label id="account-chat-thread-label" for="account-chat-thread">Conversation</label><select id="account-chat-thread" disabled></select>
-                <label id="account-chat-message-label" for="account-chat-message">Message</label><textarea id="account-chat-message" rows="4" disabled></textarea>
-                <button id="account-chat-send" class="button primary" type="button" disabled>Send to selected AI</button>
-                <p id="account-chat-note" class="field-note">Replies are retrieved from your selected AI conversation through Core.</p>
+                <div id="account-chat-routing" class="account-chat-routing">
+                  <button id="account-chat-load" class="button secondary" type="button" disabled>Load my connected devices</button>
+                  <label id="account-chat-device-label" for="account-chat-device">Device</label><select id="account-chat-device" disabled></select>
+                  <label id="account-chat-thread-label" for="account-chat-thread">Conversation</label><select id="account-chat-thread" disabled></select>
+                </div>
+                <div id="account-chat-composer" class="account-chat-routing" hidden>
+                  <label id="account-chat-message-label" for="account-chat-message">Message</label><textarea id="account-chat-message" rows="4" disabled></textarea>
+                  <button id="account-chat-send" class="button primary" type="button" disabled>Send to selected AI</button>
+                  <p id="account-chat-note" class="field-note">Replies are retrieved from your selected AI conversation through Core.</p>
+                </div>
               </div>
               <div id="account-chat-history" class="agent-dialogue" aria-live="polite"></div>
             </section></div>

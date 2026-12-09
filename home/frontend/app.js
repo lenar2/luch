@@ -693,6 +693,7 @@ function showPage(next, writeHash=true){
  if(next==='files'&&!filesRequested&&!coreJobsRefresh.hidden)void refreshCoreJobs();
  if(next==='assistants'&&previous!==next)refreshAgent();
  if((next==='assistants'||next==='conversation')&&previous!==next&&accountChatReady)accountChatHistory();
+ accountChatViewChanged();
  if(next==='assistants'||next==='conversation')accountChatRender();
  window.LUCHDirectBrowser?.sync(true,lang,page,coreIdentity());
  window.scrollTo({top:0,behavior:'instant'});
@@ -1180,8 +1181,9 @@ async function refreshCoreJobs(){
 }
 
 let accountChatIdentity=null,accountChatReady=false,accountChatBusy=false,accountChatEpoch=0,accountChatTimer=null,accountChatRows=[],accountChatThreads=[];
-let accountChatReading=false,accountChatReadFailed=false;
-const accountChatDrafts=new Map();
+let accountChatReading=false,accountChatReadFailed=false,accountChatThreadDevice=null;
+let accountChatView='',accountChatViewEpoch=0,accountChatDraftRoute=null;
+const accountChatDrafts=new Map(),accountChatUnconfirmed=new Map();
 const ac=id=>$('account-chat-'+id);
 function accountChatLabels(){
  for(const [id,en,ru] of [
@@ -1191,18 +1193,54 @@ function accountChatLabels(){
  ['note','Replies come from your selected conversation through Core.','Ответы поступают из выбранного чата через CORE.']
  ])text('account-chat-'+id,al(en,ru));
 }
+function accountChatSaved() {
+ const id=workspace.selectedChat();
+ return page==='conversation' && location.hash==='#chat='+id ? accountChatRows.find(job=>job.id===id) : null;
+}
+function accountChatDestination() {
+ const device=ac('device').value;
+ const index=ac('thread').value;
+ const selected=index!=='' && accountChatThreads[Number(index)];
+ if(!device||device!==accountChatThreadDevice||!selected)return null;
+ const key=chatRouteKey(device,selected.provider,selected.thread);
+ if(page==='conversation'){
+  const saved=accountChatSaved();
+  if(!saved||key!==chatRouteKey(saved.device,saved.provider,saved.thread))return null;
+ }else if(page!=='assistants'||location.hash.startsWith('#chat='))return null;
+ return {key,deviceId:device,provider:selected.provider,thread:selected.thread};
+}
+function accountChatViewChanged() {
+ const view=JSON.stringify([page,workspace.selectedChat(),location.hash]);
+ if(view!==accountChatView){
+  accountChatView=view;
+  accountChatViewEpoch++;
+  if(page==='conversation')text('account-chat-state','');
+ }
+ accountChatControls();
+}
 function accountChatControls(){
+ const savedView=page==='conversation', destination=accountChatDestination();
+ const blocked=!accountChatReady||accountChatBusy;
  ac('connect').hidden=accountChatReady;
- ac('load').disabled=!accountChatReady||accountChatBusy;
- ac('device').disabled=!accountChatReady||accountChatBusy||ac('device').options.length===0;
- ac('thread').disabled=!accountChatReady||accountChatBusy||accountChatThreads.length===0;
- const selected=accountChatThreads[Number(ac('thread').value)];
- ac('message').disabled=!accountChatReady||accountChatBusy||!selected;
+ ac('routing').hidden=savedView;
+ ac('load').disabled=blocked||savedView;
+ ac('device').disabled=blocked||savedView||ac('device').options.length===0;
+ ac('thread').disabled=blocked||savedView||accountChatThreads.length===0;
+ const key=destination?.key ?? null;
+ if(key!==accountChatDraftRoute){
+  accountChatDraftRoute=key;
+  ac('message').value=accountChatDrafts.get(key)||'';
+ }
+ ac('composer').hidden=savedView&&!destination;
+ ac('message').disabled=blocked||!destination;
  ac('send').disabled=ac('message').disabled||!ac('message').value.trim();
+ const resume=ac('history').querySelector('[data-resume-conversation]');
+ if(resume){resume.hidden=Boolean(destination);resume.disabled=blocked;}
 }
 function clearAccountChat(){
  accountChatEpoch++;clearTimeout(accountChatTimer);accountChatIdentity=null;accountChatReady=false;accountChatBusy=false;accountChatRows=[];accountChatThreads=[];
- accountChatReading=accountChatReadFailed=false;accountChatDrafts.clear();
+ accountChatReading=accountChatReadFailed=false;accountChatThreadDevice=accountChatDraftRoute=null;
+ accountChatDrafts.clear();accountChatUnconfirmed.clear();
  ac('device').replaceChildren();ac('thread').replaceChildren();ac('message').value='';ac('history').replaceChildren();
  workspace.renderChats();
  accountChatLabels();text('account-chat-state',al('Connect your Core account first.','Сначала подключите свой аккаунт CORE.'));accountChatControls();
@@ -1210,19 +1248,18 @@ function clearAccountChat(){
 function accountChatCurrent(epoch){return epoch===accountChatEpoch&&coreIdentity()===accountChatIdentity&&accountChatReady}
 function accountChatRender(){
  const panel=ac('history');panel.replaceChildren();
- const id=workspace.selectedChat();
- const selected=id && accountChatRows.find(job=>job.id===id);
+ const selected=accountChatSaved();
  let rows=accountChatRows;
- if(id){
+ if(page==='conversation'){
   if(!selected){
    const feedback=document.createElement('p');
    feedback.textContent=accountChatReading?al('Opening conversation…','Открываем чат…'):al('This saved conversation is unavailable.','Этот сохранённый чат недоступен.');
-   panel.append(feedback);return;
+   panel.append(feedback);accountChatControls();return;
   }
   const key=chatRouteKey(selected.device,selected.provider,selected.thread);
   rows=accountChatRows.filter(job=>chatRouteKey(job.device,job.provider,job.thread)===key).sort((a,b)=>a.created-b.created);
   const continueButton=document.createElement('button');
-  continueButton.type='button';continueButton.className='button secondary';
+  continueButton.type='button';continueButton.className='button secondary';continueButton.dataset.resumeConversation='';
   continueButton.textContent=al('Use this conversation','Продолжить в этом чате');
   continueButton.addEventListener('click',()=>continueAccountChat(selected));
   panel.append(continueButton);
@@ -1234,13 +1271,15 @@ function accountChatRender(){
   const answer=document.createElement('p');answer.style.whiteSpace='pre-wrap';answer.style.overflowWrap='anywhere';
   answer.textContent=j.state==='done'&&j.reply?j.reply:j.state==='pending'||j.state==='admitting'?al('Awaiting response…','Ожидается ответ…'):al('Outcome not confirmed. No automatic resend.','Результат не подтверждён. Автоматического повтора нет.');
   row.append(answer);
-  if((j.state==='pending'||j.state==='unknown')&&j.job_id){
+  if(((j.state==='pending'||j.state==='unknown')&&j.job_id)||accountChatUnconfirmed.has(j.id)){
    const b=document.createElement('button');b.type='button';b.className='button secondary';b.textContent=al('Read result','Получить ответ');b.addEventListener('click',()=>accountChatResult(j.id));row.append(b);
   }
   panel.append(row);
  }
+ accountChatControls();
 }
 function accountChatRemember(job){
+ accountChatUnconfirmed.delete(job.id);
  const i=accountChatRows.findIndex(x=>x.id===job.id);
  if(i>=0)accountChatRows[i]=job;else accountChatRows.push(job);
  accountChatRender();workspace.renderChats();
@@ -1254,9 +1293,11 @@ async function accountChatHistory(){
   const active=await request('state');if(!accountChatCurrent(epoch))return;
   if(coreIdentity(active)!==identity){applyWorkspaceState(active);return;}
   accountChatRows=Array.isArray(result.jobs)?result.jobs:[];
+  for(const job of accountChatRows)accountChatUnconfirmed.delete(job.id);
+  accountChatRows.push(...accountChatUnconfirmed.values());
  }catch(error){
   if(!accountChatCurrent(epoch))return;
-  if(error.status===401||error.status===403)accountChatRows=[];
+  if(error.status===401||error.status===403){clearAccountChat();return;}
   accountChatReadFailed=true;
   if(page==='assistants'||page==='conversation')text('account-chat-state',al('Saved conversations are unavailable.','Не удалось открыть сохранённые чаты.'));
  }finally{
@@ -1267,99 +1308,127 @@ function syncAccountChat(v){
  const identity=coreIdentity();
  if(identity!==accountChatIdentity||accountChatReady!==Boolean(v.session_ready)){
   clearAccountChat();accountChatIdentity=identity;accountChatReady=Boolean(v.session_ready);
-  text('account-chat-state',accountChatReady?al('Choose one of your connected devices.','Выберите одно из подключённых устройств.'):al('Connect your Core account first.','Сначала подключите свой аккаунт CORE.'));
+  text('account-chat-state',accountChatReady&&page==='conversation'?'':accountChatReady?al('Choose one of your connected devices.','Выберите одно из подключённых устройств.'):al('Connect your Core account first.','Сначала подключите свой аккаунт CORE.'));
   accountChatControls();if(accountChatReady&&(page==='assistants'||page==='conversation'||workspace.showingChats()))accountChatHistory();
  }else{accountChatLabels();accountChatRender();accountChatControls();}
 }
 ac('connect').addEventListener('click',()=>coreAction('link',{}));
 function accountChatOption(select,label,value){const opt=document.createElement('option');opt.value=value;opt.textContent=label;select.append(opt);}
-async function accountChatLoad(){
+async function accountChatLoad(saved=null){
  if(!accountChatReady||accountChatBusy)return;
- const epoch=accountChatEpoch;accountChatBusy=true;accountChatControls();
- ac('device').replaceChildren();ac('thread').replaceChildren();accountChatThreads=[];
+ const epoch=accountChatEpoch,view=accountChatViewEpoch,hash=location.hash;
+ const current=()=>accountChatCurrent(epoch)&&view===accountChatViewEpoch&&hash===location.hash;
+ accountChatBusy=true;
+ ac('device').replaceChildren();ac('thread').replaceChildren();accountChatThreads=[];accountChatThreadDevice=null;
+ accountChatControls();
+ if(saved)text('account-chat-state',al('Checking this conversation…','Проверяем этот чат…'));
  try{
   const x=await request('core/chats/options',{});
-  if(!accountChatCurrent(epoch))return;
+  if(!current())return;
   accountChatOption(ac('device'),al('Choose a device','Выберите устройство'),'');
   for(const d of x.devices||[])accountChatOption(ac('device'),d.name,d.id);
-  text('account-chat-state',(x.devices||[]).length?al('Choose a device to load its conversations.','Выберите устройство, чтобы загрузить его чаты.'):al('No online devices. Connect your Companion.','Нет устройств в сети. Подключите Companion.'));
- }catch(e){if(accountChatCurrent(epoch))text('account-chat-state',e.message)}
- finally{if(accountChatCurrent(epoch)){accountChatBusy=false;accountChatControls()}}
+  if(saved){
+   if(!(x.devices||[]).some(device=>device.id===saved.device)){
+    text('account-chat-state',al('The device for this conversation is unavailable.','Устройство с этим чатом сейчас недоступно.'));
+    return;
+   }
+   ac('device').value=saved.device;
+   await accountChatLoadThreads(current,saved);
+  }else text('account-chat-state',(x.devices||[]).length?al('Choose a device to load its conversations.','Выберите устройство, чтобы загрузить его чаты.'):al('No online devices. Connect your Companion.','Нет устройств в сети. Подключите Companion.'));
+ }catch(error){
+  if(accountChatCurrent(epoch)&&(error.status===401||error.status===403))clearAccountChat();
+  else if(current())text('account-chat-state',error.message);
+ }finally{if(accountChatCurrent(epoch)){accountChatBusy=false;accountChatControls();}}
+ if(saved&&current()&&accountChatDestination())ac('message').focus();
 }
-async function accountChatLoadThreads(){
- if(!accountChatReady||accountChatBusy)return;
- const epoch=accountChatEpoch,did=ac('device').value;
- accountChatThreads=[];ac('thread').replaceChildren();accountChatControls();
- if(!did)return;
- accountChatBusy=true;accountChatControls();
- try{
-  const x=await request('core/chats/options',{deviceId:did});if(!accountChatCurrent(epoch))return;
-  accountChatThreads=x.ready?x.threads||[]:[];
-  accountChatOption(ac('thread'),al('Choose a conversation','Выберите чат'),'-1');
-  accountChatThreads.forEach((t,i)=>accountChatOption(ac('thread'),t.provider+' · '+t.thread,String(i)));
-  text('account-chat-state',accountChatThreads.length?al('Choose a conversation.','Выберите чат.'):al('No ready AI conversations on this device.','На этом устройстве нет готовых чатов ИИ.'));
- }catch(e){if(accountChatCurrent(epoch))text('account-chat-state',e.message)}
- finally{if(accountChatCurrent(epoch)){accountChatBusy=false;accountChatControls()}}
+async function accountChatLoadThreads(current,saved=null){
+ const device=ac('device').value;
+ accountChatThreads=[];accountChatThreadDevice=null;ac('thread').replaceChildren();accountChatControls();
+ if(!device)return;
+ const x=await request('core/chats/options',{deviceId:device});
+ if(!current()||ac('device').value!==device)return;
+ accountChatThreads=x.ready?x.threads||[]:[];
+ accountChatThreadDevice=device;
+ accountChatOption(ac('thread'),al('Choose a conversation','Выберите чат'),'-1');
+ accountChatThreads.forEach((t,i)=>accountChatOption(ac('thread'),t.provider+' · '+t.thread,String(i)));
+ if(saved){
+  const active=accountChatSaved();
+  if(active?.id!==saved.id||chatRouteKey(active.device,active.provider,active.thread)!==chatRouteKey(saved.device,saved.provider,saved.thread))return;
+  const index=accountChatThreads.findIndex(route=>route.provider===saved.provider&&route.thread===saved.thread);
+  if(index>=0){ac('thread').value=String(index);text('account-chat-state','');}
+  else text('account-chat-state',al('This conversation is unavailable on the device.','Этот чат недоступен на устройстве.'));
+ }else text('account-chat-state',accountChatThreads.length?al('Choose a conversation.','Выберите чат.'):al('No ready AI conversations on this device.','На этом устройстве нет готовых чатов ИИ.'));
 }
-function currentChatDraftKey(){
- const route=accountChatThreads[Number(ac('thread').value)];
- return route ? chatRouteKey(ac('device').value,route.provider,route.thread) : null;
-}
-function showAccountChatDraft(){
- ac('message').value=accountChatDrafts.get(currentChatDraftKey())||'';
- accountChatControls();
-}
-async function continueAccountChat(saved){
- if(accountChatBusy || !accountChatReady)return;
- const epoch=accountChatEpoch;
- const selected=workspace.selectedChat();
- const current=()=>accountChatCurrent(epoch)&&workspace.selectedChat()===selected;
- const draftKey=currentChatDraftKey();
- if(draftKey&&ac('message').value)accountChatDrafts.set(draftKey,ac('message').value);
- await accountChatLoad();if(!current())return;
- if(![...ac('device').options].some(option=>option.value===saved.device)){
-  text('account-chat-state',al('The device for this conversation is unavailable.','Устройство с этим чатом сейчас недоступно.'));
-  return;
- }
- ac('device').value=saved.device;
- await accountChatLoadThreads();if(!current())return;
- const position=accountChatThreads.findIndex(route=>route.provider===saved.provider && route.thread===saved.thread);
- if(position<0){
-  text('account-chat-state',al('This conversation is unavailable on the device.','Этот чат недоступен на устройстве.'));
-  return;
- }
- ac('thread').value=String(position);
- showAccountChatDraft();ac('message').focus();
+function continueAccountChat(saved){
+ if(accountChatSaved()===saved)void accountChatLoad(saved);
 }
 async function accountChatResult(id,auto=false){
- const epoch=accountChatEpoch;if(!accountChatCurrent(epoch))return;
+ const epoch=accountChatEpoch,view=accountChatViewEpoch;
+ const source=accountChatRows.find(job=>job.id===id);
+ if(!accountChatCurrent(epoch)||!source)return;
  try{
   const x=await request('core/chats/result',{id});if(!accountChatCurrent(epoch))return;
+  if(x.job?.id!==id||chatRouteKey(x.job.device,x.job.provider,x.job.thread)!==chatRouteKey(source.device,source.provider,source.thread))throw new Error('Unconfirmed chat receipt');
   accountChatRemember(x.job);
   if(auto&&x.job.state==='pending'&&!document.hidden)accountChatTimer=setTimeout(()=>accountChatResult(id,true),3000);
- }catch(e){if(accountChatCurrent(epoch))text('account-chat-state',e.message)}
+ }catch(error){
+  if(!accountChatCurrent(epoch))return;
+  if(error.status===401||error.status===403)clearAccountChat();
+  else if(view===accountChatViewEpoch)text('account-chat-state',al('Saved result is unavailable.','Сохранённый результат недоступен.'));
+ }
 }
 async function accountChatSend(){
- if(!accountChatReady||accountChatBusy||ac('send').disabled)return;
- const epoch=accountChatEpoch,route=accountChatThreads[Number(ac('thread').value)];if(!route)return;
+ const destination=accountChatDestination();
+ const raw=ac('message').value,message=raw.trim();
+ const epoch=accountChatEpoch,view=accountChatViewEpoch;
+ if(!accountChatCurrent(epoch)||accountChatBusy||!destination||!message||accountChatDraftRoute!==destination.key)return;
+ const {key,deviceId,provider,thread}=destination;
  const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
- const message=ac('message').value.trim(),payload={id,deviceId:ac('device').value,provider:route.provider,thread:route.thread,message};
+ const payload={id,deviceId,provider,thread,message};
  if(new TextEncoder().encode(JSON.stringify(payload)).length>2048){text('account-chat-state',al('Message exceeds the current Home request size. Shorten it.','Сообщение превышает текущий размер запроса Home. Сократите его.'));return;}
+ const showStatus = value => {if(view===accountChatViewEpoch)text('account-chat-state',value);};
+ function retireDraft(){
+  if(accountChatDrafts.get(key)===raw)accountChatDrafts.delete(key);
+  if(accountChatDraftRoute===key&&ac('message').value===raw)ac('message').value='';
+ }
  accountChatBusy=true;accountChatControls();
  try{
   const x=await request('core/chats/send',payload);if(!accountChatCurrent(epoch))return;
-  accountChatRemember(x.job);accountChatDrafts.delete(currentChatDraftKey());ac('message').value='';
-  if(x.job.state==='pending'){clearTimeout(accountChatTimer);accountChatTimer=setTimeout(()=>accountChatResult(id,true),1000);}
-  text('account-chat-state',x.job.state==='pending'?al('Accepted by Core. Awaiting response.','Принято CORE. Ожидается ответ.'):al('Outcome not confirmed.','Результат не подтверждён.'));
- }catch(e){
-  if(accountChatCurrent(epoch)){if(e.status>=400&&e.status<500){text('account-chat-state',e.message)}else{text('account-chat-state',al('Submission not confirmed. Read saved history before sending again.','Отправка не подтверждена. Перед повтором прочтите сохранённую историю.'));ac('message').value='';await accountChatHistory();}}
- }finally{if(accountChatCurrent(epoch)){accountChatBusy=false;accountChatControls()}}
+  const job=x.job;
+  if(job?.id!==id||chatRouteKey(job.device,job.provider,job.thread)!==key)throw new Error('Unconfirmed chat receipt');
+  retireDraft();accountChatRemember(job);
+  if(job.state==='pending'){clearTimeout(accountChatTimer);accountChatTimer=setTimeout(()=>accountChatResult(id,true),1000);}
+  showStatus(job.state==='pending'?al('Accepted by Core. Awaiting response.','Принято CORE. Ожидается ответ.'):job.state==='done'?'':al('Outcome not confirmed.','Результат не подтверждён.'));
+ }catch(error){
+  if(!accountChatCurrent(epoch))return;
+  if(error.status===401||error.status===403){clearAccountChat();return;}
+  if([400,413,429].includes(error.status)){showStatus(error.message);return;}
+  retireDraft();
+  const attempt={id,device:deviceId,provider,thread,message,created:Math.floor(Date.now()/1000),state:'unknown'};
+  if(!accountChatRows.some(job=>job.id===id)){
+   accountChatRows.push(attempt);accountChatUnconfirmed.set(id,attempt);
+   accountChatRender();workspace.renderChats();
+  }
+  showStatus(al('Submission not confirmed. Check this message in history.','Отправка не подтверждена. Проверьте это сообщение в истории.'));
+  await accountChatHistory();
+ }finally{if(accountChatCurrent(epoch)){accountChatBusy=false;accountChatControls();}}
 }
-ac('load').addEventListener('click',accountChatLoad);ac('device').addEventListener('change',()=>{ac('message').value='';void accountChatLoadThreads();});
-ac('thread').addEventListener('change',showAccountChatDraft);
+ac('load').addEventListener('click',()=>accountChatLoad());
+ac('device').addEventListener('change',async()=>{
+ if(page!=='assistants'||!accountChatReady||accountChatBusy)return;
+ const epoch=accountChatEpoch,view=accountChatViewEpoch,hash=location.hash;
+ const current=()=>accountChatCurrent(epoch)&&view===accountChatViewEpoch&&hash===location.hash;
+ accountChatBusy=true;
+ try{await accountChatLoadThreads(current);}
+ catch(error){
+  if(accountChatCurrent(epoch)&&(error.status===401||error.status===403))clearAccountChat();
+  else if(current())text('account-chat-state',error.message);
+ }finally{if(accountChatCurrent(epoch)){accountChatBusy=false;accountChatControls();}}
+});
+ac('thread').addEventListener('change',accountChatControls);
 ac('message').addEventListener('input',()=>{
- const key=currentChatDraftKey();
- if(key)accountChatDrafts.set(key,ac('message').value);
+ const key=accountChatDestination()?.key;
+ if(key&&key===accountChatDraftRoute)accountChatDrafts.set(key,ac('message').value);
  accountChatControls();
 });
 ac('send').addEventListener('click',accountChatSend);

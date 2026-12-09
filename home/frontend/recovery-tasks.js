@@ -14,9 +14,9 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
     UNCONFIRMED: ['Checking submission', 'Проверяем отправку'],
   };
   let session, scope, timer, generation = 0, pending, inProgress = false, snapshot;
-  let grantForm, grantTask;
+  let grantForm, grantTask, acceptedGrant;
   let historyProblem = false;
-  let detail = null, detailKey = null, detailBusy = false, detailProblem = false, detailEpoch = 0;
+  let detail = null, detailKey = null, detailBusy = false, detailProblem = false, detailEpoch = 0, detailTimer;
   const lines = element('lines');
   const draftKey = () => 'luch.home.task-draft.v1.' + scope;
   function saveDraft() {
@@ -155,8 +155,11 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
       try {
         await request('integrations/github/issues/connect',{repo,token});
         if (valid()) {
+          acceptedGrant = grantTask;
           closeGrant();
-          progress();
+          render();
+          if (needsExactDetail(id)) void loadDetail(id, {refresh:true, supersede:true});
+          else progress();
         }
       } catch (e) {
         if (valid()) feedback.textContent = e.message;
@@ -167,31 +170,56 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
     document.getElementById('workspace-task-action').append(form);
     field.focus();
   }
-  async function loadDetail(id, force = false) {
-    if (!id || !scope || !snapshot?.workspace_history || snapshot.tasks.some(task=>task.id===id)) return;
-    if (id===detailKey && (detailBusy || !force)) return;
+  function needsProgress(task) {
+    return Boolean(task) && (!['VERIFIED','REJECTED'].includes(task.state) ||
+      (task.state === 'VERIFIED' && task.delivery === 'self_telegram' &&
+       [null, undefined, 'pending', 'sending'].includes(task.delivery_state)));
+  }
+  function needsExactDetail(id) {
+    return Boolean(id && scope && snapshot?.workspace_history && !snapshot.tasks.some(task=>task.id===id));
+  }
+  function resetDetail() {
+    clearTimeout(detailTimer);
+    detailKey=detail=null; detailBusy=detailProblem=false; detailEpoch++;
+  }
+  async function loadDetail(id, {refresh=false, supersede=false} = {}) {
+    if (!needsExactDetail(id)) return;
+    if (id===detailKey && ((!supersede && detailBusy) || !refresh)) return;
+    clearTimeout(detailTimer);
     if (id!==detailKey) detail = null;
     detailKey = id;
     detailBusy = true; detailProblem = false;
     const epoch = generation, sequence = ++detailEpoch, owner = scope;
-    const stillCurrent = () => current(epoch) && scope === owner && sequence === detailEpoch;
+    const stillCurrent = () => current(epoch) && scope === owner && sequence === detailEpoch && workspace.selected() === id;
+    let delay = 4000;
     try {
       const data = await request('core/tasks/history',{view:'workspace-task',id});
       if (!stillCurrent()) return;
-      if (data.scope!==owner || (data.task && data.task.id!==id)) throw new Error('Task scope changed');
+      if (data.scope!==owner || (data.task && data.task.id!==id)) {
+        detail = null;
+        detailProblem = true;
+        return;
+      }
       detail = data.task || null;
     } catch (error) {
       if (!stillCurrent()) return;
       if (error.status===401 || error.status===403) detail = null;
       detailProblem = true;
+      delay = 10000;
     } finally {
-      if (stillCurrent()) { detailBusy = false; render(); }
+      if (stillCurrent()) {
+        detailBusy = false;
+        render();
+        if(needsProgress(detail) && stillCurrent()){
+          detailTimer = setTimeout(()=>void loadDetail(id,{refresh:true}),delay);
+        }
+      }
     }
   }
 
   function render() {
     const selected = workspace.selected();
-    if (detailKey!==selected) { detailKey=detail=null; detailBusy=detailProblem=false; detailEpoch++; }
+    if (detailKey && (detailKey!==selected || !needsExactDetail(selected))) resetDetail();
     void loadDetail(selected);
     panel.hidden = !session || Boolean(selected);
     element('title').textContent = translate('New task', 'Новая задача');
@@ -210,7 +238,16 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
     let task = selected && (snapshot?.tasks?.find(item => item.id === selected) || (detail?.id === selected ? detail : null));
     if (grantTask && (!task?.github_connection_required || task.id!==grantTask.id ||
         task.github_repo!==grantTask.repo || scope!==grantTask.scope)) closeGrant();
+    if (acceptedGrant && (acceptedGrant.id!==selected || acceptedGrant.scope!==scope ||
+        !task?.github_connection_required || task.github_repo!==acceptedGrant.repo)) acceptedGrant=null;
     if (!selected) return;
+    if (detailProblem && needsExactDetail(selected)) {
+      const retry=document.createElement('button');
+      retry.type='button';retry.className='button secondary';
+      retry.textContent=translate('Check saved result','Проверить сохранённый результат');
+      retry.addEventListener('click',()=>void loadDetail(selected,{refresh:true}));
+      list.append(retry);
+    }
     if (!task && pending?.id === selected) task = {id:selected, intent:pending.text, state:'UNCONFIRMED'};
     if (!task) {
       const message = document.createElement('p');
@@ -245,7 +282,11 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
       content.textContent = task.result || '';
       if (issueLink) content.href = task.result;
       if (task.result) row.append(content);
-      if (task.github_repo && task.github_connection_required) {
+      if (acceptedGrant) {
+        const checking=document.createElement('p');
+        checking.textContent=translate('Checking your saved GitHub task…','Проверяем сохранённую задачу GitHub…');
+        row.append(checking);
+      } else if (task.github_repo && task.github_connection_required) {
         const connect = document.createElement('button');
         connect.type = 'button';
         connect.textContent = translate('Connect GitHub Issues', 'Подключить GitHub Issues');
@@ -310,7 +351,7 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
       if (scope !== data.scope) {
         const initialText = !scope ? lines.value : '';
         if (scope) saveDraft();
-        detailKey=detail=null; detailBusy=detailProblem=false; detailEpoch++;
+        resetDetail();acceptedGrant=null;
         scope = data.scope;
         restoreDraft();
         if (initialText) { lines.value = initialText; saveDraft(); }
@@ -339,9 +380,7 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
         saveDraft();
         if (!workspace.selected() || workspace.selected() === intent.id) workspace.openTask(intent.id);
         schedule(700, epoch);
-      } else if (data.tasks.some(t => !['VERIFIED','REJECTED'].includes(t.state) ||
-                 (t.state === 'VERIFIED' && t.delivery === 'self_telegram' &&
-                  [null, undefined, 'pending', 'sending'].includes(t.delivery_state)))) {
+      } else if (data.tasks.some(needsProgress)) {
         schedule(4000, epoch);
       }
       element('status').textContent = data.available ? '' : translate('Reconnect your Core account to refresh available tasks.',
@@ -358,7 +397,7 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
       historyProblem = true;
       if ([401,403].includes(error.status)) {
         snapshot = null;
-        detailKey=detail=null; detailBusy=detailProblem=false; detailEpoch++;
+        resetDetail();acceptedGrant=null;
         scope = null;
         pending = null;
         element('lines').value = '';
@@ -389,11 +428,11 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
     progress();
   });
   window.addEventListener('online', progress);
-  window.addEventListener('focus', () => { progress(); void loadDetail(workspace.selected(),true); });
+  window.addEventListener('focus', () => { progress(); void loadDetail(workspace.selected(),{refresh:true}); });
   window.addEventListener('storage', event => {
     if (scope && event.key?.startsWith(prefix())) progress();
   });
-  return {refresh:()=>{progress();void loadDetail(workspace.selected(),true);}, repaint:render, sync(view) {
+  return {refresh:()=>{progress();void loadDetail(workspace.selected(),{refresh:true});}, repaint:render, sync(view) {
     const key = view?.session_ready ? identity() : null;
     if (key !== session) {
       closeGrant();
@@ -403,7 +442,7 @@ window.createHomeRecoveryTasks = function(request, translate, identity, workspac
       scope = null;
       pending = null;
       snapshot = null;
-      detailKey=detail=null; detailBusy=detailProblem=false; detailEpoch++;
+      resetDetail();acceptedGrant=null;
       historyProblem = false;
       inProgress = false;
       element('status').textContent = '';

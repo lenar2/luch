@@ -1,0 +1,62 @@
+{
+  "scenarios": [
+    "en 1280px the same Files URL recovers after denial and account change, aborts the old download, and reads only on explicit action",
+    "ru 390px the same Files URL recovers after denial and account change, aborts the old download, and reads only on explicit action",
+    "ru 390px keyboard shortcuts open actual app status in one action and an unavailable provider stays absent",
+    "en 1280px keyboard shortcuts open actual app status in one action and an unavailable provider stays absent",
+    "en 1280px the owner voice delta composes with the real Home Files route and preserves the editable chat draft",
+    "ru 390px the owner voice delta composes with the real Home Files route and preserves the editable chat draft",
+    "The GitHub shortcut is compatible with the exact PR35 owner overlay and displays its saved-repository example"
+  ],
+  "samples": [],
+  "catalogWitness": [
+    {
+      "locale": "ru",
+      "width": 390,
+      "service": "github",
+      "activationSteps": 1,
+      "directoryReads": 1,
+      "fixtureWallMs": 92
+    },
+    {
+      "locale": "ru",
+      "width": 390,
+      "service": "getcourse",
+      "activationSteps": 1,
+      "directoryReads": 1,
+      "fixtureWallMs": 51
+    },
+    {
+      "locale": "ru",
+      "width": 390,
+      "service": "telegram",
+      "activationSteps": 1,
+      "directoryReads": 1,
+      "fixtureWallMs": 96
+    },
+    {
+      "locale": "en",
+      "width": 1280,
+      "service": "github",
+      "activationSteps": 1,
+      "directoryReads": 1,
+      "fixtureWallMs": 233
+    },
+    {
+      "locale": "en",
+      "width": 1280,
+      "service": "getcourse",
+      "activationSteps": 1,
+      "directoryReads": 1,
+      "fixtureWallMs": 172
+    },
+    {
+      "locale": "en",
+      "width": 1280,
+      "service": "telegram",
+      "activationSteps": 1,
+      "directoryReads": 1,
+      "fixtureWallMs": 138
+    }
+  ]
+}

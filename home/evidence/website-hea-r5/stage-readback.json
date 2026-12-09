@@ -1,0 +1,13 @@
+{
+  "path": "/home/lenar/.local/share/luch-release-staging/website-hea-r5-home-6440532-qxcfc4sx/home-website-hea-r5-6440532.tar.gz",
+  "current_home_state": "mounted_predecessor_sha256",
+  "observed_mounted_sha256": {
+    "frontend/index.html": "a75771dec59d35f399f2f2cca5b09af138d7b2ea328428e311e9692fd0e84fa0",
+    "frontend/app.css": "b54262cefcbc8a5a110781035c1344c6c42ab22bd01cafce5473a305084e681c",
+    "frontend/app.js": "12f29aa63f356988d17005f1f59380e66e22a976f01a14adc6a2eb5cd135a800",
+    "frontend/recovery-tasks.js": "7a962aae36c75e522458e3c3ae9175f01f0677711e3b077246a6da5c954a5bd3",
+    "frontend/luch-voice.js": "0501db99407e64a0221ca8f1849db6b47d8d7f5a657e58901b12d4374a7c5c90"
+  },
+  "archive_member_checks": 5,
+  "archive_sha256": "a1b2c7271c963670c090d5620578b8ff9f71db93c15ee12038a45d045ce2d3fd"
+}

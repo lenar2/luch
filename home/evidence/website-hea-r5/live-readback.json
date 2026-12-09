@@ -1,0 +1,96 @@
+{
+  "utc": "2026-12-09T13:58:49+00:00",
+  "readback": [
+    {
+      "path": "/",
+      "status": 200,
+      "sha256": "5cff5f63582629a56b618996ece1c591ffb5c102e1f674bf7321cdf5d94fb544",
+      "matches_initial_https": true
+    },
+    {
+      "path": "/ru/",
+      "status": 200,
+      "sha256": "b7c20b07f894c134c639ea8bbf371df1c95223f1d9159427889df1a024d31c0b",
+      "matches_initial_https": true
+    },
+    {
+      "path": "/home/",
+      "status": 200,
+      "sha256": "0d973c7fec003f2010724eb5810fac6188bf2a28a05590cc9c87b05b3463005c",
+      "references_r3": false,
+      "references_r5": false
+    },
+    {
+      "path": "/home/app.css?v=website-hea-r3",
+      "status": 200,
+      "sha256": "b54262cefcbc8a5a110781035c1344c6c42ab22bd01cafce5473a305084e681c",
+      "matches": [
+        "mounted_predecessor_sha256"
+      ],
+      "matches_initial_https": true
+    },
+    {
+      "path": "/home/app.js?v=website-hea-r3",
+      "status": 200,
+      "sha256": "12f29aa63f356988d17005f1f59380e66e22a976f01a14adc6a2eb5cd135a800",
+      "matches": [
+        "mounted_predecessor_sha256"
+      ],
+      "matches_initial_https": true
+    },
+    {
+      "path": "/home/recovery-tasks.js?v=website-hea-r3",
+      "status": 200,
+      "sha256": "7a962aae36c75e522458e3c3ae9175f01f0677711e3b077246a6da5c954a5bd3",
+      "matches": [
+        "mounted_predecessor_sha256"
+      ],
+      "matches_initial_https": true
+    },
+    {
+      "path": "/home/app.css?v=website-hea-r5",
+      "status": 200,
+      "sha256": "b54262cefcbc8a5a110781035c1344c6c42ab22bd01cafce5473a305084e681c",
+      "matches": [
+        "mounted_predecessor_sha256"
+      ]
+    },
+    {
+      "path": "/home/app.js?v=website-hea-r5",
+      "status": 200,
+      "sha256": "12f29aa63f356988d17005f1f59380e66e22a976f01a14adc6a2eb5cd135a800",
+      "matches": [
+        "mounted_predecessor_sha256"
+      ]
+    },
+    {
+      "path": "/home/recovery-tasks.js?v=website-hea-r5",
+      "status": 200,
+      "sha256": "7a962aae36c75e522458e3c3ae9175f01f0677711e3b077246a6da5c954a5bd3",
+      "matches": [
+        "mounted_predecessor_sha256"
+      ]
+    },
+    {
+      "path": "/home/luch-voice.js?v=website-hea-r5",
+      "status": 200,
+      "sha256": "0501db99407e64a0221ca8f1849db6b47d8d7f5a657e58901b12d4374a7c5c90",
+      "matches": [
+        "mounted_predecessor_sha256",
+        "r3_postimage_sha256"
+      ]
+    },
+    {
+      "path": "/home/core-settings-panel.js",
+      "status": 200,
+      "sha256": "921e72afdb8f82ef9505faaa0b19489f724253cf8de85b5afb144d6bc459662c",
+      "matches_initial_https": true
+    },
+    {
+      "path": "/home/telegram/oauth/agent/app/panel-chat.js",
+      "status": 200,
+      "sha256": "eb1b8f82e6a39b027595d5dd827eb7557b41776e05da2ed8ee81316ec7746464",
+      "matches_initial_https": true
+    }
+  ]
+}

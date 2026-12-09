@@ -1,0 +1,54 @@
+{
+  "candidate": "64405323ef60753cf67a3afdabca56c50ed4c024",
+  "r4_source": "c16382e85c9e7a586f925de84c8f78444b248733",
+  "r3_independent_release": "1bb20ff88745250ebaf7bb670620c2bd77356318",
+  "version_query": "website-hea-r5",
+  "existing_intake": "https://github.com/lenar2/ai-factory-evidence/issues/4113#issuecomment-7544689893",
+  "prepared_utc": "2026-12-09T13:56:57+00:00",
+  "mount_root": "/opt/luch-home-aws-r1-20261206",
+  "precondition": "The four Home files must match the complete mounted predecessor or the complete approved R3 postimage. The voice file must match its current preimage or exact owner postimage. Recheck under the existing publisher lock. Stop on other drift.",
+  "files": {
+    "frontend/index.html": {
+      "mounted_predecessor_sha256": "a75771dec59d35f399f2f2cca5b09af138d7b2ea328428e311e9692fd0e84fa0",
+      "r3_postimage_sha256": "658da733eb67a3fb96f9baa234d2d4fdbda7bc4d209bae923ee21641f9b5e818",
+      "candidate_sha256": "213049d90f5513c8c9917d61a3936f7ea29447b38f9d71aa254d0aab6197db0f",
+      "bytes": 53995
+    },
+    "frontend/app.css": {
+      "mounted_predecessor_sha256": "b54262cefcbc8a5a110781035c1344c6c42ab22bd01cafce5473a305084e681c",
+      "r3_postimage_sha256": "f695eb6d3cc2268b5dff982936a7e3ba28fde071e747e12f77a4d9c55ea73ca1",
+      "candidate_sha256": "f695eb6d3cc2268b5dff982936a7e3ba28fde071e747e12f77a4d9c55ea73ca1",
+      "bytes": 59715
+    },
+    "frontend/app.js": {
+      "mounted_predecessor_sha256": "12f29aa63f356988d17005f1f59380e66e22a976f01a14adc6a2eb5cd135a800",
+      "r3_postimage_sha256": "05abc8f9e2b3a8c1e354d6ec3d1f06df2aeb3b373056fcfe83b0435cad3d353c",
+      "candidate_sha256": "bb9714e9fd863ebd338e468089f7dce126b8d98c4e99117444487985044aa8f8",
+      "bytes": 161533
+    },
+    "frontend/recovery-tasks.js": {
+      "mounted_predecessor_sha256": "7a962aae36c75e522458e3c3ae9175f01f0677711e3b077246a6da5c954a5bd3",
+      "r3_postimage_sha256": "71bc413f7ce51c3d7a9370614fcf86ea9dca0aa6062098feaf04faa8c5470ed8",
+      "candidate_sha256": "71bc413f7ce51c3d7a9370614fcf86ea9dca0aa6062098feaf04faa8c5470ed8",
+      "bytes": 22297
+    },
+    "frontend/luch-voice.js": {
+      "mounted_predecessor_sha256": "0501db99407e64a0221ca8f1849db6b47d8d7f5a657e58901b12d4374a7c5c90",
+      "r3_postimage_sha256": "0501db99407e64a0221ca8f1849db6b47d8d7f5a657e58901b12d4374a7c5c90",
+      "delta_sha256": "a3220d1cdfcefd8ad84ebe2c9916293a4f02376926ea270d3b94bfc14513d118",
+      "candidate_sha256": "8c9b15dacb457b125748c4cdd5a15fafef979e98ae74ddb5c0c3279b2cb97857",
+      "bytes": 7524
+    }
+  },
+  "owner_scope": {
+    "voice_owner_delta": "https://github.com/lenar2/ai-factory-evidence/issues/4104#issuecomment-7551916752",
+    "voice_independent_qa": "https://github.com/lenar2/ai-factory-evidence/issues/4113#issuecomment-7552741169",
+    "github_picker": "https://github.com/lenar2/luch/pull/35#issuecomment-7552138465",
+    "github_panel_mounted": "921e72afdb8f82ef9505faaa0b19489f724253cf8de85b5afb144d6bc459662c"
+  },
+  "archive": {
+    "name": "home-website-hea-r5-6440532.tar.gz",
+    "sha256": "a1b2c7271c963670c090d5620578b8ff9f71db93c15ee12038a45d045ce2d3fd",
+    "bytes": 80766
+  }
+}

@@ -194,6 +194,15 @@ Object.assign(RU, {
  workspacePrompt: 'Чем займёмся?', workspaceIntro: 'Составьте чек-лист или создайте задачу в GitHub.',
  fileIntro: 'Открывайте сохранённые файлы из задач LUCH.', recentFileTasks: 'Недавние задачи с файлами',
  workspaceAccount: 'Аккаунт', findConnectedApps: 'Найти приложение', refreshFiles: 'Обновить список', fileLookup: 'Поиск по ID задачи', workspaceConversations: 'Чаты подключённых помощников',
+ fileLookupNote: 'Возьмите ID задачи в приложении, где сохранили файл.',
+ openAgentCredits: 'Посмотреть кредиты в веб-агенте',
+ appSearchLabel: 'Название приложения', appExamples: 'Что можно поручить LUCH?',
+ appExamplesIntro: 'Выберите пример, чтобы проверить доступность приложения.',
+ exampleGithub: 'Прочитай README в выбранном репозитории GitHub.',
+ exampleGetCourse: 'Подведи итоги заказов в GetCourse за прошлую неделю.',
+ exampleMailRu: 'Найди в моей почте Mail.ru письмо с подтверждением места встречи.',
+ exampleYandex: 'Найди вчерашнюю презентацию на Яндекс Диске.',
+ exampleGoogle: 'Покажи мои завтрашние встречи в Google Календаре.',
 });
 const taskIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const chatIdPattern = /^[a-f0-9]{32}$/;
@@ -1095,6 +1104,7 @@ async function downloadCoreArtifact(id,identity){
  }
 }
 function showCoreJobs(available){
+ const becameAvailable=available&&coreJobsRefresh.hidden;
  coreJobsRefresh.hidden=!available;
  filesRefresh.disabled=!available||coreJobsRefresh.disabled;
  text('home-core-jobs-refresh',al('Check recent Core jobs','Проверить недавние задания Core'));
@@ -1104,6 +1114,7 @@ function showCoreJobs(available){
   filesStatus.textContent=al('Connect your LUCH account to see recent file tasks.','Подключите аккаунт LUCH, чтобы увидеть недавние задачи с файлами.');
   $('home-core-jobs-state').hidden=true;text('home-core-jobs-state','');
  }
+ if(becameAvailable)filesStatus.textContent=al('Check this account for recent file tasks.','Проверьте недавние задачи с файлами в этом аккаунте.');
 }
 function renderCoreJobs(view){
  const identity=coreIdentity();
@@ -1171,19 +1182,25 @@ async function refreshCoreJobs(){
   const view=await request('core/native-jobs');if(!current())return;
   const active=await request('state');if(!current())return;
   if(coreIdentity(active)!==identity){applyWorkspaceState(active);return;}
+  if(!Array.isArray(view.jobs))throw new Error('Invalid job list');
+  if(coreArtifactForm.hidden&&workspaceConnectionView?.session_ready)showCoreArtifact(true);
   renderCoreJobs(view);
  }catch(e){
   if(!current())return;
-  if(e.status===401||e.status===403){filesView=null;paintFileTasks();coreJobs.replaceChildren();coreJobs.hidden=true;}
+  const denied=e.status===401||e.status===403;
+  if(denied){clearCoreArtifact();filesView=null;paintFileTasks();coreJobs.replaceChildren();coreJobs.hidden=true;}
   text('home-core-jobs-state',al('Recent Core jobs are unavailable.','Недавние задания Core недоступны.'));
-  filesStatus.textContent=al('File tasks could not be refreshed.','Не удалось обновить задачи с файлами.');
+  filesStatus.textContent=denied?al('File access could not be verified for this session.','Не удалось подтвердить доступ к файлам в этой сессии.'):
+   coreArtifactForm.hidden?al('Recent file tasks are unavailable.','Список недавних задач недоступен.'):
+   al('Recent file tasks are unavailable. You can still check a known task ID.','Список недавних задач недоступен. Можно проверить файл по известному ID задачи.');
  }finally{if(current()){coreJobsRefresh.disabled=false;filesRefresh.disabled=false;}}
 }
 
-let accountChatIdentity=null,accountChatReady=false,accountChatBusy=false,accountChatEpoch=0,accountChatTimer=null,accountChatRows=[],accountChatThreads=[];
+let accountChatIdentity=null,accountChatConnection=null,accountChatReady=false,accountChatBusy=false,accountChatEpoch=0,accountChatRows=[],accountChatThreads=[];
 let accountChatReading=false,accountChatReadFailed=false,accountChatThreadDevice=null;
-let accountChatView='',accountChatViewEpoch=0,accountChatDraftRoute=null;
-const accountChatDrafts=new Map(),accountChatUnconfirmed=new Map();
+let accountChatView='',accountChatViewEpoch=0,accountChatDraftRoute=null,accountChatReceiptRevision=0;
+const accountChatDrafts=new Map(),accountChatReceipts=new Map(),accountChatTimers=new Map(),accountChatResultReads=new Set();
+const accountChatHistoryLimit=20,accountChatAutoReads=6;
 const ac=id=>$('account-chat-'+id);
 function accountChatLabels(){
  for(const [id,en,ru] of [
@@ -1238,9 +1255,11 @@ function accountChatControls(){
  if(resume){resume.hidden=Boolean(destination);resume.disabled=blocked;}
 }
 function clearAccountChat(){
- accountChatEpoch++;clearTimeout(accountChatTimer);accountChatIdentity=null;accountChatReady=false;accountChatBusy=false;accountChatRows=[];accountChatThreads=[];
+ accountChatEpoch++;accountChatIdentity=accountChatConnection=null;accountChatReady=false;accountChatBusy=false;accountChatRows=[];accountChatThreads=[];
  accountChatReading=accountChatReadFailed=false;accountChatThreadDevice=accountChatDraftRoute=null;
- accountChatDrafts.clear();accountChatUnconfirmed.clear();
+ accountChatDrafts.clear();accountChatReceipts.clear();accountChatReceiptRevision=0;
+ for(const timer of accountChatTimers.values())clearTimeout(timer);
+ accountChatTimers.clear();accountChatResultReads.clear();
  ac('device').replaceChildren();ac('thread').replaceChildren();ac('message').value='';ac('history').replaceChildren();
  workspace.renderChats();
  accountChatLabels();text('account-chat-state',al('Connect your Core account first.','Сначала подключите свой аккаунт CORE.'));accountChatControls();
@@ -1271,43 +1290,116 @@ function accountChatRender(){
   const answer=document.createElement('p');answer.style.whiteSpace='pre-wrap';answer.style.overflowWrap='anywhere';
   answer.textContent=j.state==='done'&&j.reply?j.reply:j.state==='pending'||j.state==='admitting'?al('Awaiting response…','Ожидается ответ…'):al('Outcome not confirmed. No automatic resend.','Результат не подтверждён. Автоматического повтора нет.');
   row.append(answer);
-  if(((j.state==='pending'||j.state==='unknown')&&j.job_id)||accountChatUnconfirmed.has(j.id)){
+  if(((j.state==='pending'||j.state==='unknown')&&j.job_id)||accountChatReceipts.get(j.id)?.attempt){
    const b=document.createElement('button');b.type='button';b.className='button secondary';b.textContent=al('Read result','Получить ответ');b.addEventListener('click',()=>accountChatResult(j.id));row.append(b);
   }
   panel.append(row);
  }
  accountChatControls();
 }
-function accountChatRemember(job){
- accountChatUnconfirmed.delete(job.id);
- const i=accountChatRows.findIndex(x=>x.id===job.id);
- if(i>=0)accountChatRows[i]=job;else accountChatRows.push(job);
- accountChatRender();workspace.renderChats();
+function sameChatMessage(saved,received){
+ return received && received.id===saved.id && received.device===saved.device &&
+  received.provider===saved.provider && received.thread===saved.thread && received.message===saved.message &&
+  (!saved.job_id || !received.job_id || received.job_id===saved.job_id);
 }
-async function accountChatHistory(){
+function chatReceiptIncludes(known,received){
+ if(!sameChatMessage(known,received)||(known.job_id&&!received.job_id))return false;
+ if(known.state==='done'){
+  return received.state==='done'&&known.reply===received.reply&&(!known.receipt||known.receipt===received.receipt);
+ }
+ return received.state!=='admitting'||known.state==='admitting';
+}
+function stopChatRead(id){
+ clearTimeout(accountChatTimers.get(id));accountChatTimers.delete(id);
+}
+function scheduleChatRead(id, remaining, delay){
+ stopChatRead(id);
+ if(!remaining||document.hidden)return;
+ accountChatTimers.set(id,setTimeout(()=>{
+  accountChatTimers.delete(id);
+  if(!document.hidden)void accountChatResult(id,remaining-1);
+ },delay));
+}
+function accountChatRemember(job,attempt=false){
+ const i=accountChatRows.findIndex(x=>x.id===job.id);
+ const previous=accountChatRows[i];
+ if(previous&&!accountChatReceipts.get(job.id)?.attempt&&!chatReceiptIncludes(previous,job))return previous;
+ if(i>=0)accountChatRows[i]=job;
+ else accountChatRows.push(job);
+ accountChatReceipts.delete(job.id);
+ accountChatReceipts.set(job.id,{job,attempt,revision:++accountChatReceiptRevision});
+ if(accountChatReceipts.size>accountChatHistoryLimit){
+  const oldest=[...accountChatReceipts.keys()].find(id=>id!==workspace.selectedChat());
+  accountChatReceipts.delete(oldest);
+ }
+ if(job.state!=='pending')stopChatRead(job.id);
+ accountChatRender();workspace.renderChats();
+ return job;
+}
+function mergeAccountChatHistory(history,since){
+ const received=new Map(history.map(job=>[job.id,job]));
+ const previous=new Map(accountChatRows.map(job=>[job.id,job]));
+ const oldest=history.length>=accountChatHistoryLimit?Math.min(...history.map(job=>job.created)):-Infinity;
+ let refresh=false;
+ for(const [id,job] of received){
+  const known=previous.get(id), receipt=accountChatReceipts.get(id);
+  if(!known)continue;
+  const compatible=chatReceiptIncludes(known,job)||(receipt?.attempt&&sameChatMessage(known,job));
+  const newer=receipt?.revision>since && known.state!==job.state && job.state!=='done';
+  if(compatible&&!newer){
+   accountChatReceipts.delete(id);
+   if(job.state!=='pending')stopChatRead(id);
+  }else{
+   received.set(id,known);
+   if(receipt?.revision>since)refresh=true;
+  }
+ }
+ for(const [id,receipt] of accountChatReceipts){
+  if(received.has(id))continue;
+  // The server lists the most recent 20. An older settled receipt can leave that window.
+  if(!receipt.attempt&&receipt.revision<=since&&receipt.job.state==='done'&&receipt.job.created<oldest&&id!==workspace.selectedChat()){
+   accountChatReceipts.delete(id);
+   continue;
+  }
+  received.set(id,receipt.job);
+  if(receipt.revision>since)refresh=true;
+ }
+ const anchor=previous.get(workspace.selectedChat());
+ if(anchor&&!received.has(anchor.id)){
+  const route=chatRouteKey(anchor.device,anchor.provider,anchor.thread);
+  if([...received.values()].some(job=>chatRouteKey(job.device,job.provider,job.thread)===route))received.set(anchor.id,anchor);
+ }
+ accountChatRows=[...received.values()].sort((a,b)=>a.created-b.created);
+ return refresh;
+}
+async function accountChatHistory(retry=true){
  const epoch=accountChatEpoch, identity=accountChatIdentity;
  if(!accountChatCurrent(epoch)||accountChatReading)return;
+ const since=accountChatReceiptRevision;
+ let refresh=false;
  accountChatReading=true;accountChatReadFailed=false;workspace.renderChats();
  try{
   const result=await request('core/chats');if(!accountChatCurrent(epoch))return;
   const active=await request('state');if(!accountChatCurrent(epoch))return;
   if(coreIdentity(active)!==identity){applyWorkspaceState(active);return;}
-  accountChatRows=Array.isArray(result.jobs)?result.jobs:[];
-  for(const job of accountChatRows)accountChatUnconfirmed.delete(job.id);
-  accountChatRows.push(...accountChatUnconfirmed.values());
+  if(!Array.isArray(result.jobs))throw new Error('Invalid conversation history');
+  refresh=mergeAccountChatHistory(result.jobs,since);
  }catch(error){
   if(!accountChatCurrent(epoch))return;
   if(error.status===401||error.status===403){clearAccountChat();return;}
   accountChatReadFailed=true;
   if(page==='assistants'||page==='conversation')text('account-chat-state',al('Saved conversations are unavailable.','Не удалось открыть сохранённые чаты.'));
  }finally{
-  if(accountChatCurrent(epoch)){accountChatReading=false;accountChatRender();workspace.renderChats();}
+  if(accountChatCurrent(epoch)){
+   accountChatReading=false;accountChatRender();workspace.renderChats();
+   if(retry&&refresh)void accountChatHistory(false);
+  }
  }
 }
 function syncAccountChat(v){
- const identity=coreIdentity();
- if(identity!==accountChatIdentity||accountChatReady!==Boolean(v.session_ready)){
-  clearAccountChat();accountChatIdentity=identity;accountChatReady=Boolean(v.session_ready);
+ const identity=coreIdentity(),connection=v.connection?.account??null;
+ if(identity!==accountChatIdentity||connection!==accountChatConnection||accountChatReady!==Boolean(v.session_ready)){
+  clearAccountChat();accountChatIdentity=identity;accountChatConnection=connection;accountChatReady=Boolean(v.session_ready);
   text('account-chat-state',accountChatReady&&page==='conversation'?'':accountChatReady?al('Choose one of your connected devices.','Выберите одно из подключённых устройств.'):al('Connect your Core account first.','Сначала подключите свой аккаунт CORE.'));
   accountChatControls();if(accountChatReady&&(page==='assistants'||page==='conversation'||workspace.showingChats()))accountChatHistory();
  }else{accountChatLabels();accountChatRender();accountChatControls();}
@@ -1362,19 +1454,30 @@ async function accountChatLoadThreads(current,saved=null){
 function continueAccountChat(saved){
  if(accountChatSaved()===saved)void accountChatLoad(saved);
 }
-async function accountChatResult(id,auto=false){
+async function accountChatResult(id,remaining=0){
  const epoch=accountChatEpoch,view=accountChatViewEpoch;
  const source=accountChatRows.find(job=>job.id===id);
- if(!accountChatCurrent(epoch)||!source)return;
+ if(!accountChatCurrent(epoch)||!source||source.state==='done'||accountChatResultReads.has(id))return;
+ accountChatResultReads.add(id);
  try{
   const x=await request('core/chats/result',{id});if(!accountChatCurrent(epoch))return;
-  if(x.job?.id!==id||chatRouteKey(x.job.device,x.job.provider,x.job.thread)!==chatRouteKey(source.device,source.provider,source.thread))throw new Error('Unconfirmed chat receipt');
-  accountChatRemember(x.job);
-  if(auto&&x.job.state==='pending'&&!document.hidden)accountChatTimer=setTimeout(()=>accountChatResult(id,true),3000);
+  if(!sameChatMessage(source,x.job))throw new Error('Unconfirmed chat receipt');
+  const job=accountChatRemember(x.job);
+  if(job.state==='pending'&&remaining)scheduleChatRead(id,remaining,3000);
  }catch(error){
   if(!accountChatCurrent(epoch))return;
   if(error.status===401||error.status===403)clearAccountChat();
-  else if(view===accountChatViewEpoch)text('account-chat-state',al('Saved result is unavailable.','Сохранённый результат недоступен.'));
+  else{
+   const receipt=accountChatReceipts.get(id);
+   if(error.status===404&&!receipt?.attempt&&accountChatRows.find(job=>job.id===id)===source){
+    accountChatReceipts.delete(id);stopChatRead(id);
+    accountChatRows=accountChatRows.filter(job=>job.id!==id);
+    accountChatRender();workspace.renderChats();
+   }
+   if(view===accountChatViewEpoch)text('account-chat-state',al('Saved result is unavailable.','Сохранённый результат недоступен.'));
+  }
+ }finally{
+  if(accountChatCurrent(epoch))accountChatResultReads.delete(id);
  }
 }
 async function accountChatSend(){
@@ -1395,20 +1498,17 @@ async function accountChatSend(){
  try{
   const x=await request('core/chats/send',payload);if(!accountChatCurrent(epoch))return;
   const job=x.job;
-  if(job?.id!==id||chatRouteKey(job.device,job.provider,job.thread)!==key)throw new Error('Unconfirmed chat receipt');
-  retireDraft();accountChatRemember(job);
-  if(job.state==='pending'){clearTimeout(accountChatTimer);accountChatTimer=setTimeout(()=>accountChatResult(id,true),1000);}
-  showStatus(job.state==='pending'?al('Accepted by Core. Awaiting response.','Принято CORE. Ожидается ответ.'):job.state==='done'?'':al('Outcome not confirmed.','Результат не подтверждён.'));
+  if(!sameChatMessage({id,device:deviceId,provider,thread,message},job))throw new Error('Unconfirmed chat receipt');
+  retireDraft();const saved=accountChatRemember(job);
+  if(saved.state==='pending')scheduleChatRead(id,accountChatAutoReads,1000);
+  showStatus(saved.state==='pending'?al('Accepted by Core. Awaiting response.','Принято CORE. Ожидается ответ.'):saved.state==='done'?'':al('Outcome not confirmed.','Результат не подтверждён.'));
  }catch(error){
   if(!accountChatCurrent(epoch))return;
   if(error.status===401||error.status===403){clearAccountChat();return;}
   if([400,413,429].includes(error.status)){showStatus(error.message);return;}
   retireDraft();
   const attempt={id,device:deviceId,provider,thread,message,created:Math.floor(Date.now()/1000),state:'unknown'};
-  if(!accountChatRows.some(job=>job.id===id)){
-   accountChatRows.push(attempt);accountChatUnconfirmed.set(id,attempt);
-   accountChatRender();workspace.renderChats();
-  }
+  if(!accountChatRows.some(job=>job.id===id))accountChatRemember(attempt,true);
   showStatus(al('Submission not confirmed. Check this message in history.','Отправка не подтверждена. Проверьте это сообщение в истории.'));
   await accountChatHistory();
  }finally{if(accountChatCurrent(epoch)){accountChatBusy=false;accountChatControls();}}
@@ -1435,7 +1535,7 @@ ac('send').addEventListener('click',accountChatSend);
 
 
 let workspaceConnectionView=null;
-let creditsEpoch=0,creditsSnapshot=null,creditsBusy=false;
+let creditsEpoch=0,creditsSnapshot=null,creditsBusy=false,creditsProblem='';
 function creditAmount(raw){
  if(!Number.isSafeInteger(raw)||raw<0)return null;
  const n=BigInt(raw),fraction=String(n%10000n).padStart(4,'0').replace(/0+$/,'');
@@ -1443,22 +1543,48 @@ function creditAmount(raw){
 }
 function paintCredits(){
  const v=creditsSnapshot?.identity===coreIdentity()?creditsSnapshot:null,remain=creditAmount(v?.remaining_microusd),allowance=creditAmount(v?.allowance_microusd);
- const available=remain!==null&&allowance!==null&&v?.microusd_per_credit===10000;
- const msg=creditsBusy?al('Checking credits…','Проверяем кредиты…'):available?al('LUCH Credits remaining: ','Осталось кредитов LUCH: ')+remain+' / '+allowance+' · '+al('Paid top-ups are not available yet.','Платное пополнение пока недоступно.')+' · '+al('Checked: ','Проверено: ')+new Date(v.checkedAt).toLocaleTimeString(lang==='ru'?'ru-RU':'en-GB'):al('Credits balance unavailable. Connect the same browser account and refresh.','Баланс кредитов недоступен. Подключите тот же аккаунт браузера и обновите.');
+ const available=remain!==null&&allowance!==null;
+ const linked=Boolean(workspaceConnectionView?.session_ready),same=workspaceConnectionView?.connection?.same_account!==false;
+ let status='';
+ if(creditsBusy)status=al('Checking credits…','Проверяем кредиты…');
+ else if(!workspaceConnectionView)status=al('Checking account connection…','Проверяем подключение аккаунта…');
+ else if(!linked)status=al('Connect your LUCH account to check credits.','Подключите аккаунт LUCH, чтобы проверить кредиты.');
+ else if(!same||creditsProblem==='account_mismatch')status=al('Balance unavailable. Home and Web Agent need the same LUCH account.','Баланс недоступен. В Home и веб-агенте нужен один аккаунт LUCH.');
+ else if(creditsProblem==='personal_sign_in_required')status=al('Balance unavailable in Home. Check your account in Web Agent.','Баланс недоступен в Home. Проверьте аккаунт в веб-агенте.');
+ else if(creditsProblem&&available)status=al('Could not refresh the balance.','Не удалось обновить баланс.');
+ else if(!available)status=al('Balance unavailable in Home.','Баланс недоступен в Home.');
+ const balance=available?al('LUCH Credits remaining: ','Осталось кредитов LUCH: ')+remain+' / '+allowance:'';
+ const checked=available?al('Checked: ','Проверено: ')+new Date(v.checkedAt).toLocaleTimeString(lang==='ru'?'ru-RU':'en-GB'):'';
+ const checkout=available&&v.checkout_status==='unavailable'?al('Paid top-ups are not available yet.','Платное пополнение пока недоступно.'):'';
+ const msg=[balance,checked,checkout,status].filter(Boolean).join(' · ');
  for(const el of document.querySelectorAll('[data-credit-balance]'))el.textContent=msg;
- for(const el of document.querySelectorAll('[data-credit-refresh]')){el.textContent=al('Refresh credits','Обновить кредиты');el.disabled=creditsBusy||!state.authenticated||!workspaceConnectionView?.session_ready}
+ for(const el of document.querySelectorAll('[data-credit-refresh]')){el.textContent=al('Refresh credits','Обновить кредиты');el.disabled=creditsBusy||!state.authenticated||!linked||!same;}
+ for(const el of document.querySelectorAll('[data-credit-agent]'))el.hidden=!linked||available;
 }
-function clearCredits(){creditsEpoch++;creditsSnapshot=null;creditsBusy=false;paintCredits()}
+function clearCredits(){creditsEpoch++;creditsSnapshot=null;creditsBusy=false;creditsProblem='';paintCredits()}
 async function refreshCredits(){
- const identity=coreIdentity();if(!identity||!workspaceConnectionView?.session_ready||creditsBusy)return;
- const epoch=++creditsEpoch;creditsSnapshot=null;creditsBusy=true;paintCredits();
+ const identity=coreIdentity();
+ if(!identity||!workspaceConnectionView?.session_ready||workspaceConnectionView.connection?.same_account===false||creditsBusy)return;
+ const epoch=++creditsEpoch;creditsBusy=true;creditsProblem='';paintCredits();
  const current=()=>epoch===creditsEpoch&&coreIdentity()===identity;
  try{
-  const r=await fetch('/home/telegram/oauth/agent/personal/home-browser/credits',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:'{}'});
-  if(!r.ok)return;const v=await r.json();if(v.ok!==true)return;
-  const next=await request('state');if(!current())return;if(coreIdentity(next)!==identity){clearCredits();applyWorkspaceState(next);return;}
-  creditsSnapshot={...v,identity,checkedAt:Date.now(),account:workspaceConnectionView?.connection?.account};
- }catch{}finally{if(current()){creditsBusy=false;paintCredits()}}
+  const r=await fetch('/home/telegram/oauth/agent/personal/home-browser/credits',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:'{}'});
+  const v=await r.json().catch(()=>({}));
+  if(!current())return;
+  if([401,403].includes(r.status)){
+   creditsSnapshot=null;
+   creditsProblem=v.error||'unavailable';
+  }else if(!r.ok||v.ok!==true||v.microusd_per_credit!==10000||!Number.isSafeInteger(v.spent_microusd)||v.spent_microusd<0||
+   creditAmount(v.allowance_microusd)===null||creditAmount(v.remaining_microusd)===null||
+   v.remaining_microusd!==Math.max(0,v.allowance_microusd-v.spent_microusd)){
+   creditsProblem='unavailable';
+  }else{
+   const next=await request('state');if(!current())return;
+   if(coreIdentity(next)!==identity){applyWorkspaceState(next);return;}
+   creditsSnapshot={...v,identity,checkedAt:Date.now()};
+  }
+ }catch{if(current())creditsProblem='unavailable';}
+ finally{if(current()){creditsBusy=false;paintCredits();}}
 }
 for(const el of document.querySelectorAll('[data-credit-refresh]'))el.addEventListener('click',refreshCredits);
 
@@ -1467,15 +1593,26 @@ function requestedService(params){
  if(!values.length)return null;
  return values.length===1&&/^[a-z][a-z0-9_-]{0,63}$/.test(values[0])?values[0]:'!';
 }
-function openSetupServices(service=null){
+function openSetupServices(service=null,search=''){
  if(!state.authenticated)return;
  showPage('permissions');
  corePanel.resumeDirectory(undefined,service);
+ if(service!==null)return;
+ const query=document.querySelector('.integrations-dialog[open] .integration-controls input[type="search"]');
+ if(query){
+  if(search){query.value=search;query.dispatchEvent(new Event('input',{bubbles:true}));}
+  query.focus();
+ }
 }
-$('setup-open-services')?.addEventListener('click',()=>{
- openSetupServices();
- document.querySelector('.integrations-dialog[open] .integration-controls input[type="search"]')?.focus();
+const serviceSearch=$('setup-service-search');
+serviceSearch?.addEventListener('submit',event=>{
+ event.preventDefault();
+ openSetupServices(null,$('setup-service-query').value.trim());
 });
+if(!serviceSearch)$('setup-open-services')?.addEventListener('click',()=>openSetupServices());
+for(const example of document.querySelectorAll('[data-service-query]')){
+ example.addEventListener('click',()=>openSetupServices(null,lang==='ru'&&example.dataset.serviceQueryRu||example.dataset.serviceQuery));
+}
 $('setup-check-devices')?.addEventListener('click',()=>{
  const view=workspaceConnectionView;
  if(!state.authenticated||!view||coreBusy)return;
@@ -1560,7 +1697,13 @@ function paintWorkspaceConnection(){
  }
  const status=$('overview-core-connection');if(status)status.textContent=task?al('Core connected','CORE подключён'):al('Not connected','Не подключён');
 }
-function setWorkspaceConnection(v){const previous=workspaceConnectionView;workspaceConnectionView=v;const changed=previous?.connection?.account!==v?.connection?.account;if(!v?.session_ready||changed||(creditsSnapshot&&coreIdentity()!==creditsSnapshot.identity))clearCredits();paintWorkspaceConnection();if(v?.session_ready&&(!previous?.session_ready||changed))refreshCredits()}
+function setWorkspaceConnection(v){
+ const previous=workspaceConnectionView;workspaceConnectionView=v;
+ const changed=previous?.connection?.account!==v?.connection?.account||previous?.connection?.same_account!==v?.connection?.same_account;
+ if(!v?.session_ready||changed||(creditsSnapshot&&coreIdentity()!==creditsSnapshot.identity))clearCredits();
+ paintWorkspaceConnection();
+ if(v?.session_ready&&(!previous?.session_ready||changed))void refreshCredits();
+}
 for(const root of document.querySelectorAll('[data-workspace-connection]')){
  root.querySelector('[data-connection-next]').addEventListener('click',async()=>{
   const v=workspaceConnectionView;
@@ -1594,7 +1737,8 @@ function clearCore(){
 }
 function coreIdentity(snapshot=state){return snapshot.authenticated?snapshot.username+':'+snapshot.csrf:null}
 function coreArtifactAvailable(view){
- return Boolean(view.session_ready)&&(view.catalog?.tools||[]).some(t=>t.name==='job_status'&&t.available===true);
+ // Both existing file routes verify the current Core binding and discover tools on request.
+ return Boolean(view.session_ready);
 }
 function renderCore(v){
  extensionConsent?.sync(v);
@@ -1611,7 +1755,7 @@ function renderCore(v){
  $('home-core-link').disabled=coreBusy;$('home-core-read').disabled=coreBusy||processing;
  if(coreArtifactAvailable(v))showCoreArtifact(true);
  else clearCoreArtifact();
- showCoreJobs(active&&catalog.some(t=>t.name==='job_list'&&t.available===true));
+ showCoreJobs(active);
  if(page==='files'&&!filesRequested&&!coreJobsRefresh.hidden)void refreshCoreJobs();
  text('home-core-artifact-label',al('Task ID','ID задачи'));
  text('home-core-artifact-download',al('Download saved file','Скачать сохранённый файл'));

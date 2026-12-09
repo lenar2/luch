@@ -8,15 +8,15 @@
   <meta name="robots" content="noindex,nofollow">
   <title>LUCH Home — your workspace</title>
   <link rel="icon" type="image/svg+xml" href="mark.svg">
-  <link rel="stylesheet" href="app.css?v=website-hea-r2">
+  <link rel="stylesheet" href="app.css?v=website-hea-r3">
   <link rel="stylesheet" href="core-settings-panel.css">
   <link rel="stylesheet" href="direct-browser.css">
   <script defer src="login-return.js"></script>
   <script defer src="core-settings-panel.js"></script>
   <script defer src="direct-browser.js"></script>
-  <script defer src="recovery-tasks.js?v=website-hea-r2"></script>
+  <script defer src="recovery-tasks.js?v=website-hea-r3"></script>
   <script defer src="extension-consent.js"></script>
-  <script defer src="app.js?v=website-hea-r2"></script>
+  <script defer src="app.js?v=website-hea-r3"></script>
   <link rel="stylesheet" href="luch-voice.css">
   <script defer src="luch-voice.js"></script>
 </head>
@@ -219,6 +219,7 @@
  <p role="status" class="field-note" data-connection-summary>Loading your connection status.</p>
  <p role="status" class="field-note" data-credit-balance>Credits balance unavailable</p>
  <button type="button" class="button secondary" data-credit-refresh disabled>Refresh credits</button>
+ <a class="button secondary" data-credit-agent data-web-agent href="/home/telegram/oauth/agent/app/?lang=en" data-i18n="openAgentCredits" hidden>Open Web Agent credits</a>
  <div class="permission-buttons"><button type="button" class="button primary" data-connection-next disabled>Connect Core</button><button type="button" class="button secondary" data-connection-ai disabled>Open my AI</button></div>
  </section>
           <details class="workspace-options">
@@ -334,8 +335,27 @@
 
         <section class="page" data-page="permissions" hidden>
           <div class="page-heading"><h1 data-i18n="integrationsNav">Integrations</h1>
-            <p data-i18n="connectionsIntro">Connect a service to use it with LUCH, or manage access you have already granted.</p>
-            <button class="button primary" id="setup-open-services" type="button" data-i18n="findConnectedApps">Find an app</button></div>
+            <p data-i18n="connectionsIntro">Connect a service to use it with LUCH, or manage access you have already granted.</p></div>
+          <section class="surface wide-surface workspace-app-discovery">
+            <form id="setup-service-search" role="search">
+              <label for="setup-service-query" data-i18n="appSearchLabel">App name</label>
+              <div class="workspace-app-search">
+                <input id="setup-service-query" type="search" maxlength="80" autocomplete="off" placeholder="GitHub, GetCourse, Mail.ru">
+                <button class="button primary" id="setup-open-services" type="submit" data-i18n="findConnectedApps">Find an app</button>
+              </div>
+            </form>
+            <details class="workspace-app-examples">
+              <summary data-i18n="appExamples">What can I ask LUCH to do?</summary>
+              <p class="field-note" data-i18n="appExamplesIntro">Choose an example to check the app’s availability.</p>
+              <ul>
+                <li><button type="button" class="button secondary" data-service-query="GitHub" data-i18n="exampleGithub">Read the README in my chosen GitHub repository.</button></li>
+                <li><button type="button" class="button secondary" data-service-query="GetCourse" data-i18n="exampleGetCourse">Summarize last week’s orders in GetCourse.</button></li>
+                <li><button type="button" class="button secondary" data-service-query="Mail.ru" data-i18n="exampleMailRu">Find the venue confirmation in my Mail.ru inbox.</button></li>
+                <li><button type="button" class="button secondary" data-service-query="Yandex Disk" data-service-query-ru="Яндекс Диск" data-i18n="exampleYandex">Find yesterday’s presentation on Yandex Disk.</button></li>
+                <li><button type="button" class="button secondary" data-service-query="Google Calendar" data-i18n="exampleGoogle">Show my meetings for tomorrow in Google Calendar.</button></li>
+              </ul>
+            </details>
+          </section>
           <section class="surface wide-surface workspace-connection" data-workspace-connection>
  <h2 data-connection-title>Your LUCH account</h2>
  <p data-connection-account class="field-note" hidden></p>
@@ -346,6 +366,7 @@
  <p role="status" class="field-note" data-connection-summary>Loading your connection status.</p>
  <p role="status" class="field-note" data-credit-balance>Credits balance unavailable</p>
  <button type="button" class="button secondary" data-credit-refresh disabled>Refresh credits</button>
+ <a class="button secondary" data-credit-agent data-web-agent href="/home/telegram/oauth/agent/app/?lang=en" data-i18n="openAgentCredits" hidden>Open Web Agent credits</a>
  <div class="permission-buttons"><button type="button" class="button primary" data-connection-next disabled>Connect Core</button><button type="button" class="button secondary" data-connection-ai disabled>Open my AI</button></div>
  </section>
            <div class="surface wide-surface" id="core-settings-panel" hidden></div>
@@ -411,7 +432,7 @@
             <div id="workspace-files-feedback"></div>
             <details class="workspace-options" id="workspace-file-lookup" hidden>
               <summary data-i18n="fileLookup">Find by task ID</summary>
-
+              <p class="field-note" data-i18n="fileLookupNote">Use the ID from the app that saved the file.</p>
             </details>
           </section>
         </section>

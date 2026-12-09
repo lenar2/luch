@@ -1557,7 +1557,11 @@ function paintCredits(){
  const checked=available?al('Checked: ','Проверено: ')+new Date(v.checkedAt).toLocaleTimeString(lang==='ru'?'ru-RU':'en-GB'):'';
  const checkout=available&&v.checkout_status==='unavailable'?al('Paid top-ups are not available yet.','Платное пополнение пока недоступно.'):'';
  const msg=[balance,checked,checkout,status].filter(Boolean).join(' · ');
- for(const el of document.querySelectorAll('[data-credit-balance]'))el.textContent=msg;
+ const diagnostic=creditsBusy?'checking':creditsProblem||(!same?'account_mismatch':available?'available':linked?'unavailable':'unlinked');
+ for(const el of document.querySelectorAll('[data-credit-balance]')){
+  el.textContent=msg;
+  el.dataset.creditStatus=diagnostic;
+ }
  for(const el of document.querySelectorAll('[data-credit-refresh]')){el.textContent=al('Refresh credits','Обновить кредиты');el.disabled=creditsBusy||!state.authenticated||!linked||!same;}
  for(const el of document.querySelectorAll('[data-credit-agent]'))el.hidden=!linked||available;
 }
@@ -1567,23 +1571,26 @@ async function refreshCredits(){
  if(!identity||!workspaceConnectionView?.session_ready||workspaceConnectionView.connection?.same_account===false||creditsBusy)return;
  const epoch=++creditsEpoch;creditsBusy=true;creditsProblem='';paintCredits();
  const current=()=>epoch===creditsEpoch&&coreIdentity()===identity;
+ let phase='network_error';
  try{
   const r=await fetch('/home/telegram/oauth/agent/personal/home-browser/credits',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:'{}'});
-  const v=await r.json().catch(()=>({}));
+  const v=await r.json().catch(()=>null);
   if(!current())return;
   if([401,403].includes(r.status)){
    creditsSnapshot=null;
-   creditsProblem=v.error||'unavailable';
-  }else if(!r.ok||v.ok!==true||v.microusd_per_credit!==10000||!Number.isSafeInteger(v.spent_microusd)||v.spent_microusd<0||
+   creditsProblem=['account_mismatch','personal_sign_in_required'].includes(v?.error)?v.error:'http_'+r.status;
+  }else if(!r.ok)creditsProblem='http_'+r.status;
+  else if(v?.ok!==true||v.microusd_per_credit!==10000||!Number.isSafeInteger(v.spent_microusd)||v.spent_microusd<0||
    creditAmount(v.allowance_microusd)===null||creditAmount(v.remaining_microusd)===null||
    v.remaining_microusd!==Math.max(0,v.allowance_microusd-v.spent_microusd)){
-   creditsProblem='unavailable';
+   creditsProblem='invalid_response';
   }else{
+   phase='state_unavailable';
    const next=await request('state');if(!current())return;
    if(coreIdentity(next)!==identity){applyWorkspaceState(next);return;}
    creditsSnapshot={...v,identity,checkedAt:Date.now()};
   }
- }catch{if(current())creditsProblem='unavailable';}
+ }catch{if(current())creditsProblem=phase;}
  finally{if(current()){creditsBusy=false;paintCredits();}}
 }
 for(const el of document.querySelectorAll('[data-credit-refresh]'))el.addEventListener('click',refreshCredits);
@@ -1700,6 +1707,10 @@ function paintWorkspaceConnection(){
 function setWorkspaceConnection(v){
  const previous=workspaceConnectionView;workspaceConnectionView=v;
  const changed=previous?.connection?.account!==v?.connection?.account||previous?.connection?.same_account!==v?.connection?.same_account;
+ if(changed){
+  clearCoreArtifact();
+  showCoreJobs(false);
+ }
  if(!v?.session_ready||changed||(creditsSnapshot&&coreIdentity()!==creditsSnapshot.identity))clearCredits();
  paintWorkspaceConnection();
  if(v?.session_ready&&(!previous?.session_ready||changed))void refreshCredits();

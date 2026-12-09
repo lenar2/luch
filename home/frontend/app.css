@@ -881,3 +881,25 @@ body.home-pearl {
   .home-pearl.signed-in .sidebar-head .mobile-lang { display: none; }
   .home-pearl.signed-in .workspace-composer textarea { resize: none; }
 }
+
+.workspace-conversations { margin: 8px 0 0; border-top: 1px solid var(--line); }
+.workspace-conversations > summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-inline: 8px;
+  min-height: 44px;
+  color: var(--pearl-action);
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+  list-style: none;
+}
+.workspace-conversations > summary::before { content: '›'; font-size: 18px; }
+.workspace-conversations[open] > summary::before { transform: rotate(90deg); }
+.workspace-conversations > summary::-webkit-details-marker { display: none; }
+.workspace-chat-open [data-page='assistants'] > :is(.page-heading,#extension-grants),
+.workspace-chat-open [data-page='assistants'] .public-agent-shell > .agent-info,
+.workspace-chat-open [data-page='assistants'] .agent-thread > :not(#account-chat-panel) { display: none; }
+.workspace-chat-open [data-page='assistants'] .public-agent-shell { grid-template-columns: minmax(0, 1fr); max-width: 760px; margin-inline: auto; }
+.workspace-chat-open [data-page='assistants'] .agent-thread { background: transparent; border: 0; box-shadow: none; padding: 0; }

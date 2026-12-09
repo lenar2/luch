@@ -193,18 +193,21 @@ Object.assign(RU, {
  showOlder: 'Показать ещё', tryAgain: 'Повторить', openWebAgent: 'Открыть веб-агента', sourceTelegram: 'Telegram',
  workspacePrompt: 'Чем займёмся?', workspaceIntro: 'Составьте чек-лист или создайте задачу в GitHub.',
  fileIntro: 'Открывайте сохранённые файлы из задач LUCH.', recentFileTasks: 'Недавние задачи с файлами',
- refreshFiles: 'Обновить список', fileLookup: 'Поиск по ID задачи',
+ refreshFiles: 'Обновить список', fileLookup: 'Поиск по ID задачи', workspaceConversations: 'Чаты подключённых помощников',
 });
 const taskIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const chatIdPattern = /^[a-f0-9]{32}$/;
+const chatRouteKey = (device,provider,thread) => JSON.stringify([device,provider,thread]);
 const workspace = (() => {
  const menuButton = $('workspace-menu-button'), drawer = $('workspace-sidebar'), menuNav = $('side-nav');
  const scrim = $('workspace-scrim'), closeButton = $('workspace-sidebar-close'), search = $('workspace-search');
  const list = $('workspace-history-list'), status = $('workspace-history-status'), more = $('workspace-history-more');
  const retry = $('workspace-history-retry'), sourceLink = $('workspace-history-surface');
+ const conversations = $('workspace-conversations'), chatList = $('workspace-conversations-list');
  const compact = matchMedia('(max-width: 760px)');
  const batchSize = 6;
  let drawerOpen = false, collapsed = false, choice = 'all', shown = batchSize;
- let snapshot = null, pending = null, problem = '', selected = null, accountReady = null;
+ let snapshot = null, pending = null, problem = '', selected = null, selectedChat = null, accountReady = null;
  let paged = null, pageEpoch = 0, pageTimer = null, pageBusy = false, pageProblem = false, detail = null;
  const inputQuery = () => search.value.trim();
  const wantsPage = () => snapshot?.workspace_history === true && choice !== 'telegram' && isExpanded();
@@ -403,9 +406,57 @@ const workspace = (() => {
   status.hidden = !message;
   if (status.textContent !== message) status.textContent = message;
   if (focused) [...list.querySelectorAll('a')].find(link => link.getAttribute('href') === focused)?.focus({preventScroll:true});
+  conversations.hidden = choice!=='all' && choice!=='web';
+  if(conversations.open)renderChats();
  }
+ function renderChats() {
+  if (!conversations.open) return;
+  const query = inputQuery().toLocaleLowerCase(lang);
+  const unique = new Map();
+  const supported = accountChatRows.filter(job=>chatIdPattern.test(job.id) && typeof job.device==='string' &&
+   typeof job.thread==='string' && typeof job.message==='string');
+  for(const job of [...supported].sort((a,b)=>b.created-a.created)){
+   if(query && !`${job.provider} ${job.thread} ${job.message} ${job.reply||''}`.toLocaleLowerCase(lang).includes(query))continue;
+   const key = chatRouteKey(job.device,job.provider,job.thread);
+   if(!unique.has(key))unique.set(key,job);
+  }
+  const focused=chatList.contains(document.activeElement)?document.activeElement.getAttribute('href'):null;
+  chatList.replaceChildren();
+  for(const job of [...unique.values()].slice(0,8)){
+   const link=document.createElement('a'), label=document.createElement('span'), meta=document.createElement('small');
+   link.className='workspace-history-item';link.href='#chat='+job.id;
+   if(selectedChat===job.id && page==='assistants')link.setAttribute('aria-current','page');
+   label.textContent=title({intent:job.message});
+   meta.textContent=job.provider==='chatgpt' ? 'ChatGPT' : job.provider==='claude' ? 'Claude' : al('Connected assistant','Подключённый помощник');
+   link.append(label,meta);chatList.append(link);
+  }
+  const status=$('workspace-conversations-status');
+  const message=!accountChatReady ? al('Connect your account to see these conversations.','Подключите аккаунт, чтобы увидеть эти чаты.') :
+   accountChatReadFailed ? al('Could not refresh conversations.','Не удалось обновить чаты.') :
+   accountChatReading ? al('Loading conversations…','Загружаем чаты…') :
+   !unique.size ? (query ? al('No matching conversations.','Подходящих чатов нет.') : al('No saved conversations.','Сохранённых чатов нет.')) : '';
+  status.hidden=!message;
+  status.textContent=message;
+  if(focused)[...chatList.querySelectorAll('a')].find(link=>link.getAttribute('href')===focused)?.focus({preventScroll:true});
+ }
+ conversations.addEventListener('toggle',()=>{
+  if(conversations.open){renderChats();void accountChatHistory();}
+ });
+ chatList.addEventListener('click',event=>{
+  if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+  const link=event.target.closest('a[href^="#chat="]');
+  if(!link)return;
+  event.preventDefault();
+  selectedChat=link.hash.slice(6);selected=null;
+  closeDrawer();
+  history.pushState(null,'',link.hash);
+  showPage('assistants',false);
+  accountChatRender();
+  ac('title').setAttribute('tabindex','-1');ac('title').focus();
+ });
  function render() {
   const item = selected && (tasks().find(task=>task.id===selected) || (detail?.id===selected ? detail : null) || paged?.tasks.find(task=>task.id===selected));
+  document.body.classList.toggle('workspace-chat-open',Boolean(selectedChat)&&page==='assistants');
   $('workspace-title').parentElement.hidden = Boolean(selected);
   $('workspace-other-surfaces').hidden = Boolean(selected);
   $('workspace-open-task').hidden = !selected;
@@ -421,7 +472,7 @@ const workspace = (() => {
  }
  function openTask(id, focus = false) {
   if (!coreIdentity() || (id && !taskIdPattern.test(id))) return;
-  selected = id;
+  selected = id;selectedChat = null;
   if(detail?.id!==id)detail=null;
   closeDrawer();
   const url = new URL(location.href);
@@ -453,9 +504,15 @@ const workspace = (() => {
  retry.addEventListener('click', () => { recoveryTasks?.refresh(); if(wantsPage())void loadHistory(); });
  window.addEventListener('focus',()=>{ if(wantsPage())void loadHistory(); });
  return {
-  menu, render, closeDrawer, openTask,
+  menu, render, closeDrawer, openTask, renderChats,
   selected: () => selected,
-  readHash: value => { selected = taskIdPattern.test(value) ? value : null; if(detail?.id!==selected)detail=null; },
+  selectedChat: () => selectedChat,
+  showingChats: () => conversations.open,
+  readHash: (value,chat) => {
+   selected = taskIdPattern.test(value) ? value : null;
+   selectedChat = chatIdPattern.test(chat) ? chat : null;
+   if(detail?.id!==selected)detail=null;
+  },
   update: (data, unconfirmed, error, ready, inspected) => {
    const feedChanged = snapshot?.scope!==data?.scope || snapshot?.workspace_history!==data?.workspace_history;
    const latest = data?.tasks?.[0]?.id;
@@ -473,7 +530,7 @@ const workspace = (() => {
    snapshot = pending = accountReady = detail = paged = null; problem = '';
    clearTimeout(pageTimer); pageEpoch++; pageBusy=pageProblem=false;
    search.value = ''; choice = 'all'; shown = batchSize;
-   list.replaceChildren();
+   list.replaceChildren();chatList.replaceChildren();
    closeDrawer();
   },
  };
@@ -626,6 +683,7 @@ function showPage(next, writeHash=true){
  if(next==='overview')recoveryTasks?.repaint();
  if(next==='files'&&!filesRequested&&!coreJobsRefresh.hidden)void refreshCoreJobs();
  if(next==='assistants'&&previous!==next){refreshAgent();if(accountChatReady)accountChatHistory();}
+ if(next==='assistants')accountChatRender();
  window.LUCHDirectBrowser?.sync(true,lang,page,coreIdentity());
  window.scrollTo({top:0,behavior:'instant'});
 }
@@ -1112,6 +1170,8 @@ async function refreshCoreJobs(){
 }
 
 let accountChatIdentity=null,accountChatReady=false,accountChatBusy=false,accountChatEpoch=0,accountChatTimer=null,accountChatRows=[],accountChatThreads=[];
+let accountChatReading=false,accountChatReadFailed=false;
+const accountChatDrafts=new Map();
 const ac=id=>$('account-chat-'+id);
 function accountChatLabels(){
  for(const [id,en,ru] of [
@@ -1132,13 +1192,32 @@ function accountChatControls(){
 }
 function clearAccountChat(){
  accountChatEpoch++;clearTimeout(accountChatTimer);accountChatIdentity=null;accountChatReady=false;accountChatBusy=false;accountChatRows=[];accountChatThreads=[];
+ accountChatReading=accountChatReadFailed=false;accountChatDrafts.clear();
  ac('device').replaceChildren();ac('thread').replaceChildren();ac('message').value='';ac('history').replaceChildren();
+ workspace.renderChats();
  accountChatLabels();text('account-chat-state',al('Connect your Core account first.','Сначала подключите свой аккаунт CORE.'));accountChatControls();
 }
 function accountChatCurrent(epoch){return epoch===accountChatEpoch&&coreIdentity()===accountChatIdentity&&accountChatReady}
 function accountChatRender(){
  const panel=ac('history');panel.replaceChildren();
- for(const j of accountChatRows){
+ const id=workspace.selectedChat();
+ const selected=id && accountChatRows.find(job=>job.id===id);
+ let rows=accountChatRows;
+ if(id){
+  if(!selected){
+   const feedback=document.createElement('p');
+   feedback.textContent=accountChatReading?al('Opening conversation…','Открываем чат…'):al('This saved conversation is unavailable.','Этот сохранённый чат недоступен.');
+   panel.append(feedback);return;
+  }
+  const key=chatRouteKey(selected.device,selected.provider,selected.thread);
+  rows=accountChatRows.filter(job=>chatRouteKey(job.device,job.provider,job.thread)===key).sort((a,b)=>a.created-b.created);
+  const continueButton=document.createElement('button');
+  continueButton.type='button';continueButton.className='button secondary';
+  continueButton.textContent=al('Use this conversation','Продолжить в этом чате');
+  continueButton.addEventListener('click',()=>continueAccountChat(selected));
+  panel.append(continueButton);
+ }
+ for(const j of rows){
   const row=document.createElement('div');row.className='agent-history-row';
   const label=document.createElement('strong');label.textContent=j.provider+' · '+j.thread;row.append(label);
   const u=document.createElement('p');u.style.whiteSpace='pre-wrap';u.style.overflowWrap='anywhere';u.textContent=al('You: ','Вы: ')+j.message;row.append(u);
@@ -1154,19 +1233,32 @@ function accountChatRender(){
 function accountChatRemember(job){
  const i=accountChatRows.findIndex(x=>x.id===job.id);
  if(i>=0)accountChatRows[i]=job;else accountChatRows.push(job);
- accountChatRender();
+ accountChatRender();workspace.renderChats();
 }
 async function accountChatHistory(){
- const epoch=accountChatEpoch;
- try{const x=await request('core/chats');if(accountChatCurrent(epoch)){accountChatRows=x.jobs||[];accountChatRender();}}
- catch(e){if(accountChatCurrent(epoch))text('account-chat-state',e.message)}
+ const epoch=accountChatEpoch, identity=accountChatIdentity;
+ if(!accountChatCurrent(epoch)||accountChatReading)return;
+ accountChatReading=true;accountChatReadFailed=false;workspace.renderChats();
+ try{
+  const result=await request('core/chats');if(!accountChatCurrent(epoch))return;
+  const active=await request('state');if(!accountChatCurrent(epoch))return;
+  if(coreIdentity(active)!==identity){applyWorkspaceState(active);return;}
+  accountChatRows=Array.isArray(result.jobs)?result.jobs:[];
+ }catch(error){
+  if(!accountChatCurrent(epoch))return;
+  if(error.status===401||error.status===403)accountChatRows=[];
+  accountChatReadFailed=true;
+  if(page==='assistants')text('account-chat-state',al('Saved conversations are unavailable.','Не удалось открыть сохранённые чаты.'));
+ }finally{
+  if(accountChatCurrent(epoch)){accountChatReading=false;accountChatRender();workspace.renderChats();}
+ }
 }
 function syncAccountChat(v){
  const identity=coreIdentity();
  if(identity!==accountChatIdentity||accountChatReady!==Boolean(v.session_ready)){
   clearAccountChat();accountChatIdentity=identity;accountChatReady=Boolean(v.session_ready);
   text('account-chat-state',accountChatReady?al('Choose one of your connected devices.','Выберите одно из подключённых устройств.'):al('Connect your Core account first.','Сначала подключите свой аккаунт CORE.'));
-  accountChatControls();if(accountChatReady&&page==='assistants')accountChatHistory();
+  accountChatControls();if(accountChatReady&&(page==='assistants'||workspace.showingChats()))accountChatHistory();
  }else{accountChatLabels();accountChatRender();accountChatControls();}
 }
 ac('connect').addEventListener('click',()=>coreAction('link',{}));
@@ -1199,6 +1291,36 @@ async function accountChatLoadThreads(){
  }catch(e){if(accountChatCurrent(epoch))text('account-chat-state',e.message)}
  finally{if(accountChatCurrent(epoch)){accountChatBusy=false;accountChatControls()}}
 }
+function currentChatDraftKey(){
+ const route=accountChatThreads[Number(ac('thread').value)];
+ return route ? chatRouteKey(ac('device').value,route.provider,route.thread) : null;
+}
+function showAccountChatDraft(){
+ ac('message').value=accountChatDrafts.get(currentChatDraftKey())||'';
+ accountChatControls();
+}
+async function continueAccountChat(saved){
+ if(accountChatBusy || !accountChatReady)return;
+ const epoch=accountChatEpoch;
+ const selected=workspace.selectedChat();
+ const current=()=>accountChatCurrent(epoch)&&workspace.selectedChat()===selected;
+ const draftKey=currentChatDraftKey();
+ if(draftKey&&ac('message').value)accountChatDrafts.set(draftKey,ac('message').value);
+ await accountChatLoad();if(!current())return;
+ if(![...ac('device').options].some(option=>option.value===saved.device)){
+  text('account-chat-state',al('The device for this conversation is unavailable.','Устройство с этим чатом сейчас недоступно.'));
+  return;
+ }
+ ac('device').value=saved.device;
+ await accountChatLoadThreads();if(!current())return;
+ const position=accountChatThreads.findIndex(route=>route.provider===saved.provider && route.thread===saved.thread);
+ if(position<0){
+  text('account-chat-state',al('This conversation is unavailable on the device.','Этот чат недоступен на устройстве.'));
+  return;
+ }
+ ac('thread').value=String(position);
+ showAccountChatDraft();ac('message').focus();
+}
 async function accountChatResult(id,auto=false){
  const epoch=accountChatEpoch;if(!accountChatCurrent(epoch))return;
  try{
@@ -1216,15 +1338,21 @@ async function accountChatSend(){
  accountChatBusy=true;accountChatControls();
  try{
   const x=await request('core/chats/send',payload);if(!accountChatCurrent(epoch))return;
-  accountChatRemember(x.job);ac('message').value='';
+  accountChatRemember(x.job);accountChatDrafts.delete(currentChatDraftKey());ac('message').value='';
   if(x.job.state==='pending'){clearTimeout(accountChatTimer);accountChatTimer=setTimeout(()=>accountChatResult(id,true),1000);}
   text('account-chat-state',x.job.state==='pending'?al('Accepted by Core. Awaiting response.','Принято CORE. Ожидается ответ.'):al('Outcome not confirmed.','Результат не подтверждён.'));
  }catch(e){
   if(accountChatCurrent(epoch)){if(e.status>=400&&e.status<500){text('account-chat-state',e.message)}else{text('account-chat-state',al('Submission not confirmed. Read saved history before sending again.','Отправка не подтверждена. Перед повтором прочтите сохранённую историю.'));ac('message').value='';await accountChatHistory();}}
  }finally{if(accountChatCurrent(epoch)){accountChatBusy=false;accountChatControls()}}
 }
-ac('load').addEventListener('click',accountChatLoad);ac('device').addEventListener('change',accountChatLoadThreads);
-ac('thread').addEventListener('change',accountChatControls);ac('message').addEventListener('input',accountChatControls);ac('send').addEventListener('click',accountChatSend);
+ac('load').addEventListener('click',accountChatLoad);ac('device').addEventListener('change',()=>{ac('message').value='';void accountChatLoadThreads();});
+ac('thread').addEventListener('change',showAccountChatDraft);
+ac('message').addEventListener('input',()=>{
+ const key=currentChatDraftKey();
+ if(key)accountChatDrafts.set(key,ac('message').value);
+ accountChatControls();
+});
+ac('send').addEventListener('click',accountChatSend);
 
 
 let workspaceConnectionView=null;
@@ -1809,9 +1937,10 @@ translate();
 function readWorkspaceHash(){
  const hash=location.hash.slice(1);
  const id=hash.startsWith('task=') ? hash.slice(5) : '';
- const next=taskIdPattern.test(id) ? 'overview' : hash || 'overview';
+ const chat=hash.startsWith('chat=') ? hash.slice(5) : '';
+ const next=taskIdPattern.test(id) ? 'overview' : chatIdPattern.test(chat) ? 'assistants' : hash || 'overview';
  if(!['overview','browser','check','permissions','activity','assistants','files'].includes(next))return;
- workspace.readHash(id);
+ workspace.readHash(id,chat);
  if(!state.authenticated){page=next;return;}
  showPage(next,false);
  recoveryTasks?.repaint();
@@ -1824,7 +1953,9 @@ window.addEventListener('focus',async()=>{
  if(!identity)return;
  try {
   const active=await request('state');
-  if(coreIdentity()===identity&&coreIdentity(active)!==identity)applyWorkspaceState(active);
+  if(coreIdentity()!==identity)return;
+  if(coreIdentity(active)!==identity)applyWorkspaceState(active);
+  else if(accountChatReady&&(workspace.showingChats()||workspace.selectedChat()))void accountChatHistory();
  } catch {}
 });
 refresh();

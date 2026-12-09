@@ -15,7 +15,10 @@ fs.mkdirSync(output, { recursive: true });
 const jobId = 'c0a80100-0000-4000-8000-000000000001';
 const readyId = 'c0a80100-0000-4000-8000-000000000002';
 const waitingId = 'c0a80100-0000-4000-8000-000000000003';
-const file = Buffer.from('local fixture: verified attachment\n');
+const artifact = process.env.LUCH_HOME_ARTIFACT;
+const file = artifact ? fs.readFileSync(artifact) : Buffer.from('local fixture: verified attachment\n');
+const fileName = artifact ? path.basename(artifact) : 'workspace-file.txt';
+assert.match(fileName, /^[a-z0-9._-]+$/i);
 const rows = [
   { id: waitingId, intent: 'Prepare a checklist:\nSort the paperwork\nContact the venue', created: 1796780170, state: 'WAITING_INPUT', result: 'Which venue is confirmed?' },
   { id: readyId, intent: 'Travel checklist', created: 1796780140, state: 'VERIFIED', result: '1. Bring your passport.\n2. Save your ticket offline.' },
@@ -25,7 +28,7 @@ const rows = [
   })),
 ];
 let build = 'candidate';
-let account, tasks, calls, delay, rejectFirstResponse, historyUnavailable, pagedHistory, historyRequests;
+let account, tasks, calls, delay, rejectFirstResponse, historyUnavailable, pagedHistory, historyRequests, chats;
 function reset() {
   account = 'a';
   tasks = structuredClone(rows);
@@ -33,7 +36,7 @@ function reset() {
   delay = 0;
   rejectFirstResponse = false;
   historyUnavailable = false;
-  pagedHistory = false; historyRequests = [];
+  pagedHistory = false; historyRequests = []; chats = [];
 }
 reset();
 const core = { session_ready: true, configured: true, linked: true, jobs: [], catalog: { observed_at: 1796780000,
@@ -101,13 +104,15 @@ const server = http.createServer(async (req, res) => {
   }
   if (route === 'core/native-jobs') return json({ jobs: [{ id: jobId, tool: 'files_read', state: 'DONE' }], canCancel: false });
   if (route === `core/artifacts/${jobId}`) {
-    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="workspace-file.txt"' });
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${fileName}"` });
     return res.end(file);
   }
   if (route === 'integrations') return json({ ok: true, inbox_state: 'available', services: [] });
   if (route.endsWith('/grants')) return json({ grants: [] });
   if (route === 'agent') return json({ jobs: [], authorized: false, configured: false });
-  if (route === 'core/chats') return json({ jobs: [] });
+  if (route === 'core/chats') return json({ jobs: current==='a' ? chats : [] });
+  if (route === 'core/chats/options') return json(body.deviceId ? {ready:true,threads:[{provider:'chatgpt',thread:'Release'}]} :
+    {devices:[{id:'device-one',name:'Device one'},{id:'device-two',name:'Device two'}]});
   if (route === 'logout') { account = null; return json({ ok: true }); }
   return json({ ok: true, enabled: false });
 });
@@ -236,6 +241,13 @@ async function tasksAndFiles(browser,baseUrl) {
   assert.equal(await page.locator('#core-task-lines').isVisible(),false);
   await page.reload();
   await page.locator('#core-task-list').getByText(/Bring your passport/).waitFor();
+  historyUnavailable=true;
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await visible(page,'#workspace-history-retry');
+  assert.match(await page.locator('#core-task-list').innerText(),/Bring your passport/);
+  historyUnavailable=false;
+  await page.locator('#workspace-history-retry').click();
+  await page.locator('#workspace-history-retry').waitFor({state:'hidden'});
   assert.equal(writes(),0);
   await page.locator('#workspace-new').click();
   await page.locator('#workspace-filters [data-source="telegram"]').click();
@@ -259,7 +271,7 @@ async function tasksAndFiles(browser,baseUrl) {
   const downloading = page.waitForEvent('download');
   await uploaded.click();
   const downloaded = await downloading;
-  assert.equal(downloaded.suggestedFilename(),'workspace-file.txt');
+  assert.equal(downloaded.suggestedFilename(),fileName);
   assert.deepEqual(fs.readFileSync(await downloaded.path()),file);
   assert.equal(writes(),1);
   scenarios.push('Files uses the existing artifact route and preserves every byte in the attachment');
@@ -316,6 +328,49 @@ async function pagedTasks(browser,baseUrl) {
   await clean(run);
 }
 
+async function connectedChats(browser,baseUrl) {
+  reset();
+  const first='ab000000000000000000000000000001';
+  const latest='ab000000000000000000000000000002';
+  const other='ab000000000000000000000000000003';
+  chats=[
+    {id:other,device:'device-two',provider:'chatgpt',thread:'Release',created:1796780160,state:'done',message:'Separate device question',reply:'Separate device answer'},
+    {id:latest,device:'device-one',provider:'chatgpt',thread:'Release',created:1796780150,state:'done',message:'Release review',reply:'Release reviewed'},
+    {id:first,device:'device-one',provider:'chatgpt',thread:'Release',created:1796780130,state:'done',message:'Release notes',reply:'Notes saved'},
+  ];
+  const run=await pageFor(browser,1280);
+  const {page}=run;
+  await page.goto(baseUrl+'/home/');
+  await visible(page,'#workspace-conversations summary');
+  assert.equal(calls.filter(([,route])=>route==='core/chats').length,0);
+  await page.locator('#workspace-conversations summary').click();
+  await visible(page,`a[href="#chat=${latest}"]`);
+  assert.equal(await page.locator('#workspace-conversations-list a').count(),2);
+  await page.locator(`a[href="#chat=${latest}"]`).click();
+  await page.locator('#account-chat-history').getByText(/Notes saved/).waitFor();
+  assert.equal(await page.locator('#account-chat-history').getByText(/Separate device answer/).count(),0);
+  await page.getByRole('button',{name:'Use this conversation'}).click();
+  await page.waitForFunction(()=>document.getElementById('account-chat-device').value==='device-one' && document.getElementById('account-chat-thread').value==='0');
+  await page.locator('#account-chat-message').fill('Keep this draft in device one');
+  await page.locator(`a[href="#chat=${other}"]`).click();
+  await page.getByRole('button',{name:'Use this conversation'}).click();
+  await page.waitForFunction(()=>document.getElementById('account-chat-device').value==='device-two' && document.getElementById('account-chat-thread').value==='0');
+  assert.equal(await page.locator('#account-chat-message').inputValue(),'');
+  await page.locator(`a[href="#chat=${latest}"]`).click();
+  await page.getByRole('button',{name:'Use this conversation'}).click();
+  await page.waitForFunction(()=>document.getElementById('account-chat-message').value==='Keep this draft in device one');
+  const link=page.url();
+  await page.reload();
+  await page.locator('#account-chat-history').getByText(/Release reviewed/).waitFor();
+  assert.equal(page.url(),link);
+  account='b';await page.reload();
+  await page.locator('#account-chat-history').getByText(/saved conversation is unavailable/).waitFor();
+  assert.equal(await page.locator('#account-chat-history').getByText(/Release reviewed/).count(),0);
+  assert.equal(calls.filter(([,route])=>route==='core/chats/send').length,0);
+  scenarios.push('Connected conversations group by exact device/provider/thread, reopen without sending, retain in-tab drafts and reject cross-account links');
+  await clean(run);
+}
+
 (async () => {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -324,6 +379,7 @@ async function pagedTasks(browser,baseUrl) {
     await layouts(browser,baseUrl,'chromium');
     await tasksAndFiles(browser,baseUrl);
     await pagedTasks(browser,baseUrl);
+    await connectedChats(browser,baseUrl);
     await benchmark(browser,baseUrl);
   } finally { await browser.close(); }
   if (fs.existsSync(webkit.executablePath())) {

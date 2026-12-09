@@ -8,15 +8,15 @@
   <meta name="robots" content="noindex,nofollow">
   <title>LUCH Home — your workspace</title>
   <link rel="icon" type="image/svg+xml" href="mark.svg">
-  <link rel="stylesheet" href="app.css?v=website-hea-r1-history">
+  <link rel="stylesheet" href="app.css?v=website-hea-r1-conversations">
   <link rel="stylesheet" href="core-settings-panel.css">
   <link rel="stylesheet" href="direct-browser.css">
   <script defer src="login-return.js"></script>
   <script defer src="core-settings-panel.js"></script>
   <script defer src="direct-browser.js"></script>
-  <script defer src="recovery-tasks.js?v=website-hea-r1-history"></script>
+  <script defer src="recovery-tasks.js?v=website-hea-r1-conversations"></script>
   <script defer src="extension-consent.js"></script>
-  <script defer src="app.js?v=website-hea-r1-history"></script>
+  <script defer src="app.js?v=website-hea-r1-conversations"></script>
   <link rel="stylesheet" href="luch-voice.css">
   <script defer src="luch-voice.js"></script>
 </head>
@@ -50,6 +50,11 @@
         <button id="workspace-history-more" class="workspace-subtle" type="button" data-i18n="showOlder" hidden>Show more</button>
         <button id="workspace-history-retry" class="workspace-subtle" type="button" data-i18n="tryAgain" hidden>Try again</button>
         <a id="workspace-history-surface" class="workspace-subtle" hidden></a>
+        <details id="workspace-conversations" class="workspace-conversations">
+          <summary data-i18n="workspaceConversations">Connected conversations</summary>
+          <p id="workspace-conversations-status" class="workspace-history-note" role="status" hidden></p>
+          <div id="workspace-conversations-list"></div>
+        </details>
       </section>
       <div class="workspace-destinations">
         <button type="button" class="nav-link" data-go="files" data-workspace-label="files"><span aria-hidden="true">▤</span><span class="workspace-nav-copy" data-i18n="savedFiles">Files</span></button>

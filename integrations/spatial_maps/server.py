@@ -105,11 +105,11 @@ def parse_shared_link(shared_url):
     host = p.hostname.lower()
     if host in ("maps.app.goo.gl",) or (host == "goo.gl" and p.path.startswith("/maps/")):
         provider, short = "google", True
-    elif host in ("www.google.com", "google.com") and (p.path == "/maps" or p.path.startswith("/maps/")):
+    elif host in ("www.google.com", "google.com", "google.ru", "www.google.ru", "google.de", "www.google.de", "google.co.uk", "www.google.co.uk") and (p.path == "/maps" or p.path.startswith("/maps/")):
         provider, short = "google", False
-    elif host == "maps.google.com":
+    elif host in ("maps.google.com", "maps.google.ru", "maps.google.de", "maps.google.co.uk"):
         provider, short = "google", False
-    elif host in ("yandex.ru", "www.yandex.ru", "yandex.com", "www.yandex.com") and (p.path == "/maps" or p.path.startswith("/maps/")):
+    elif host in ("yandex.ru", "www.yandex.ru", "yandex.com", "www.yandex.com", "yandex.kz", "yandex.by", "yandex.com.tr") and (p.path == "/maps" or p.path.startswith("/maps/")):
         provider, short = "yandex", "/-/" in p.path
     elif host == "maps.apple.com":
         provider, short = "apple", False
@@ -132,6 +132,23 @@ def parse_shared_link(shared_url):
             "explicit_fields": fields, "unresolved": short or not bool(fields),
             "verified_place": False, "visit_confirmed": False, "fetched": False}
 
+def parse_shared_text(shared_text):
+    """Handle user-shared mobile map cards with surrounding title/address text."""
+    if not isinstance(shared_text, str) or not shared_text.strip() or len(shared_text) > 16384:
+        raise ValueError("Invalid shared text")
+    links, seen = [], set()
+    for match in re.finditer(r'https://[^\s<>"\']+', shared_text):
+        candidate = match.group().rstrip(".,;:!?)]}")
+        if candidate in seen:
+            continue
+        seen.add(candidate)
+        try:
+            links.append(parse_shared_link(candidate))
+        except (ValueError, TypeError):
+            continue
+    return {"links": links, "recognized": len(links), "fetched": False,
+            "visit_confirmed": False, "persisted": False}
+
 POINT = {"type":"object", "properties":{"latitude":{"type":"number","minimum":-90,"maximum":90},
          "longitude":{"type":"number","minimum":-180,"maximum":180}},
          "required":["latitude","longitude"],"additionalProperties":False}
@@ -147,8 +164,10 @@ TOOLS = [
      "inputSchema":schema(POINT["properties"],POINT["required"])},
     {"name":"maps_parse_shared_link","description":"Parse a user-supplied map link without fetching it or inferring a visit.",
      "inputSchema":schema({"shared_url":{"type":"string","maxLength":4096}},["shared_url"])},
+    {"name":"maps_parse_shared_text","description":"Extract map links explicitly shared by the user from a mobile app or Telegram message. No lookup, tracking, storage or visit inference.",
+     "inputSchema":schema({"shared_text":{"type":"string","maxLength":16384}},["shared_text"])},
 ]
-FUNCTIONS = dict(zip([t["name"] for t in TOOLS], [search_links, route_links, location_links, parse_shared_link]))
+FUNCTIONS = dict(zip([t["name"] for t in TOOLS], [search_links, route_links, location_links, parse_shared_link, parse_shared_text]))
 
 def dispatch(message):
     mid = message.get("id")

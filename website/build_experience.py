@@ -158,7 +158,7 @@ def cta(lang):
 def home(lang):
     description = {
         "en": "You live. LUCH works.",
-        "ru": "Ты живёшь — Луч работает.",
+        "ru": "Ты живёшь — ЛУЧ работает.",
     }[lang]
     source = P / "source"
     style = (source / "entry.css").read_text(encoding="utf-8").strip()

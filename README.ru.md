@@ -1,6 +1,6 @@
 <p align="center"><img src="website/assets/luch-brand-r22.svg" width="300" alt="LUCH — original luminous four-letter logo"></p>
 <p align="center"><a href="https://luchone.com/"><strong>Официальный сайт LUCH: luchone.com</strong></a></p>
-<p align="center"><strong>Ты живёшь — Луч работает.</strong></p>
+<p align="center"><strong>Ты живёшь — ЛУЧ работает.</strong></p>
 <p align="center">Вы описываете задачу в привычном ИИ-чате.<br>LUCH даёт доступ к разрешённым сайтам, файлам, устройствам и серверам — и помогает проверить, что действительно сделано.</p>
 <p align="center"><a href="#как-luch-работает">Увидеть реальную работу</a> · <a href="#как-начать">Как начать</a> · <a href="https://luchone.com/ru/">Открыть сайт</a> · <a href="README.en.md">English</a></p>
 

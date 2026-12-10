@@ -72,7 +72,7 @@ def destination(item):
     provider=item.get("provider")
     if provider=="google":
         key=f.get("destination") or f.get("query") or f.get("q")
-        if f.get("query_place_id") and not coordinate(key):return None
+        if (f.get("query_place_id") or f.get("destination_place_id")) and not coordinate(key):return None
         return coordinate(key) or key
     if provider=="yandex":
         rtext=f.get("rtext")
@@ -123,6 +123,7 @@ def plan(text,lang):
     elif not found and (match:=ROUTE.fullmatch(task)):
         value=match[1].strip()
         if not value or len(value)>180 or OTHER_INTENT.search(value):return None
+        if re.search(r"(?i)\b(?:мо[йеяю]|наш[аеиу]?|домой|дома|работы|home|my|our|previous|last)\b",value):return None
         if "://" in value:return None
         dest=coordinate(value) or value
     elif len(found)==1:
@@ -136,6 +137,7 @@ def plan(text,lang):
     # The source URL is an explicit user handoff, not fetched or verified.
     rs=routes(dest)
     if not rs and not original:return None
+    if original and len(original["source_url"])>2048:return None
     labels=LABELS if ru else LABELS_EN
     rows=[]
     if original:

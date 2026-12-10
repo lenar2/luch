@@ -1,5 +1,6 @@
 """Apply the Spatial Map composer action to an isolated existing LUCH extension copy."""
 import argparse
+import hashlib
 import json
 import pathlib
 import shutil
@@ -12,8 +13,11 @@ def prepare(source, target):
     if source == target or target.exists() or source in target.parents:
         raise ValueError("Choose a new candidate directory outside the installed extension")
     manifest = json.loads((source / "manifest.json").read_text())
-    if manifest.get("name") != "LUCH Browser Companion" or manifest.get("version") != "0.8.19":
-        raise ValueError("This patch was inspected against the 0.8.19 LUCH Browser Companion package")
+    if manifest.get("name") != "LUCH Browser Companion" or manifest.get("version") != "0.8.21":
+        raise ValueError("This patch is pinned to the audited 0.8.21 LUCH Browser Companion preview")
+    expected = {"manifest.json":"9e17221cb31307c62763fefdddc172bdac8a0b7abf7c2cab4a786028024a610f","panel.html":"5f9695a99e676267fef109abe0d0d4cb4dd90d2595bed464182e10497baafcbe","panel-chat.js":"dc5fd90bf39787cd8b99baf3dbd9340b6ef92143c4126c9fe74f87456b0f391a"}
+    if any(hashlib.sha256((source/name).read_bytes()).hexdigest()!=digest for name,digest in expected.items()):
+        raise ValueError("Rebase on the actual latest publisher source if its composer changed")
     panel = (source / "panel.html").read_text()
     composer = (source / "panel-chat.js").read_text()
     if panel.count('<span class="spacer"></span>') != 1 or panel.count('<script src="panel-chat.js"></script>') != 1 or '$(\'composer\').onsubmit' not in composer:

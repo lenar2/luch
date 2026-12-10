@@ -10,6 +10,14 @@ enum RoutePolicy {
     static let home = URL(string: "https://\(homeHost)/home/")!
     static let assistants = URL(string: "https://\(homeHost)/home/#assistants")!
     static let activity = URL(string: "https://\(homeHost)/home/#activity")!
+    static func liveAgent(language: HomeLanguage) -> URL {
+        var components = URLComponents(string: "https://\(homeHost)/home/telegram/oauth/agent/app/")!
+        components.queryItems = [URLQueryItem(name: "lang", value: language.rawValue)]
+        return components.url!
+    }
+    static func isLiveAgent(_ url: URL) -> Bool {
+        url.scheme == "https" && url.host?.lowercased() == homeHost && (url.port == nil || url.port == 443) && (url.path == "/home/telegram/oauth/agent/app" || url.path == "/home/telegram/oauth/agent/app/")
+    }
     // Ordinary canonical route is live after the 2026-12-04 common release.
     static let companion = URL(string: "https://\(apiHost)/browser-bridge-v1/iphone/?brand=39")!
 

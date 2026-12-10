@@ -89,6 +89,7 @@ class EntitlementStore:
                 "max_task_seconds":policy.get("max_task_seconds")}
     def read(self, account):
         with self.connect() as db:
+            db.execute("BEGIN")
             return self.snapshot(db,account)
 
     def change(self, account, actor, operation_id, action, body):

@@ -79,8 +79,8 @@ class CheckoutService:
         if type(reply) is not dict or reply.get("state") not in STATES:
             return "unknown",{"state":"unknown"}
         state=reply["state"]
-        if state=="paid" and (not isinstance(reply.get("order_ref"),str) or not reply["order_ref"]
-                             or not isinstance(reply.get("payment_ref"),str) or not reply["payment_ref"]):
+        if state=="paid" and (not isinstance(reply.get("order_ref"),str) or not 0<len(reply["order_ref"])<=512
+                             or not isinstance(reply.get("payment_ref"),str) or not 0<len(reply["payment_ref"])<=512):
             return "unknown",{"state":"unknown"}
         # Provider adapter must normalize and omit payment secrets from its response.
         allowed={"state","order_ref","payment_ref","action_ref"}

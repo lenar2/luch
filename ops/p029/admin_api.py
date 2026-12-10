@@ -30,7 +30,7 @@ def valid_id(value):
     return isinstance(value, str) and ACCOUNT.fullmatch(value) is not None
 
 class EntitlementStore:
-    def __init__(self, path, plans, default_plan, usage):
+    def __init__(self, path, plans, default_plan, usage, *, initial_plan_for=None):
         self.path = Path(path)
         self.plans = dict(plans)
         if default_plan not in self.plans:
@@ -40,10 +40,13 @@ class EntitlementStore:
                 integer(cap)
         self.default_plan = default_plan
         self.usage = usage
+        self.initial_plan_for = initial_plan_for
         with self.connect() as db:
             db.executescript("""
               CREATE TABLE IF NOT EXISTS entitlement_plan(
                 account_id TEXT PRIMARY KEY, plan TEXT NOT NULL);
+              CREATE TABLE IF NOT EXISTS entitlement_policy(
+                account_id TEXT PRIMARY KEY, policy TEXT NOT NULL);
               CREATE TABLE IF NOT EXISTS credit_grants(
                 account_id TEXT NOT NULL, operation_id TEXT NOT NULL,
                 amount INTEGER NOT NULL CHECK(amount>0),
@@ -65,19 +68,25 @@ class EntitlementStore:
 
     def snapshot(self, db, account):
         row = db.execute("SELECT plan FROM entitlement_plan WHERE account_id=?", (account,)).fetchone()
-        plan = row[0] if row else self.default_plan
+        plan = row[0] if row else (
+            self.initial_plan_for(account) if self.initial_plan_for else self.default_plan)
+        policy_row = db.execute("SELECT policy FROM entitlement_policy WHERE account_id=?", (account,)).fetchone()
+        policy = json.loads(policy_row[0]) if policy_row else {}
         if plan not in self.plans:
             raise APIError(503, "plan_catalog_unavailable")
         grants = sum(row[0] for row in db.execute(
             "SELECT amount FROM credit_grants WHERE account_id=?", (account,)))
         spent = integer(self.usage(account))
-        base = self.plans[plan]
+        base = policy.get("allowance_micro_usd", self.plans[plan])
         total = None if base is None else base + grants
         if grants > MAX_SQLITE_INT or (total is not None and total > MAX_SQLITE_INT):
             raise APIError(409, "allowance_overflow")
         return {"account_id":account, "plan":plan, "granted_micro_usd":grants,
                 "allowance_micro_usd":total, "spent_micro_usd":spent,
-                "remaining_micro_usd":None if total is None else max(0,total-spent)}
+                "remaining_micro_usd":None if total is None else max(0,total-spent),
+                "allowance_source":"account_override" if "allowance_micro_usd" in policy else "plan",
+                "task_quota":policy.get("task_quota"),
+                "max_task_seconds":policy.get("max_task_seconds")}
     def read(self, account):
         with self.connect() as db:
             return self.snapshot(db,account)
@@ -91,9 +100,19 @@ class EntitlementStore:
             if set(body) != {"amount_micro_usd"}:
                 raise APIError(400, "invalid_body")
             amount = integer(body["amount_micro_usd"], 1)
-        elif action == "set_plan":
-            if set(body) != {"plan"} or not isinstance(body["plan"],str) or body["plan"] not in self.plans:
+        elif action in ("set_plan", "set_policy"):
+            keys = set(body)
+            if not keys or not keys <= {"plan","allowance_micro_usd","task_quota","max_task_seconds","inherit_plan_allowance"}:
+                raise APIError(400, "invalid_body")
+            if action == "set_plan" and keys != {"plan"}:
+                raise APIError(400, "invalid_body")
+            if "plan" in body and (not isinstance(body["plan"],str) or body["plan"] not in self.plans):
                 raise APIError(400, "unknown_plan")
+            if "inherit_plan_allowance" in body and (body["inherit_plan_allowance"] is not True or "allowance_micro_usd" in body):
+                raise APIError(400, "invalid_allowance_mode")
+            for key, minimum in (("allowance_micro_usd",0),("task_quota",0),("max_task_seconds",1)):
+                if key in body and body[key] is not None:
+                    integer(body[key],minimum)
         else:
             raise APIError(405,"unknown_operation")
         request = json.dumps([action,body],sort_keys=True,separators=(",",":"))
@@ -110,7 +129,17 @@ class EntitlementStore:
                     raise APIError(409,"allowance_overflow")
                 db.execute("INSERT INTO credit_grants VALUES(?,?,?)",(account,operation_id,amount))
             else:
-                db.execute("INSERT INTO entitlement_plan VALUES(?,?) ON CONFLICT(account_id) DO UPDATE SET plan=excluded.plan",(account,body["plan"]))
+                current = db.execute("SELECT policy FROM entitlement_policy WHERE account_id=?", (account,)).fetchone()
+                policy = json.loads(current[0]) if current else {}
+                if "plan" in body:
+                    db.execute("INSERT INTO entitlement_plan VALUES(?,?) ON CONFLICT(account_id) DO UPDATE SET plan=excluded.plan",(account,body["plan"]))
+                if body.get("inherit_plan_allowance") is True or "plan" in body:
+                    policy.pop("allowance_micro_usd",None)
+                for key in ("allowance_micro_usd","task_quota","max_task_seconds"):
+                    if key in body:
+                        policy[key] = body[key]
+                db.execute("INSERT INTO entitlement_policy VALUES(?,?) ON CONFLICT(account_id) DO UPDATE SET policy=excluded.policy",
+                           (account,json.dumps(policy,sort_keys=True)))
             after = self.snapshot(db,account)
             now = int(time.time())
             receipt = {"operation_id":operation_id,"action":action,"created":now,
@@ -139,6 +168,8 @@ class AdminAPI:
             action = actions.get((method,resource))
             if action is None:
                 raise APIError(405,"method_not_allowed")
+            if action == "set_plan" and type(body) is dict and set(body) != {"plan"}:
+                action = "set_policy"
             actor = self.authorize(principal,account,action)
             if not valid_id(actor):
                 raise APIError(403,"not_authorized")

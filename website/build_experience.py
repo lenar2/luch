@@ -157,8 +157,8 @@ def cta(lang):
  return f'<section class="cta-section"><div class="wrap cta-grid"><div><div class="eyebrow"><i></i>{LOC[lang]["next"]}</div><h2>{title}</h2><p>{info}</p></div><div class="cta-actions"><a class="button" href="/{lang}/connect/">{LOC[lang]["start"]} ↗</a><a class="button button-light" href="/{lang}/status/">{LOC[lang]["status"]} ↗</a></div></div></section>'
 def home(lang):
     description = {
-        "en": "Your AI agent for real work.",
-        "ru": "Ваш ИИ-агент для реальных дел.",
+        "en": "You live. LUCH works.",
+        "ru": "Ты живёшь — Луч работает.",
     }[lang]
     source = P / "source"
     style = (source / "entry.css").read_text(encoding="utf-8").strip()

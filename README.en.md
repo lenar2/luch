@@ -1,6 +1,6 @@
 <p align="center"><img src="website/assets/luch-brand-r22.svg" width="300" alt="LUCH — original luminous four-letter logo"></p>
 <p align="center"><a href="https://luchone.com/"><strong>Official LUCH website: luchone.com</strong></a></p>
-<p align="center"><strong>Your tools. Your choices. Your AI.</strong></p>
+<p align="center"><strong>You live. LUCH works.</strong></p>
 <p align="center">Describe a task in the AI conversation you already use.<br>LUCH lets your AI reach authorized websites, files, devices and servers — and helps you verify what actually happened.</p>
 <p align="center"><a href="#how-luch-works">See real work</a> · <a href="#getting-started">Get started</a> · <a href="https://luchone.com/en/">Explore the site</a> · <a href="README.ru.md">Русский</a></p>
 

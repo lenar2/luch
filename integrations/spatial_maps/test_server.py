@@ -26,13 +26,15 @@ class TestSpatialMCP(unittest.TestCase):
           call(8,"maps_location_links",latitude=91,longitude=0),
           call(9,"maps_parse_shared_link",shared_url="https://www.google.com.evil.example/maps/?query=x"),
           call(10,"maps_route_links",destination="Горно-Алтайск"),
+          call(11,"maps_parse_shared_text",shared_text="Место на карте\nhttps://www.google.de/maps/search/?api=1&query=Park\nhttps://maps.app.goo.gl/example\nhttps://www.google.de/maps/search/?api=1&query=Park\nhttps://evil.example/x"),
+          call(12,"maps_parse_shared_text",shared_text="No map here"),
         ]
         run=subprocess.run([sys.executable,str(SERVER)],input="".join(json.dumps(x)+"\n" for x in requests),capture_output=True,text=True,check=True,timeout=10)
         replies={r["id"]:r["result"] for r in map(json.loads,run.stdout.splitlines())}
         def payload(i): return json.loads(replies[i]["content"][0]["text"])
-        self.assertEqual(len(replies),10)
+        self.assertEqual(len(replies),12)
         self.assertEqual(replies[1]["protocolVersion"],"2025-11-25")
-        self.assertEqual(len(replies[2]["tools"]),4)
+        self.assertEqual(len(replies[2]["tools"]),5)
         search=payload(3)
         self.assertEqual(len(search),4)
         self.assertTrue(all(not x["api_called"] for x in search))
@@ -49,6 +51,11 @@ class TestSpatialMCP(unittest.TestCase):
         self.assertTrue(replies[8]["isError"])
         self.assertTrue(replies[9]["isError"])
         self.assertTrue(payload(10)["yandex_coordinates_required"])
+        self.assertEqual(payload(11)["recognized"],2)
+        self.assertTrue(payload(11)["links"][1]["unresolved"])
+        self.assertFalse(payload(11)["visit_confirmed"])
+        self.assertFalse(payload(11)["persisted"])
+        self.assertEqual(payload(12)["recognized"],0)
 
 if __name__=="__main__":
     unittest.main()

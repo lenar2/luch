@@ -296,6 +296,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     init(initial: URL? = RoutePolicy.home) {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
+        config.allowsInlineMediaPlayback = true
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         let bridge = VoiceBridge()
         voice = bridge
@@ -317,8 +318,14 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         if let initial { open(initial) }
     }
 
+    func stopLiveConversation() {
+        guard let url = web.url, RoutePolicy.isLiveAgent(url) else { return }
+        web.evaluateJavaScript("window.LUCHLive?.stop()", completionHandler: nil)
+    }
+
     func open(_ url: URL) {
         guard RoutePolicy.trusted(url) else { return }
+        stopLiveConversation()
         sectionRequest += 1
         status = nil
         discardPendingHomeSelection()
@@ -713,6 +720,12 @@ struct WorkspaceView: View {
                     .accessibilityLabel(tr("Personal browser", "Личный браузер"))
                 Button(tr("AI", "ИИ")) { home(.assistants, focus: .accountChat) }
                     .accessibilityLabel(tr("Connected AI conversation", "Чат с ИИ"))
+                Button {
+                    showingCompanion = false
+                    session.open(RoutePolicy.liveAgent(language: session.homeLanguage))
+                } label: { Image(systemName: "waveform") }
+                    .accessibilityLabel(tr("Live voice conversation", "Живой голосовой разговор"))
+                    .accessibilityIdentifier("luch-live-entry")
                 Spacer()
                 Menu(tr("More", "Ещё")) {
                     Button(tr("Account & credits", "Аккаунт и кредиты")) { showingCompanion = false; session.openAccountOverview() }
@@ -761,13 +774,18 @@ struct WorkspaceView: View {
         .onChange(of: scenePhase) { phase in
             if RoutePolicy.voiceShouldInterrupt(sceneIsBackground: phase == .background) {
                 session.voice.interrupt(); companion.voice.interrupt()
+                session.stopLiveConversation(); companion.stopLiveConversation()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { notification in
             session.voice.audioInterruption(notification); companion.voice.audioInterruption(notification)
+            if (notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.uintValue == AVAudioSession.InterruptionType.began.rawValue {
+                session.stopLiveConversation(); companion.stopLiveConversation()
+            }
         }
         .onChange(of: showingCompanion) { visible in
-            if visible { session.discardPendingHomeSelection(); session.voice.interrupt() }
+            if visible { session.discardPendingHomeSelection(); session.voice.interrupt(); session.stopLiveConversation() }
+            else { companion.stopLiveConversation() }
         }
         .alert(tr("Download saved file", "Скачать сохранённый файл"), isPresented: $showFile) {
             TextField(tr("Core job UUID", "UUID задачи Core"), text: $jobID).textInputAutocapitalization(.never).autocorrectionDisabled()

@@ -122,9 +122,9 @@ def parse_shared_link(shared_url):
     else:
         raise ValueError("Unsupported map link")
     q = parse_qs(p.query, max_num_fields=100)
-    keys = {"google": ("query", "query_place_id", "origin", "destination", "travelmode", "waypoints"),
-            "yandex": ("text", "rtext", "rtt", "pt", "ll", "oid"),
-            "apple": ("q", "ll", "saddr", "daddr", "dirflg"),
+    keys = {"google": ("query", "q", "query_place_id", "destination_place_id", "origin", "destination", "travelmode", "waypoints"),
+            "yandex": ("text", "rtext", "rtt", "pt", "ll", "oid", "whatshere[point]"),
+            "apple": ("q", "ll", "coordinate", "saddr", "daddr", "dirflg"),
             "osm": ("mlat", "mlon", "query", "route"),
             "2gis": (), "nspd": ()}[provider]
     fields = {k: q[k][0] for k in keys if k in q and len(q[k]) == 1}

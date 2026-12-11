@@ -1,0 +1,78 @@
+--- a/guest_pilot.py
++++ b/guest_pilot.py
+@@ -7,6 +7,7 @@
+ from datetime import datetime, timezone
+ from urllib.parse import urlsplit
+ from sol_config import response_settings
++import merchant_checkout_link
+ 
+ 
+ MODES = ("dinner", "shoes")
+@@ -41,10 +42,11 @@
+ 
+ 
+ class Reply(str):
+-    def __new__(cls, text, *, url="", remember=None):
++    def __new__(cls, text, *, url="", remember=None, purchase_rows=()):
+         value = super().__new__(cls, text)
+         value.url = url
+         value.remember = remember
++        value.purchase_rows = purchase_rows
+         return value
+ 
+     def keyboard(self, lang, kind=None):
+@@ -52,7 +54,10 @@
+             return None
+         label = (("Открыть ресторан" if lang=="ru" else "View restaurant") if kind=="dinner" else
+                  ("Открыть товар" if lang=="ru" else "View shoes"))
+-        return {"inline_keyboard": [[{"text": label, "url": self.url}]]}
++        keyboard = [[{"text": label, "url": self.url}]]
++        if kind == "shoes" and self.purchase_rows:
++            keyboard += merchant_checkout_link.buttons(self.purchase_rows,lang,_checkout_fetch)
++        return {"inline_keyboard": keyboard}
+ 
+ 
+ def object_schema(properties):
+@@ -82,6 +87,12 @@
+     return None
+ 
+ 
++def _checkout_fetch(url, limit):
++    return public_body(url,limit,_retailer_open)
++
++def direct_purchase(message,lang):
++    return merchant_checkout_link.direct(message,lang,_checkout_fetch)
++
+ # Exact retailer colour labels, with ordinary Russian inflections. A broad colour
+ # such as "brown" does not select between Chocolate and Whisky.
+ _RU_COLOURS = {
+@@ -322,7 +333,7 @@
+             if len(rows)==2:
+                 lines=[row["product"]+" · "+row["variant"]+" · "+row["availability"]+"\n"+row["url"] for row in rows]
+                 status="Магазин пока не подтвердил резерв." if ru else "The shop has not confirmed a reservation."
+-                return Reply("\n\n".join(lines+[status]),url=url)
++                return Reply("\n\n".join(lines+[status]),url=url,purchase_rows=rows)
+         facts = []
+         for fact in record.get("facts", [])[:3]:
+             source = fact.get("url")
+@@ -340,6 +351,7 @@
+                   ("Магазин пока не подтвердил резерв." if ru else "The shop has not confirmed a reservation."))
+         lines += ["", status, "", ("Источники" if ru else "Sources")]
+         lines.extend(dict.fromkeys([url] + [source for _, source in facts]))
+-        return Reply("\n".join(lines), url=url)
++        purchase_rows = tuple(row for row in query.pickup if public_key(row["url"]) and public_key(row["url"])[:2] == public_key(url)[:2]) if query.kind == "shoes" else ()
++        return Reply("\n".join(lines), url=url,purchase_rows=purchase_rows)
+     except (KeyError, ValueError, TypeError, AttributeError):
+         return Reply(unavailable, remember=query.previous or query.text[:1400])
+--- a/bot.py
++++ b/bot.py
+@@ -2279,7 +2279,8 @@
+             # Free spatial handoff: the navigator calculates the actual route.
+             # No extra model call, map API, new account, or location-history store.
+             if not attachment and not pending_first and not fl_demo_ui.wiz(self.store.db,uid):
+-                spatial=telegram_spatial.plan(message,lang)
++                purchase=guest_pilot.direct_purchase(message,lang) if not forwarded else None
++                spatial=purchase or telegram_spatial.plan(message,lang)
+                 if spatial:
+                     if not self.binding_matches(uid,account):
+                         self.store.state(update_id,"NOT_STARTED_BINDING_CHANGED");return

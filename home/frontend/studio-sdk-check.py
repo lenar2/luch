@@ -53,6 +53,18 @@ def validate_oauth(m,c,*,fixture=False):
     if any(k in ("code","state","error","error_description","iss") for k,v in parse_qsl(urlsplit(c["redirect_uri"]).query,keep_blank_values=True)):
         raise ValueError("OAUTH_CALLBACK_RESERVED_QUERY")
 
+def validate_install_handoff(handoff, manifest, config, *, fixture=False):
+    keys={"ok","schema","install_id","configuration_revision","sdk_config","oauth_config","core_grant_created"}
+    if (type(handoff) is not dict or set(handoff)!=keys or handoff["ok"] is not True
+            or handoff["schema"]!="luch.studio.install-handoff.v1" or handoff["core_grant_created"] is not False
+            or type(handoff["install_id"]) is not str or not re.fullmatch(r"[a-f0-9]{32}",handoff["install_id"])
+            or type(handoff["configuration_revision"]) is not str or not re.fullmatch(r"[a-f0-9]{64}",handoff["configuration_revision"])
+            or handoff["sdk_config"]!=manifest or handoff["oauth_config"]!=config):
+        raise ValueError("INSTALL_HANDOFF_MISMATCH")
+    validate_oauth(manifest,config,fixture=fixture)
+    # This local comparison is not an issuer or resource grant attestation.
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*a,**kw): return None
 
@@ -260,33 +272,134 @@ def verify_old_bearer(manifest,sdk_bytes,env,*,fixture=False):
         return 6,{"status":"OLD_BEARER_STILL_READS","probe":result}
     return 7,{"status":"OLD_BEARER_DENIAL_UNCONFIRMED","probe":result}
 
+def _probe_token_context(token, client_id, issuer, now):
+    """Unverified claims only for matching the two probes and bounding their timing.
+    The actual protected Core read is responsible for cryptographic verification.
+    """
+    if not isinstance(token,str) or len(token)>16384:
+        raise ValueError("TOKEN_CONTEXT_UNAVAILABLE")
+    parts=token.split(".")
+    if len(parts)!=3 or any(not re.fullmatch(r"[A-Za-z0-9_-]+",p) for p in parts):
+        raise ValueError("TOKEN_CONTEXT_UNAVAILABLE")
+    claims=json.loads(base64.urlsafe_b64decode(parts[1]+"="*(-len(parts[1])%4)))
+    if (type(claims) is not dict or claims.get("iss")!=issuer
+            or claims.get("client_id")!=client_id or type(claims.get("sub")) is not str
+            or not claims["sub"] or type(claims.get("exp")) is not int):
+        raise ValueError("TOKEN_CONTEXT_UNAVAILABLE")
+    if claims["exp"]<=now:
+        raise ValueError("TOKEN_EXPIRY_WINDOW_ELAPSED")
+    return claims["sub"],claims["exp"]
+
+def verify_reauthorization(manifest,sdk_bytes,original_env,initial,expected,issuer,
+                           confirm_revoked,reauthorize,*,fixture=False,clock=time.time):
+    """Evidence from protected reads, not proof of the operator's grant mutation.
+    The same original bearer stays in memory; no token, claims or callback is emitted.
+    """
+    env=dict(original_env)
+    client=env.get("LUCH_OAUTH_CLIENT_ID")
+    old=env.get("LUCH_OWNER_GRANTED_OAUTH_TOKEN")
+    result={"status":"REAUTHORIZATION_UNCONFIRMED","core_launch_verified":False,
+            "initial_read":initial.get("status"),"checks":{}}
+    def finish(code,status):
+        result["status"]=status
+        return code,result
+    if initial.get("status")!="EXPECTED_RESULT_MATCH" or initial.get("sha256")!=expected:
+        return finish(7,"INITIAL_FILE_NOT_VERIFIED")
+    def old_probe(name):
+        # Need time on both sides of the actual request. A denial received after
+        # expiry is not evidence that reauthorization failed to revive a live token.
+        if expires<=clock():
+            return 7,"TOKEN_EXPIRY_WINDOW_ELAPSED"
+        code,report=verify_old_bearer(manifest,sdk_bytes,env,fixture=fixture)
+        if expires<=clock():
+            return 7,"TOKEN_EXPIRY_WINDOW_ELAPSED"
+        result["checks"][name]=report["status"]
+        return code,report["status"]
+    try:
+        subject,expires=_probe_token_context(old,client,issuer,clock())
+        if not confirm_revoked():
+            return finish(7,"REVOCATION_NOT_CHECKED")
+        code,status=old_probe("original_after_revoke")
+        if code!=0:
+            return finish(code,status)
+        fresh=reauthorize()
+        if fresh is None:
+            return finish(7,"REAUTHORIZATION_NOT_CHECKED")
+        fixed=("LUCH_MCP_ENDPOINT","LUCH_REGISTERED_REDIRECT_URI","LUCH_OAUTH_CLIENT_ID",
+               "LUCH_GRANTED_DEVICE_ID","LUCH_GRANTED_TEST_FILE")
+        token=fresh.get("LUCH_OWNER_GRANTED_OAUTH_TOKEN")
+        if token==old or any(fresh.get(k)!=env.get(k) for k in fixed):
+            return finish(7,"NEW_CONSENT_CONTEXT_MISMATCH")
+        new_subject,_=_probe_token_context(token,client,issuer,clock())
+        if new_subject!=subject:
+            return finish(7,"NEW_CONSENT_CONTEXT_MISMATCH")
+        # Require a positive control on the same currently authorized resource
+        # before retrying the original token after regrant.
+        code,report=run(manifest,sdk_bytes,fresh,read=True,expected=expected,fixture=fixture)
+        result["checks"]["fresh_after_reauthorization"]=report["status"]
+        if code!=0 or report["status"]!="EXPECTED_RESULT_MATCH":
+            return finish(7,"FRESH_BEARER_READ_UNCONFIRMED")
+        code,status=old_probe("original_after_reauthorization")
+        if code!=0:
+            return finish(code,status)
+        return finish(0,"OLD_BEARER_DENIED_AFTER_REAUTHORIZATION")
+    except (ValueError,getpass.GetPassWarning,EOFError,KeyboardInterrupt) as e:
+        status=str(e) if type(e) is ValueError and str(e) in ("TOKEN_CONTEXT_UNAVAILABLE","TOKEN_EXPIRY_WINDOW_ELAPSED") else "REAUTHORIZATION_UNCONFIRMED"
+        return finish(7,status)
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("manifest",type=Path);p.add_argument("--sdk-file",type=Path)
+    p.add_argument("manifest",type=Path,nargs="?",help="Studio manifest (not needed with --install-handoff)");p.add_argument("--sdk-file",type=Path)
     p.add_argument("--validate-only",action="store_true",help="validate the manifest and optionally verify the pinned SDK file locally")
+    p.add_argument("--install-handoff",type=Path,help="use the public setup downloaded from the installed app in Home; other supplied configs must match")
     p.add_argument("--oauth-config",type=Path,help="use downloaded OAuth configuration and developer-controlled callback")
     p.add_argument("--read",action="store_true",help="explicitly read the authorized test file")
     p.add_argument("--verify-revoke",action="store_true",help="probe the same bearer after the owner revokes the exact resource grant")
+    p.add_argument("--verify-reauthorize",action="store_true",help="verify the original still-unexpired bearer after manual revoke and same-app reauthorization")
     p.add_argument("--expected-sha256");p.add_argument("--isolated-fixture",action="store_true",help="only the existing isolated gate or loopback fixture")
     a=p.parse_args()
-    if a.verify_revoke and (not a.oauth_config or not a.read or a.validate_only or a.isolated_fixture):p.error("--verify-revoke requires --oauth-config and --read")
-    if a.sdk_file is None and not a.validate_only:p.error("--sdk-file is required for a staging check")
+    interactive=bool(a.install_handoff or a.oauth_config)
+    if a.manifest is None and not a.install_handoff:p.error("provide a Studio manifest or --install-handoff")
+    if a.verify_reauthorize and (a.verify_revoke or not a.install_handoff or not a.read or not a.expected_sha256 or a.validate_only or a.isolated_fixture):p.error("--verify-reauthorize requires --install-handoff, --read and --expected-sha256; do not combine with --verify-revoke")
+    if a.verify_revoke and (not interactive or not a.read or a.validate_only or a.isolated_fixture):p.error("--verify-revoke requires --install-handoff or --oauth-config, and --read")
+    if interactive and (a.isolated_fixture or (a.validate_only and not a.install_handoff)):
+        p.error("OAuth setup requires a real SDK check unless validating an install handoff offline")
+    if a.sdk_file is None and (a.install_handoff or not a.validate_only):
+        p.error("--sdk-file is required for an install handoff or a staging check")
     try:
-        m=json.loads(a.manifest.read_text(encoding="utf-8"))
+        def load(path):return json.loads(path.read_text(encoding="utf-8"))
+        handoff=load(a.install_handoff) if a.install_handoff else None
+        if a.install_handoff and type(handoff) is not dict:
+            raise ValueError("INSTALL_HANDOFF_MISMATCH")
+        m=load(a.manifest) if a.manifest else handoff.get("sdk_config")
         b=a.sdk_file.read_bytes() if a.sdk_file is not None else None
         env=os.environ
-        if a.oauth_config:
-            if a.validate_only or a.isolated_fixture:p.error("--oauth-config requires a real SDK check")
-            validate(m)
+        if interactive:
+            config=load(a.oauth_config) if a.oauth_config else handoff.get("oauth_config")
+            if a.install_handoff:validate_install_handoff(handoff,m,config)
+            else:validate_oauth(m,config)
+        if interactive and not a.validate_only:
             if hashlib.sha256(b).hexdigest()!=SDK_SHA256:raise ValueError("SDK_PIN_MISMATCH")
             if a.read and (not env.get("LUCH_GRANTED_DEVICE_ID") or not env.get("LUCH_GRANTED_TEST_FILE")):raise ValueError("EXPLICIT_TEST_RESOURCE_REQUIRED")
             if a.expected_sha256 is not None and (not a.read or not re.fullmatch(r"[a-f0-9]{64}",a.expected_sha256)):raise ValueError("INVALID_EXPECTED_SHA256")
-            config=json.loads(a.oauth_config.read_text(encoding="utf-8"))
             try:env=interactive_oauth(m,config,env)
             except (ValueError,getpass.GetPassWarning,EOFError,KeyboardInterrupt):
                 print(json.dumps({"status":"OAUTH_NOT_COMPLETED","core_launch_verified":False}));return 2
         code,result=run(m,b,env,read=a.read,expected=a.expected_sha256,fixture=a.isolated_fixture,validate_only=a.validate_only)
-        if a.oauth_config:result["oauth_exchange_completed"]=True
+        if interactive and not a.validate_only:result["oauth_exchange_completed"]=True
+        if a.verify_reauthorize and code==0:
+            print("Revoke the exact grant through LUCH; keep this process open.",file=sys.stderr)
+            # Interactive only; never grant or revoke automatically.
+            def ask(message,word):
+                print(message,end="",flush=True,file=sys.stderr)
+                return input()==word
+            def renewed():
+                if not ask("Type REAUTHORIZE to consent again to the same app and file (anything else cancels): ","REAUTHORIZE"):
+                    return None
+                return interactive_oauth(m,config,os.environ)
+            code,result=verify_reauthorization(
+                m,b,env,result,a.expected_sha256,config["issuer"],
+                lambda:ask("After revocation type REVOKED (anything else cancels): ","REVOKED"),renewed)
         if a.verify_revoke and code==0:
             initial=result
             print(json.dumps(initial,ensure_ascii=False),file=sys.stderr)

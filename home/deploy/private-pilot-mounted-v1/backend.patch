@@ -1,0 +1,68 @@
+--- a/app/server.py
++++ b/app/server.py
+@@ -465,8 +465,9 @@
+                 return self.json(200,{"ok":True,"service":"luch-home-r7","ai_connected":False})
+             except Exception:
+                 return self.problem(503,"Service unavailable.")
+-        if path in ("/studio","/studio/","/studio.html","/studio.css","/studio.js"):
+-            name="studio.html" if path in ("/studio","/studio/") else path[1:]
++        if path in ("/studio","/studio/","/studio.html","/studio.css","/studio.js","/install","/install/","/install.js"):
++            if path in ("/install","/install/","/install.js") and not studio.studio_install.enabled():return self.problem(404,"Not found.")
++            name=("studio.html" if path in ("/studio","/studio/") else "install.html" if path in ("/install","/install/") else path[1:])
+             f=WWW/name
+             if not f.is_file() or f.is_symlink():return self.problem(404,"Not found.")
+             mime={"html":"text/html; charset=utf-8","css":"text/css; charset=utf-8","js":"application/javascript; charset=utf-8"}
+@@ -510,6 +511,12 @@
+                 config=studio.sdk_config(c,s["uid"],path.rsplit("/",1)[1])
+                 if not config:return self.problem(404,"Not found.")
+                 return self.json(200,config)
++        if path == "/api/studio/private/installs":
++            if not studio.studio_install.enabled():return self.problem(404,"Not found.")
++            with connect_db() as c:
++                s=self.session(c)
++                if not s:return self.problem(401,"Sign in to continue.")
++                return self.json(200,studio.studio_install.list_installs(c,s["uid"]))
+         if path == "/api/studio":
+             with connect_db() as c:
+                 s=self.session(c)
+--- a/app/developer_studio.py
++++ b/app/developer_studio.py
+@@ -2,9 +2,10 @@
+ import re,secrets,time,hashlib,json
+ import studio_sandbox
+ import studio_oauth
++import studio_install
+ from urllib.parse import urlsplit,parse_qsl
+ SCOPE="files_read"
+-ROUTES=("/api/studio/register","/api/studio/configure","/api/studio/sandbox/start","/api/studio/oauth/register","/api/studio/publish","/api/studio/unpublish")
++ROUTES=("/api/studio/register","/api/studio/configure","/api/studio/sandbox/start","/api/studio/oauth/register","/api/studio/publish","/api/studio/unpublish",*studio_install.ROUTES)
+ def initialize(c):
+     c.execute("""CREATE TABLE IF NOT EXISTS studio_apps (
+       id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+@@ -26,6 +27,7 @@
+     c.execute("CREATE INDEX IF NOT EXISTS studio_listings_order ON studio_listings(published DESC,app_id)")
+     studio_sandbox.initialize(c)
+     studio_oauth.initialize(c)
++    studio_install.initialize(c)
+ def configuration_digest(manifest):
+     return hashlib.sha256(json.dumps(manifest,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+ 
+@@ -99,6 +101,7 @@
+         c.execute("RELEASE SAVEPOINT studio_preview")
+     return {"ok": True, "apps": apps, "supported_requested_scopes": [SCOPE],
+             "runtime_connected": False, "isolated_sandbox_available": studio_sandbox.enabled(),
++            "private_pilot_available": studio_install.enabled(),
+             "account_key": hashlib.sha256(uid.encode()).hexdigest()}
+ SDK_REF="7fc4a54f1fdd3a037c4d07aefc3f53ca77936f49"
+ SDK_SHA256="0fb75debd4fbf7eb507ef07890e864cad1c87b7038e6f55d3f6f624e8a4a5a94"
+@@ -134,6 +137,10 @@
+     return name.strip(),uri,SCOPE,desc.strip()
+ def post(c,uid,path,data):
+     if path in ("/api/studio/publish","/api/studio/unpublish"):return publication(c,uid,path,data)
++    if path in studio_install.ROUTES:
++        if not studio_install.enabled():return 404,{"ok":False,"error":"not_found"}
++        return studio_install.post(c,uid,path,data,draft_revision=draft_revision,oauth_view=studio_oauth.view,
++                                   oauth_export=studio_oauth.export,sdk_config=sdk_config)
+     if path=="/api/studio/oauth/register":return studio_oauth.register(c,uid,data,draft_revision)
+     if path=="/api/studio/sandbox/start":return studio_sandbox.start(c,uid,data)
+     if path not in ROUTES:

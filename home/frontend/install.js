@@ -99,7 +99,9 @@ async function list(id,{hideSetup=true,clearActions=false}={}){
     $("apps").replaceChildren();
     for(const a of x.installs.filter(y=>y.removed===null||y.issuer_permission_url||y.last_test_result)){
         const li=document.createElement("li"), remove=document.createElement("button"), prepare=document.createElement("button");
-        li.textContent=a.name+" · "+(a.draft_revision||"").slice(0,8)+" · "+(a.removed===null?t("not connected","не подключено"):t("previous installation","предыдущая установка"))+" ";
+        const active=a.removed===null;
+        li.textContent=a.name+" · "+(a.draft_revision||"").slice(0,8)+" · "+
+            (active?t("Installed","Установлено"):t("Previous installation","Предыдущая установка"))+" ";
         remove.textContent=t("Remove from list","Удалить из списка");
         remove.addEventListener("click",()=>run(remove,async id=>{
             await api("studio/private/remove",{id:a.id});
@@ -122,6 +124,15 @@ async function list(id,{hideSetup=true,clearActions=false}={}){
                 "Сохранённый результат: прочитан разрешённый файл, "+a.last_test_result.bytes+" байт.");
             li.append(result);
         }
+        if(active){
+            const access=document.createElement("p");
+            access.textContent=a.last_test_result?.mode==="authoritative_native"
+                ?t("This is an earlier run. Current access is checked when the app runs again.",
+                   "Это предыдущий запуск. При новом запуске доступ проверяется заново.")
+                :t("Installation does not give the app access. Use the setup below to authorize it separately.",
+                   "Установка не даёт приложению доступа. Используйте настройки ниже, чтобы разрешить доступ отдельно.");
+            li.append(access);
+        }
         if(a.last_test_result?.mode==="isolated_reference"){
             const result=document.createElement("p");
             result.textContent=t("Test result: authorized file read, "+a.last_test_result.bytes+" bytes. This is not a live permission.",
@@ -136,7 +147,7 @@ async function list(id,{hideSetup=true,clearActions=false}={}){
                 li.append(summary);
             }
         }
-        if(a.removed===null)li.append(prepare,remove);
+        if(active)li.append(prepare,remove);
         if(/^https:\/\/api\.lenarsalimov\.ru\/browser-bridge-v1\/oauth\/consent\?manage_client=[a-f0-9-]{36}$/.test(a.issuer_permission_url||"")){
             const manage=document.createElement("a");
             manage.href=a.issuer_permission_url;

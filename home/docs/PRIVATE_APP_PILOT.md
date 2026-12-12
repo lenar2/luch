@@ -6,7 +6,7 @@ Default disabled. On the existing authorized isolated Home set `LUCH_STUDIO_PRIV
 
 1. Customer signs in to the independent existing Home account and opens `/home/install?lang=ru`; **Получить мой код**. They voluntarily give the one-use code to the developer. It identifies exactly the authenticated recipient; it neither creates an account nor authorizes a file.
 2. Developer signs in separately; Studio → app with a current OAuth client → **Создать частную ссылку**. Send it only to the consenting test customer. Its token is in the fragment (cleared in the install UI), and only a hash is stored server-side. Both values expire in one hour.
-3. Customer verifies the author, description and requested scope, then explicitly installs. Reload: app remains in the customer’s private list, visibly **not connected**. A different signed-in account must see neither the preview nor the app. A lost install response is safe to reconcile by the private list and cannot create another row for the same invite.
+3. Customer verifies the author, description and requested scope, then explicitly installs. Reload: the private list shows **Installed**. The Home row separates installation, resource consent and the result of the last verified run; that result is not proof of present access. A different signed-in account must see neither the preview nor the app. A lost install response is safe to reconcile by the private list and cannot create another row for the same invite.
 4. Remove it from the list; the old invite cannot reinstall. This is a Home metadata removal, **not OAuth grant revocation**. Private installation deliberately neither runs the app nor grants files, even if the developer is connected to Core.
 
 ## Reproduce from Home checkout

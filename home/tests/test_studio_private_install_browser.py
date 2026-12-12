@@ -300,7 +300,8 @@ def main():
                 expect(buyer.locator("#message")).to_have_text("Установка подтверждена. Разрешения OAuth не выдавались.")
                 assert install_attempts == ["not_sent",201]
                 buyer.unroute(install_route,lose_committed_response)
-                expect(buyer.locator("#apps")).to_contain_text("не подключено")
+                expect(buyer.locator("#apps")).to_contain_text("Установлено")
+                expect(buyer.locator("#apps")).to_contain_text("Установка не даёт приложению доступа.")
                 expect(buyer.get_by_role("button",name="Скачать настройки согласия")).to_have_count(1)
                 assert buyer.evaluate("history.state?.luchPrivateInvite ?? null") is None
                 expect(buyer.locator("#setup-steps")).to_be_hidden()
@@ -398,7 +399,7 @@ def main():
                         buyer.remove_listener("request",count_mutation)
                     expect(buyer.locator("#message")).to_contain_text("Версия изменена")
                     expect(buyer.get_by_role("button",name="Скачать настройки согласия")).to_have_count(1)
-                    expect(buyer.locator("#apps")).to_contain_text("предыдущая установка")
+                    expect(buyer.locator("#apps")).to_contain_text("Предыдущая установка")
                     expect(buyer.locator("#apps")).to_contain_text(f"{nbytes} байт")
                     with buyer.expect_download() as downloaded:
                         buyer.get_by_role("button",name="Скачать настройки согласия").click()
@@ -496,9 +497,13 @@ def main():
                     route.fulfill(response=response,json=payload)
                 saved.route(list_route,fixture_native_projection)
                 saved.goto(origin+"/home/install?lang=ru")
-                current=saved.locator("#apps li").filter(has_text="не подключено")
+                current=saved.locator("#apps li").filter(has_text="Установлено")
                 expect(current).to_contain_text("Сохранённый результат: прочитан разрешённый файл, 31 байт.")
                 expect(current).not_to_contain_text("Результат на стенде")
+                expect(current).not_to_contain_text("не подключено")
+                expect(current).to_contain_text("При новом запуске доступ проверяется заново.")
+                expect(saved.locator("#apps li").filter(has_text="Предыдущая установка").first
+                    ).not_to_contain_text("При новом запуске доступ проверяется заново.")
                 expect(saved.locator("#apps")).to_contain_text("Результат на стенде")
                 saved.close()
                 assert not errors,errors

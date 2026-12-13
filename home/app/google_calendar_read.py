@@ -6,7 +6,7 @@ from http.client import HTTPException
 import json
 import re
 from urllib.error import HTTPError
-from urllib.parse import quote, urlencode
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from urllib.request import Request, build_opener
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -141,13 +141,33 @@ def _event_time(value):
     return fields
 
 
+def _event_url(value):
+    if (not isinstance(value, str) or not 1 <= len(value) <= 4096
+            or any(not 33 <= ord(char) <= 126 for char in value)):
+        return None
+    try:
+        parsed = urlsplit(value)
+        params = parse_qs(parsed.query, strict_parsing=True, max_num_fields=1)
+    except ValueError:
+        return None
+    if (parsed.scheme != "https" or parsed.netloc not in ("www.google.com", "calendar.google.com")
+            or parsed.path != "/calendar/event" or parsed.fragment or set(params) != {"eid"}
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,2048}={0,2}", params["eid"][0])):
+        return None
+    return value
+
+
 def _event(row):
     event_id = row.get("id")
     if not isinstance(event_id, str) or not 1 <= len(event_id) <= 512 or not event_id.isprintable():
         raise ProviderError("calendar_invalid_event_id")
-    return {"event_id": event_id, "summary": _text(row.get("summary")),
-            "start": _event_time(row.get("start")), "end": _event_time(row.get("end")),
-            "status": _text(row.get("status"))}
+    event = {"event_id": event_id, "summary": _text(row.get("summary")),
+             "start": _event_time(row.get("start")), "end": _event_time(row.get("end")),
+             "status": _text(row.get("status"))}
+    url = _event_url(row.get("htmlLink"))
+    if url is not None:
+        event["event_url"] = url
+    return event
 
 
 def _instant(value, error, local_zone=None):
@@ -305,7 +325,7 @@ def execute(subject, client, operation, args, *, resolve, get=_get, now=_utc_now
         event_query = {"timeMin": start}
     event_query.update({
         "singleEvents": "true", "orderBy": "startTime", "maxResults": limit, "showDeleted": "false",
-        "fields": "accessRole,nextPageToken,items(id,summary,status,start,end)",
+        "fields": "accessRole,nextPageToken,items(id,summary,status,start,end,htmlLink)",
     })
     if ranged:
         event_query["fields"] += ",timeZone"

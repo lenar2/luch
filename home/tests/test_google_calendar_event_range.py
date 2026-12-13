@@ -8,7 +8,7 @@ from home.app import core_inbox_bridge as bridge, google_calendar_read as calend
 from .test_core_batch_catalog import Batch
 from .test_core_native_read import req
 from .test_google_calendar_read import (
-    A, B, CALENDAR_SCOPE, DETAIL_PATH, EMAIL_A, EMAIL_B, EVENT_PATH, EVENT_SCOPE, HOME, HTTPResult,
+    A, B, CALENDAR_SCOPE, DETAIL_PATH, EMAIL_A, EMAIL_B, EVENT_PATH, EVENT_SCOPE, EVENT_URL, HOME, HTTPResult,
     PRIMARY_A, PRIMARY_B, PRIMARY_PATH, SECONDARY, SECRET, TELEGRAM, TOKEN_A, TOKEN_B, entry,
 )
 
@@ -22,7 +22,7 @@ ARGS = {
 PRIMARY_EVENTS = f"/calendar/v3/calendars/{quote(PRIMARY_A, safe='')}/events"
 CURSOR = "opaque+range/2=="
 START, END = "2026-12-06T02:00:00Z", "2026-12-06T05:00:00Z"
-FIELDS = "accessRole,nextPageToken,items(id,summary,status,start,end),timeZone"
+FIELDS = "accessRole,nextPageToken,items(id,summary,status,start,end,htmlLink),timeZone"
 
 
 def timed(event_id="timed", start="2026-12-06T03:00:00Z", end="2026-12-06T04:00:00Z", *, zone=None, **extra):
@@ -86,7 +86,7 @@ class CalendarEventRangeTest(unittest.TestCase):
         self.pages[None] = page(
             timed("ends-at-min", "2026-12-06T08:00:00+07:00", "2026-12-06T09:00:00+07:00"),
             timed("already-started", "2026-12-06T01:00:00Z", "2026-12-06T02:30:00Z"),
-            timed("inside"),
+            timed("inside", htmlLink=EVENT_URL),
             timed("ends-later", "2026-12-06T04:30:00Z", "2026-12-06T06:00:00Z"),
             timed("starts-at-max", "2026-12-06T12:00:00+07:00", "2026-12-06T12:15:00+07:00"),
             {"id": "cancelled", "status": "cancelled"},
@@ -96,7 +96,7 @@ class CalendarEventRangeTest(unittest.TestCase):
                          (SECONDARY, START, END, "Asia/Barnaul"))
         self.assertEqual([row["event_id"] for row in result["events"]], ["already-started", "inside", "ends-later"])
         self.assertEqual(result["events"][1], {
-            "event_id": "inside", "summary": "Встреча", "status": "confirmed",
+            "event_id": "inside", "summary": "Встреча", "status": "confirmed", "event_url": EVENT_URL,
             "start": {"dateTime": "2026-12-06T03:00:00Z"}, "end": {"dateTime": "2026-12-06T04:00:00Z"},
         })
         self.assertIsNone(result["next_page_token"])

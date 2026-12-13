@@ -24,6 +24,7 @@ PRIMARY_PATH = calendar.CALENDAR_LIST + "/primary"
 DETAIL_PATH = calendar.CALENDAR_LIST + "/" + quote(SECONDARY, safe="")
 EVENT_PATH = "/calendar/v3/calendars/" + quote(SECONDARY, safe="") + "/events"
 TIME = datetime.fromisoformat("2026-12-05T15:00:00+07:00")
+EVENT_URL = "https://www.google.com/calendar/event?eid=bWVldGluZy0x"
 
 
 def entry(calendar_id, *, owner=None, primary=False, role="owner", **details):
@@ -254,7 +255,7 @@ class CalendarTest(unittest.TestCase):
         self.assertEqual(requests[1][1]["pageToken"], ["page+/=="])
         self.assertEqual(requests[4][1], {"timeMin": ["2026-12-05T08:00:00Z"], "singleEvents": ["true"],
                          "orderBy": ["startTime"], "maxResults": ["20"], "showDeleted": ["false"],
-                         "fields": ["accessRole,nextPageToken,items(id,summary,status,start,end)"]})
+                         "fields": ["accessRole,nextPageToken,items(id,summary,status,start,end,htmlLink)"]})
         self.assertTrue(any(isinstance(handler, core_mcp.NoRedirect) for handler in calendar._OPENER.handlers))
 
     def test_http_errors_and_provider_bodies_do_not_leak_or_retry(self):
@@ -267,9 +268,41 @@ class CalendarTest(unittest.TestCase):
                 opened.assert_called_once()
                 self.assertTrue(body.closed)
 
+    def test_calendar_event_links_exclude_unknown_and_unsafe_targets(self):
+        accepted = "https://calendar.google.com/calendar/event?eid=YWJj%3D"
+        invalid = [
+            "https://calendar.google.com.evil.test/calendar/event?eid=YWJj",
+            "https://calendar.google.com@evil.test/calendar/event?eid=YWJj",
+            "http://calendar.google.com/calendar/event?eid=YWJj",
+            "https://www.google.com/url?eid=YWJj",
+            "https://www.google.com/calendar/event?eid=YWJj&eid=ZGVm",
+            "https://www.google.com/calendar/event?eid=YWJj%0A",
+            "https://www.google.com/calendar/event?eid=YWJj#fragment",
+            "https://www.google.com/calendar/event?eid=" + "a" * 4096,
+            "javascript:open('calendar.google.com')",
+            None,
+        ]
+        for url in [accepted, *invalid]:
+            def provider(path, query, token):
+                response = self.provider(path, query, token)
+                if path != PRIMARY_PATH:
+                    response["items"][0]["htmlLink"] = url
+                return response
+
+            with self.subTest(url=str(url)[:80]):
+                events = self.call(calendar.LIST_EVENTS, {"calendar_id": PRIMARY_A}, get=provider)["events"]
+                self.assertEqual(events[0].get("event_url"), url if url == accepted else None)
+                self.assertNotIn("event_url", events[1])
+
     def test_existing_core_client_contract_shares_reads_and_isolates_revocation(self):
         endpoint = core_mcp.ENDPOINTS["public"]
         home, telegram = (core_mcp.MCP(endpoint, bearer) for bearer in ("fixture-home", "fixture-tg"))
+
+        def provider(path, query, token):
+            response = self.provider(path, query, token)
+            if path == EVENT_PATH:
+                response["items"][0]["htmlLink"] = EVENT_URL
+            return response
 
         def core_open(request, timeout):
             self.assertEqual(request.full_url, endpoint)
@@ -283,7 +316,7 @@ class CalendarTest(unittest.TestCase):
                 self.assertEqual(rpc["method"], "tools/call")
                 params = rpc["params"]
                 try:
-                    result = {"structuredContent": self.call(params["name"], params["arguments"], client=client)}
+                    result = {"structuredContent": self.call(params["name"], params["arguments"], client=client, get=provider)}
                 except calendar.ProviderError:
                     result = {"isError": True}
             return HTTPResult(json.dumps({"jsonrpc": "2.0", "id": rpc["id"], "result": result}).encode())
@@ -292,7 +325,9 @@ class CalendarTest(unittest.TestCase):
             self.assertEqual(core_mcp.public_account_tools(home), sorted(calendar.OPERATIONS))
             selected = home.call(calendar.LIST_CALENDARS, {})["calendars"][1]["calendar_id"]
             args = {"calendar_id": selected}
-            self.assertEqual(home.call(calendar.LIST_EVENTS, args), telegram.call(calendar.LIST_EVENTS, args))
+            home_result = home.call(calendar.LIST_EVENTS, args)
+            self.assertEqual(home_result, telegram.call(calendar.LIST_EVENTS, args))
+            self.assertEqual(home_result["events"][0]["event_url"], EVENT_URL)
             del self.bindings[A, TELEGRAM]
             self.assertEqual(core_mcp.public_account_tools(telegram), [])
             self.assertEqual(core_mcp.public_account_tools(home), sorted(calendar.OPERATIONS))

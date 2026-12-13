@@ -66,6 +66,15 @@ class DriveFilenameSearchTest(unittest.TestCase):
         self.assertEqual(self.resolved, [(A, HOME, OPERATION)] * 4)
         self.assertNotIn(PRIVATE, json.dumps(result))
 
+    def test_name_search_returns_original_view_link_only_for_current_owned_match(self):
+        original = f"https://drive.google.com/file/d/{FILE_ID}/view"
+        self.pages[None] = {"files":[owned(name="Invoice April", webViewLink=original),
+                                    owned("shared-file", name="Invoice Shared", shared=True, webViewLink=original)]}
+
+        outcome = self.search({"name_prefix":"Invoice"})
+        self.assertEqual(len(outcome["files"]), 1)
+        self.assertEqual(outcome["files"][0]["file_url"], original)
+
     def test_actual_url_escapes_quotes_backslashes_and_keeps_query_params_separate(self):
         literal_examples = (
             ("quinn's paper\\essay", r"quinn\'s paper\\essay"),

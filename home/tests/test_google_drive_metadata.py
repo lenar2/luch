@@ -100,6 +100,35 @@ class DriveMetadataTest(unittest.TestCase):
         self.assertFalse(any(key in result["file"] for key in ("owners", "shared", "permissions", "webContentLink")))
         self.assertEqual(self.resolved, [(A, HOME, drive.GET_FILE)] * 4)
 
+    def test_file_link_is_shared_by_home_and_telegram_after_owner_verification(self):
+        self.selected = owned(webViewLink=f"https://drive.google.com/file/d/{FILE_ID}/view?usp=drivesdk")
+        request = {"file_id": FILE_ID}
+        home = self.call(drive.GET_FILE, request, client=HOME)
+        telegram = self.call(drive.GET_FILE, request, client=TELEGRAM)
+        self.assertEqual(home, telegram)
+        self.assertEqual(home["file"]["file_url"], self.selected["webViewLink"])
+        self.assertEqual([path for path, _, _ in self.calls], [drive.ABOUT_PATH, DETAIL_PATH] * 2)
+
+    def test_file_link_omits_mismatched_unsafe_and_shortcut_targets(self):
+        valid = f"https://docs.google.com/spreadsheets/d/{FILE_ID}/edit?usp=drivesdk#gid=0"
+        inputs = [
+            (valid, valid),
+            ("https://drive.google.com/file/d/other-file/view", None),
+            (f"https://docs.google.com@outside.test/document/d/{FILE_ID}/edit", None),
+            (f"http://drive.google.com/file/d/{FILE_ID}/view", None),
+            (f"https://drive.google.com/file/d/{FILE_ID}/view?resourcekey=opaque", None),
+            (f"https://docs.google.com/document/d/{FILE_ID}/copy", None),
+            (f"https://docs.google.com/document/d/{FILE_ID}/edit?usp=one&usp=two", None),
+            (None, None),
+        ]
+        for url, expected in inputs:
+            with self.subTest(url=url):
+                self.selected = owned(mimeType="application/vnd.google-apps.spreadsheet", webViewLink=url)
+                result = self.call(drive.GET_FILE, {"file_id": FILE_ID})["file"]
+                self.assertEqual(result.get("file_url"), expected)
+        self.selected = owned(mimeType="application/vnd.google-apps.shortcut", webViewLink=valid)
+        self.assertNotIn("file_url", self.call(drive.GET_FILE, {"file_id": FILE_ID})["file"])
+
     def test_selected_shortcut_is_projected_without_fetching_the_target(self):
         self.selected = owned(mimeType="application/vnd.google-apps.shortcut", size=None,
                               shortcutDetails={"targetId": "foreign-target", "targetResourceKey": PRIVATE})

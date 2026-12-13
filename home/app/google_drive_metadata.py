@@ -5,7 +5,7 @@ from http.client import HTTPException
 import json
 import re
 from urllib.error import HTTPError
-from urllib.parse import quote, urlencode
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from urllib.request import Request, build_opener
 
 from .core_mcp import NoRedirect
@@ -19,10 +19,21 @@ METADATA_SCOPE = "https://www.googleapis.com/auth/drive.metadata.readonly"
 ORIGIN = "https://www.googleapis.com"
 ABOUT_PATH = "/drive/v3/about"
 FILES_PATH = "/drive/v3/files"
-FILE_FIELDS = "id,name,mimeType,modifiedTime,size,ownedByMe,owners(permissionId),shared,trashed,driveId"
+FILE_FIELDS = "id,name,mimeType,modifiedTime,size,ownedByMe,owners(permissionId),shared,trashed,driveId,webViewLink"
 MAX_BODY = 1024 * 1024
 MAX_NAME_PREFIX = 128
 _FILE_ID = re.compile(r"[A-Za-z0-9._~-]{1,512}", re.ASCII)
+_FILE_VIEW_PATH = re.compile(r"/file/d/(" + _FILE_ID.pattern + r")/(?:view|edit|preview)/?")
+_FOLDER_VIEW_PATH = re.compile(r"/drive/(?:u/[0-9]{1,3}/)?folders/(" + _FILE_ID.pattern + r")/?")
+_EDITOR_VIEW_PATH = re.compile(
+    r"/(document|spreadsheets|presentation|drawings|forms)/(?:u/[0-9]{1,3}/)?d/("
+    + _FILE_ID.pattern + r")/(?:view|edit|preview|present|viewform)/?"
+)
+_EDITOR_MIME = {
+    "document":"document", "spreadsheets":"spreadsheet", "presentation":"presentation",
+    "drawings":"drawing", "forms":"form",
+}
+_GOOGLE_APP = "application/vnd.google-apps."
 _OPENER = build_opener(NoRedirect())
 
 
@@ -108,14 +119,47 @@ def _text(value):
     return value[:1024] if isinstance(value, str) else None
 
 
+def _file_url(file, file_id):
+    url = file.get("webViewLink")
+    mime = file.get("mimeType")
+    if (mime == _GOOGLE_APP + "shortcut" or not isinstance(url, str) or not 1 <= len(url) <= 4096
+            or any(not 33 <= ord(char) <= 126 for char in url)):
+        return None
+    try:
+        parsed = urlsplit(url)
+        query = parse_qs(parsed.query, strict_parsing=True, max_num_fields=1)
+    except ValueError:
+        return None
+    if parsed.scheme != "https":
+        return None
+    if query and (set(query) != {"usp"} or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", query["usp"][0])):
+        return None
+
+    if parsed.netloc == "drive.google.com":
+        matcher = _FOLDER_VIEW_PATH if mime == _GOOGLE_APP + "folder" else _FILE_VIEW_PATH
+        target = matcher.fullmatch(parsed.path)
+        return url if target and target[1] == file_id and not parsed.fragment else None
+
+    if parsed.netloc == "docs.google.com":
+        target = _EDITOR_VIEW_PATH.fullmatch(parsed.path)
+        if target and target[2] == file_id and mime == _GOOGLE_APP + _EDITOR_MIME[target[1]]:
+            if not parsed.fragment or (target[1] == "spreadsheets" and re.fullmatch(r"gid=[0-9]{1,12}", parsed.fragment)):
+                return url
+    return None
+
+
 def _file_metadata(file):
     file_id = file.get("id")
     if not _valid_file_id(file_id):
         raise ProviderError("drive_invalid_file_id")
     size = file.get("size")
     size_bytes = size if isinstance(size, str) and 1 <= len(size) <= 19 and size.isascii() and size.isdecimal() else None
-    return {"file_id": file_id, "name": _text(file.get("name")), "mime_type": _text(file.get("mimeType")),
-            "modified_time": _text(file.get("modifiedTime")), "size_bytes": size_bytes}
+    result = {"file_id": file_id, "name": _text(file.get("name")), "mime_type": _text(file.get("mimeType")),
+              "modified_time": _text(file.get("modifiedTime")), "size_bytes": size_bytes}
+    url = _file_url(file, file_id)
+    if url is not None:
+        result["file_url"] = url
+    return result
 
 
 def execute(subject, client, operation, args, *, resolve, get=_get):

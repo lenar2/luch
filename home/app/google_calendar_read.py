@@ -6,11 +6,12 @@ from http.client import HTTPException
 import json
 import re
 from urllib.error import HTTPError
-from urllib.parse import quote, urlencode
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from urllib.request import Request, build_opener
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .core_mcp import NoRedirect
+from .google_drive_metadata import _valid_file_id as drive_valid_file_id
 
 
 LIST_CALENDARS = "google_calendar_list_owned_calendars"
@@ -28,6 +29,7 @@ EVENT_SCOPES = frozenset(SCOPE + name for name in (
 CALENDAR_FIELDS = "id,primary,accessRole,dataOwner,deleted"
 MAX_BODY = 1024 * 1024
 MAX_EVENT_RANGE = timedelta(days=31)
+MAX_EVENT_ATTACHMENTS = 25
 _CALENDAR_ID = re.compile(r"[A-Za-z0-9._~+@-]{1,512}", re.ASCII)
 _EMAIL = re.compile(r"[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9.-]{1,253}", re.ASCII)
 _TIMESTAMP = re.compile(
@@ -141,13 +143,47 @@ def _event_time(value):
     return fields
 
 
+def _event_url(value):
+    if (not isinstance(value, str) or not 1 <= len(value) <= 4096
+            or any(not 33 <= ord(char) <= 126 for char in value)):
+        return None
+    try:
+        parsed = urlsplit(value)
+        params = parse_qs(parsed.query, strict_parsing=True, max_num_fields=1)
+    except ValueError:
+        return None
+    if (parsed.scheme != "https" or parsed.netloc not in ("www.google.com", "calendar.google.com")
+            or parsed.path != "/calendar/event" or parsed.fragment or set(params) != {"eid"}
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,2048}={0,2}", params["eid"][0])):
+        return None
+    return value
+
+
+def _drive_attachment_ids(value):
+    # Google Calendar reports at most 25 attachments for one event.
+    if not isinstance(value, list) or len(value) > MAX_EVENT_ATTACHMENTS:
+        return []
+    return list(dict.fromkeys(
+        item["fileId"] for item in value
+        if isinstance(item, dict) and drive_valid_file_id(item.get("fileId"))
+    ))
+
+
 def _event(row):
     event_id = row.get("id")
     if not isinstance(event_id, str) or not 1 <= len(event_id) <= 512 or not event_id.isprintable():
         raise ProviderError("calendar_invalid_event_id")
-    return {"event_id": event_id, "summary": _text(row.get("summary")),
-            "start": _event_time(row.get("start")), "end": _event_time(row.get("end")),
-            "status": _text(row.get("status"))}
+    event = {"event_id": event_id, "summary": _text(row.get("summary")),
+             "start": _event_time(row.get("start")), "end": _event_time(row.get("end")),
+             "status": _text(row.get("status"))}
+    url = _event_url(row.get("htmlLink"))
+    if url is not None:
+        event["event_url"] = url
+    # A Calendar reference is not a Drive grant. Use the existing owned-file read.
+    attachment_ids = _drive_attachment_ids(row.get("attachments"))
+    if attachment_ids:
+        event["drive_attachment_ids"] = attachment_ids
+    return event
 
 
 def _instant(value, error, local_zone=None):
@@ -305,7 +341,7 @@ def execute(subject, client, operation, args, *, resolve, get=_get, now=_utc_now
         event_query = {"timeMin": start}
     event_query.update({
         "singleEvents": "true", "orderBy": "startTime", "maxResults": limit, "showDeleted": "false",
-        "fields": "accessRole,nextPageToken,items(id,summary,status,start,end)",
+        "fields": "accessRole,nextPageToken,items(id,summary,status,start,end,htmlLink,attachments(fileId))",
     })
     if ranged:
         event_query["fields"] += ",timeZone"

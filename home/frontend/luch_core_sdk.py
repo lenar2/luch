@@ -55,10 +55,12 @@ class LuchCore:
             if "text/event-stream" in content_type.lower():
                 records = []
                 parts = []
-                for line in decoded.splitlines() + [""]:
+                lines = decoded.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+                # The final split item is not a terminated line. EOF cannot dispatch an event.
+                for line in lines[:-1]:
                     if line.startswith("data:"):
                         parts.append(line[5:].lstrip(" "))
-                    elif not line.strip() and parts:
+                    elif line == "" and parts:
                         payload = "\n".join(parts)
                         parts = []
                         if payload != "[DONE]":
@@ -67,7 +69,8 @@ class LuchCore:
             else:
                 candidates = [json.loads(decoded)]
             matched = [entry for entry in candidates
-                       if isinstance(entry, dict) and entry.get("id") == request_id]
+                       if isinstance(entry, dict) and not isinstance(entry.get("id"), bool)
+                       and entry.get("id") == request_id]
             if len(matched) == 0:
                 raise LuchMcpError("MCP_RESPONSE_ID_MISMATCH")
             if len(matched) != 1:

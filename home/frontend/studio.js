@@ -94,6 +94,10 @@ function pendingLaunch(k){
     if(!raw)return null;
     try{return JSON.parse(raw);}catch{return {intent:raw,digest:null};}
 }
+function pendingCancellation(k) {
+    const intent = sessionStorage.getItem(k);
+    return intent && /^[a-f0-9]{32}$/.test(intent) ? intent : null;
+}
 const sandboxStatuses={queued:["Queued. Waiting for the isolated worker.","В очереди. Ожидается изолированный исполнитель."],running:["Isolated OAuth/Core test is running.","Выполняется изолированный тест OAuth/Core."],passed:["Test completed. See the saved receipt above.","Тест завершён. Результат сохранён выше."],failed:["Test failed. No successful result was recorded for this run.","Тест не пройден. Успешный результат этого запуска не записан."],interrupted:["Test interrupted. Outcome not confirmed. No automatic replay; any earlier receipt is historical. You may explicitly start a new test.","Тест прерван. Результат не подтверждён. Автоповтора нет; прежний результат — исторический. Можно явно запустить новый тест."],stale:["Saved configuration changed. Run a new test.","Конфигурация изменилась. Запустите новый тест."]};
 sandboxStatuses.cancelled=["Cancelled while queued. No test ran.","Отменён в очереди. Тест не запускался."];
 function renderLaunch(){
@@ -233,21 +237,50 @@ function recoverSandbox(view, app, saved, storage) {
     }
     return true;
 }
+function cancellationUnconfirmed() {
+    status("Cancellation not confirmed. Refresh the saved test.", "Отмена не подтверждена. Обновите сохранённый результат.");
+}
+function recoverCancellation(view, app, intent, storage) {
+    const attempt = savedAttempt(view, app, intent);
+    if (!attempt || attempt.status === "queued") {
+        cancellationUnconfirmed();
+        return;
+    }
+    const cancelKey = storage + ".cancel";
+    if (pendingCancellation(cancelKey) === intent) sessionStorage.removeItem(cancelKey);
+    const testId = intent.slice(0, 8);
+    if (attempt.status === "cancelled") {
+        if (pendingLaunch(storage)?.intent === intent) sessionStorage.removeItem(storage);
+        $("sandbox-consent").checked = false;
+        status(`Cancellation confirmed for test ${testId}.`, `Отмена подтверждена для теста ${testId}.`);
+    } else {
+        status(`Test ${testId} already started or ended.`, `Тест ${testId} уже начался или завершился.`);
+    }
+}
 $("refresh-result").addEventListener("click",async()=>{
     if(!selected||busy||pending||readbackId)return;
     const id=selected;busy=true;lock();
+    let cancellation = null;
     try{
         const k=jobStorage(),saved=pendingLaunch(k);
-        const x=await readSandbox(id,saved),app=x.apps.find(a=>a.id===id);
+        cancellation = pendingCancellation(k + ".cancel");
+        const x=await readSandbox(id,cancellation ? {intent:cancellation} : saved),app=x.apps.find(a=>a.id===id);
         if(!app){select(null);status("This saved draft is no longer available.","Этот сохранённый черновик больше недоступен.");return;}
         showSavedSandbox(app, x.isolated_sandbox_available);
+        if (cancellation) {
+            recoverCancellation(x, app, cancellation, k);
+            return;
+        }
         if(recoverSandbox(x, app, saved, k))return;
         if(saved?.intent){
             status("The status of this test request is still unknown.", "Состояние этого запроса на тест пока неизвестно.");
             return;
         }
         status(previewReceipt?"Saved test result refreshed.":"No saved test result yet.",previewReceipt?"Сохранённый результат обновлён.":"Сохранённого результата пока нет.");
-    }catch(e){status("Could not refresh. The previous saved result is still shown.","Не удалось обновить. Показан предыдущий сохранённый результат.");}
+    }catch(e){
+        if (cancellation) cancellationUnconfirmed();
+        else status("Could not refresh. The previous saved result is still shown.","Не удалось обновить. Показан предыдущий сохранённый результат.");
+    }
     finally{busy=false;lock();}
 });
 $("oauth-register").addEventListener("click",async()=>{
@@ -277,6 +310,7 @@ $("sandbox-cancel").addEventListener("click", async () => {
     busy = true;
     lock();
     try {
+        sessionStorage.setItem(storage + ".cancel", intent);
         try {
             await api("studio/sandbox/cancel", {id, job_id:intent});
         } catch (error) {
@@ -286,18 +320,9 @@ $("sandbox-cancel").addEventListener("click", async () => {
         const app = view.apps.find(entry => entry.id === id);
         if (!app) { select(null); return; }
         showSavedSandbox(app, view.isolated_sandbox_available);
-        const attempt = savedAttempt(view, app, intent);
-        if (!attempt || attempt.status === "queued") throw new Error("cancel_unconfirmed");
-        if (attempt.status === "cancelled") {
-            if (pendingLaunch(storage)?.intent === intent) sessionStorage.removeItem(storage);
-            $("sandbox-consent").checked = false;
-            const testId = intent.slice(0, 8);
-            status(`Cancellation confirmed for test ${testId}.`, `Отмена подтверждена для теста ${testId}.`);
-        } else {
-            status("This test already started or ended.", "Этот тест уже начался или завершился.");
-        }
+        recoverCancellation(view, app, intent, storage);
     } catch (error) {
-        status("Cancellation not confirmed. Refresh the saved test.", "Отмена не подтверждена. Обновите сохранённый результат.");
+        cancellationUnconfirmed();
     } finally {
         busy = false;
         lock();

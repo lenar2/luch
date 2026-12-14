@@ -1,0 +1,188 @@
+{
+  "scope": "Chromium, Home HTTP and a temporary SQLite database with synthetic owners",
+  "inspected_pr35_head": "88af0637600251aa55d42c73d3543932f442d539",
+  "source_preimage": "c590e26b09684e20c6828bc70f9d50c6e53038d9",
+  "before": [
+    {
+      "language": "ru",
+      "case": "newer_test",
+      "before": true,
+      "original": "d613ed48a6fc353fe6d3ec1b95dcdbbf",
+      "latest": "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7",
+      "exact_reads_on_refresh": 0,
+      "cancel_posts": 1,
+      "automatic_cancel_posts_after_reopen": 0
+    },
+    {
+      "language": "en",
+      "case": "newer_test",
+      "before": true,
+      "original": "aa28bb283ac532459d33967cb4fa730a",
+      "latest": "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7",
+      "exact_reads_on_refresh": 0,
+      "cancel_posts": 1,
+      "automatic_cancel_posts_after_reopen": 0
+    }
+  ],
+  "after": [
+    {
+      "language": "ru",
+      "case": "newer_test",
+      "before": false,
+      "original": "ee8932741027cb4b7bcf46846832f00a",
+      "latest": "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7",
+      "exact_reads_on_refresh": 1,
+      "cancel_posts": 1,
+      "automatic_cancel_posts_after_reopen": 0
+    },
+    {
+      "language": "ru",
+      "case": "not_committed",
+      "before": false,
+      "original": "76e81ffb1a2069a6571ac69238ce8f95",
+      "latest": null,
+      "exact_reads_on_refresh": 1,
+      "cancel_posts": 2,
+      "automatic_cancel_posts_after_reopen": 0
+    },
+    {
+      "language": "ru",
+      "case": "switch_account",
+      "before": false,
+      "original": "fe6b07bbc7d6279d091f7cb3b3b03ce1",
+      "latest": null,
+      "exact_reads_on_refresh": 0,
+      "cancel_posts": 1,
+      "automatic_cancel_posts_after_reopen": 0
+    },
+    {
+      "language": "en",
+      "case": "newer_test",
+      "before": false,
+      "original": "9a84949fa99b483222b488d5ef1c9e7d",
+      "latest": "a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7",
+      "exact_reads_on_refresh": 1,
+      "cancel_posts": 1,
+      "automatic_cancel_posts_after_reopen": 0
+    },
+    {
+      "language": "en",
+      "case": "not_committed",
+      "before": false,
+      "original": "16e91ac567aabd02b1ddc3f0dbf47fe5",
+      "latest": null,
+      "exact_reads_on_refresh": 1,
+      "cancel_posts": 2,
+      "automatic_cancel_posts_after_reopen": 0
+    },
+    {
+      "language": "en",
+      "case": "switch_account",
+      "before": false,
+      "original": "7a751a68b9a2cbf708cf945a44d11f4e",
+      "latest": null,
+      "exact_reads_on_refresh": 0,
+      "cancel_posts": 1,
+      "automatic_cancel_posts_after_reopen": 0
+    }
+  ],
+  "regressions": {
+    "queued_cancellation": [
+      {
+        "language": "ru",
+        "case": "lost_ack",
+        "job_status": "cancelled",
+        "original_id": "427c689a0a1fe81da4a25597231b1454",
+        "initial_cancel_http": 200,
+        "automatic_cancel_posts": 1,
+        "parallel_outcome": "cancelled"
+      },
+      {
+        "language": "ru",
+        "case": "claim_first",
+        "job_status": "running",
+        "original_id": "5a6238cfe0f7034b78a2a10599c5d4c8",
+        "initial_cancel_http": 409,
+        "automatic_cancel_posts": 1,
+        "parallel_outcome": null
+      },
+      {
+        "language": "en",
+        "case": "lost_ack",
+        "job_status": "cancelled",
+        "original_id": "e241aefb576b3523f7e351d52a7b171a",
+        "initial_cancel_http": 200,
+        "automatic_cancel_posts": 1,
+        "parallel_outcome": "cancelled"
+      },
+      {
+        "language": "en",
+        "case": "claim_first",
+        "job_status": "running",
+        "original_id": "27785cb4de07e2e28d3ff265a2b05676",
+        "initial_cancel_http": 409,
+        "automatic_cancel_posts": 1,
+        "parallel_outcome": null
+      }
+    ],
+    "original_launch_attempt": [
+      {
+        "language": "ru",
+        "action": "refresh",
+        "older_attempt_recovered": true,
+        "original_id": "5d233fa8fbb358a2c6f0590f9ac9c090",
+        "original_status": "interrupted",
+        "latest_status": "queued",
+        "browser_start_requests": 1,
+        "exact_status_checks": 1,
+        "extra_jobs_on_recovery": 0
+      },
+      {
+        "language": "ru",
+        "action": "retry",
+        "older_attempt_recovered": true,
+        "original_id": "6f9ad8d70a7e8a8d239848410d7b2aed",
+        "original_status": "interrupted",
+        "latest_status": "queued",
+        "browser_start_requests": 1,
+        "exact_status_checks": 1,
+        "extra_jobs_on_recovery": 0
+      },
+      {
+        "language": "en",
+        "action": "refresh",
+        "older_attempt_recovered": true,
+        "original_id": "9fb11b9aa5d59c3bef9099a5ccfd1ab5",
+        "original_status": "interrupted",
+        "latest_status": "queued",
+        "browser_start_requests": 1,
+        "exact_status_checks": 1,
+        "extra_jobs_on_recovery": 0
+      },
+      {
+        "language": "en",
+        "action": "retry",
+        "older_attempt_recovered": true,
+        "original_id": "1bdcd8a5cc88cdd929ce2db9a131e685",
+        "original_status": "interrupted",
+        "latest_status": "queued",
+        "browser_start_requests": 1,
+        "exact_status_checks": 1,
+        "extra_jobs_on_recovery": 0
+      }
+    ],
+    "home_http_sqlite": 69,
+    "oauth_http_fixture": 24,
+    "studio_js": 53
+  },
+  "commands": [
+    "python3 -B home/tests/qa_studio_cancel_recovery.py .",
+    "python3 -B home/tests/qa_studio_cancel_queued.py .",
+    "python3 -B home/tests/qa_studio_exact_test_recovery.py .",
+    "python3 -B home/tests/test_studio_r1.py",
+    "python3 -B home/tests/test_studio_oauth.py",
+    "node --test home/tests/test_studio_r11_ui.cjs"
+  ],
+  "production_changes": false,
+  "external_requests": 0
+}

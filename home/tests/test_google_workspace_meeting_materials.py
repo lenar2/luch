@@ -54,7 +54,10 @@ class MeetingMaterialsTest(unittest.TestCase):
         if path == PRIMARY_PATH:
             body = entry(PRIMARY_A, primary=True)
         elif path == PRIMARY_EVENTS:
-            body = page(timed("selected-meeting", hangoutLink=MEET))
+            mask = parse_qs(url.query)["fields"][0]
+            attachments = [{"fileId": FILE_ID, "fileUrl": MATERIAL + "?resourcekey=private-fixture"}]
+            extras = {"attachments": attachments} if "attachments(fileId,fileUrl)" in mask else {}
+            body = page(timed("selected-meeting", hangoutLink=MEET, **extras))
         elif path == drive.ABOUT_PATH:
             body = {"user": {"permissionId": PERMISSION_A}}
         else:
@@ -67,8 +70,8 @@ class MeetingMaterialsTest(unittest.TestCase):
         return bridge.dispatch(req(calendar.LIST_EVENTS_IN_RANGE, {**ARGS, "calendar_id": PRIMARY_A},
                                    p=principal), self.authority)
 
-    def material(self, principal):
-        return bridge.dispatch(req(drive.GET_FILE, {"file_id": FILE_ID}, p=principal), self.authority)
+    def material(self, principal, file_id=FILE_ID):
+        return bridge.dispatch(req(drive.GET_FILE, {"file_id": file_id}, p=principal), self.authority)
 
     def test_both_clients_keep_the_same_meeting_and_explicit_material(self):
         for principal in (HOME_PRINCIPAL, TELEGRAM_PRINCIPAL):
@@ -88,11 +91,28 @@ class MeetingMaterialsTest(unittest.TestCase):
                     (DETAIL_PATH, "Bearer drive-fixture-" + client),
                 ])
 
+    def test_both_clients_can_resolve_the_attachment_from_the_event(self):
+        for principal in (HOME_PRINCIPAL, TELEGRAM_PRINCIPAL):
+            with self.subTest(client=principal["client"]):
+                self.requests.clear()
+                event = self.meeting(principal)["result"]["events"][0]
+                self.assertEqual((event["event_id"], event["meeting_url"]), ("selected-meeting", MEET))
+                file_id, = event["drive_attachment_file_ids"]
+                self.assertNotIn(MATERIAL, json.dumps(event))
+                self.assertNotIn("private-fixture", json.dumps(event))
+                self.assertEqual([path for path, _ in self.requests], [PRIMARY_PATH, PRIMARY_EVENTS])
+                file = self.material(principal, file_id)["result"]["file"]
+                self.assertEqual((file["file_id"], file["web_view_url"]), (FILE_ID, MATERIAL))
+                self.assertEqual([path for path, _ in self.requests],
+                                 [PRIMARY_PATH, PRIMARY_EVENTS, drive.ABOUT_PATH, DETAIL_PATH])
+
     def test_calendar_success_does_not_authorize_material_read(self):
-        self.assertEqual(self.meeting(TELEGRAM_PRINCIPAL)["result"]["events"][0]["meeting_url"], MEET)
+        event = self.meeting(TELEGRAM_PRINCIPAL)["result"]["events"][0]
+        self.assertEqual(event["meeting_url"], MEET)
+        file_id, = event["drive_attachment_file_ids"]
         self.authority.grants.pop((tuple(TELEGRAM_PRINCIPAL.values()), drive.GET_FILE))
         denied = {"ok": False, "error": "provider_not_authorized"}
-        self.assertEqual(self.material(TELEGRAM_PRINCIPAL), denied)
-        self.assertEqual(self.material({**HOME_PRINCIPAL, "subject": B}), denied)
+        self.assertEqual(self.material(TELEGRAM_PRINCIPAL, file_id), denied)
+        self.assertEqual(self.material({**HOME_PRINCIPAL, "subject": B}, file_id), denied)
         self.assertEqual([path for path, _ in self.requests], [PRIMARY_PATH, PRIMARY_EVENTS])
         self.assertEqual(self.material(HOME_PRINCIPAL)["result"]["file"]["web_view_url"], MATERIAL)

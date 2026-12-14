@@ -6,7 +6,7 @@ from http.client import HTTPException
 import json
 import re
 from urllib.error import HTTPError
-from urllib.parse import quote, urlencode
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from urllib.request import Request, build_opener
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -27,10 +27,14 @@ EVENT_SCOPES = frozenset(SCOPE + name for name in (
     "calendar.events.owned", "calendar.events.owned.readonly", "calendar.app.created"))
 CALENDAR_FIELDS = "id,primary,accessRole,dataOwner,deleted"
 EVENT_FIELDS = ("id,summary,status,start,end,hangoutLink,"
-                "conferenceData(conferenceSolution(key(type)),entryPoints(entryPointType,uri))")
+                "conferenceData(conferenceSolution(key(type)),entryPoints(entryPointType,uri)),"
+                "attachments(fileId,fileUrl)")
 _MEET_URL = re.compile(r"https://meet[.]google[.]com/[a-z]{3}-[a-z]{4}-[a-z]{3}/?")
 MAX_BODY = 1024 * 1024
 MAX_EVENT_RANGE = timedelta(days=31)
+_MAX_EVENT_ATTACHMENTS = 25
+_DRIVE_ATTACHMENT_ID = re.compile(r"[A-Za-z0-9_-]{1,512}", re.ASCII)
+_DRIVE_EDITORS = frozenset(("document", "spreadsheets", "presentation"))
 _CALENDAR_ID = re.compile(r"[A-Za-z0-9._~+@-]{1,512}", re.ASCII)
 _EMAIL = re.compile(r"[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9.-]{1,253}", re.ASCII)
 _TIMESTAMP = re.compile(
@@ -166,6 +170,33 @@ def _meeting_url(row):
     return next(iter(rooms)) if len(rooms) == 1 else None
 
 
+def _drive_attachment_file_id(attachment):
+    if not isinstance(attachment, dict):
+        return None
+    file_id, link = attachment.get("fileId"), attachment.get("fileUrl")
+    if (not isinstance(file_id, str) or file_id == "root" or not _DRIVE_ATTACHMENT_ID.fullmatch(file_id)
+            or not isinstance(link, str) or not 1 <= len(link) <= 2048
+            or any(not 33 <= ord(char) <= 126 for char in link)):
+        return None
+    try:
+        url = urlsplit(link)
+    except ValueError:
+        return None
+    if url.scheme != "https":
+        return None
+    path = url.path.removesuffix("/")
+    if url.netloc == "drive.google.com":
+        if path == "/open":
+            return file_id if parse_qs(url.query, keep_blank_values=True).get("id") == [file_id] else None
+        paths = (f"/file/d/{file_id}/view", f"/file/d/{file_id}/preview", f"/drive/folders/{file_id}")
+        return file_id if path in paths else None
+    if url.netloc == "docs.google.com":
+        editor, _, target = path.removeprefix("/").partition("/d/")
+        if editor in _DRIVE_EDITORS and target in (f"{file_id}/edit", f"{file_id}/view", f"{file_id}/preview"):
+            return file_id
+    return None
+
+
 def _event(row):
     event_id = row.get("id")
     if not isinstance(event_id, str) or not 1 <= len(event_id) <= 512 or not event_id.isprintable():
@@ -175,6 +206,16 @@ def _event(row):
              "status": _text(row.get("status"))}
     if meeting_url := _meeting_url(row):
         event["meeting_url"] = meeting_url
+    attachments = row.get("attachments")
+    if isinstance(attachments, list):
+        file_ids = dict.fromkeys(_drive_attachment_file_id(item) for item in attachments[:_MAX_EVENT_ATTACHMENTS])
+        if None in file_ids or len(attachments) > _MAX_EVENT_ATTACHMENTS:
+            event["drive_attachments_incomplete"] = True
+        file_ids.pop(None, None)
+        if file_ids:
+            event["drive_attachment_file_ids"] = list(file_ids)
+    elif attachments is not None:
+        event["drive_attachments_incomplete"] = True
     return event
 
 

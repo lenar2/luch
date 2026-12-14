@@ -12,6 +12,10 @@
 
 Нужны действующие scope A14 для календарей и событий и отдельный грант Core на эту операцию. Резолвер проверяет исходную привязку subject, client, resource, аккаунта, поколения и гранта вокруг каждого GET. `calendarList.get(primary)` подтверждает аккаунт, а `dataOwner` вторичного календаря проверяется до чтения страницы и после. Владелец PR35/Core подключает операцию к штатным реестрам и проверяет один разрешённый период через действующую типизированную привязку. [Контракт A14](P029_GOOGLE_CALENDAR_CORE_R1.md) · [Работа владельца Core R7](https://github.com/lenar2/luch/pull/35#issuecomment-7441104544)
 
+У события могут быть `drive_attachment_file_ids` из официального поля Calendar `attachments`. Адаптер сопоставляет `fileId` с идентификатором в поддерживаемом HTTPS-адресе Google Drive или редактора Google и сохраняет порядок уникальных ID. Лимит Google составляет 25 вложений на событие. Неподдерживаемый или некорректный элемент даёт `drive_attachments_incomplete`. Адреса из вложений, параметры доступа и названия остаются вне выдачи.
+
+Для поручения «встречи и материалы» клиент выбирает нужное событие и передаёт подтверждённый ID файла в существующее чтение метаданных Drive. Лишь Drive подтверждает право открыть выбранный файл и возвращает `web_view_url`. Если источник неполный или Drive отказал в доступе, результат всё ещё может показать саму встречу и сообщить о недоступном материале. Calendar не вызывает Drive автоматически и сохраняет прежнее число запросов. [Официальная схема Calendar API](https://github.com/googleapis/google-api-python-client/blob/2cd27d10706b79dbed6e0d280bea0934822b5328/googleapiclient/discovery_cache/documents/calendar.v3.json) · [Контракт Drive](P029_GOOGLE_DRIVE_METADATA_CORE_R1.md)
+
 ```sh
 python3 -B -m unittest -q home.tests.test_google_calendar_event_range home.tests.test_google_calendar_read home.tests.test_core_batch_catalog home.tests.test_core_native_read
 PYTHONPATH="$PWD/home/app:$PWD" python3 -B home/tests/test_account_core.py

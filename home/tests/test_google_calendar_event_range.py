@@ -23,7 +23,8 @@ PRIMARY_EVENTS = f"/calendar/v3/calendars/{quote(PRIMARY_A, safe='')}/events"
 CURSOR = "opaque+range/2=="
 START, END = "2026-12-06T02:00:00Z", "2026-12-06T05:00:00Z"
 FIELDS = ("accessRole,nextPageToken,items(id,summary,status,start,end,hangoutLink,"
-          "conferenceData(conferenceSolution(key(type)),entryPoints(entryPointType,uri))),timeZone")
+          "conferenceData(conferenceSolution(key(type)),entryPoints(entryPointType,uri)),"
+          "attachments(fileId,fileUrl)),timeZone")
 MEET_A = "https://meet.google.com/abc-defg-hij"
 MEET_B = "https://meet.google.com/xyz-abcd-efg"
 
@@ -117,6 +118,51 @@ class CalendarEventRangeTest(unittest.TestCase):
             "maxResults": 20, "showDeleted": "false", "fields": FIELDS,
         }, TOKEN_A))
         self.assertEqual(self.resolved, [(A, HOME, OPERATION)] * 8)
+
+    def test_range_returns_only_matching_drive_attachment_ids_by_occurrence(self):
+        doc = {"fileId": "document_1", "fileUrl": "https://docs.google.com/document/d/document_1/edit?resourcekey=secret",
+               "title": SECRET}
+        pdf = {"fileId": "pdf-2", "fileUrl": "https://drive.google.com/open?id=pdf-2&usp=drive"}
+        self.pages[None] = page(
+            timed("original", attachments=[doc, doc, pdf]),
+            timed("rescheduled", attachments=[
+                {"fileId": "wrong-id", "fileUrl": doc["fileUrl"]},
+                {"fileId": "external-id", "fileUrl": "https://drive.google.com.example.test/file/d/external-id/view"},
+                {"fileId": "duplicate-id", "fileUrl": "https://drive.google.com/open?id=duplicate-id&id=another"},
+                {"fileId": "root", "fileUrl": "https://drive.google.com/open?id=root"},
+                {"fileUrl": "https://drive.google.com/file/d/no-provider-id/view"},
+                None,
+            ]),
+            timed("out-of-range", start="2026-12-06T05:00:00Z", end="2026-12-06T06:00:00Z", attachments=[pdf]),
+            {"id": "canceled", "status": "cancelled", "attachments": [doc]},
+        )
+
+        original, rescheduled = self.read()["events"]
+        self.assertEqual((original["event_id"], original["drive_attachment_file_ids"]),
+                         ("original", ["document_1", "pdf-2"]))
+        self.assertNotIn("drive_attachments_incomplete", original)
+        self.assertEqual(rescheduled["event_id"], "rescheduled")
+        self.assertNotIn("drive_attachment_file_ids", rescheduled)
+        self.assertTrue(rescheduled["drive_attachments_incomplete"])
+        self.assertNotIn("resourcekey", json.dumps(original))
+        self.assertNotIn(SECRET, json.dumps(original))
+        self.assertEqual(self.paths(), [PRIMARY_PATH, DETAIL_PATH, EVENT_PATH, DETAIL_PATH])
+
+    def test_range_marks_malformed_or_over_limit_attachment_metadata(self):
+        attachments = [
+            {"fileId": f"doc_{i}", "fileUrl": f"https://drive.google.com/file/d/doc_{i}/view"}
+            for i in range(26)
+        ]
+        self.pages[None] = page(timed("large", attachments=attachments),
+                                timed("malformed", attachments={"fileId": "foreign"}),
+                                timed("empty", attachments=[]))
+        large, malformed, empty = self.read()["events"]
+        self.assertEqual(large["drive_attachment_file_ids"], [f"doc_{i}" for i in range(25)])
+        self.assertTrue(large["drive_attachments_incomplete"])
+        self.assertNotIn("drive_attachment_file_ids", malformed)
+        self.assertTrue(malformed["drive_attachments_incomplete"])
+        self.assertNotIn("drive_attachment_file_ids", empty)
+        self.assertNotIn("drive_attachments_incomplete", empty)
 
     def test_range_preserves_only_video_entry_of_the_actual_occurrence(self):
         cancelled = {"id": "cancelled", "status": "cancelled", "hangoutLink": MEET_A}

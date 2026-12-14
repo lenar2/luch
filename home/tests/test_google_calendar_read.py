@@ -110,6 +110,23 @@ class CalendarTest(unittest.TestCase):
         self.assertEqual([path for path, _, _ in self.calls], [PRIMARY_PATH, DETAIL_PATH, EVENT_PATH, DETAIL_PATH])
         self.assertEqual(self.resolved, [(A, HOME, calendar.LIST_EVENTS)] * 8)
 
+    def test_upcoming_preserves_google_meet_join_link_without_another_request(self):
+        meeting = "https://meet.google.com/abc-defg-hij"
+
+        def linked(path, query, token):
+            response = self.provider(path, query, token)
+            if path == EVENT_PATH:
+                response["items"][0]["hangoutLink"] = meeting + "?authuser=2"
+                response["items"][1]["description"] = "https://meet.google.com/xyz-abcd-efg"
+            return response
+
+        result = self.call(calendar.LIST_EVENTS, {"calendar_id": SECONDARY}, get=linked)
+        self.assertEqual(result["events"][0]["meeting_url"], meeting)
+        self.assertNotIn("meeting_url", result["events"][1])
+        self.assertNotIn("authuser", json.dumps(result))
+        self.assertEqual([path for path, _, _ in self.calls], [PRIMARY_PATH, DETAIL_PATH, EVENT_PATH, DETAIL_PATH])
+        self.assertIn("hangoutLink", self.calls[2][1]["fields"])
+
     def test_primary_uses_verified_id_and_one_events_request(self):
         result = self.call(calendar.LIST_EVENTS, {"calendar_id": PRIMARY_A})
         self.assertEqual(result["calendar_id"], PRIMARY_A)
@@ -254,7 +271,8 @@ class CalendarTest(unittest.TestCase):
         self.assertEqual(requests[1][1]["pageToken"], ["page+/=="])
         self.assertEqual(requests[4][1], {"timeMin": ["2026-12-05T08:00:00Z"], "singleEvents": ["true"],
                          "orderBy": ["startTime"], "maxResults": ["20"], "showDeleted": ["false"],
-                         "fields": ["accessRole,nextPageToken,items(id,summary,status,start,end)"]})
+                         "fields": ["accessRole,nextPageToken,items(id,summary,status,start,end,hangoutLink,"
+                                       "conferenceData(conferenceSolution(key(type)),entryPoints(entryPointType,uri)))"]})
         self.assertTrue(any(isinstance(handler, core_mcp.NoRedirect) for handler in calendar._OPENER.handlers))
 
     def test_http_errors_and_provider_bodies_do_not_leak_or_retry(self):

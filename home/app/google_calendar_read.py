@@ -26,6 +26,9 @@ EVENT_SCOPES = frozenset(SCOPE + name for name in (
     "calendar", "calendar.readonly", "calendar.events", "calendar.events.readonly",
     "calendar.events.owned", "calendar.events.owned.readonly", "calendar.app.created"))
 CALENDAR_FIELDS = "id,primary,accessRole,dataOwner,deleted"
+EVENT_FIELDS = ("id,summary,status,start,end,hangoutLink,"
+                "conferenceData(conferenceSolution(key(type)),entryPoints(entryPointType,uri))")
+_MEET_URL = re.compile(r"https://meet[.]google[.]com/[a-z]{3}-[a-z]{4}-[a-z]{3}/?")
 MAX_BODY = 1024 * 1024
 MAX_EVENT_RANGE = timedelta(days=31)
 _CALENDAR_ID = re.compile(r"[A-Za-z0-9._~+@-]{1,512}", re.ASCII)
@@ -141,13 +144,38 @@ def _event_time(value):
     return fields
 
 
+def _canonical_meet_url(value):
+    if not isinstance(value, str) or not 1 <= len(value) <= 1300 or not value.isprintable():
+        return None
+    # The room URL is sufficient. Provider query and fragment data stay private.
+    room = value.partition("?")[0].partition("#")[0]
+    return room.rstrip("/") if _MEET_URL.fullmatch(room) else None
+
+
+def _meeting_url(row):
+    candidates = [row.get("hangoutLink")]
+    conference = row.get("conferenceData")
+    if isinstance(conference, dict):
+        solution = conference.get("conferenceSolution")
+        key = solution.get("key") if isinstance(solution, dict) else None
+        entries = conference.get("entryPoints")
+        if isinstance(key, dict) and key.get("type") == "hangoutsMeet" and isinstance(entries, list):
+            candidates.extend(entry.get("uri") for entry in entries
+                              if isinstance(entry, dict) and entry.get("entryPointType") == "video")
+    rooms = {url for candidate in candidates if (url := _canonical_meet_url(candidate))}
+    return next(iter(rooms)) if len(rooms) == 1 else None
+
+
 def _event(row):
     event_id = row.get("id")
     if not isinstance(event_id, str) or not 1 <= len(event_id) <= 512 or not event_id.isprintable():
         raise ProviderError("calendar_invalid_event_id")
-    return {"event_id": event_id, "summary": _text(row.get("summary")),
-            "start": _event_time(row.get("start")), "end": _event_time(row.get("end")),
-            "status": _text(row.get("status"))}
+    event = {"event_id": event_id, "summary": _text(row.get("summary")),
+             "start": _event_time(row.get("start")), "end": _event_time(row.get("end")),
+             "status": _text(row.get("status"))}
+    if meeting_url := _meeting_url(row):
+        event["meeting_url"] = meeting_url
+    return event
 
 
 def _instant(value, error, local_zone=None):
@@ -305,7 +333,7 @@ def execute(subject, client, operation, args, *, resolve, get=_get, now=_utc_now
         event_query = {"timeMin": start}
     event_query.update({
         "singleEvents": "true", "orderBy": "startTime", "maxResults": limit, "showDeleted": "false",
-        "fields": "accessRole,nextPageToken,items(id,summary,status,start,end)",
+        "fields": f"accessRole,nextPageToken,items({EVENT_FIELDS})",
     })
     if ranged:
         event_query["fields"] += ",timeZone"

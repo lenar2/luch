@@ -22,7 +22,17 @@ ARGS = {
 PRIMARY_EVENTS = f"/calendar/v3/calendars/{quote(PRIMARY_A, safe='')}/events"
 CURSOR = "opaque+range/2=="
 START, END = "2026-12-06T02:00:00Z", "2026-12-06T05:00:00Z"
-FIELDS = "accessRole,nextPageToken,items(id,summary,status,start,end),timeZone"
+FIELDS = ("accessRole,nextPageToken,items(id,summary,status,start,end,hangoutLink,"
+          "conferenceData(conferenceSolution(key(type)),entryPoints(entryPointType,uri))),timeZone")
+MEET_A = "https://meet.google.com/abc-defg-hij"
+MEET_B = "https://meet.google.com/xyz-abcd-efg"
+
+
+def conference(*video_uris, kind="hangoutsMeet"):
+    return {"conferenceSolution": {"key": {"type": kind}}, "entryPoints": [
+        *({"entryPointType": "video", "uri": uri} for uri in video_uris),
+        {"entryPointType": "phone", "uri": "tel:+15550000000", "pin": "synthetic-private-pin"},
+    ]}
 
 
 def timed(event_id="timed", start="2026-12-06T03:00:00Z", end="2026-12-06T04:00:00Z", *, zone=None, **extra):
@@ -107,6 +117,52 @@ class CalendarEventRangeTest(unittest.TestCase):
             "maxResults": 20, "showDeleted": "false", "fields": FIELDS,
         }, TOKEN_A))
         self.assertEqual(self.resolved, [(A, HOME, OPERATION)] * 8)
+
+    def test_range_preserves_only_video_entry_of_the_actual_occurrence(self):
+        cancelled = {"id": "cancelled", "status": "cancelled", "hangoutLink": MEET_A}
+        self.pages[None] = page(
+            timed("parent-occurrence", hangoutLink=MEET_A, recurringEventId="series"),
+            timed("moved-occurrence", conferenceData=conference(MEET_B), recurringEventId="series"),
+            cancelled,
+        )
+        result = self.read()
+        self.assertEqual([(row["event_id"], row["meeting_url"]) for row in result["events"]],
+                         [("parent-occurrence", MEET_A), ("moved-occurrence", MEET_B)])
+        self.assertNotIn("synthetic-private-pin", json.dumps(result))
+        self.assertNotIn("tel:", json.dumps(result))
+        self.assertNotIn("conferenceData", json.dumps(result))
+        self.assertEqual(self.paths(), [PRIMARY_PATH, DETAIL_PATH, EVENT_PATH, DETAIL_PATH])
+
+    def test_unsafe_or_ambiguous_conferences_do_not_become_meeting_links(self):
+        self.pages[None] = page(
+            timed("blocked-domain", hangoutLink="https://meet.google.com.example.test/abc-defg-hij"),
+            timed("blocked-userinfo", hangoutLink="https://foreign@meet.google.com/abc-defg-hij"),
+            timed("blocked-path", hangoutLink="https://meet.google.com/lookup/example"),
+            timed("blocked-http", hangoutLink="http://meet.google.com/abc-defg-hij"),
+            timed("third-party", conferenceData=conference(MEET_A, kind="addOn")),
+            timed("conflict", hangoutLink=MEET_A, conferenceData=conference(MEET_B)),
+            timed("ambiguous-video", conferenceData=conference(MEET_A, MEET_B)),
+            timed("provider-pending", conferenceData={"createRequest": {"status": {"statusCode": "pending"}}}),
+            timed("text-only", description=MEET_A, location=MEET_A),
+            timed("same-room", hangoutLink=MEET_A + "/", conferenceData=conference(MEET_A + "?hs=42")),
+        )
+        result = self.read()
+        self.assertEqual([(row["event_id"], row["meeting_url"]) for row in result["events"] if "meeting_url" in row],
+                         [("same-room", MEET_A)])
+        self.assertNotIn("synthetic-private-pin", json.dumps(result))
+
+    def test_revoke_after_receiving_the_meeting_discards_the_url(self):
+        self.pages[None] = page(timed(hangoutLink=MEET_A))
+
+        def revoke(path, query, token):
+            result = self.provider(path, query, token)
+            if path == EVENT_PATH:
+                del self.bindings[A, HOME]
+            return result
+
+        with self.assertRaisesRegex(calendar.ProviderError, "^calendar_not_authorized$"):
+            self.read(get=revoke)
+        self.assertEqual(self.paths(), [PRIMARY_PATH, DETAIL_PATH, EVENT_PATH])
 
     def test_fractions_are_rounded_outward_only_on_the_wire(self):
         args = {**ARGS, "time_min": "2026-12-06T09:00:00.250+07:00", "time_max": "2026-12-06T09:00:00.500+07:00"}
@@ -321,6 +377,7 @@ class CalendarEventRangeTest(unittest.TestCase):
         authority = Batch([calendar.LIST_EVENTS, OPERATION])
         authority.grant(principal, calendar.LIST_EVENTS, self.binding)
         args = {**ARGS, "calendar_id": PRIMARY_A}
+        self.pages[None] = page(timed(hangoutLink=MEET_A))
         command = req(OPERATION, args, p=principal)
         catalog = req("__catalog", p=principal)
         replies = [HTTPResult(json.dumps(record).encode()) for record in (self.primary, self.pages[None])]
@@ -340,8 +397,16 @@ class CalendarEventRangeTest(unittest.TestCase):
             result = bridge.dispatch(command, authority)
             self.assertTrue(result["ok"])
             self.assertEqual(result["result"]["events"][0]["event_id"], "timed")
+            self.assertEqual(result["result"]["events"][0]["meeting_url"], MEET_A)
             self.assertEqual(opened.call_count, 2)
         self.assertEqual(authority.calls, [(principal, OPERATION)] * 6)
+
+        telegram = {**resource_b, "client": TELEGRAM, "session": "fixture-telegram"}
+        authority.grant(telegram, OPERATION, self.bindings[A, TELEGRAM])
+        replies = [HTTPResult(json.dumps(record).encode()) for record in (self.primary, self.pages[None])]
+        with patch.object(calendar._OPENER, "open", side_effect=replies) as opened:
+            self.assertEqual(bridge.dispatch(req(OPERATION, args, p=telegram), authority), result)
+            self.assertEqual(opened.call_count, 2)
 
 
 if __name__ == "__main__":

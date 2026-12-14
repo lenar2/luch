@@ -100,8 +100,8 @@ def view(c,uid):
     return {"ok": True, "apps": apps, "supported_requested_scopes": [SCOPE],
             "runtime_connected": False, "isolated_sandbox_available": studio_sandbox.enabled(),
             "account_key": hashlib.sha256(uid.encode()).hexdigest()}
-SDK_REF="7fc4a54f1fdd3a037c4d07aefc3f53ca77936f49"
-SDK_SHA256="0fb75debd4fbf7eb507ef07890e864cad1c87b7038e6f55d3f6f624e8a4a5a94"
+SDK_REF="dd1be5ec4d86fbd9b42716183f0fde03ee8d74c7"
+SDK_SHA256="63194ab7e045e06f5ff5d29c37d6950325b7ced03541a160462a6e9ab4b38072"
 def sdk_config(c,uid,appid):
     if not re.fullmatch(r"[a-f0-9]{32}",appid):return None
     row=c.execute("SELECT id,name,redirect_uri,requested_scope FROM studio_apps WHERE id=? AND user_id=?",(appid,uid)).fetchone()

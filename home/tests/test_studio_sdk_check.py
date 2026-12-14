@@ -110,5 +110,23 @@ try:
     ck("authority unavailable is not revoke proof",check.verify_old_bearer(m,sdk,env,fixture=True)[0]==7 and len(requests)==n+1)
     mode="forged_denial";n=len(requests)
     ck("unexpected denial shape remains unknown",check.verify_old_bearer(m,sdk,env,fixture=True)[0]==7 and len(requests)==n+1)
+    if len(sys.argv) > 2:
+        mode = "normal"
+        legacy_sdk = pathlib.Path(sys.argv[2]).read_bytes()
+        legacy_ref, legacy_sha = check.LEGACY_SDK_PIN
+        legacy_manifest = {**m, "sdk_ref": legacy_ref, "sdk_sha256": legacy_sha}
+        n = len(requests)
+        code, result = check.run(legacy_manifest, legacy_sdk, env, read=True, expected=expected, fixture=True)
+        ck("existing SDK manifest still reads using its exact SDK",
+           code == 0 and result["status"] == "EXPECTED_RESULT_MATCH" and len(requests) == n + 2)
+        n = len(requests)
+        for manifest, mismatched_sdk in ((legacy_manifest, sdk), (m, legacy_sdk)):
+            code, result = check.run(manifest, mismatched_sdk, env, fixture=True)
+            ck("SDK bytes must match the selected manifest",
+               code == 2 and result["status"] == "SDK_PIN_MISMATCH" and len(requests) == n)
+        for mixed_pin in ({**m, "sdk_ref": legacy_ref}, {**legacy_manifest, "sdk_ref": check.SDK_REF}):
+            code, result = check.run(mixed_pin, sdk, env, fixture=True)
+            ck("cannot mix SDK version and digest",
+               code == 2 and result["status"] == "INVALID_MANIFEST" and len(requests) == n)
     print(json.dumps({"passed":len(checks),"checks":checks,"mode":"real pinned SDK over isolated HTTP fixture; not Core"},indent=2))
 finally:server.shutdown();server.server_close()

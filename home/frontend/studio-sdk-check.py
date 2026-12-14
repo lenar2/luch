@@ -1,4 +1,4 @@
-"""Developer-side test using the existing source-pinned R15.6.1 SDK.
+"""Developer-side test using a source-pinned LUCH SDK.
 The Studio manifest is private metadata, NOT a registered OAuth client/grant.
 Use an explicitly configured staging endpoint or the registered app's existing LUCH issuer and Core.
 No credentials in the manifest, command arguments, or printed results.
@@ -7,11 +7,15 @@ import argparse,base64,getpass,hashlib,hmac,http.client,json,os,re,secrets,sys,t
 from urllib.parse import parse_qsl,urlencode
 from pathlib import Path
 from urllib.parse import urlsplit
-SDK_REF="7fc4a54f1fdd3a037c4d07aefc3f53ca77936f49"
-SDK_SHA256="0fb75debd4fbf7eb507ef07890e864cad1c87b7038e6f55d3f6f624e8a4a5a94"
+SDK_REF="dd1be5ec4d86fbd9b42716183f0fde03ee8d74c7"
+SDK_SHA256="63194ab7e045e06f5ff5d29c37d6950325b7ced03541a160462a6e9ab4b38072"
+LEGACY_SDK_PIN=("7fc4a54f1fdd3a037c4d07aefc3f53ca77936f49","0fb75debd4fbf7eb507ef07890e864cad1c87b7038e6f55d3f6f624e8a4a5a94")
+SDK_PINS=((SDK_REF,SDK_SHA256),LEGACY_SDK_PIN)
 FIELDS={"schema","app_id","name","redirect_uri","requested_scope","oauth_registered","sdk_ref","sdk_sha256"}
 def validate(m):
-    if not isinstance(m,dict) or set(m)!=FIELDS or m["schema"]!="luch.studio.sdk-config.v1" or m["sdk_ref"]!=SDK_REF or m["sdk_sha256"]!=SDK_SHA256 or m["requested_scope"]!="files_read" or m["oauth_registered"] is not False:
+    if (not isinstance(m,dict) or set(m)!=FIELDS or m["schema"]!="luch.studio.sdk-config.v1"
+            or (m["sdk_ref"],m["sdk_sha256"]) not in SDK_PINS
+            or m["requested_scope"]!="files_read" or m["oauth_registered"] is not False):
         raise ValueError("INVALID_MANIFEST")
     if not isinstance(m["app_id"],str) or not re.fullmatch(r"[a-f0-9]{32}",m["app_id"]):
         raise ValueError("INVALID_MANIFEST")
@@ -197,7 +201,7 @@ def run(manifest,sdk_bytes,env,read=False,expected=None,fixture=False,validate_o
     try:validate(manifest)
     except (TypeError,ValueError,KeyError):return out(2,"INVALID_MANIFEST")
     base["app_id"]=manifest["app_id"]
-    if sdk_bytes is not None and hashlib.sha256(sdk_bytes).hexdigest()!=SDK_SHA256:return out(2,"SDK_PIN_MISMATCH")
+    if sdk_bytes is not None and hashlib.sha256(sdk_bytes).hexdigest()!=manifest["sdk_sha256"]:return out(2,"SDK_PIN_MISMATCH")
     if validate_only:return out(0,"LOCAL_INPUTS_VALID",sdk_bytes_verified=sdk_bytes is not None)
     if sdk_bytes is None:return out(2,"SDK_FILE_REQUIRED")
     endpoint=env.get("LUCH_MCP_ENDPOINT","")
@@ -278,7 +282,7 @@ def main():
         if a.oauth_config:
             if a.validate_only or a.isolated_fixture:p.error("--oauth-config requires a real SDK check")
             validate(m)
-            if hashlib.sha256(b).hexdigest()!=SDK_SHA256:raise ValueError("SDK_PIN_MISMATCH")
+            if hashlib.sha256(b).hexdigest()!=m["sdk_sha256"]:raise ValueError("SDK_PIN_MISMATCH")
             if a.read and (not env.get("LUCH_GRANTED_DEVICE_ID") or not env.get("LUCH_GRANTED_TEST_FILE")):raise ValueError("EXPLICIT_TEST_RESOURCE_REQUIRED")
             if a.expected_sha256 is not None and (not a.read or not re.fullmatch(r"[a-f0-9]{64}",a.expected_sha256)):raise ValueError("INVALID_EXPECTED_SHA256")
             config=json.loads(a.oauth_config.read_text(encoding="utf-8"))

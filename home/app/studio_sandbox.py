@@ -53,6 +53,31 @@ def start(c,uid,data):
         now=int(time.time())
         c.execute("INSERT INTO studio_sandbox_jobs VALUES(?,?,?,?,?,?)",(key,appid,digest,"queued",now,now))
     return 202,{"ok":True,"job_id":key,"status":"queued"}
+
+
+def cancel(c, uid, data):
+    if set(data) != {"id", "job_id"}:
+        return 400, {"ok": False, "error": "invalid_test_request"}
+    app_id, job_id = data["id"], data["job_id"]
+    if any(not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{32}", value)
+           for value in (app_id, job_id)):
+        return 400, {"ok": False, "error": "invalid_test_request"}
+    # Claim and cancellation serialize on the same queue transaction.
+    with c:
+        c.execute("BEGIN IMMEDIATE")
+        row = c.execute("""SELECT j.status FROM studio_sandbox_jobs j JOIN studio_apps a
+          ON a.id=j.app_id WHERE j.job_id=? AND j.app_id=? AND a.user_id=?""",
+                        (job_id, app_id, uid)).fetchone()
+        if row is None:
+            return 404, {"ok": False, "error": "not_found"}
+        if row["status"] == "queued":
+            c.execute("UPDATE studio_sandbox_jobs SET status='cancelled',updated=? WHERE job_id=?",
+                      (int(time.time()), job_id))
+        elif row["status"] != "cancelled":
+            return 409, {"ok": False, "error": "test_not_queued"}
+    return 200, {"ok": True, "job_id": job_id, "status": "cancelled"}
+
+
 def recover_interrupted(c):
     """Only under exclusive staging worker ownership; never replay effects."""
     if not enabled():return 0

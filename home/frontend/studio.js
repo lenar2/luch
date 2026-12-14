@@ -8,6 +8,7 @@ Object.assign(ru,{sandboxTitle:"Запуск изолированного тес
 Object.assign(ru,{oauthTitle:"OAuth-клиент",oauthNote:"Зарегистрируйте сохранённое приложение в действующем OAuth-сервисе LUCH. Используйте callback, которым управляет ваше приложение. Регистрация не выдаёт доступ к ресурсам и не публикует приложение.",oauthRegister:"Зарегистрировать OAuth-клиент",oauthDownload:"Скачать OAuth-конфигурацию",quickNote:"Скачайте манифест изолированной среды и Python-скрипт для локальной проверки.",configDownload:"Скачать манифест Sandbox"});
 Object.assign(ru,{catalog:"Каталог приложений",publication:"Публичная карточка",publicationNote:"После OAuth-регистрации опубликуйте сохранённое название, описание и публичный сайт. Это не выдаёт доступ и не подтверждает работу интеграции. Изменение черновика снимает карточку с публикации до повторного размещения.",website:"Публичный HTTPS-сайт (не callback, без запроса и фрагмента)",publicationConsent:"Сделать сохранённое название, описание и сайт публичными.",publish:"Опубликовать карточку",unpublish:"Снять с публикации"});
 const en=Object.fromEntries([...document.querySelectorAll("[data-t]")].map(e=>[e.dataset.t,e.textContent]));
+ru.sandboxCancel="Отменить тест в очереди";
 function luchReadLanguage(){
  const q=new URLSearchParams(location.search).get('lang');
  try { if(q==='en'||q==='ru'){localStorage.setItem('luch.website.language',q);return q;} const saved=localStorage.getItem('luch.website.language');return saved==='ru'?'ru':'en'; } catch(_) { return q==='ru'?'ru':'en'; }
@@ -94,10 +95,11 @@ function pendingLaunch(k){
     try{return JSON.parse(raw);}catch{return {intent:raw,digest:null};}
 }
 const sandboxStatuses={queued:["Queued. Waiting for the isolated worker.","В очереди. Ожидается изолированный исполнитель."],running:["Isolated OAuth/Core test is running.","Выполняется изолированный тест OAuth/Core."],passed:["Test completed. See the saved receipt above.","Тест завершён. Результат сохранён выше."],failed:["Test failed. No successful result was recorded for this run.","Тест не пройден. Успешный результат этого запуска не записан."],interrupted:["Test interrupted. Outcome not confirmed. No automatic replay; any earlier receipt is historical. You may explicitly start a new test.","Тест прерван. Результат не подтверждён. Автоповтора нет; прежний результат — исторический. Можно явно запустить новый тест."],stale:["Saved configuration changed. Run a new test.","Конфигурация изменилась. Запустите новый тест."]};
+sandboxStatuses.cancelled=["Cancelled while queued. No test ran.","Отменён в очереди. Тест не запускался."];
 function renderLaunch(){
     $("sandbox-launch").hidden=!sandboxAvailable||!selected;
     const j=previewJob;
-    const pair=j?(j.configuration_current?sandboxStatuses[j.status]:sandboxStatuses.stale):null;
+    const pair=j?(j.configuration_current||j.status==="cancelled"?sandboxStatuses[j.status]:sandboxStatuses.stale):null;
     $("sandbox-job").textContent=pair?pair[lang==="ru"?1:0]:"";
 }
 function localize(){document.documentElement.lang=lang;$("language").textContent=lang==="ru"?"EN":"РУ";for(const e of document.querySelectorAll("[data-t]"))e.textContent=(lang==="ru"?ru:en)[e.dataset.t];renderSandbox();renderLaunch();renderOAuth();renderPublication();}
@@ -151,7 +153,11 @@ function lock(){const hold=!!pending||!!readbackId;for(const id of ["name","redi
     $("oauth-register").disabled=busy||hold||!selected||!oauthRevision||!!(previewOAuth&&previewOAuth.status!=="rejected");
     const active=previewJob&&["queued","running"].includes(previewJob.status);
     $("sandbox-consent").disabled=busy||hold||!sandboxAvailable||!selected||!previewDigest||!!active;
-    $("sandbox-start").disabled=$("sandbox-consent").disabled||!$("sandbox-consent").checked;publicationLock();}
+    $("sandbox-start").disabled=$("sandbox-consent").disabled||!$("sandbox-consent").checked;
+    const queued=!!selected&&previewJob?.status==="queued"&&/^[a-f0-9]{32}$/.test(previewJob.job_id);
+    $("sandbox-cancel").hidden=!queued;
+    $("sandbox-cancel").disabled=busy||hold||!queued;
+    publicationLock();}
 function showPending(){if(pending){$("name").value=pending.name;$("redirect").value=pending.redirect_uri;$("description").value=pending.description;}}
 function remember(value){sessionStorage.setItem(storageKey,JSON.stringify(value));pending=value;}
 function forget(){sessionStorage.removeItem(storageKey);pending=null;}
@@ -205,19 +211,23 @@ const recoveredSandboxStates = {
     failed: ["failed", "не пройден"],
     interrupted: ["was interrupted", "прерван"],
     stale: ["used an earlier configuration", "относится к прежней конфигурации"],
+    cancelled: ["was cancelled before launch", "отменён до запуска"],
 };
+function savedAttempt(view, app, id) {
+    return [view.requested_sandbox_job, app.sandbox_job].find(
+        entry => entry?.job_id === id && typeof entry?.configuration_current === "boolean"
+            && Object.hasOwn(recoveredSandboxStates, entry.status));
+}
 function recoverSandbox(view, app, saved, storage) {
     if (!saved?.intent) return false;
-    const job = [view.requested_sandbox_job, app.sandbox_job].find(
-        entry => entry?.job_id === saved.intent && typeof entry.configuration_current === "boolean"
-            && Object.hasOwn(recoveredSandboxStates, entry.status));
+    const job = savedAttempt(view, app, saved.intent);
     if (!job) return false;
     sessionStorage.removeItem(storage);
     $("sandbox-consent").checked = false;
     if (app.sandbox_job?.job_id === job.job_id) {
         status("Existing test request recovered.", "Существующий запрос на тест восстановлен.");
     } else {
-        const [en, ru] = recoveredSandboxStates[job.configuration_current ? job.status : "stale"];
+        const [en, ru] = recoveredSandboxStates[job.configuration_current || job.status === "cancelled" ? job.status : "stale"];
         const id = job.job_id.slice(0, 8);
         status(`Earlier test ${id} ${en}.`, `Прежний тест ${id} ${ru}.`);
     }
@@ -261,6 +271,38 @@ $("oauth-register").addEventListener("click",async()=>{
     finally{busy=false;lock();}
 });
 $("sandbox-consent").addEventListener("change",lock);
+$("sandbox-cancel").addEventListener("click", async () => {
+    if ($("sandbox-cancel").disabled || !selected || previewJob?.status !== "queued") return;
+    const id = selected, intent = previewJob.job_id, storage = jobStorage();
+    busy = true;
+    lock();
+    try {
+        try {
+            await api("studio/sandbox/cancel", {id, job_id:intent});
+        } catch (error) {
+            if (reloadingSession) return;
+        }
+        const view = await readSandbox(id, {intent});
+        const app = view.apps.find(entry => entry.id === id);
+        if (!app) { select(null); return; }
+        showSavedSandbox(app, view.isolated_sandbox_available);
+        const attempt = savedAttempt(view, app, intent);
+        if (!attempt || attempt.status === "queued") throw new Error("cancel_unconfirmed");
+        if (attempt.status === "cancelled") {
+            if (pendingLaunch(storage)?.intent === intent) sessionStorage.removeItem(storage);
+            $("sandbox-consent").checked = false;
+            const testId = intent.slice(0, 8);
+            status(`Cancellation confirmed for test ${testId}.`, `Отмена подтверждена для теста ${testId}.`);
+        } else {
+            status("This test already started or ended.", "Этот тест уже начался или завершился.");
+        }
+    } catch (error) {
+        status("Cancellation not confirmed. Refresh the saved test.", "Отмена не подтверждена. Обновите сохранённый результат.");
+    } finally {
+        busy = false;
+        lock();
+    }
+});
 $("sandbox-start").addEventListener("click",async()=>{
     if(!sandboxAvailable||!selected||busy||pending||readbackId||!$("sandbox-consent").checked)return;
     if(previewJob&&["queued","running"].includes(previewJob.status))return;

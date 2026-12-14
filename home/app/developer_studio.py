@@ -4,7 +4,8 @@ import studio_sandbox
 import studio_oauth
 from urllib.parse import urlsplit,parse_qsl
 SCOPE="files_read"
-ROUTES=("/api/studio/register","/api/studio/configure","/api/studio/sandbox/start","/api/studio/oauth/register","/api/studio/publish","/api/studio/unpublish")
+ROUTES=("/api/studio/register","/api/studio/configure","/api/studio/sandbox/start","/api/studio/sandbox/cancel",
+        "/api/studio/oauth/register","/api/studio/publish","/api/studio/unpublish")
 def initialize(c):
     c.execute("""CREATE TABLE IF NOT EXISTS studio_apps (
       id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -141,6 +142,7 @@ def post(c,uid,path,data):
     if path in ("/api/studio/publish","/api/studio/unpublish"):return publication(c,uid,path,data)
     if path=="/api/studio/oauth/register":return studio_oauth.register(c,uid,data,draft_revision)
     if path=="/api/studio/sandbox/start":return studio_sandbox.start(c,uid,data)
+    if path=="/api/studio/sandbox/cancel":return studio_sandbox.cancel(c,uid,data)
     if path not in ROUTES:
         return 404,{"ok":False,"error":"not_found"}
     editing = path.endswith("/configure")

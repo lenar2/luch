@@ -88,11 +88,16 @@ function renderSandbox(){
     }
 }
 function jobStorage(){return storageKey+".sandbox."+selected;}
+function pendingLaunch(k){
+    const raw=sessionStorage.getItem(k);
+    if(!raw)return null;
+    try{return JSON.parse(raw);}catch{return {intent:raw,digest:null};}
+}
+const sandboxStatuses={queued:["Queued. Waiting for the isolated worker.","В очереди. Ожидается изолированный исполнитель."],running:["Isolated OAuth/Core test is running.","Выполняется изолированный тест OAuth/Core."],passed:["Test completed. See the saved receipt above.","Тест завершён. Результат сохранён выше."],failed:["Test failed. No successful result was recorded for this run.","Тест не пройден. Успешный результат этого запуска не записан."],interrupted:["Test interrupted. Outcome not confirmed. No automatic replay; any earlier receipt is historical. You may explicitly start a new test.","Тест прерван. Результат не подтверждён. Автоповтора нет; прежний результат — исторический. Можно явно запустить новый тест."],stale:["Saved configuration changed. Run a new test.","Конфигурация изменилась. Запустите новый тест."]};
 function renderLaunch(){
     $("sandbox-launch").hidden=!sandboxAvailable||!selected;
     const j=previewJob;
-    const statuses={queued:["Queued. Waiting for the isolated worker.","В очереди. Ожидается изолированный исполнитель."],running:["Isolated OAuth/Core test is running.","Выполняется изолированный тест OAuth/Core."],passed:["Test completed. See the saved receipt above.","Тест завершён. Результат сохранён выше."],failed:["Test failed. No successful result was recorded for this run.","Тест не пройден. Успешный результат этого запуска не записан."],interrupted:["Test interrupted. Outcome not confirmed. No automatic replay; any earlier receipt is historical. You may explicitly start a new test.","Тест прерван. Результат не подтверждён. Автоповтора нет; прежний результат — исторический. Можно явно запустить новый тест."],stale:["Saved configuration changed. Run a new test.","Конфигурация изменилась. Запустите новый тест."]};
-    const pair=j?(j.configuration_current?statuses[j.status]:statuses.stale):null;
+    const pair=j?(j.configuration_current?sandboxStatuses[j.status]:sandboxStatuses.stale):null;
     $("sandbox-job").textContent=pair?pair[lang==="ru"?1:0]:"";
 }
 function localize(){document.documentElement.lang=lang;$("language").textContent=lang==="ru"?"EN":"РУ";for(const e of document.querySelectorAll("[data-t]"))e.textContent=(lang==="ru"?ru:en)[e.dataset.t];renderSandbox();renderLaunch();renderOAuth();renderPublication();}
@@ -192,6 +197,13 @@ $("refresh-result").addEventListener("click",async()=>{
         const x=await api("studio"),app=x.apps.find(a=>a.id===id);
         if(!app){select(null);status("This saved draft is no longer available.","Этот сохранённый черновик больше недоступен.");return;}
         showSavedSandbox(app, x.isolated_sandbox_available);
+        const key=jobStorage(),saved=pendingLaunch(key);
+        if(saved?.intent&&previewJob?.job_id===saved.intent){
+            sessionStorage.removeItem(key);
+            $("sandbox-consent").checked=false;
+            status("Existing test request recovered.","Существующий запрос на тест восстановлен.");
+            return;
+        }
         status(previewReceipt?"Saved test result refreshed.":"No saved test result yet.",previewReceipt?"Сохранённый результат обновлён.":"Сохранённого результата пока нет.");
     }catch(e){status("Could not refresh. The previous saved result is still shown.","Не удалось обновить. Показан предыдущий сохранённый результат.");}
     finally{busy=false;lock();}
@@ -222,10 +234,7 @@ $("sandbox-start").addEventListener("click",async()=>{
     if(previewJob&&["queued","running"].includes(previewJob.status))return;
     busy=true;lock();
     try{
-        const id=selected,k=jobStorage(),raw=sessionStorage.getItem(k);
-        let old=null;
-        if(raw){try{old=JSON.parse(raw);}catch(e){old={intent:raw,digest:null};}}
-        const digest=previewDigest;
+        const id=selected,k=jobStorage(),old=pendingLaunch(k),digest=previewDigest;
         if(old){
             const x=await api("studio"),app=x.apps.find(a=>a.id===id);
             if(!app)throw new Error("saved_draft_readback_missing");
@@ -240,11 +249,14 @@ $("sandbox-start").addEventListener("click",async()=>{
         }
         const intent=old?.intent||key();sessionStorage.setItem(k,JSON.stringify({intent,digest}));
         const r=await api("studio/sandbox/start",{id,intent_key:intent,synthetic_consent:true,configuration_digest:digest});
-        if (old) {
-            // An idempotent reply can refer to an older run than the latest saved outcome.
+        if(r.job_id!==intent||typeof r.status!=="string"||!Object.hasOwn(sandboxStatuses,r.status)){
+            throw new Error("test_receipt_unconfirmed");
+        }
+        if(old||r.status!=="queued"){
+            // The latest saved job is authoritative after a replay or a non-queued receipt.
             const x = await api("studio");
             const app = x.apps.find(a => a.id === id);
-            if (!app) throw new Error("saved_draft_readback_missing");
+            if(!app?.sandbox_job)throw new Error("saved_test_readback_missing");
             showSavedSandbox(app, x.isolated_sandbox_available);
             sessionStorage.removeItem(k);
             $("sandbox-consent").checked = false;

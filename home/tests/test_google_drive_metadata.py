@@ -100,6 +100,58 @@ class DriveMetadataTest(unittest.TestCase):
         self.assertFalse(any(key in result["file"] for key in ("owners", "shared", "permissions", "webContentLink")))
         self.assertEqual(self.resolved, [(A, HOME, drive.GET_FILE)] * 4)
 
+    def test_selected_file_projects_only_its_exact_google_open_link(self):
+        canonical = f"https://drive.google.com/file/d/{FILE_ID}/view"
+        self.selected = owned(webViewLink=canonical + "?resourcekey=" + PRIVATE + "#section")
+        result = self.call(drive.GET_FILE, {"file_id": FILE_ID})
+        self.assertEqual(result, {"file": {**EXPECTED, "web_view_url": canonical}})
+        self.assertNotIn(PRIVATE, json.dumps(result))
+        self.assertEqual([call[0] for call in self.calls], [drive.ABOUT_PATH, DETAIL_PATH])
+        self.assertEqual(self.calls[-1][1]["fields"], f"{drive.FILE_FIELDS},webViewLink")
+
+    def test_selected_google_editor_and_folder_links_match_type_and_id(self):
+        for mime_type, path in (
+            ("application/vnd.google-apps.document", f"docs.google.com/document/d/{FILE_ID}/edit"),
+            ("application/vnd.google-apps.spreadsheet", f"docs.google.com/spreadsheets/d/{FILE_ID}/edit"),
+            ("application/vnd.google-apps.presentation", f"docs.google.com/presentation/d/{FILE_ID}/edit"),
+            ("application/vnd.google-apps.folder", f"drive.google.com/drive/folders/{FILE_ID}"),
+        ):
+            with self.subTest(mime_type=mime_type):
+                url = "https://" + path
+                self.selected = owned(mimeType=mime_type, webViewLink=url + "?usp=drivesdk")
+                result = self.call(drive.GET_FILE, {"file_id": FILE_ID})
+                self.assertEqual(result["file"]["web_view_url"], url)
+
+    def test_mismatched_or_unsupported_links_leave_metadata_available(self):
+        for mime_type, url in (
+            ("application/pdf", f"https://drive.google.com.example.test/file/d/{FILE_ID}/view"),
+            ("application/pdf", f"http://drive.google.com/file/d/{FILE_ID}/view"),
+            ("application/pdf", f"https://username@drive.google.com/file/d/{FILE_ID}/view"),
+            ("application/pdf", f"https://drive.google.com/file/d/{FILE_ID}other/view"),
+            ("application/pdf", f"https://drive.google.com/file/d/{FILE_ID}%2Fother/view"),
+            ("application/pdf", f"https://drive.google.com/uc?id={FILE_ID}&export=download"),
+            ("application/pdf", f"https://docs.google.com/document/d/{FILE_ID}/edit"),
+            ("application/vnd.google-apps.shortcut", f"https://drive.google.com/file/d/{FILE_ID}/view"),
+            ("application/vnd.google-apps.folder", f"https://drive.google.com/file/d/{FILE_ID}/view"),
+            ({"bad": "type"}, f"https://drive.google.com/file/d/{FILE_ID}/view"),
+        ):
+            with self.subTest(mime_type=mime_type, url=url):
+                self.selected = owned(mimeType=mime_type, webViewLink=url)
+                result = self.call(drive.GET_FILE, {"file_id": FILE_ID})
+                self.assertEqual(result["file"]["file_id"], FILE_ID)
+                self.assertNotIn("web_view_url", result["file"])
+
+    def test_list_does_not_request_or_return_a_browser_link(self):
+        def list_with_link(path, query, token):
+            if path == drive.ABOUT_PATH:
+                return self.provider(path, query, token)
+            self.assertEqual(path, drive.FILES_PATH)
+            self.assertNotIn("webViewLink", query["fields"])
+            return {"files": [owned(webViewLink=f"https://drive.google.com/file/d/{FILE_ID}/view")]}
+
+        response = self.call(drive.LIST_FILES, {}, get=list_with_link)
+        self.assertEqual(response["files"], [EXPECTED])
+
     def test_selected_shortcut_is_projected_without_fetching_the_target(self):
         self.selected = owned(mimeType="application/vnd.google-apps.shortcut", size=None,
                               shortcutDetails={"targetId": "foreign-target", "targetResourceKey": PRIVATE})
@@ -133,6 +185,7 @@ class DriveMetadataTest(unittest.TestCase):
                 self.call(drive.GET_FILE, {"file_id": FILE_ID})
 
     def test_revocation_during_either_get_discards_list_or_selected_metadata(self):
+        self.selected = owned(webViewLink=f"https://drive.google.com/file/d/{FILE_ID}/view")
         original = self.bindings[A, HOME]
         for operation, args in ((drive.LIST_FILES, {}), (drive.GET_FILE, {"file_id": FILE_ID})):
             for stop_at in (1, 2):
@@ -218,7 +271,8 @@ class DriveMetadataTest(unittest.TestCase):
         self.assertEqual(requests[0], (drive.ABOUT_PATH, {"fields": ["user(permissionId)"]}))
         self.assertEqual(requests[1][1]["pageToken"], [CURSOR])
         self.assertEqual(requests[2], requests[0])
-        self.assertEqual(requests[3], (DETAIL_PATH, {"fields": [drive.FILE_FIELDS], "supportsAllDrives": ["false"]}))
+        self.assertEqual(requests[3], (DETAIL_PATH, {"fields": [f"{drive.FILE_FIELDS},webViewLink"],
+                                                     "supportsAllDrives": ["false"]}))
         self.assertTrue(any(isinstance(handler, core_mcp.NoRedirect) for handler in drive._OPENER.handlers))
 
     def test_provider_errors_are_redacted_and_never_retried(self):

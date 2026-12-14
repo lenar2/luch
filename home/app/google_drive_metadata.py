@@ -5,7 +5,7 @@ from http.client import HTTPException
 import json
 import re
 from urllib.error import HTTPError
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import Request, build_opener
 
 from .core_mcp import NoRedirect
@@ -20,6 +20,12 @@ ORIGIN = "https://www.googleapis.com"
 ABOUT_PATH = "/drive/v3/about"
 FILES_PATH = "/drive/v3/files"
 FILE_FIELDS = "id,name,mimeType,modifiedTime,size,ownedByMe,owners(permissionId),shared,trashed,driveId"
+_GOOGLE_APPS = "application/vnd.google-apps."
+_WORKSPACE_EDITORS = {
+    _GOOGLE_APPS + "document": "document",
+    _GOOGLE_APPS + "spreadsheet": "spreadsheets",
+    _GOOGLE_APPS + "presentation": "presentation",
+}
 MAX_BODY = 1024 * 1024
 MAX_NAME_PREFIX = 128
 _FILE_ID = re.compile(r"[A-Za-z0-9._~-]{1,512}", re.ASCII)
@@ -118,6 +124,34 @@ def _file_metadata(file):
             "modified_time": _text(file.get("modifiedTime")), "size_bytes": size_bytes}
 
 
+def _view_url(file, file_id):
+    value = file.get("webViewLink")
+    mime_type = file.get("mimeType")
+    if (not isinstance(value, str) or not 1 <= len(value) <= 2048
+            or any(not 33 <= ord(char) <= 126 for char in value)
+            or not isinstance(mime_type, str) or mime_type == _GOOGLE_APPS + "shortcut"):
+        return None
+    try:
+        url = urlsplit(value)
+    except ValueError:
+        return None
+    if url.scheme != "https":
+        return None
+    path = url.path.removesuffix("/")
+    if url.netloc == "drive.google.com":
+        if mime_type == _GOOGLE_APPS + "folder":
+            allowed = (f"/drive/folders/{file_id}",)
+        else:
+            allowed = (f"/file/d/{file_id}/view", f"/file/d/{file_id}/preview")
+    elif url.netloc == "docs.google.com" and mime_type in _WORKSPACE_EDITORS:
+        prefix = f"/{_WORKSPACE_EDITORS[mime_type]}/d/{file_id}"
+        allowed = (prefix + "/edit", prefix + "/view")
+    else:
+        return None
+    # The provider URL points to the selected owned file. Only return its open path.
+    return f"https://{url.netloc}{path}" if path in allowed else None
+
+
 def execute(subject, client, operation, args, *, resolve, get=_get):
     """Use the dispatcher's current subject/client and resolved Drive identity."""
     if not all(isinstance(value, str) and value for value in (subject, client)):
@@ -158,10 +192,13 @@ def execute(subject, client, operation, args, *, resolve, get=_get):
 
     if not listing:
         path = f"{FILES_PATH}/{quote(file_id, safe='')}"
-        file, _ = request(path, {"fields": FILE_FIELDS, "supportsAllDrives": "false"}, binding)
+        file, _ = request(path, {"fields": f"{FILE_FIELDS},webViewLink", "supportsAllDrives": "false"}, binding)
         if file.get("id") != file_id or not _private_owned(file, binding.drive_permission_id):
             raise ProviderError("drive_file_unavailable")
-        return {"file": _file_metadata(file)}
+        metadata = _file_metadata(file)
+        if view_url := _view_url(file, file_id):
+            metadata["web_view_url"] = view_url
+        return {"file": metadata}
 
     query = {"q": "'me' in owners and trashed = false", "corpora": "user", "spaces": "drive",
              "includeItemsFromAllDrives": "false", "pageSize": limit,

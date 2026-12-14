@@ -1,0 +1,98 @@
+"""The shared dispatch returns the chosen meeting and material under separate grants."""
+
+from dataclasses import replace
+import json
+import unittest
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
+from home.app import core_inbox_bridge as bridge
+from home.app import google_calendar_read as calendar
+from home.app import google_drive_metadata as drive
+
+from .test_core_native_read import Authority, req
+from .test_google_calendar_event_range import ARGS, PRIMARY_EVENTS, page, timed
+from .test_google_calendar_read import (
+    A, B, HOME, TELEGRAM, CALENDAR_SCOPE, EVENT_SCOPE, EMAIL_A, PRIMARY_A, PRIMARY_PATH, entry,
+)
+from .test_google_drive_metadata import FILE_ID, DETAIL_PATH, PERMISSION_A, HTTPResult, owned
+
+MEET = "https://meet.google.com/abc-defg-hij"
+MATERIAL = f"https://drive.google.com/file/d/{FILE_ID}/view"
+HOME_PRINCIPAL = {"subject": A, "client": HOME, "session": "fixture-home",
+                  "resource": "https://api.lenarsalimov.ru/luch/core/mcp"}
+TELEGRAM_PRINCIPAL = {"subject": A, "client": TELEGRAM, "session": "fixture-telegram",
+                      "resource": "https://api.lenarsalimov.ru/luch/mcp"}
+
+
+class MeetingMaterialsTest(unittest.TestCase):
+    def setUp(self):
+        self.authority = Authority()
+        self.requests = []
+        for principal in (HOME_PRINCIPAL, TELEGRAM_PRINCIPAL):
+            client = principal["client"]
+            self.authority.grant(principal, calendar.LIST_EVENTS_IN_RANGE, calendar.Binding(
+                A, client, "calendar-a", 1, EMAIL_A, PRIMARY_A,
+                frozenset((CALENDAR_SCOPE, EVENT_SCOPE)), "calendar-fixture-" + client,
+            ))
+            self.authority.grant(principal, drive.GET_FILE, drive.Binding(
+                A, client, "drive-a", 1, PERMISSION_A,
+                frozenset((drive.METADATA_SCOPE,)), "drive-fixture-" + client,
+            ))
+        socket = self.enterContext(patch("socket.socket", side_effect=AssertionError("network forbidden")))
+        self.addCleanup(socket.assert_not_called)
+        self.enterContext(patch.object(calendar._OPENER, "open", side_effect=self.provider))
+        self.enterContext(patch.object(drive._OPENER, "open", side_effect=self.provider))
+
+    def provider(self, request, *, timeout):
+        url = urlsplit(request.full_url)
+        self.assertEqual((request.method, request.data, url.scheme, url.netloc, timeout),
+                         ("GET", None, "https", "www.googleapis.com", 10))
+        path = url.path
+        token = request.get_header("Authorization")
+        self.requests.append((path, token))
+        if path == PRIMARY_PATH:
+            body = entry(PRIMARY_A, primary=True)
+        elif path == PRIMARY_EVENTS:
+            body = page(timed("selected-meeting", hangoutLink=MEET))
+        elif path == drive.ABOUT_PATH:
+            body = {"user": {"permissionId": PERMISSION_A}}
+        else:
+            self.assertEqual(path, DETAIL_PATH)
+            fields = parse_qs(url.query)["fields"][0].split(",")
+            body = owned(webViewLink=MATERIAL + "?usp=drivesdk") if "webViewLink" in fields else owned()
+        return HTTPResult(json.dumps(body).encode())
+
+    def meeting(self, principal):
+        return bridge.dispatch(req(calendar.LIST_EVENTS_IN_RANGE, {**ARGS, "calendar_id": PRIMARY_A},
+                                   p=principal), self.authority)
+
+    def material(self, principal):
+        return bridge.dispatch(req(drive.GET_FILE, {"file_id": FILE_ID}, p=principal), self.authority)
+
+    def test_both_clients_keep_the_same_meeting_and_explicit_material(self):
+        for principal in (HOME_PRINCIPAL, TELEGRAM_PRINCIPAL):
+            client = principal["client"]
+            with self.subTest(client=client):
+                self.requests.clear()
+                event, file = self.meeting(principal), self.material(principal)
+                self.assertTrue(event["ok"] and file["ok"])
+                self.assertEqual(event["result"]["events"][0]["event_id"], "selected-meeting")
+                self.assertEqual(event["result"]["events"][0]["meeting_url"], MEET)
+                self.assertEqual(file["result"]["file"]["file_id"], FILE_ID)
+                self.assertEqual(file["result"]["file"]["web_view_url"], MATERIAL)
+                self.assertEqual(self.requests, [
+                    (PRIMARY_PATH, "Bearer calendar-fixture-" + client),
+                    (PRIMARY_EVENTS, "Bearer calendar-fixture-" + client),
+                    (drive.ABOUT_PATH, "Bearer drive-fixture-" + client),
+                    (DETAIL_PATH, "Bearer drive-fixture-" + client),
+                ])
+
+    def test_calendar_success_does_not_authorize_material_read(self):
+        self.assertEqual(self.meeting(TELEGRAM_PRINCIPAL)["result"]["events"][0]["meeting_url"], MEET)
+        self.authority.grants.pop((tuple(TELEGRAM_PRINCIPAL.values()), drive.GET_FILE))
+        denied = {"ok": False, "error": "provider_not_authorized"}
+        self.assertEqual(self.material(TELEGRAM_PRINCIPAL), denied)
+        self.assertEqual(self.material({**HOME_PRINCIPAL, "subject": B}), denied)
+        self.assertEqual([path for path, _ in self.requests], [PRIMARY_PATH, PRIMARY_EVENTS])
+        self.assertEqual(self.material(HOME_PRINCIPAL)["result"]["file"]["web_view_url"], MATERIAL)

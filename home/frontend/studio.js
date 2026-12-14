@@ -107,7 +107,8 @@ async function api(path,body){
     let opts={credentials:"same-origin",cache:"no-store"};
     if(body!==undefined)opts={...opts,method:"POST",headers:{"Content-Type":"application/json","X-LUCH-CSRF":csrf},body:JSON.stringify(body)};
     const r=await fetch("/home/api/"+path,opts),x=await r.json();
-    if(storageKey&&(r.status===401||(r.ok&&x.ok&&path==="studio"&&storageKey!=="luch.studio.intent."+x.account_key))){
+    const studioView=path==="studio"||path.startsWith("studio?");
+    if(storageKey&&(r.status===401||(r.ok&&x.ok&&studioView&&storageKey!=="luch.studio.intent."+x.account_key))){
         reloadingSession=true;
         $("workspace").hidden=true;
         $("status").textContent="";
@@ -190,18 +191,49 @@ function showSavedSandbox(app, available) {
     renderSandbox();
     renderLaunch();
 }
+function readSandbox(appId, saved) {
+    const intent = saved?.intent;
+    const query = typeof intent === "string" && /^[a-f0-9]{32}$/.test(intent)
+        ? "?app_id=" + encodeURIComponent(appId) + "&job_id=" + encodeURIComponent(intent)
+        : "";
+    return api("studio" + query);
+}
+const recoveredSandboxStates = {
+    queued: ["is queued", "в очереди"],
+    running: ["is running", "выполняется"],
+    passed: ["completed", "завершён"],
+    failed: ["failed", "не пройден"],
+    interrupted: ["was interrupted", "прерван"],
+    stale: ["used an earlier configuration", "относится к прежней конфигурации"],
+};
+function recoverSandbox(view, app, saved, storage) {
+    if (!saved?.intent) return false;
+    const job = [view.requested_sandbox_job, app.sandbox_job].find(
+        entry => entry?.job_id === saved.intent && typeof entry.configuration_current === "boolean"
+            && Object.hasOwn(recoveredSandboxStates, entry.status));
+    if (!job) return false;
+    sessionStorage.removeItem(storage);
+    $("sandbox-consent").checked = false;
+    if (app.sandbox_job?.job_id === job.job_id) {
+        status("Existing test request recovered.", "Существующий запрос на тест восстановлен.");
+    } else {
+        const [en, ru] = recoveredSandboxStates[job.configuration_current ? job.status : "stale"];
+        const id = job.job_id.slice(0, 8);
+        status(`Earlier test ${id} ${en}.`, `Прежний тест ${id} ${ru}.`);
+    }
+    return true;
+}
 $("refresh-result").addEventListener("click",async()=>{
     if(!selected||busy||pending||readbackId)return;
     const id=selected;busy=true;lock();
     try{
-        const x=await api("studio"),app=x.apps.find(a=>a.id===id);
+        const k=jobStorage(),saved=pendingLaunch(k);
+        const x=await readSandbox(id,saved),app=x.apps.find(a=>a.id===id);
         if(!app){select(null);status("This saved draft is no longer available.","Этот сохранённый черновик больше недоступен.");return;}
         showSavedSandbox(app, x.isolated_sandbox_available);
-        const key=jobStorage(),saved=pendingLaunch(key);
-        if(saved?.intent&&previewJob?.job_id===saved.intent){
-            sessionStorage.removeItem(key);
-            $("sandbox-consent").checked=false;
-            status("Existing test request recovered.","Существующий запрос на тест восстановлен.");
+        if(recoverSandbox(x, app, saved, k))return;
+        if(saved?.intent){
+            status("The status of this test request is still unknown.", "Состояние этого запроса на тест пока неизвестно.");
             return;
         }
         status(previewReceipt?"Saved test result refreshed.":"No saved test result yet.",previewReceipt?"Сохранённый результат обновлён.":"Сохранённого результата пока нет.");
@@ -236,11 +268,11 @@ $("sandbox-start").addEventListener("click",async()=>{
     try{
         const id=selected,k=jobStorage(),old=pendingLaunch(k),digest=previewDigest;
         if(old){
-            const x=await api("studio"),app=x.apps.find(a=>a.id===id);
+            const x=await readSandbox(id,old),app=x.apps.find(a=>a.id===id);
             if(!app)throw new Error("saved_draft_readback_missing");
             previewJob=app.sandbox_job||null;previewReceipt=app.sandbox_receipt||null;
             renderLaunch();renderSandbox();
-            if(previewJob?.job_id===old.intent){sessionStorage.removeItem(k);$("sandbox-consent").checked=false;status("Existing test request recovered.","Существующий запрос на тест восстановлен.");return;}
+            if(recoverSandbox(x,app,old,k))return;
             if(previewJob&&["queued","running"].includes(previewJob.status)){status("A previous test is active. Refresh its result.","Предыдущий тест ещё выполняется. Обновите результат.");return;}
         }
         if(old&&old.digest!==digest){
@@ -253,18 +285,14 @@ $("sandbox-start").addEventListener("click",async()=>{
             throw new Error("test_receipt_unconfirmed");
         }
         if(old||r.status!=="queued"){
-            // The latest saved job is authoritative after a replay or a non-queued receipt.
+            // Confirm the submitted attempt, even if a different job is now latest.
             const x = await api("studio");
             const app = x.apps.find(a => a.id === id);
-            if(!app?.sandbox_job)throw new Error("saved_test_readback_missing");
+            if(app?.sandbox_job?.job_id!==intent)throw new Error("saved_test_readback_missing");
             showSavedSandbox(app, x.isolated_sandbox_available);
             sessionStorage.removeItem(k);
             $("sandbox-consent").checked = false;
-            if (previewJob?.job_id === r.job_id) {
-                status("Test request confirmed. The latest saved outcome is shown.", "Запрос на тест подтверждён. Показан последний сохранённый результат.");
-            } else {
-                status("An earlier request was recovered. The latest saved outcome is shown.", "Прежний запрос восстановлен. Показан последний сохранённый результат.");
-            }
+            status("Test request confirmed. The latest saved outcome is shown.", "Запрос на тест подтверждён. Показан последний сохранённый результат.");
             return;
         }
         previewJob={job_id:r.job_id,status:r.status,configuration_current:true};

@@ -9,7 +9,7 @@ const source=fs.readFileSync(path.join(__dirname,'../frontend/studio.js'),'utf8'
 const html=fs.readFileSync(path.join(__dirname,'../frontend/studio.html'),'utf8');
 const storage=new Map(),sandboxRuns=new Map(),apps=[],calls=[],checks=[];
 let lostPost=false,lostGet=false,loseBefore=false,invalid=false,account='a',sandboxEnabled=false,lostSandboxPost=false;
-let loseReadAfterSandboxReplay=false,lostOAuthReply=false;
+let loseReadAfterSandboxReplay=false,lostOAuthReply=false,exactSandboxRead=true;
 function check(label,condition){assert.ok(condition,label);checks.push(label);}
 function element(){return {value:'',textContent:'',hidden:false,disabled:false,dataset:{},children:[],handlers:{},focus(){},replaceChildren(){this.children=[];},append(x){this.children.push(x);},addEventListener(k,f){this.handlers[k]=f;}};}
 function setup(){
@@ -20,9 +20,17 @@ function setup(){
  const fetch=async(url,opts)=>{
   const route=url.replace('/home/api/',''),method=opts.method||'GET';calls.push({route,method,account,body:opts.body?JSON.parse(opts.body):null});
   if(route==='state')return response(200,{ok:true,authenticated:true,csrf:'test'});
-  if(route==='studio'){
+  if(route==='studio'||route.startsWith('studio?')){
    if(lostGet){lostGet=false;throw new Error('injected readback failure');}
-   return response(200,{ok:true,account_key:account,isolated_sandbox_available:sandboxEnabled,apps:apps.filter(x=>x.owner===account).map(x=>({...x,configuration_digest:x.configuration_digest||'a'.repeat(64)}))});
+   const owned=apps.filter(x=>x.owner===account);
+   const view={ok:true,account_key:account,isolated_sandbox_available:sandboxEnabled,apps:owned.map(x=>({...x,configuration_digest:x.configuration_digest||'a'.repeat(64)}))};
+   if(exactSandboxRead&&route.startsWith('studio?')){
+    const query=new URLSearchParams(route.slice('studio?'.length));
+    const run=sandboxRuns.get(query.get('job_id'));
+    const app=owned.find(x=>x.id===query.get('app_id'));
+    view.requested_sandbox_job=app&&run?.appId===app.id?run.job:null;
+   }
+   return response(200,view);
   }
   const body=JSON.parse(opts.body);
   if(route==='studio/oauth/register'){
@@ -39,10 +47,10 @@ function setup(){
    const prior=sandboxRuns.get(body.intent_key);
    if(prior){
     if(loseReadAfterSandboxReplay){loseReadAfterSandboxReplay=false;lostGet=true;}
-    return response(200,{ok:true,...prior});
+    return response(200,{ok:true,...prior.job});
    }
    app.sandbox_job={job_id:body.intent_key,status:'queued',configuration_current:true};
-   sandboxRuns.set(body.intent_key,app.sandbox_job);
+   sandboxRuns.set(body.intent_key,{appId:app.id,job:app.sandbox_job});
    if(lostSandboxPost){lostSandboxPost=false;throw new Error('injected launch response loss');}
    return response(202,{ok:true,...app.sandbox_job});
   }
@@ -61,7 +69,9 @@ function setup(){
   throw Error('unexpected route '+route);
  };
  const sessionStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
- const ctx=vm.createContext({document:{getElementById:id=>nodes[id],querySelectorAll:()=>translations,createElement:()=>element(),documentElement:{}},location:{search:''},URLSearchParams,crypto,Uint8Array,fetch,sessionStorage,console});
+ const location=new URL('https://studio-fixture.invalid/home/studio');
+ const history={replaceState(_,__,next){location.href=new URL(next,location.href).href;}};
+ const ctx=vm.createContext({document:{getElementById:id=>nodes[id],querySelectorAll:()=>translations,createElement:()=>element(),documentElement:{}},location,history,URL,URLSearchParams,crypto,Uint8Array,fetch,sessionStorage,console});
  vm.runInContext(source,ctx);return nodes;
 }
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
@@ -141,14 +151,18 @@ const registers=()=>calls.filter(x=>x.route==='studio/register');
  n['sandbox-consent'].checked=true;lostSandboxPost=true;await n['sandbox-start'].handlers.click();
  const older=apps[0].sandbox_job;older.status='passed';
  apps[0].sandbox_job={job_id:'newer-tab-job',status:'failed',configuration_current:true};
+ exactSandboxRead=false;
  await n['refresh-result'].handlers.click();
  n.name.value='Unsaved input during recovery';
  loseReadAfterSandboxReplay=true;
  n['sandbox-consent'].checked=true;callStart=calls.length;await n['sandbox-start'].handlers.click();
  check('failed post-replay readback keeps the original intent and latest known outcome',calls.slice(callStart).map(x=>x.method).join(',')==='GET,POST,GET'&&JSON.parse([...storage.values()][0]).intent===older.job_id&&n.status.textContent.includes('not confirmed')&&n['sandbox-job'].textContent.startsWith('Test failed'));
  n['sandbox-consent'].checked=true;callStart=calls.length;await n['sandbox-start'].handlers.click();
- check('replayed old success retains the latest saved failure and historical receipt',n['sandbox-job'].textContent.startsWith('Test failed')&&n['sandbox-evidence'].textContent.startsWith('Saved receipt from an earlier isolated test')&&apps[0].sandbox_job.job_id==='newer-tab-job');
- check('recovery reuses the exact prior intent, reads back under the account, and preserves unsaved input',calls.slice(callStart).map(x=>x.method).join(',')==='GET,POST,GET'&&calls[callStart+1].body.intent_key===older.job_id&&n.name.value==='Unsaved input during recovery'&&storage.size===0&&n['sandbox-start'].disabled);
+ check('another saved job cannot confirm the prior intent on a legacy server',calls.slice(callStart).map(x=>x.method).join(',')==='GET,POST,GET'&&calls[callStart+1].body.intent_key===older.job_id&&JSON.parse([...storage.values()][0]).intent===older.job_id&&n.status.textContent.includes('not confirmed'));
+ exactSandboxRead=true;
+ n['sandbox-consent'].checked=true;callStart=calls.length;await n['sandbox-start'].handlers.click();
+ check('recovered old success retains the latest saved failure and historical receipt',n['sandbox-job'].textContent.startsWith('Test failed')&&n['sandbox-evidence'].textContent.startsWith('Saved receipt from an earlier isolated test')&&apps[0].sandbox_job.job_id==='newer-tab-job');
+ check('exact owner read recovers the prior intent without replay and preserves unsaved input',calls.length===callStart+1&&calls[callStart].route.endsWith('&job_id='+older.job_id)&&n.status.textContent.includes(older.job_id.slice(0,8))&&n.name.value==='Unsaved input during recovery'&&storage.size===0&&n['sandbox-start'].disabled);
  n['sandbox-consent'].checked=true;n['sandbox-consent'].handlers.change();
  apps[0].configuration_digest='b'.repeat(64);apps[0].redirect_uri='https://app.invalid/new';
  await n['sandbox-start'].handlers.click();

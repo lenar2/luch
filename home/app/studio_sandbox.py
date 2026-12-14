@@ -11,10 +11,17 @@ def initialize(c):
       created INTEGER NOT NULL, updated INTEGER NOT NULL)""")
     c.execute("""CREATE UNIQUE INDEX IF NOT EXISTS studio_one_active_test
       ON studio_sandbox_jobs(app_id) WHERE status IN ('queued','running')""")
-def view(c,uid,appid):
+def view(c,uid,appid,job_id=None):
     import developer_studio as studio
-    row=c.execute("""SELECT j.* FROM studio_sandbox_jobs j JOIN studio_apps a
-      ON a.id=j.app_id WHERE a.id=? AND a.user_id=? ORDER BY j.rowid DESC LIMIT 1""",(appid,uid)).fetchone()
+    query = """SELECT j.* FROM studio_sandbox_jobs j JOIN studio_apps a
+      ON a.id=j.app_id WHERE a.id=? AND a.user_id=?"""
+    params = (appid, uid)
+    if job_id is None:
+        query += " ORDER BY j.rowid DESC LIMIT 1"
+    else:
+        query += " AND j.job_id=?"
+        params += (job_id,)
+    row=c.execute(query,params).fetchone()
     if not row:return None
     return {"job_id":row["job_id"],"status":row["status"],
             "configuration_current":row["configuration_digest"]==studio.configuration_digest(studio.sdk_config(c,uid,appid)),

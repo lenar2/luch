@@ -524,7 +524,15 @@ class Handler(BaseHTTPRequestHandler):
             with connect_db() as c:
                 s=self.session(c)
                 if not s:return self.problem(401,"Sign in to continue.")
-                return self.json(200,studio.view(c,s["uid"]))
+                query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True)
+                sandbox_request = None
+                if "app_id" in query or "job_id" in query:
+                    app_ids, job_ids = query.get("app_id", []), query.get("job_id", [])
+                    if any(len(ids) != 1 or not re.fullmatch(r"[a-f0-9]{32}", ids[0])
+                           for ids in (app_ids, job_ids)):
+                        return self.problem(400, "Invalid test reference.")
+                    sandbox_request = (app_ids[0], job_ids[0])
+                return self.json(200,studio.view(c,s["uid"],sandbox_request))
         if path == "/api/core/callback":
             if self.command!="GET":return self.problem(405,"GET required.")
             with connect_db() as c:

@@ -73,7 +73,7 @@ def sandbox_receipt(c,uid,appid):
             "configuration_current":row["configuration_digest"]==configuration_digest(sdk_config(c,uid,appid)),
             "report_digest":row["report_digest"],"check_count":row["check_count"],
             "recorded_at":row["recorded_at"],"independent":False}
-def view(c,uid):
+def view(c,uid,sandbox_request=None):
     # Consent binds the displayed configuration, its digest, and its status to one snapshot.
     c.execute("SAVEPOINT studio_preview")
     try:
@@ -95,11 +95,16 @@ def view(c,uid):
             app["oauth_registration"]=registration
             app["oauth_status"]=("not_registered" if registration is None else
                 registration["status"] if registration["configuration_current"] else "stale")
+        requested_job = (studio_sandbox.view(c, uid, *sandbox_request)
+                         if sandbox_request is not None else None)
     finally:
         c.execute("RELEASE SAVEPOINT studio_preview")
-    return {"ok": True, "apps": apps, "supported_requested_scopes": [SCOPE],
+    result = {"ok": True, "apps": apps, "supported_requested_scopes": [SCOPE],
             "runtime_connected": False, "isolated_sandbox_available": studio_sandbox.enabled(),
             "account_key": hashlib.sha256(uid.encode()).hexdigest()}
+    if sandbox_request is not None:
+        result["requested_sandbox_job"] = requested_job
+    return result
 SDK_REF="7fc4a54f1fdd3a037c4d07aefc3f53ca77936f49"
 SDK_SHA256="0fb75debd4fbf7eb507ef07890e864cad1c87b7038e6f55d3f6f624e8a4a5a94"
 def sdk_config(c,uid,appid):

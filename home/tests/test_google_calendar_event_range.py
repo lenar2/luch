@@ -22,7 +22,7 @@ ARGS = {
 PRIMARY_EVENTS = f"/calendar/v3/calendars/{quote(PRIMARY_A, safe='')}/events"
 CURSOR = "opaque+range/2=="
 START, END = "2026-12-06T02:00:00Z", "2026-12-06T05:00:00Z"
-FIELDS = ("accessRole,nextPageToken,items(id,summary,status,start,end,hangoutLink,"
+FIELDS = ("accessRole,nextPageToken,items(id,summary,status,start,end,htmlLink,hangoutLink,"
           "conferenceData(conferenceSolution(key(type)),entryPoints(entryPointType,uri)),"
           "attachments(fileId,fileUrl)),timeZone")
 MEET_A = "https://meet.google.com/abc-defg-hij"
@@ -143,6 +143,7 @@ class CalendarEventRangeTest(unittest.TestCase):
         self.assertNotIn("drive_attachments_incomplete", original)
         self.assertEqual(rescheduled["event_id"], "rescheduled")
         self.assertNotIn("drive_attachment_file_ids", rescheduled)
+        self.assertNotIn("drive_attachment_ids", rescheduled)
         self.assertTrue(rescheduled["drive_attachments_incomplete"])
         self.assertNotIn("resourcekey", json.dumps(original))
         self.assertNotIn(SECRET, json.dumps(original))
@@ -158,6 +159,7 @@ class CalendarEventRangeTest(unittest.TestCase):
                                 timed("empty", attachments=[]))
         large, malformed, empty = self.read()["events"]
         self.assertEqual(large["drive_attachment_file_ids"], [f"doc_{i}" for i in range(25)])
+        self.assertEqual(large["drive_attachment_ids"], large["drive_attachment_file_ids"])
         self.assertTrue(large["drive_attachments_incomplete"])
         self.assertNotIn("drive_attachment_file_ids", malformed)
         self.assertTrue(malformed["drive_attachments_incomplete"])

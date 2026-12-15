@@ -197,7 +197,7 @@ def execute(subject, client, operation, args, *, resolve, get=_get):
             raise ProviderError("drive_file_unavailable")
         metadata = _file_metadata(file)
         if view_url := _view_url(file, file_id):
-            metadata["web_view_url"] = view_url
+            metadata["web_view_url"] = metadata["file_url"] = view_url
         return {"file": metadata}
 
     query = {"q": "'me' in owners and trashed = false", "corpora": "user", "spaces": "drive",

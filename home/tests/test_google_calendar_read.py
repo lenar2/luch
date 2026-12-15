@@ -116,6 +116,7 @@ class CalendarTest(unittest.TestCase):
         def linked(path, query, token):
             response = self.provider(path, query, token)
             if path == EVENT_PATH:
+                response["items"][0]["htmlLink"] = "https://calendar.google.com/calendar/event?eid=QWJjZA%3D%3D"
                 response["items"][0]["hangoutLink"] = meeting + "?authuser=2"
                 response["items"][0]["attachments"] = [
                     {"fileId": "material_a", "fileUrl": "https://drive.google.com/file/d/material_a/view"}
@@ -124,7 +125,9 @@ class CalendarTest(unittest.TestCase):
             return response
 
         result = self.call(calendar.LIST_EVENTS, {"calendar_id": SECONDARY}, get=linked)
+        self.assertEqual(result["events"][0]["event_url"], "https://calendar.google.com/calendar/event?eid=QWJjZA%3D%3D")
         self.assertEqual(result["events"][0]["meeting_url"], meeting)
+        self.assertNotIn("event_url", result["events"][1])
         self.assertEqual(result["events"][0]["drive_attachment_file_ids"], ["material_a"])
         self.assertNotIn("meeting_url", result["events"][1])
         self.assertNotIn("authuser", json.dumps(result))
@@ -276,7 +279,7 @@ class CalendarTest(unittest.TestCase):
         self.assertEqual(requests[1][1]["pageToken"], ["page+/=="])
         self.assertEqual(requests[4][1], {"timeMin": ["2026-12-05T08:00:00Z"], "singleEvents": ["true"],
                          "orderBy": ["startTime"], "maxResults": ["20"], "showDeleted": ["false"],
-                         "fields": ["accessRole,nextPageToken,items(id,summary,status,start,end,hangoutLink,"
+                         "fields": ["accessRole,nextPageToken,items(id,summary,status,start,end,htmlLink,hangoutLink,"
                                        "conferenceData(conferenceSolution(key(type)),entryPoints(entryPointType,uri)),"
                                        "attachments(fileId,fileUrl))"]})
         self.assertTrue(any(isinstance(handler, core_mcp.NoRedirect) for handler in calendar._OPENER.handlers))

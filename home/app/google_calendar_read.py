@@ -26,7 +26,7 @@ EVENT_SCOPES = frozenset(SCOPE + name for name in (
     "calendar", "calendar.readonly", "calendar.events", "calendar.events.readonly",
     "calendar.events.owned", "calendar.events.owned.readonly", "calendar.app.created"))
 CALENDAR_FIELDS = "id,primary,accessRole,dataOwner,deleted"
-EVENT_FIELDS = ("id,summary,status,start,end,hangoutLink,"
+EVENT_FIELDS = ("id,summary,status,start,end,htmlLink,hangoutLink,"
                 "conferenceData(conferenceSolution(key(type)),entryPoints(entryPointType,uri)),"
                 "attachments(fileId,fileUrl)")
 _MEET_URL = re.compile(r"https://meet[.]google[.]com/[a-z]{3}-[a-z]{4}-[a-z]{3}/?")
@@ -148,6 +148,22 @@ def _event_time(value):
     return fields
 
 
+def _event_url(value):
+    if (not isinstance(value, str) or not 1 <= len(value) <= 4096
+            or any(not 33 <= ord(char) <= 126 for char in value)):
+        return None
+    try:
+        parsed = urlsplit(value)
+        params = parse_qs(parsed.query, strict_parsing=True, max_num_fields=1)
+    except ValueError:
+        return None
+    if (parsed.scheme != "https" or parsed.netloc not in ("www.google.com", "calendar.google.com")
+            or parsed.path != "/calendar/event" or parsed.fragment or set(params) != {"eid"}
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,2048}={0,2}", params["eid"][0])):
+        return None
+    return value
+
+
 def _canonical_meet_url(value):
     if not isinstance(value, str) or not 1 <= len(value) <= 1300 or not value.isprintable():
         return None
@@ -204,6 +220,8 @@ def _event(row):
     event = {"event_id": event_id, "summary": _text(row.get("summary")),
              "start": _event_time(row.get("start")), "end": _event_time(row.get("end")),
              "status": _text(row.get("status"))}
+    if event_url := _event_url(row.get("htmlLink")):
+        event["event_url"] = event_url
     if meeting_url := _meeting_url(row):
         event["meeting_url"] = meeting_url
     attachments = row.get("attachments")
@@ -213,7 +231,8 @@ def _event(row):
             event["drive_attachments_incomplete"] = True
         file_ids.pop(None, None)
         if file_ids:
-            event["drive_attachment_file_ids"] = list(file_ids)
+            # Both consumer versions get the same verified references, never bare fileId values.
+            event["drive_attachment_file_ids"] = event["drive_attachment_ids"] = list(file_ids)
     elif attachments is not None:
         event["drive_attachments_incomplete"] = True
     return event

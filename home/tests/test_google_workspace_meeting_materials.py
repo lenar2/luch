@@ -17,6 +17,7 @@ from .test_google_calendar_read import (
 )
 from .test_google_drive_metadata import FILE_ID, DETAIL_PATH, PERMISSION_A, HTTPResult, owned
 
+EVENT = "https://www.google.com/calendar/event?eid=Zml4dHVyZQ"
 MEET = "https://meet.google.com/abc-defg-hij"
 MATERIAL = f"https://drive.google.com/file/d/{FILE_ID}/view"
 HOME_PRINCIPAL = {"subject": A, "client": HOME, "session": "fixture-home",
@@ -29,6 +30,8 @@ class MeetingMaterialsTest(unittest.TestCase):
     def setUp(self):
         self.authority = Authority()
         self.requests = []
+        self.event_link = EVENT
+        self.room = MEET
         for principal in (HOME_PRINCIPAL, TELEGRAM_PRINCIPAL):
             client = principal["client"]
             self.authority.grant(principal, calendar.LIST_EVENTS_IN_RANGE, calendar.Binding(
@@ -57,7 +60,9 @@ class MeetingMaterialsTest(unittest.TestCase):
             mask = parse_qs(url.query)["fields"][0]
             attachments = [{"fileId": FILE_ID, "fileUrl": MATERIAL + "?resourcekey=private-fixture"}]
             extras = {"attachments": attachments} if "attachments(fileId,fileUrl)" in mask else {}
-            body = page(timed("selected-meeting", hangoutLink=MEET, **extras))
+            if "htmlLink" in mask.split(","):
+                extras["htmlLink"] = self.event_link
+            body = page(timed("selected-meeting", hangoutLink=self.room, **extras))
         elif path == drive.ABOUT_PATH:
             body = {"user": {"permissionId": PERMISSION_A}}
         else:
@@ -116,3 +121,41 @@ class MeetingMaterialsTest(unittest.TestCase):
         self.assertEqual(self.material({**HOME_PRINCIPAL, "subject": B}, file_id), denied)
         self.assertEqual([path for path, _ in self.requests], [PRIMARY_PATH, PRIMARY_EVENTS])
         self.assertEqual(self.material(HOME_PRINCIPAL)["result"]["file"]["web_view_url"], MATERIAL)
+
+    def test_calendar_card_is_independent_of_meet_and_never_opens_drive(self):
+        self.room = None
+        for principal in (HOME_PRINCIPAL, TELEGRAM_PRINCIPAL):
+            with self.subTest(client=principal["client"]):
+                self.requests.clear()
+                event, = self.meeting(principal)["result"]["events"]
+                self.assertEqual(event.get("event_url"), EVENT)
+                self.assertNotIn("meeting_url", event)
+                self.assertEqual([path for path, _ in self.requests], [PRIMARY_PATH, PRIMARY_EVENTS])
+
+    def test_material_keys_refer_to_one_checked_file_on_both_clients(self):
+        for principal in (HOME_PRINCIPAL, TELEGRAM_PRINCIPAL):
+            with self.subTest(client=principal["client"]):
+                self.requests.clear()
+                event, = self.meeting(principal)["result"]["events"]
+                file_id, = event["drive_attachment_file_ids"]
+                file = self.material(principal, file_id)["result"]["file"]
+                self.assertEqual(
+                    (event.get("event_url"), event["meeting_url"], event.get("drive_attachment_ids"),
+                     file["file_id"], file.get("file_url"), file["web_view_url"]),
+                    (EVENT, MEET, [FILE_ID], FILE_ID, MATERIAL, MATERIAL),
+                )
+                self.assertNotIn("private-fixture", json.dumps(event))
+                self.assertNotIn("usp=", json.dumps(file))
+                self.assertEqual([path for path, _ in self.requests],
+                                 [PRIMARY_PATH, PRIMARY_EVENTS, drive.ABOUT_PATH, DETAIL_PATH])
+
+    def test_invalid_calendar_link_never_becomes_a_meeting_link(self):
+        for value in (None, {}, "", "https://www.google.com/calendar/event?eid=", EVENT + "&eid=other",
+                      EVENT + "&authuser=1", EVENT + "#other", EVENT + "%0a", EVENT + " x", MEET,
+                      EVENT.replace("www.google.com", "calendar.google.com@invalid.example"),
+                      EVENT.replace("https:", "http:"), EVENT.replace("event?", "event/other?")):
+            with self.subTest(link=value):
+                self.event_link = value
+                event, = self.meeting(HOME_PRINCIPAL)["result"]["events"]
+                self.assertNotIn("event_url", event)
+                self.assertEqual(event["meeting_url"], MEET)

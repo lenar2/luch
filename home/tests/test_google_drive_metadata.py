@@ -104,7 +104,7 @@ class DriveMetadataTest(unittest.TestCase):
         canonical = f"https://drive.google.com/file/d/{FILE_ID}/view"
         self.selected = owned(webViewLink=canonical + "?resourcekey=" + PRIVATE + "#section")
         result = self.call(drive.GET_FILE, {"file_id": FILE_ID})
-        self.assertEqual(result, {"file": {**EXPECTED, "web_view_url": canonical}})
+        self.assertEqual(result, {"file": {**EXPECTED, "web_view_url": canonical, "file_url": canonical}})
         self.assertNotIn(PRIVATE, json.dumps(result))
         self.assertEqual([call[0] for call in self.calls], [drive.ABOUT_PATH, DETAIL_PATH])
         self.assertEqual(self.calls[-1][1]["fields"], f"{drive.FILE_FIELDS},webViewLink")
@@ -140,6 +140,7 @@ class DriveMetadataTest(unittest.TestCase):
                 result = self.call(drive.GET_FILE, {"file_id": FILE_ID})
                 self.assertEqual(result["file"]["file_id"], FILE_ID)
                 self.assertNotIn("web_view_url", result["file"])
+                self.assertNotIn("file_url", result["file"])
 
     def test_list_does_not_request_or_return_a_browser_link(self):
         def list_with_link(path, query, token):

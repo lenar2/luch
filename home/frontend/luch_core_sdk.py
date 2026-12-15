@@ -98,11 +98,16 @@ class LuchCore:
                      "Content-Type": "application/json",
                      "Accept": "application/json,text/event-stream"},
             method="POST")
+        args = params.get("arguments") if isinstance(params, dict) else None
+        artifact_read = (method == "tools/call" and isinstance(params, dict)
+                         and params.get("name") == "job_status" and isinstance(args, dict)
+                         and args.get("view") == "artifact-bytes-v1")
+        reply_limit = 4 * MAX_REPLY_BYTES if artifact_read else MAX_REPLY_BYTES
         try:
             with self._opener.open(http_req, timeout=self.timeout) as response:
                 status = response.status
                 content_type = response.headers.get("Content-Type", "application/json")
-                body = response.read(MAX_REPLY_BYTES + 1)
+                body = response.read(reply_limit + 1)
         except urllib.error.HTTPError as exc:
             code = exc.code
             uncertain = call_may_have_effect and (
@@ -124,7 +129,7 @@ class LuchCore:
                 status in (408, 425, 429, 500, 502, 503, 504))
             raise LuchMcpError("HTTP_" + str(status), http_status=status,
                                retryable=False, outcome_unknown=uncertain)
-        if len(body) > MAX_REPLY_BYTES:
+        if len(body) > reply_limit:
             raise LuchMcpError("MCP_RESPONSE_TOO_LARGE",
                                outcome_unknown=call_may_have_effect)
         try:

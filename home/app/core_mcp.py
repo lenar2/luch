@@ -9,6 +9,50 @@ class LinkError(RuntimeError): pass
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*a,**kw): return None
 OPENER=urllib.request.build_opener(NoRedirect())
+
+def _event_lines(response):
+    """Bound the stream, not just each line. EOF never terminates an SSE event."""
+    read = getattr(response, "read1", None) or response.readline
+    remaining = MCP_RESPONSE_LIMIT
+    pending = bytearray()
+    after_cr = False
+    terminator = re.compile(rb"\r\n?|\n")
+    while remaining:
+        block = read(min(65536, remaining))
+        if not block:
+            return
+        remaining -= len(block)
+        if remaining < 0:
+            break
+        # A CR dispatches immediately. Swallow a following LF even across reads.
+        start = int(after_cr and block.startswith(b"\n"))
+        after_cr = block.endswith(b"\r")
+        for end in terminator.finditer(block, start):
+            pending.extend(block[start:end.start()])
+            yield bytes(pending)
+            pending.clear()
+            start = end.end()
+        pending.extend(block[start:])
+    raise LinkError("core_response_too_large")
+
+
+def _read_rpc_event(response, request_id):
+    data = bytearray()
+    for i, line in enumerate(_event_lines(response)):
+        if not i:
+            line = line.removeprefix(b"\xef\xbb\xbf")
+        if not line:
+            if data:
+                obj = json.loads(data)
+                data.clear()
+                if isinstance(obj, dict) and type(obj.get("id")) is int and obj["id"] == request_id:
+                    return obj
+        elif line == b"data" or line.startswith(b"data:"):
+            data.extend(line[5:].removeprefix(b" "))
+            data.append(10)
+    raise LinkError("core_response_missing")
+
+
 class MCP:
     def __init__(self,url,token):
         if url not in ENDPOINTS.values():raise LinkError("unexpected_core")
@@ -26,20 +70,9 @@ class MCP:
             with OPENER.open(req,timeout=50) as r:
                 if r.headers.get("Mcp-Session-Id"):self.session=r.headers["Mcp-Session-Id"]
                 if notify:return None
-                if "text/event-stream" in r.headers.get("Content-Type",""):
-                    # Read only one matching JSON-RPC response, not an open-ended stream.
-                    current=[];remaining=MCP_RESPONSE_LIMIT
-                    while remaining:
-                        line=r.readline(remaining+1)
-                        if len(line)>remaining:raise LinkError("core_response_too_large")
-                        remaining-=len(line)
-                        if not line:break
-                        if line.startswith(b"data:"):current.append(line[5:].strip())
-                        if not line.strip() and current:
-                            obj=json.loads(b"\n".join(current));current=[]
-                            if obj.get("id")==self.seq:break
-                    else:raise LinkError("core_response_too_large")
-                    if 'obj' not in locals() or obj.get("id")!=self.seq:raise LinkError("core_response_missing")
+                media=r.headers.get("Content-Type","").partition(";")[0].strip().lower()
+                if media=="text/event-stream":
+                    obj=_read_rpc_event(r,self.seq)
                 else:
                     raw=r.read(MCP_RESPONSE_LIMIT+1)
                     if len(raw)>MCP_RESPONSE_LIMIT:raise LinkError("core_response_too_large")

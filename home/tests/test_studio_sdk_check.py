@@ -128,5 +128,24 @@ try:
             code, result = check.run(mixed_pin, sdk, env, fixture=True)
             ck("cannot mix SDK version and digest",
                code == 2 and result["status"] == "INVALID_MANIFEST" and len(requests) == n)
+    previous_ref, previous_sha = check.PREVIOUS_SDK_PIN
+    previous_manifest = {**m, "sdk_ref": previous_ref, "sdk_sha256": previous_sha}
+    n = len(requests)
+    ck("previous SDK manifest remains valid",
+       check.run(previous_manifest, None, {}, validate_only=True)[0] == 0)
+    for bad in ({**m, "sdk_ref": previous_ref}, {**m, "sdk_sha256": previous_sha}):
+        code, result = check.run(bad, sdk, {}, validate_only=True)
+        ck("reject mixed previous SDK pair before any request",
+           code == 2 and result["status"] == "INVALID_MANIFEST" and len(requests) == n)
+    if len(sys.argv) > 3:
+        previous_sdk = pathlib.Path(sys.argv[3]).read_bytes()
+        for config, wrong in ((previous_manifest, sdk), (m, previous_sdk)):
+            code, result = check.run(config, wrong, {}, validate_only=True)
+            ck("previous and current SDK bytes are not interchangeable",
+               code == 2 and result["status"] == "SDK_PIN_MISMATCH" and len(requests) == n)
+        mode = "normal"
+        code, result = check.run(previous_manifest, previous_sdk, env, read=True, expected=expected, fixture=True)
+        ck("previous pinned SSE SDK still reads the original fixture once",
+           code == 0 and result["status"] == "EXPECTED_RESULT_MATCH" and len(requests) == n + 2)
     print(json.dumps({"passed":len(checks),"checks":checks,"mode":"real pinned SDK over isolated HTTP fixture; not Core"},indent=2))
 finally:server.shutdown();server.server_close()

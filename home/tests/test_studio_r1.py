@@ -66,7 +66,7 @@ def main():
             st,manifest,_=req(export,cookie=a)
             ck("SDK config exact saved app",st==200 and manifest["app_id"]==i and manifest["redirect_uri"]==data["redirect_uri"] and manifest["requested_scope"]=="files_read")
             ck("SDK config contains no credential or grant",set(manifest)=={"schema","app_id","name","redirect_uri","requested_scope","oauth_registered","sdk_ref","sdk_sha256"} and manifest["oauth_registered"] is False)
-            ck("SDK pin exact",manifest["sdk_sha256"]=="63194ab7e045e06f5ff5d29c37d6950325b7ced03541a160462a6e9ab4b38072" and manifest["sdk_ref"]=="dd1be5ec4d86fbd9b42716183f0fde03ee8d74c7")
+            ck("SDK pin exact",manifest["sdk_sha256"]=="2b8a187866294be67f6e3a0dbd34e851502c4ef420de37c6afae9e20e251240d" and manifest["sdk_ref"]=="96274c97ad3dc029d774a985173610d7afb275d8")
             ck("unknown app SDK config denied",req("/api/studio/sdk-config/"+"f"*32,cookie=a)[0]==404)
             ck("Python checker actually served",req("/studio-sdk-check.py")[0]==200 and b"SDK_PIN_MISMATCH" in req("/studio-sdk-check.py")[1])
             import hashlib

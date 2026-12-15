@@ -7,10 +7,11 @@ import argparse,base64,getpass,hashlib,hmac,http.client,json,os,re,secrets,sys,t
 from urllib.parse import parse_qsl,urlencode
 from pathlib import Path
 from urllib.parse import urlsplit
-SDK_REF="dd1be5ec4d86fbd9b42716183f0fde03ee8d74c7"
-SDK_SHA256="63194ab7e045e06f5ff5d29c37d6950325b7ced03541a160462a6e9ab4b38072"
+SDK_REF="96274c97ad3dc029d774a985173610d7afb275d8"
+SDK_SHA256="2b8a187866294be67f6e3a0dbd34e851502c4ef420de37c6afae9e20e251240d"
 LEGACY_SDK_PIN=("7fc4a54f1fdd3a037c4d07aefc3f53ca77936f49","0fb75debd4fbf7eb507ef07890e864cad1c87b7038e6f55d3f6f624e8a4a5a94")
-SDK_PINS=((SDK_REF,SDK_SHA256),LEGACY_SDK_PIN)
+PREVIOUS_SDK_PIN=("dd1be5ec4d86fbd9b42716183f0fde03ee8d74c7","63194ab7e045e06f5ff5d29c37d6950325b7ced03541a160462a6e9ab4b38072")
+SDK_PINS=((SDK_REF,SDK_SHA256),PREVIOUS_SDK_PIN,LEGACY_SDK_PIN)
 FIELDS={"schema","app_id","name","redirect_uri","requested_scope","oauth_registered","sdk_ref","sdk_sha256"}
 def validate(m):
     if (not isinstance(m,dict) or set(m)!=FIELDS or m["schema"]!="luch.studio.sdk-config.v1"

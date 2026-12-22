@@ -37,6 +37,13 @@ class MobileHomeTest {
         return null
     }
     private fun tree(n:SemanticsNode):List<SemanticsNode> = listOf(n)+n.children.flatMap(::tree)
+    @Test fun shareIsIdempotentAfterAnInterruptedWrite() {
+        val link="https://maps.app.goo.gl/example"
+        val combined=mergeSharedDraft("Route",link)
+        assertEquals("Route\n$link",combined)
+        assertEquals(combined,mergeSharedDraft(combined,link))
+        assertEquals(link,mergeSharedDraft("",link))
+    }
     @Test fun exactOrigin() {
         assertTrue(homeOrigin(Uri.parse("https://luchone.com/home/")))
         listOf("https://luchone.com.evil","https://name@luchone.com","http://luchone.com","https://luchone.com:123")

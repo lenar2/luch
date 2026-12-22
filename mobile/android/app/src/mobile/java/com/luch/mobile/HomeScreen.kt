@@ -1,6 +1,9 @@
 package com.luch.mobile
 
 import android.webkit.WebView
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,7 +23,6 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
@@ -35,10 +37,19 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
     val live=LIVE+"?entry=home&lang="+t("en","ru")
     val signed=feed.status=="ready"
     val guest=feed.status=="guest"
+    val retry=feed.status=="retry" && unresolved
     val free=t("/","/ru/")
     var review by remember(feed.scope) { mutableStateOf(false) }
     var query by remember(feed.scope) { mutableStateOf("") }
     val brand=LuchBrand
+    val resources=LocalContext.current.resources
+    val density=LocalDensity.current.density
+    // Preserve the very fine lettering in the original 512 px mark at low density.
+    val wordmark=remember(density) {
+        var bitmap=BitmapFactory.decodeResource(resources,R.drawable.luch_wordmark)
+        while(bitmap.width>96*density) bitmap=Bitmap.createScaledBitmap(bitmap,bitmap.width/2,bitmap.height/2,true)
+        bitmap.asImageBitmap()
+    }
     val enlarged=LocalDensity.current.fontScale>1.3f
     val labels=listOf(t("Task","Задача"),t("History","История"),t("Files","Файлы"),"Live")
     val navigate:(Int)->Unit={ when(it) {
@@ -86,7 +97,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                     Column(Modifier.weight(1f).widthIn(max=680.dp).fillMaxWidth()
                         .verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp)) {
                         Row(verticalAlignment=Alignment.CenterVertically) {
-                            Image(ImageBitmap.imageResource(R.drawable.luch_wordmark),"LUCH",Modifier.size(if(small) 44.dp else 48.dp)
+                            Image(wordmark,"LUCH",Modifier.size(if(small) 44.dp else 48.dp)
                                 .clip(RoundedCornerShape(11.dp)),filterQuality=FilterQuality.High)
                             Spacer(Modifier.width(10.dp))
                             if(!enlarged) Text(t("You live. LUCH works.","Ты живёшь — ЛУЧ работает."),Modifier.widthIn(max=if(small) 99.dp else 116.dp),
@@ -115,6 +126,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                             "link" -> t("Reconnect your LUCH account.","Подключите свой аккаунт ЛУЧ заново.")
                             "changed" -> t("Account changed. Refresh your history.","Аккаунт изменился. Обновите историю.")
                             "conflict" -> t("Versions differ. Check the original.","Версии расходятся. Проверьте оригинал.")
+                            "retry" -> t("No receipt yet. You can resend this same request.","Подтверждения нет. Можно повторить запрос с тем же номером.")
                             "unknown" -> t("Delivery unconfirmed. Check by ID.","Доставка не подтверждена. Проверьте по ID.")
                             "unsent" -> t("Offline. Nothing sent. Your draft is here.","Нет связи. Поручение осталось в черновике.")
                             "storage" -> t("Draft could not be saved. Nothing sent.","Не удалось сохранить черновик. Отправки не было.")
@@ -124,6 +136,8 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                         Text(explanation,style=MaterialTheme.typography.bodyLarge.copy(fontSize=15.sp,letterSpacing=0.sp,lineHeight=22.sp),color=brand.muted,
                             modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
                         Spacer(Modifier.height(20.dp))
+                        if(notice=="missing") Text(t("File not verified or not available.","Файл не подтверждён или недоступен."),
+                            Modifier.semantics { liveRegion=LiveRegionMode.Polite },color=brand.muted)
                         if(section==0) {
                             val shape=RoundedCornerShape(20.dp)
                             Column(Modifier.fillMaxWidth().shadow(14.dp,shape,ambientColor=brand.ink.copy(.07f),
@@ -136,6 +150,8 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                 Spacer(Modifier.height(6.dp))
                                 Button(onClick={
                                     when {
+                                        retry && feed.canSend -> review=true
+                                        retry -> open(home+"#permissions")
                                         unresolved -> refresh()
                                         guest -> open(free)
                                         !signed -> refresh()
@@ -145,6 +161,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                 },enabled=!working && (!signed || draft.isNotBlank() || unresolved),
                                     modifier=Modifier.align(Alignment.End).heightIn(min=48.dp).testTag("primary")) {
                                     Text(when {
+                                        retry -> if(feed.canSend) t("Review retry","Проверить повтор") else t("Connect","Подключить")
                                         unresolved -> t("Check delivery","Проверить отправку")
                                         guest -> t("Start","Начать")
                                         !signed -> t("Refresh","Обновить")
@@ -168,7 +185,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                             if(section!=0 && rows.isEmpty()) Text(t("No matching recent tasks.","Нет подходящих недавних задач."))
                             rows.forEach { row ->
                                 val state=when(row.state) {
-                                    "FILE"->t("Check availability","Проверить наличие")
+                                    "FILE"->t("Check and share","Проверить и поделиться")
                                     "ANSWER"->t("Reply saved","Ответ сохранён")
                                     "WAIT"->t("Check status","Проверить статус")
                                     "VERIFIED"->t("Verified","Проверено")
@@ -201,13 +218,13 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                 }
             }
         }
-        if(review) AlertDialog(onDismissRequest={review=false},title={Text(t("Send task?","Отправить задачу?"))},
+        if(review) AlertDialog(onDismissRequest={review=false},title={Text(if(retry)t("Retry the same request?","Повторить запрос с тем же номером?") else t("Send task?","Отправить задачу?"))},
             text={SelectionContainer { Text(feed.user+"\n\n"+draft,Modifier.verticalScroll(rememberScrollState())) }},
             confirmButton={TextButton(onClick={review=false;send()}) { Text(t("Send","Отправить")) }},
             dismissButton={TextButton(onClick={review=false}) { Text(t("Edit","Изменить")) }})
         if(incoming!=null) AlertDialog(onDismissRequest={accept(false)},
             title={Text(t("Add to your draft?","Добавить в черновик?"))},
-            text={Text(incoming,Modifier.verticalScroll(rememberScrollState()))},
+            text={Text((if(notice=="storage") t("Cannot save. ","Не удалось сохранить. ") else "")+incoming,Modifier.verticalScroll(rememberScrollState()))},
             confirmButton={TextButton(enabled=!unresolved,onClick={accept(true)}) { Text(t("Add","Добавить")) }},
             dismissButton={TextButton(onClick={accept(false)}) { Text(t("Cancel","Отмена")) }})
     }

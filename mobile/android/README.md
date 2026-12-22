@@ -1,3 +1,9 @@
+# P029 · Android
+
+[22 December 2026 build, native screens and acceptance boundaries](evidence/2026-12-22/README.md)
+
+Use Gradle 8.9 with Android SDK 35. Build the internal Home client with `:app:assembleMobile` and run `:app:testMobileUnitTest` and `node continuity.cjs`. The original `:app:assembleDebug` keeps the separate fixture. The entries below document earlier milestones.
+
 # Luch Mobile M1–M18 — native Android source and acceptance fixture
 
 ## M25 — fair retained original readback (independent source candidate)

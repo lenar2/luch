@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.util.AtomicFile
+import android.util.Base64
 import java.io.File
 import java.security.MessageDigest
 import android.webkit.*
@@ -21,6 +22,9 @@ import org.json.JSONObject
 import org.json.JSONArray
 import java.util.UUID
 
+internal fun mergeSharedDraft(before:String,text:String):String =
+    if(before==text || before.endsWith("\n$text")) before
+    else listOf(before,text).filter { it.isNotBlank() }.joinToString("\n")
 internal const val SITE = "https://luchone.com"
 private const val READ = "$SITE/home/api/state"
 internal const val LIVE = "/home/telegram/oauth/agent/app/"
@@ -34,6 +38,7 @@ internal data class HomeFeed(val status:String = "loading", val scope:String = "
     companion object {
         fun read(data:JSONObject): HomeFeed {
             val state = data.getString("status")
+            if (state == "retry") return HomeFeed(state,data.getString("scope"),data.getString("user"),canSend=data.getBoolean("canSend"))
             if (state != "ready") return HomeFeed(state)
             val a = data.getJSONArray("items")
             return HomeFeed(state,data.getString("scope"),data.getString("user"),List(a.length()) { i ->
@@ -60,11 +65,11 @@ class MobileActivity : ComponentActivity() {
     private var owner = ""
     // Only private, non-backup storage. No cookies or account names on disk.
     private fun record():AtomicFile {
-        val key=MessageDigest.getInstance("SHA-256").digest(owner.toByteArray()).joinToString("") { "%02x".format(it) }
+        val key=MessageDigest.getInstance("SHA-256").digest(owner.ifBlank { "local-guest" }.toByteArray()).joinToString("") { "%02x".format(it) }
         return AtomicFile(File(noBackupFilesDir,"goal-$key"))
     }
     private fun persist():Boolean {
-        if(owner.isBlank()) return false
+        if(owner.isBlank() && unresolved!=null) return false
         val file=record()
         if(draft.isEmpty() && unresolved==null) { file.delete();return true }
         return runCatching {
@@ -102,6 +107,7 @@ class MobileActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
+        pruneLocalExports(this)
         if (savedInstanceState == null) receive(intent)
         worker = newPage()
         worker.webViewClient = object:WebViewClient() {
@@ -117,17 +123,25 @@ class MobileActivity : ComponentActivity() {
                 if(browser!=null) closePage() else section=0
             }
             LuchTheme {
-                HomeScreen(ru,feed,draft,{ draft=it; if(owner.isNotBlank())persist() },working,unresolved!=null,section,
+                HomeScreen(ru,feed,draft,{ draft=it; persist() },working,unresolved!=null,section,
                     { section=it; if(it!=0) refresh() }, browser, ::openPage, ::closePage, ::refresh,
                     ::send, incoming,{ use ->
+                        var consumed=!use
                         if(use) {
                             val value = incoming.orEmpty()
-                            if (value != draft) draft = listOf(draft,value).filter { it.isNotBlank() }.joinToString("\n")
-                            if(owner.isNotBlank())persist()
-                            section=0
-                            if(browser!=null) closePage()
+                            val previous=draft
+                            draft=mergeSharedDraft(previous,value)
+                            consumed=persist()
+                            if(!consumed) {
+                                draft=previous
+                                notice="storage"
+                            } else {
+                                notice=""
+                                section=0
+                                if(browser!=null)closePage()
+                            }
                         }
-                        incoming=null
+                        if(consumed)incoming=null
                     },notice)
             }
         }
@@ -151,10 +165,12 @@ class MobileActivity : ComponentActivity() {
     }
 
     private fun send() {
-        if(working || !feed.canSend || unresolved!=null || draft.isBlank() || feed.scope!=owner) return
-        unresolved=UUID.randomUUID().toString()
-        if(!persist()) { unresolved=null;feed=HomeFeed("storage");return }
-        query("send")
+        if(working || !feed.canSend || draft.isBlank() || feed.scope!=owner) return
+        if(unresolved!=null && feed.status!="retry")return
+        val original=unresolved
+        if(original==null)unresolved=UUID.randomUUID().toString()
+        if(!persist()) { unresolved=original;feed=HomeFeed("storage");return }
+        query("send",reusing=original!=null)
     }
     private fun refresh() {
         if (working || browser!=null) return
@@ -165,12 +181,13 @@ class MobileActivity : ComponentActivity() {
     }
 
     // Only the JSON document can execute this private request. No JavascriptInterface on any page.
-    private fun query(kind:String) {
+    private fun query(kind:String, fileId:String?=null, reusing:Boolean=false) {
         if (working || worker.url!=READ) return
         working=true
         val generation=++epoch
-        val op=JSONObject().put("kind",kind).put("channels",section!=0).apply {
-            if (kind!="refresh") put("scope",owner).put("id",unresolved).put("text",draft)
+        val op=JSONObject().put("kind",kind).put("channels",section!=0).put("reusing",reusing).apply {
+            if (kind=="artifact") put("scope",owner).put("id",fileId)
+            else if (kind!="refresh") put("scope",owner).put("id",unresolved).put("text",draft)
         }
         val slot="p029_$generation"
         val script="if(location.href==='$READ'){window.$slot=null;($source)($op).then(x=>window.$slot=x)}"
@@ -187,9 +204,22 @@ class MobileActivity : ComponentActivity() {
                 if(epoch!=generation)return@withTimeoutOrNull null
                 ready.await()
             }
-            if (epoch!=generation) return@launch
             worker.evaluateJavascript("delete window.$slot",null)
+            if (epoch!=generation) return@launch
             working=false
+            if(kind=="artifact" && data?.optString("status")=="artifact" &&
+                data.optString("scope")==owner && fileId!=null && data.optString("id")==fileId && foreground) {
+                val share=runCatching { withContext(Dispatchers.IO) {
+                    val artifact=Artifact(fileId,data.getString("name"),Base64.decode(data.getString("data"),Base64.NO_WRAP))
+                    prepareArtifactShare(this@MobileActivity,artifact)
+                } }.getOrNull()
+                if(share==null) notice="missing"
+                else if (generation!=epoch || !foreground) share.discard()
+                else runCatching { startActivity(Intent.createChooser(share.intent,null)) }
+                    .onFailure { share.discard();notice="missing" }
+                return@launch
+            }
+            if(kind=="artifact" && data?.optString("status")=="missing") {notice="missing";return@launch}
             val result=runCatching { HomeFeed.read(requireNotNull(data)) }.getOrElse {
                 HomeFeed(if (unresolved!=null) "unknown" else "offline")
             }
@@ -197,7 +227,9 @@ class MobileActivity : ComponentActivity() {
                 (result.scope.isNotBlank() && owner.isNotBlank() && owner!=result.scope)) {
                 if (owner.isNotBlank()) { draft=""; unresolved=null }
                 owner=""
+                clearLocalExports(this@MobileActivity)
             }
+            if(result.status=="guest" && draft.isBlank())restore()
             if(result.status=="ready") {
                 val restoring=owner.isEmpty()
                 owner=result.scope
@@ -206,7 +238,7 @@ class MobileActivity : ComponentActivity() {
                     draft=""; unresolved=null; persist();section=1
                 }
             }
-            if(result.status in setOf("invalid","unsent")) { unresolved=null; persist() }
+            if(!reusing && result.status in setOf("invalid","unsent")) { unresolved=null; persist() }
             feed=result
         }
     }
@@ -218,12 +250,19 @@ class MobileActivity : ComponentActivity() {
     private fun openPage(path:String) {
         if(browser!=null || !path.startsWith("/") || path.startsWith("//")) return
         notice=""
+        if(path.contains("#files=")) {
+            val id=path.substringAfter("#files=")
+            if(feed.rows.any { it.id=="file:$id" && it.source=="file" } && owner.isNotBlank()) query("artifact",id)
+            return
+        }
         epoch++;working=false
-        if(owner.isNotEmpty()) { persist();owner="";draft="";unresolved=null }
+        val localDraft=if(owner.isBlank())draft else ""
+        if(owner.isNotEmpty() || feed.status=="guest") { persist();owner="";draft="";unresolved=null }
         feed=HomeFeed()
+        clearLocalExports(this@MobileActivity)
         val v=newPage()
         browser=v
-        var guestDraft=if(path in setOf("/","/ru/")) draft else ""
+        var guestDraft=if(path in setOf("/","/ru/")) localDraft else ""
         v.webViewClient=object:WebViewClient() {
             override fun onPageFinished(view:WebView,url:String) {
                 if(guestDraft.isBlank() || url!=SITE+path || browser!==view) return
@@ -291,7 +330,7 @@ class MobileActivity : ComponentActivity() {
         stopLive()
         if(browser==null) {
             epoch++;working=false
-            if(owner.isNotBlank()) { persist();owner="";draft="";unresolved=null }
+            if(owner.isNotBlank() || feed.status=="guest") { persist();owner="";draft="";unresolved=null }
             feed=HomeFeed()
         }
         super.onStop()

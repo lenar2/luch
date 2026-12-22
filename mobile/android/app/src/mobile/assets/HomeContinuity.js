@@ -43,6 +43,27 @@
       const now = await api('state');
       return current() && now.authenticated === true && now.username === s.username && now.csrf === s.csrf;
     };
+    if (op.kind === 'artifact') {
+      if (!uuid.test(op.id) || op.scope !== scope || !await same()) return {status:'changed'};
+      const list = await api('core/native-jobs');
+      const job = list.jobs?.find(x=>x.id === op.id);
+      if (!job || job.tool !== 'files_read' || job.state !== 'DONE' || job.error || job.outcomeUnknown)
+        return {status:'missing'};
+      const file = await fetch(base+'core/artifacts/'+op.id,{credentials:'same-origin',cache:'no-store',
+        redirect:'error',signal:timer.signal});
+      const header = file.headers.get('Content-Disposition') || '';
+      const ok = /^attachment; filename="([A-Za-z0-9._ -]{1,180})"(?:; filename\*=UTF-8''((?:[A-Za-z0-9._-]|%[0-9A-F]{2}){1,180}))?$/.exec(header);
+      if (!file.ok || file.headers.get('Content-Type')!=='application/octet-stream' || !ok) return {status:'missing'};
+      const name = ok[2] ? decodeURIComponent(ok[2]) : ok[1];
+      if (!/^[\p{L}\p{M}\p{N}._ -]+$/u.test(name) || /^[ .]|[ .]$/.test(name)) return {status:'missing'};
+      const buf = new Uint8Array(await file.arrayBuffer());
+      if (buf.length > 2097152) return {status:'missing'};
+      let bytes = '';
+      for(let i=0;i<buf.length;i+=8192) bytes+=String.fromCharCode(...buf.subarray(i,i+8192));
+      const after = await history({});
+      if (after.scope!==scope || !await same()) return {status:'changed'};
+      return {status:'artifact',id:op.id,scope,name,data:btoa(bytes)};
+    }
     const seen = new Map();
     function include(rows) {
       for (const raw of rows) {
@@ -64,8 +85,21 @@
         const ack = await api('core/tasks/submit',{id:op.id,scope,text:op.text},s);
         if (!ack.ok || ack.id !== op.id || ack.scope !== scope) return {status:'unknown'};
       }
-      const exact = await history({view:'workspace-task',id:op.id});
+      let exact;
+      try { exact=await history({view:'workspace-task',id:op.id}) }
+      catch(e) {
+        if (op.kind !== 'resolve' || e.code !== 404) throw e;
+        exact = {scope,task:null};
+      }
       if (exact.scope !== scope) return {status:'changed'};
+      if (op.kind === 'resolve' && exact.task === null && !first.tasks.some(t=>t.id===op.id)) {
+        // A preflight interrupted by process death may never have reached submit.
+        // Require an explicit decision and reuse the exact original ID and text.
+        const check = await history({});
+        if (check.scope !== scope || !await same()) return {status:'changed'};
+        if (!Array.isArray(check.tasks) || check.tasks.some(t=>t.id===op.id)) return {status:'unknown'};
+        return {status:'retry',scope,user:s.username,canSend:check.available===true};
+      }
       if (exact.task?.id !== op.id || (op.text != null && exact.task.intent !== op.text)) return {status:'unknown'};
       focus = op.id;
       include([exact.task]);
@@ -112,7 +146,10 @@
     return {status:'ready', scope, channels, user:s.username, focus, items:[...seen.values()],
             canSend:first.available === true, telegram:first.telegram_history_available === true, more};
   } catch(e) {
-    if (op.kind === 'send' && !dispatch && ![401,403].includes(e.code)) return {status:'unsent'};
+    if (op.kind === 'send' && !dispatch && ![401,403].includes(e.code)) {
+      // Only a first attempt can prove that this ID has never left the device.
+      return {status:op.reusing ? 'unknown' : 'unsent'};
+    }
     if (e.code === 409) return {status:'conflict'};
     if (e.code === 401) return {status:'guest'};
     if (e.code === 403) return {status:'link'};

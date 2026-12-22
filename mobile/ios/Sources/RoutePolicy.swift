@@ -26,7 +26,7 @@ enum RoutePolicy {
     static func isHomeLanguageConsent(_ url: URL) -> Bool {
         guard trusted(url), url.host?.lowercased() == homeHost,
               let c = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              c.percentEncodedPath == "/browser-bridge-v1/oauth/consent" else { return false }
+              ["/identity/consent","/browser-bridge-v1/oauth/consent"].contains(c.percentEncodedPath) else { return false }
         let items = c.queryItems ?? []
         let entries = items.filter { $0.name == "entry" }
         return entries.count == 1 && entries.first?.value == "home" && !items.contains { $0.name == "authorization_id" }
@@ -38,7 +38,7 @@ enum RoutePolicy {
         }
         guard isHomeLanguageConsent(source), isHomeLanguageConsent(current) else { return false }
         // A late message from the previous language-specific consent document must not win.
-        return URLComponents(url: source, resolvingAgainstBaseURL: false)?.percentEncodedQuery ==
+        return source.path == current.path && URLComponents(url: source, resolvingAgainstBaseURL: false)?.percentEncodedQuery ==
             URLComponents(url: current, resolvingAgainstBaseURL: false)?.percentEncodedQuery
     }
 
@@ -47,7 +47,7 @@ enum RoutePolicy {
       const home = ['https://luchone.com','https://luch.lenarsalimov.ru'].includes(location.origin) && location.pathname === '/home/';
       const p = new URLSearchParams(location.search);
       const entries = p.getAll('entry');
-      const consent = location.origin === 'https://luchone.com' && location.pathname === '/browser-bridge-v1/oauth/consent' && entries.length === 1 && entries[0] === 'home' && !p.has('authorization_id');
+      const consent = location.origin === 'https://luchone.com' && ['/identity/consent','/browser-bridge-v1/oauth/consent'].includes(location.pathname) && entries.length === 1 && entries[0] === 'home' && !p.has('authorization_id');
       if (!home && !consent) return;
       const root = document.documentElement;
       let previous;
@@ -320,7 +320,20 @@ enum RoutePolicy {
     static func filename(_ suggested: String) -> String {
         let forbidden = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "/\\:"))
         let cleaned = suggested.unicodeScalars.map { forbidden.contains($0) ? "_" : String($0) }.joined()
-        let name = String(cleaned.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
-        return name.isEmpty || name == "." || name == ".." ? "LUCH-file" : name
+        let name = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != ".", name != ".." else { return "LUCH-file" }
+        let suffix = (name as NSString).pathExtension
+        let ext = suffix.isEmpty || suffix.utf8.count > 32 ? "" : "." + suffix
+        var short = ""
+        for character in name.dropLast(ext.count) {
+            guard short.utf8.count + character.utf8.count + ext.utf8.count <= 240 else { break }
+            short.append(character)
+        }
+        return (short.isEmpty ? "LUCH-file" : short) + ext
+    }
+
+    static func isLive(_ url: URL) -> Bool {
+        trusted(url) && url.host == homeHost &&
+            URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath == "/home/telegram/oauth/agent/app/"
     }
 }

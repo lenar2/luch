@@ -7,6 +7,7 @@ import Speech
 struct ExportedFile: Identifiable {
     let id = UUID()
     let url: URL
+    let lease: String
 }
 
 
@@ -185,7 +186,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     // Only the visible ordinary sign-in surface offers the existing public task.
     // No new native task, account, browser session or submission is created.
     private static let guestOfferProbe = """
-    (()=>{const visible=x=>!!x&&!x.closest('[hidden]')&&!!x.getClientRects().length;const home=['https://luchone.com','https://luch.lenarsalimov.ru'].includes(location.origin)&&location.pathname==='/home/';const p=new URLSearchParams(location.search);const consent=location.origin==='https://luchone.com'&&location.pathname==='/browser-bridge-v1/oauth/consent'&&p.getAll('entry').length===1&&p.get('entry')==='home'&&!p.has('authorization_id');if(home)return !visible(document.getElementById('workspace'))&&(visible(document.getElementById('google-signin'))||visible(document.getElementById('login-pane')));if(consent)return visible(document.getElementById('login-panel'))&&!visible(document.getElementById('consent-panel'));return false;})()
+    (()=>{const visible=x=>!!x&&!x.closest('[hidden]')&&!!x.getClientRects().length;const home=['https://luchone.com','https://luch.lenarsalimov.ru'].includes(location.origin)&&location.pathname==='/home/';const p=new URLSearchParams(location.search);const consent=location.origin==='https://luchone.com'&&['/identity/consent','/browser-bridge-v1/oauth/consent'].includes(location.pathname)&&p.getAll('entry').length===1&&p.get('entry')==='home'&&!p.has('authorization_id');if(home)return !visible(document.getElementById('workspace'))&&(visible(document.getElementById('google-signin'))||visible(document.getElementById('login-pane')));if(consent)return visible(document.getElementById('login-panel'))&&!visible(document.getElementById('consent-panel'));return false;})()
     """
 
     private func clearGuestOffer() {
@@ -208,7 +209,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
       };
       const home = ['https://luchone.com','https://luch.lenarsalimov.ru'].includes(location.origin) && location.pathname === '/home/';
       const q = new URLSearchParams(location.search);
-      const consent = location.origin === 'https://luchone.com' && location.pathname === '/browser-bridge-v1/oauth/consent' && q.getAll('entry').length === 1 && q.get('entry') === 'home' && !q.has('authorization_id');
+      const consent = location.origin === 'https://luchone.com' && ['/identity/consent','/browser-bridge-v1/oauth/consent'].includes(location.pathname) && q.getAll('entry').length === 1 && q.get('entry') === 'home' && !q.has('authorization_id');
       if (!home && !consent) return;
       new MutationObserver(schedule).observe(document.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter:['hidden','class','style']});
       schedule();
@@ -228,7 +229,99 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     }
 
     @Published var exported: ExportedFile?
-    private var destinations: [ObjectIdentifier: URL] = [:]
+    private var destinations: [ObjectIdentifier: ExportedFile] = [:]
+    private var exportEpoch = 0
+
+    // A non-secret document nonce is all the native layer sees. Check the
+    // current Home login before creating the destination and before each sheet.
+    private func exportLease(_ expected: String? = nil) async -> String? {
+        guard let current = web.url else { return nil }
+        if RoutePolicy.isCompanionWorkspace(current) { return "companion-" + String(exportEpoch) }
+        guard RoutePolicy.isHomeWorkspace(current) || RoutePolicy.isLive(current) else { return nil }
+        let js = """
+        const r = await fetch('/home/api/state',{credentials:'same-origin',cache:'no-store',redirect:'error'});
+        if(!r.ok) return null;
+        const s = await r.json();
+        if(!s.authenticated || !s.username || !s.csrf) return null;
+        const proof = await fetch('/home/api/core/tasks/history',{method:'POST',
+            headers:{'Content-Type':'application/json','X-LUCH-CSRF':s.csrf},
+            credentials:'same-origin',cache:'no-store',redirect:'error',body:'{}'});
+        if(!proof.ok) return null;
+        const h = await proof.json();
+        if(!h.scope) return null;
+        const account = JSON.stringify([s.username,s.csrf,h.scope]);
+        if(!window.__luchExport || window.__luchExport.account !== account) {
+            window.__luchExport={account,nonce:crypto.randomUUID()};
+        }
+        return window.__luchExport.nonce;
+        """
+        let value = try? await web.callAsyncJavaScript(js, arguments: [:], in: nil, in: .defaultClient)
+        guard let lease = value as? String, expected == nil || expected == lease else { return nil }
+        return lease
+    }
+
+    func clearExports() {
+        exportEpoch += 1
+        for item in waiting + Array(destinations.values) { cleanup(item.url) }
+        waiting.removeAll()
+        destinations.removeAll()
+        exported = nil
+        if let sharing { cleanup(sharing) }
+        sharing = nil
+    }
+    private var checkingExport = false
+    private func offerNext() {
+        guard sharing == nil, !waiting.isEmpty, !checkingExport else { return }
+        let item = waiting.removeFirst(), epoch = exportEpoch
+        checkingExport = true
+        Task { @MainActor in
+            let lease = await exportLease(item.lease)
+            checkingExport = false
+            guard epoch == exportEpoch, lease == item.lease else {
+                cleanup(item.url)
+                status = ("File owner could not be verified.", "Владелец файла не подтверждён.")
+                offerNext()
+                return
+            }
+            sharing = item.url
+            exported = item
+            status = ("File received. Choose where to save or share it.", "Файл получен. Выберите, где его сохранить.")
+        }
+    }
+
+    func stopLive() {
+        voice.interrupt()
+        web.evaluateJavaScript("window.LUCHLive?.instance?.stop()")
+        web.setMicrophoneCaptureState(.none, completionHandler: nil)
+    }
+
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+                 decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        guard type == .microphone, frame.isMainFrame, origin.protocol == "https",
+              origin.host == RoutePolicy.homeHost, [0,443].contains(origin.port),
+              let url = webView.url, RoutePolicy.isLive(url),
+              UIApplication.shared.applicationState == .active else { decisionHandler(.deny); return }
+        decisionHandler(.prompt)
+    }
+    var guestDraft: String?
+    func prepareGuestDraft() {
+        guard let draft = guestDraft, let current = web.url, current.host == RoutePolicy.homeHost,
+              ["/","/ru/"].contains(current.path) else { return }
+        guestDraft = nil
+        web.callAsyncJavaScript("""
+        if (location.origin !== 'https://luchone.com' || !['/','/ru/'].includes(location.pathname)) return false;
+        const input = document.getElementById('guest-text');
+        if(!input || input.value || input.disabled || draft.length>input.maxLength) return false;
+        input.value=draft;
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        return true;
+        """, arguments:["draft":draft], in:nil, in:.page) { [weak self] result in
+            if (try? result.get() as? Bool) != true {
+                self?.status = ("Draft kept on your phone.", "Черновик остался на телефоне.")
+            }
+        }
+    }
     private var waiting: [ExportedFile] = []
     private var sharing: URL?
     private var revealMediaAfterLoad = false
@@ -546,6 +639,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        clearExports()
         activeNavigation = navigation
         if let homeLoad, homeLoad !== navigation { clearHomeLoad() }
         clearGuestOffer()
@@ -557,6 +651,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         if let homeLoad, homeLoad !== navigation { return }
         loading = false
         homeLoad = nil
+        prepareGuestDraft()
         if let current = web.url, RoutePolicy.isHomeLanguageConsent(current) {
             // Covers a same-navigation redirect as well as a distinct document load.
             carryInitialSelectionToConsent(at: current)
@@ -587,6 +682,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error, navigation: navigation) }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error, navigation: navigation) }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        clearExports()
         clearHomeLoad()
         discardPendingHomeSelection()
         clearGuestOffer()
@@ -628,30 +724,41 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             status = (en: "File response failed (HTTP \(http.statusCode)).", ru: "Ошибка получения файла (HTTP \(http.statusCode))."); completionHandler(nil); return
         }
+        let epoch = exportEpoch
+        Task { @MainActor in
+        guard let lease = await exportLease(), epoch == exportEpoch else {
+            status = ("Sign in again before downloading.", "Перед скачиванием войдите заново.")
+            completionHandler(nil)
+            return
+        }
         do {
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("luch-export-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
             let target = dir.appendingPathComponent(RoutePolicy.filename(suggestedFilename))
-            destinations[ObjectIdentifier(download)] = target
+            destinations[ObjectIdentifier(download)] = ExportedFile(url:target,lease:lease)
             completionHandler(target)
         } catch { status = (en: "Could not prepare the file export.", ru: "Не удалось подготовить файл к экспорту."); completionHandler(nil) }
     }
+    }
     func downloadDidFinish(_ download: WKDownload) {
-        guard let url = destinations.removeValue(forKey: ObjectIdentifier(download)),
-              FileManager.default.fileExists(atPath: url.path) else { status = (en: "File receipt not confirmed.", ru: "Получение файла не подтверждено."); return }
-        let item = ExportedFile(url: url)
-        if sharing == nil { sharing = url; exported = item } else { waiting.append(item) }
-        status = (en: "File received. Choose where to save or share it.", ru: "Файл получен. Выберите, где его сохранить или как поделиться им.")
+        guard let item = destinations.removeValue(forKey: ObjectIdentifier(download)) else { return }
+        guard FileManager.default.fileExists(atPath:item.url.path) else {
+            cleanup(item.url)
+            status = ("File receipt not confirmed.", "Получение файла не подтверждено.")
+            return
+        }
+        waiting.append(item)
+        offerNext()
     }
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
-        if let url = destinations.removeValue(forKey: ObjectIdentifier(download)) { cleanup(url) }
+        if let url = destinations.removeValue(forKey: ObjectIdentifier(download)) { cleanup(url.url) }
         status = (en: "File download failed. Recheck the existing job; no task was resubmitted.", ru: "Не удалось скачать файл. Проверьте существующую задачу. Повторная отправка не выполнялась.")
     }
     private func cleanup(_ url: URL) { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
     func finishSharing() {
         if let url = sharing { cleanup(url) }
         sharing = nil
-        if !waiting.isEmpty { let next = waiting.removeFirst(); sharing = next.url; exported = next }
+        offerNext()
     }
 }
 
@@ -670,12 +777,34 @@ struct ShareSheet: UIViewControllerRepresentable {
 
 struct WorkspaceView: View {
     @Environment(\.scenePhase) private var scenePhase
-    @StateObject private var session = BrowserSession()
+    @StateObject private var session = BrowserSession(initial: nil)
+    @StateObject private var mobile = MobileWorkspace()
+    @State private var pageVisible = false
     @StateObject private var companion = BrowserSession(initial: nil)
     @State private var showingCompanion = false
     @State private var showFile = false
     @State private var jobID = ""
-    private func tr(_ english: String, _ russian: String) -> String { session.homeLanguage.label(english, russian) }
+    private func tr(_ english: String, _ russian: String) -> String { mobile.language.label(english, russian) }
+    private func openPage(_ path: String) {
+        guard let url = URL(string:"https://luchone.com"+path), RoutePolicy.trusted(url) else { return }
+        session.guestDraft = ["/","/ru/"].contains(path) ? mobile.draft : nil
+        mobile.suspend()
+        showingCompanion = false
+        pageVisible = true
+        session.open(url)
+    }
+    private func closePage() {
+        session.stopLive()
+        companion.stopLive()
+        session.web.stopLoading()
+        session.clearExports()
+        companion.clearExports()
+        session.guestDraft = nil
+        showingCompanion = false
+        mobile.suspend()
+        pageVisible = false
+        mobile.refresh()
+    }
     private var active: BrowserSession { showingCompanion ? companion : session }
     private func home(_ section: RoutePolicy.HomeSection, focus: RoutePolicy.HomeFocus? = nil) {
         showingCompanion = false
@@ -687,32 +816,12 @@ struct WorkspaceView: View {
     }
     var body: some View {
         VStack(spacing: 0) {
-            if !showingCompanion && session.offersGuestTask {
-                // A fresh user can reach the same public first-task experience
-                // without signing in or understanding the native workspace.
-                Button {
-                    let path = session.homeLanguage == .ru ? "/ru/" : "/"
-                    guard let url = URL(string: "https://luchone.com" + path) else { return }
-                    UIApplication.shared.open(url)
-                } label: {
-                    Label(tr("Try a free task on the website", "Бесплатное поручение на сайте"), systemImage: "arrow.up.right")
-                        .font(.subheadline.weight(.semibold))
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .padding(.horizontal, 12)
-                }
-                .foregroundColor(Color(red: 20.0/255, green: 60.0/255, blue: 67.0/255))
-                .background(Color(red: 243.0/255, green: 247.0/255, blue: 245.0/255))
-                .accessibilityHint(tr("Opens your browser. Sign-in remains in this app.", "Откроется браузер. Экран входа останется в приложении."))
-                .accessibilityIdentifier("luch-guest-web-entry")
+            if !pageVisible {
+                NativeHome(model:mobile, open:openPage)
             } else {
             HStack {
-                Button(tr("Home", "Главная")) { home(.overview) }
-                Spacer()
-                Button(tr("Browser", "Браузер")) { home(.browser) }
-                    .accessibilityLabel(tr("Personal browser", "Личный браузер"))
-                Button(tr("AI", "ИИ")) { home(.assistants, focus: .accountChat) }
-                    .accessibilityLabel(tr("Connected AI conversation", "Чат с ИИ"))
+                Button(action:closePage) { Label(tr("Close","Закрыть"), systemImage:"xmark") }
+                    .frame(minHeight:44)
                 Spacer()
                 Menu(tr("More", "Ещё")) {
                     Button(tr("Account & credits", "Аккаунт и кредиты")) { showingCompanion = false; session.openAccountOverview() }
@@ -721,7 +830,7 @@ struct WorkspaceView: View {
                     Button(tr("Permissions", "Разрешения")) { home(.permissions) }
                     Button(tr("Activity & results", "История и результаты")) { home(.activity) }
                     Button(tr("Read my devices", "Мои устройства")) { showingCompanion = false; session.performCoreAction(.readDevices) }
-                    Button(tr("Saved files", "Сохранённые файлы")) { home(.assistants, focus: .savedJobs) }
+                    Button(tr("Saved files", "Сохранённые файлы")) { openPage("/home/#files") }
                     Button(tr("Refresh recent tasks", "Обновить недавние задачи")) { showingCompanion = false; session.performCoreAction(.recentJobs) }
                     Button(tr("Download by task ID", "Скачать по ID задачи")) {
                         showingCompanion = false
@@ -736,8 +845,7 @@ struct WorkspaceView: View {
                 Spacer()
                 Button { active.discardPendingHomeSelection(); if active.web.canGoBack { active.web.goBack() } } label: { Image(systemName: "chevron.backward") }
                     .accessibilityLabel(tr("Back", "Назад"))
-            }.padding(.horizontal).padding(.vertical, 10)
-            }
+            }.padding(.horizontal).padding(.vertical, 4)
             if active.loading { ProgressView().progressViewStyle(.linear) }
             if let status = active.status {
                 Text(tr(status.en, status.ru)).font(.footnote).padding(10).frame(maxWidth: .infinity, alignment: .leading)
@@ -754,20 +862,27 @@ struct WorkspaceView: View {
                     .accessibilityHidden(!showingCompanion)
                     .sheet(item: $companion.exported, onDismiss: companion.finishSharing) { ShareSheet(url: $0.url) }
             }
+            }
+        }
+        .onAppear { mobile.refresh() }
+        .onChange(of:session.homeLanguage) { mobile.language = $0 }
+        .onChange(of:scenePhase) { phase in
+            if phase == .active && !pageVisible { mobile.refresh() }
+            if phase == .background { mobile.suspend() }
         }
         // System permission sheets may make the scene inactive during the first
         // dictation request. Only backgrounding or an actual audio interruption
         // ends it; otherwise granting permission can cancel the pending start.
         .onChange(of: scenePhase) { phase in
             if RoutePolicy.voiceShouldInterrupt(sceneIsBackground: phase == .background) {
-                session.voice.interrupt(); companion.voice.interrupt()
+                session.stopLive(); companion.stopLive()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { notification in
             session.voice.audioInterruption(notification); companion.voice.audioInterruption(notification)
         }
         .onChange(of: showingCompanion) { visible in
-            if visible { session.discardPendingHomeSelection(); session.voice.interrupt() }
+            if visible { session.discardPendingHomeSelection(); session.stopLive() }
         }
         .alert(tr("Download saved file", "Скачать сохранённый файл"), isPresented: $showFile) {
             TextField(tr("Core job UUID", "UUID задачи Core"), text: $jobID).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -780,5 +895,6 @@ struct WorkspaceView: View {
 
 @main
 struct LUCHApp: App {
+    init() { Pearl.registerFonts() }
     var body: some Scene { WindowGroup { WorkspaceView() } }
 }

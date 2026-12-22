@@ -31,10 +31,27 @@ internal const val LIVE = "/home/telegram/oauth/agent/app/"
 internal fun homeOrigin(url: Uri) = url.scheme == "https" && url.host == "luchone.com" &&
     url.userInfo == null && url.port in listOf(-1,443)
 
-internal data class GoalRow(val id:String, val title:String, val state:String, val result:String, val source:String)
+internal data class GoalRow(val id:String, val title:String, val state:String, val result:String, val source:String,
+    val version:String = "", val updated:String = "")
 internal data class HomeFeed(val status:String = "loading", val scope:String = "", val user:String = "",
     val rows: List<GoalRow> = emptyList(), val canSend:Boolean = false, val telegram:Boolean = false,
-    val more:Boolean = false, val chatsAvailable:Boolean = true, val filesAvailable:Boolean = true) {
+    val cursor:String = "", val chatsAvailable:Boolean = true, val filesAvailable:Boolean = true,
+    val visited:Set<String> = emptySet()) {
+    // The cursor lives only as long as this account's in-memory snapshot.
+    fun append(page:HomeFeed):HomeFeed {
+        if(page.status!="ready")return page
+        if(status!="ready" || cursor.isEmpty() || scope.isEmpty() || scope!=page.scope || user!=page.user)
+            return HomeFeed("changed")
+        if(page.cursor==cursor || page.cursor in visited) return HomeFeed("conflict")
+        val merged=rows.associateByTo(linkedMapOf()) { it.id }
+        for(row in page.rows) {
+            val current=merged[row.id]
+            if(current!=null && current!=row)return HomeFeed("conflict")
+            merged[row.id]=row
+        }
+        return copy(rows=merged.values.toList(),cursor=page.cursor,visited=visited+cursor,
+            canSend=page.canSend,telegram=page.telegram)
+    }
     companion object {
         fun read(data:JSONObject): HomeFeed {
             val state = data.getString("status")
@@ -43,8 +60,9 @@ internal data class HomeFeed(val status:String = "loading", val scope:String = "
             val a = data.getJSONArray("items")
             return HomeFeed(state,data.getString("scope"),data.getString("user"),List(a.length()) { i ->
                 val t = a.getJSONObject(i)
-                GoalRow(t.getString("id"),t.getString("title"),t.getString("state"),t.getString("result"),t.getString("source"))
-            },data.getBoolean("canSend"),data.getBoolean("telegram"),data.getBoolean("more"),
+                GoalRow(t.getString("id"),t.getString("title"),t.getString("state"),t.getString("result"),t.getString("source"),
+                    t.optString("version"),t.optString("updated"))
+            },data.getBoolean("canSend"),data.getBoolean("telegram"),data.optString("cursor"),
                 data.optJSONObject("channels")?.optBoolean("chats") == true,
                 data.optJSONObject("channels")?.optBoolean("files") == true)
         }
@@ -64,8 +82,8 @@ class MobileActivity : ComponentActivity() {
     private var notice by mutableStateOf("")
     private var owner = ""
     // Only private, non-backup storage. No cookies or account names on disk.
-    private fun record():AtomicFile {
-        val key=MessageDigest.getInstance("SHA-256").digest(owner.ifBlank { "local-guest" }.toByteArray()).joinToString("") { "%02x".format(it) }
+    private fun record(scope:String=owner):AtomicFile {
+        val key=MessageDigest.getInstance("SHA-256").digest(scope.ifBlank { "local-guest" }.toByteArray()).joinToString("") { "%02x".format(it) }
         return AtomicFile(File(noBackupFilesDir,"goal-$key"))
     }
     private fun persist():Boolean {
@@ -84,9 +102,25 @@ class MobileActivity : ComponentActivity() {
         val saved=runCatching { JSONObject(String(record().readFully())) }.getOrNull() ?: return false
         val id=saved.optString("pending").takeIf { it.isNotBlank() }
         val text=saved.getString("draft")
+        if(id!=null && owner.isEmpty())return false
         if(id!=null || draft.isBlank()) draft=text
         unresolved=id
         return id!=null
+    }
+    private var localAvailable by mutableStateOf(false)
+    // Only the device draft is available before authentication. Signed-in drafts
+    // must wait for the fresh scope returned by Home.
+    private fun restoreLocal() {
+        if(owner.isEmpty() && draft.isEmpty() && unresolved==null) restore()
+    }
+    private fun importLocal() {
+        if(working || owner.isBlank() || owner!=feed.scope || feed.status!="ready" || unresolved!=null) return
+        val local=record("")
+        val text=runCatching { JSONObject(String(local.readFully())).getString("draft") }.getOrNull() ?: return
+        val before=draft
+        draft=mergeSharedDraft(before,text)
+        if(!persist()) { draft=before;notice="storage";return }
+        local.delete();localAvailable=false;notice=""
     }
     private var epoch = 0L
     private var foreground = false
@@ -108,13 +142,14 @@ class MobileActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         pruneLocalExports(this)
+        restoreLocal()
         if (savedInstanceState == null) receive(intent)
         worker = newPage()
         worker.webViewClient = object:WebViewClient() {
             override fun shouldOverrideUrlLoading(v:WebView,r:WebResourceRequest) = r.url.toString()!=READ
-            override fun onPageFinished(v:WebView,url:String) { if (url==READ && foreground && !working && browser==null) query(if(unresolved==null) "refresh" else "resolve") }
+            override fun onPageFinished(v:WebView,url:String) { if (url==READ && feed.status!="offline" && foreground && !working && browser==null) query(if(unresolved==null) "refresh" else "resolve") }
             override fun onReceivedError(v:WebView,r:WebResourceRequest,e:WebResourceError) {
-                if(r.isForMainFrame) feed=HomeFeed("offline")
+                if(r.isForMainFrame && foreground && browser==null) {restoreLocal();feed=HomeFeed("offline")}
             }
         }
         setContent {
@@ -123,7 +158,7 @@ class MobileActivity : ComponentActivity() {
                 if(browser!=null) closePage() else section=0
             }
             LuchTheme {
-                HomeScreen(ru,feed,draft,{ draft=it; persist() },working,unresolved!=null,section,
+                HomeScreen(ru,feed,draft,{ draft=it; notice=if(persist()) "" else "storage" },working,unresolved!=null,section,
                     { section=it; if(it!=0) refresh() }, browser, ::openPage, ::closePage, ::refresh,
                     ::send, incoming,{ use ->
                         var consumed=!use
@@ -142,7 +177,7 @@ class MobileActivity : ComponentActivity() {
                             }
                         }
                         if(consumed)incoming=null
-                    },notice)
+                    },notice,::older,localAvailable,::importLocal)
             }
         }
     }
@@ -164,6 +199,11 @@ class MobileActivity : ComponentActivity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(this,false)
     }
 
+    private fun older() {
+        if(working || browser!=null || unresolved!=null || section!=1 || feed.cursor.isEmpty() ||
+           feed.status!="ready" || owner.isBlank() || feed.scope!=owner) return
+        query("older")
+    }
     private fun send() {
         if(working || !feed.canSend || draft.isBlank() || feed.scope!=owner) return
         if(unresolved!=null && feed.status!="retry")return
@@ -182,16 +222,23 @@ class MobileActivity : ComponentActivity() {
 
     // Only the JSON document can execute this private request. No JavascriptInterface on any page.
     private fun query(kind:String, fileId:String?=null, reusing:Boolean=false) {
-        if (working || worker.url!=READ) return
+        if (working || worker.url!=READ || !foreground) return
         working=true
         val generation=++epoch
         val op=JSONObject().put("kind",kind).put("channels",section!=0).put("reusing",reusing).apply {
-            if (kind=="artifact") put("scope",owner).put("id",fileId)
+            if (kind=="older") put("scope",owner).put("user",feed.user).put("cursor",feed.cursor)
+            else if (kind=="artifact") put("scope",owner).put("id",fileId)
             else if (kind!="refresh") put("scope",owner).put("id",unresolved).put("text",draft)
         }
         val slot="p029_$generation"
-        val script="if(location.href==='$READ'){window.$slot=null;($source)($op).then(x=>window.$slot=x)}"
-        worker.evaluateJavascript(script,null)
+        val script="if(location.href==='$READ'){window.$slot=null;($source)($op).then(x=>window.$slot=x);true}else{false}"
+        worker.evaluateJavascript(script) { result ->
+            // Unsupported syntax on a factory WebView must not look like a network outage.
+            if (result!="true" && epoch==generation && working) {
+                epoch++;working=false
+                feed=HomeFeed(if (result=="false") "changed" else "runtime")
+            }
+        }
         lifecycleScope.launch {
             val data=withTimeoutOrNull(26000) {
                 val ready=CompletableDeferred<JSONObject>()
@@ -220,18 +267,23 @@ class MobileActivity : ComponentActivity() {
                 return@launch
             }
             if(kind=="artifact" && data?.optString("status")=="missing") {notice="missing";return@launch}
-            val result=runCatching { HomeFeed.read(requireNotNull(data)) }.getOrElse {
+            val received=runCatching { HomeFeed.read(requireNotNull(data)) }.getOrElse {
                 HomeFeed(if (unresolved!=null) "unknown" else "offline")
             }
+            val result=if(kind=="older")feed.append(received) else received
             if (result.status in setOf("changed","guest","link") ||
                 (result.scope.isNotBlank() && owner.isNotBlank() && owner!=result.scope)) {
                 if (owner.isNotBlank()) { draft=""; unresolved=null }
                 owner=""
                 clearLocalExports(this@MobileActivity)
             }
-            if(result.status=="guest" && draft.isBlank())restore()
+            if(result.status in setOf("guest","offline","changed","link","runtime")) restoreLocal()
             if(result.status=="ready") {
                 val restoring=owner.isEmpty()
+                if(restoring) {
+                    localAvailable=runCatching { record("").openRead().use { true } }.getOrDefault(false)
+                    draft=""
+                }
                 owner=result.scope
                 if(restoring && restore()) { feed=HomeFeed();query("resolve");return@launch }
                 if(unresolved!=null && data?.optString("focus")==unresolved) {
@@ -312,18 +364,19 @@ class MobileActivity : ComponentActivity() {
         v.loadUrl(SITE+path)
     }
     private fun revoke() { mic?.deny();mic=null;file?.onReceiveValue(null);file=null }
-    private fun stopLive() { browser?.evaluateJavascript("window.LUCHLive?.instance?.stop();",null) }
+    private fun stopLive() { browser?.evaluateJavascript("if(window.LUCHLive && window.LUCHLive.instance)window.LUCHLive.instance.stop();",null) }
     private fun closePage() {
         stopLive(); revoke()
         browser?.let { it.stopLoading(); it.destroy() }
         browser=null
+        restoreLocal()
         notice=""
         feed=HomeFeed()
         refresh()
     }
     override fun onStart() {
         super.onStart();foreground=true
-        if(browser==null && !working) refresh()
+        if(browser==null && !working) { restoreLocal();refresh() }
     }
     override fun onStop() {
         foreground=false

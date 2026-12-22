@@ -4,7 +4,7 @@ const source=fs.readFileSync(process.argv[2]||require("node:path").join(__dirnam
 const id="42763bc7-38dc-4c62-974f-bb46708335e7",scope="own",text="check this\none item"
 const task={id,intent:text,state:"SAVED",surface:"home",revision:2}
 function client({rows=[],scopeAtPage=scope,auth=true,failBefore=false,chats=[],files=[],fileName="report.pdf",changeAfter=10,ack=id,lost=false,exact=task,http=202,
-  href="https://luchone.com/home/api/state",page,telegram=true}={}){
+  href="https://luchone.com/home/api/state",page,telegram=true,cursor,afterPage=scope}={}){
  let states=0,sends=0,reads=0
  const fetch=async (url,options)=>{
    assert.equal(options.credentials,"same-origin")
@@ -28,8 +28,8 @@ function client({rows=[],scopeAtPage=scope,auth=true,failBefore=false,chats=[],f
    }
    assert.ok(url.endsWith("/tasks/history"));reads++
    if(q.view==="workspace-task")return json({scope,task:exact})
-   if(q.view==="workspace-history")return json({scope:scopeAtPage,tasks:page})
-   return json({scope,tasks:rows,available:true,telegram_history_available:telegram,workspace_history:!!page})
+   if(q.view==="workspace-history")return json({scope:scopeAtPage,tasks:typeof page==="function"?page(q):page,next_cursor:cursor})
+   return json({scope:reads>2?afterPage:scope,tasks:rows,available:true,telegram_history_available:telegram,workspace_history:!!page})
  }
  const fn=vm.runInNewContext(source,{fetch,btoa,location:{href},AbortController,TextEncoder,setTimeout,clearTimeout})
  return {run:op=>fn({kind:"refresh",...op}),sends:()=>sends,reads:()=>reads}
@@ -114,4 +114,30 @@ test("preflight failure on an explicit retry cannot discard a prior uncertain id
  const found=client()
  assert.equal((await found.run({...send,kind:"resolve"})).focus,id)
  assert.equal(found.sends(),0)
+})
+
+test("older pages keep opaque Home cursors, scope, revision and original ids",async()=>{
+ const token={id:"more",offset:42}
+ const first=await client({page:[task],cursor:token}).run()
+ assert.ok(first.more)
+ const next={...task,id:"bbc4c5fd-e140-4074-8848-53622a21d8f6",revision:9,surface:"extension"}
+ const c=client({rows:[task],page:q=>{assert.deepEqual(q.cursor,token);return [task,next]}})
+ const r=await c.run({kind:"older",cursor:first.cursor,scope,user:"A"})
+ assert.equal(r.status,"ready");assert.equal(r.items.length,2)
+ assert.equal(r.items[1].version,"9");assert.equal(r.items[1].source,"extension")
+ assert.equal(r.more,false);assert.equal(c.sends(),0)
+})
+test("an older page cannot cross account or scope, even after its response",async()=>{
+ const op={kind:"older",cursor:'"next"',scope,user:"A"}
+ for(const [changes,config] of [[{scope:"wrong"},{}],[{user:"B"},{}],[{cursor:"not-json"},{}],
+     [{},{scopeAtPage:"B"}],[{},{afterPage:"B"}],[{},{changeAfter:1}],[{},{page:undefined}]]) {
+   const c=client({page:[task],...config});const r=await c.run({...op,...changes})
+   assert.equal(r.status,"changed");assert.ok(!r.items);assert.equal(c.sends(),0)
+ }
+})
+test("a repeated cursor and a changed version both stop pagination",async()=>{
+ for(const a of [{page:[task],cursor:"next"},{rows:[task],page:[{...task,revision:4}]}]){
+   const c=client(a);const r=await c.run({kind:"older",cursor:'"next"',scope,user:"A"})
+   assert.equal(r.status,"conflict");assert.equal(r.items,undefined);assert.equal(c.sends(),0)
+ }
 })

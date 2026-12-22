@@ -73,7 +73,7 @@
         seen.set(row.id,row);
       }
     }
-    let more = false, focus = '';
+    let cursor = '', focus = '';
     if (op.kind === 'send' || op.kind === 'resolve') {
       if (!uuid.test(op.id) || op.scope !== scope) return {status:'changed'};
       if (op.kind === 'send') {
@@ -103,19 +103,28 @@
       if (exact.task?.id !== op.id || (op.text != null && exact.task.intent !== op.text)) return {status:'unknown'};
       focus = op.id;
       include([exact.task]);
-    } else if (op.kind !== 'refresh') return {status:'changed'};
+    } else if (op.kind !== 'refresh' && op.kind !== 'older') return {status:'changed'};
+    const older = op.kind === 'older';
+    if (older && (!first.workspace_history || op.scope !== scope || op.user !== s.username ||
+                  typeof op.cursor !== 'string' || !op.cursor)) return {status:'changed'};
     include(first.tasks.filter(x=>x.id !== focus));
     if (first.workspace_history === true && !focus) {
-      const page = await history({view:'workspace-history',source:'all',q:''});
+      const query = {view:'workspace-history',source:'all',q:''};
+      if (older) {
+        try { query.cursor = JSON.parse(op.cursor) } catch (e) { return {status:'changed'} }
+        if (!query.cursor) return {status:'changed'};
+      }
+      const page = await history(query);
       if (page.scope !== scope || !Array.isArray(page.tasks)) return {status:'changed'};
       include(page.tasks);
-      more = !!page.next_cursor;
+      cursor = page.next_cursor ? JSON.stringify(page.next_cursor) : '';
+      if (older && cursor === op.cursor) return {status:'conflict'};
     }
     // Optional projections have independent grants. Never manufacture a successful
     // empty list for a channel that did not respond. Open the original conversation,
     // file or task by its typed ID. All edits still run on the original executor.
     let channels = {};
-    if (op.channels && !focus) {
+    if (op.channels && !focus && !older) {
       const [chats,files] = await Promise.all(['core/chats','core/native-jobs'].map(async path => {
         try {
           const value = await api(path);
@@ -142,9 +151,15 @@
       const check = await history({});
       if (check.scope !== scope) return {status:'changed'};
     }
+    if (older) {
+      const check = await history({});
+      if (check.scope !== scope || check.workspace_history !== true) return {status:'changed'};
+      if (!Array.isArray(check.tasks)) return {status:'offline'};
+      include(check.tasks);
+    }
     if (!await same()) return {status:'changed'};
     return {status:'ready', scope, channels, user:s.username, focus, items:[...seen.values()],
-            canSend:first.available === true, telegram:first.telegram_history_available === true, more};
+            canSend:first.available === true, telegram:first.telegram_history_available === true, more:!!cursor, cursor};
   } catch(e) {
     if (op.kind === 'send' && !dispatch && ![401,403].includes(e.code)) {
       // Only a first attempt can prove that this ID has never left the device.

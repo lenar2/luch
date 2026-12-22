@@ -44,6 +44,19 @@ class MobileHomeTest {
         assertEquals(combined,mergeSharedDraft(combined,link))
         assertEquals(link,mergeSharedDraft("",link))
     }
+    @Test fun pagesRequireSameOwnerAndConsistentVersions() {
+        val row=GoalRow("one","Trip","VERIFIED","Bag","telegram","1")
+        val view=HomeFeed("ready","mine","demo",listOf(row),cursor="A",filesAvailable=false)
+        val next=view.copy(rows=listOf(row,row.copy(id="two")),cursor="B")
+        val full=view.append(next)
+        assertEquals(listOf("one","two"),full.rows.map { it.id })
+        assertFalse(full.filesAvailable)
+        assertEquals("conflict",full.append(view).status)
+        assertEquals("conflict",view.append(next.copy(rows=listOf(row.copy(version="2")))).status)
+        assertEquals("changed",view.append(next.copy(user="another")).status)
+        assertEquals("changed",view.append(next.copy(scope="elsewhere")).status)
+        assertTrue(view.append(HomeFeed("guest")).rows.isEmpty())
+    }
     @Test fun exactOrigin() {
         assertTrue(homeOrigin(Uri.parse("https://luchone.com/home/")))
         listOf("https://luchone.com.evil","https://name@luchone.com","http://luchone.com","https://luchone.com:123")
@@ -59,11 +72,12 @@ class MobileHomeTest {
             var section by mutableIntStateOf(0)
             var route=""
             var sends=0
+            var pages=0
             activity.setContent {
                 CompositionLocalProvider(LocalDensity provides Density(1f,scale)) {
                     LuchTheme {
                         HomeScreen(true,feed,draft,{draft=it},false,false,section,{section=it},null,
-                            {route=it},{},{},{sends++},null,{},"")
+                            {route=it},{},{},{sends++},null,{},"",{pages++},false,{})
                     }
                 }
             }
@@ -108,6 +122,11 @@ class MobileHomeTest {
             section=1
             val history=frame(390,844,"history-390-synthetic")
             assertTrue(history.any{n->n.config.getOrNull(SemanticsProperties.Text)?.any{it.text.contains("Паспорт")}==true})
+            feed=feed.copy(cursor="opaque")
+            val earlier=frame(390,844).tag("older")
+            assertTrue(earlier.config[SemanticsActions.OnClick].action!!.invoke())
+            assertEquals(1,pages)
+            assertEquals(0,sends)
             feed=HomeFeed("offline")
             val offline=frame(390,844,"offline-390")
             assertFalse(offline.any{n->n.config.getOrNull(SemanticsProperties.Text)?.any{it.text.contains("Паспорт")}==true})

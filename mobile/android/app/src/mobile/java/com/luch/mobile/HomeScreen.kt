@@ -31,7 +31,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->Unit,
     working:Boolean, unresolved:Boolean, section:Int, select:(Int)->Unit, browser:WebView?,
     open:(String)->Unit, close:()->Unit, refresh:()->Unit, send:()->Unit, incoming:String?,
-    accept:(Boolean)->Unit, notice:String) {
+    accept:(Boolean)->Unit, notice:String, older:()->Unit, localAvailable:Boolean, importLocal:()->Unit) {
     fun t(en:String,ruText:String)=if(ru) ruText else en
     val home="/home/?lang="+t("en","ru")
     val live=LIVE+"?entry=home&lang="+t("en","ru")
@@ -64,7 +64,11 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
             else -> Icon(painterResource(R.drawable.ic_voice_mic),null)
         }
     }
-    val failure=t("Connection lost. Check the original task.","Связь прервалась. Проверьте исходную задачу.")
+    val failure=when {
+        unresolved -> t("Delivery unconfirmed. Check the original task.","Доставка не подтверждена. Проверьте исходную задачу.")
+        section==0 && browser==null -> t("No connection. You can still write your task.","Нет связи. Можно написать задачу в черновике.")
+        else -> t("No connection. Try refreshing.","Нет связи. Попробуйте обновить данные.")
+    }
     Surface(color=brand.paper,modifier=Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize().drawBehind {
             scale((size.width/(2*size.height.coerceAtLeast(1f))).coerceAtLeast(.01f),1f,pivot=Offset(size.width/2,0f)) {
@@ -105,7 +109,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                             Spacer(Modifier.weight(1f))
                             OutlinedButton(onClick={open(home+"#permissions")},border=BorderStroke(1.dp,brand.line),
                                 contentPadding=PaddingValues(horizontal=14.dp,vertical=8.dp),modifier=Modifier.heightIn(min=48.dp)) {
-                                Text(if(signed) t("Account","Аккаунт") else t("Sign in","Войти"))
+                                Text(if(signed || retry) t("Account","Аккаунт") else t("Sign in","Войти"))
                             }
                         }
                         Spacer(Modifier.height(if(section!=0 || fullHeight<540.dp || enlarged) 24.dp else if(wide) 100.dp else 94.dp))
@@ -122,6 +126,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                 else if(section==1) t("Recent tasks · ","Недавние задачи · ")+feed.user
                                 else t("What result do you want?","Какой результат вам нужен?")
                             "guest" -> t("First task free. No sign-up.","Первая задача бесплатно. Без регистрации.")
+                            "runtime" -> t("Update Android System WebView to connect to LUCH.","Обновите Android System WebView для подключения к ЛУЧу.")
                             "loading" -> t("Checking your account…","Проверяю аккаунт…")
                             "link" -> t("Reconnect your LUCH account.","Подключите свой аккаунт ЛУЧ заново.")
                             "changed" -> t("Account changed. Refresh your history.","Аккаунт изменился. Обновите историю.")
@@ -136,6 +141,8 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                         Text(explanation,style=MaterialTheme.typography.bodyLarge.copy(fontSize=15.sp,letterSpacing=0.sp,lineHeight=22.sp),color=brand.muted,
                             modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
                         Spacer(Modifier.height(20.dp))
+                        if(notice=="storage") Text(t("Draft could not be saved.","Не удалось сохранить черновик."),
+                            Modifier.semantics { liveRegion=LiveRegionMode.Polite },color=brand.muted)
                         if(notice=="missing") Text(t("File not verified or not available.","Файл не подтверждён или недоступен."),
                             Modifier.semantics { liveRegion=LiveRegionMode.Polite },color=brand.muted)
                         if(section==0) {
@@ -171,6 +178,9 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                 }
                             }
                             if(guest) TextButton(onClick={open("/home/guest-browser/?lang="+t("en","ru"))}) { Text(t("Open browser","Открыть браузер")) }
+                            if(signed && localAvailable && !unresolved) TextButton(onClick=importLocal,enabled=!working) {
+                                Text(t("Add draft from this device","Добавить черновик с устройства"))
+                            }
                             if(signed) TextButton(onClick={navigate(1)}) { Text(t("Resume a task","Продолжить задачу")) }
                         } else {
                             if(signed) OutlinedTextField(query,{query=it},label={Text(t("Search recent","Поиск по недавним"))},
@@ -189,7 +199,10 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                     "ANSWER"->t("Reply saved","Ответ сохранён")
                                     "WAIT"->t("Check status","Проверить статус")
                                     "VERIFIED"->t("Verified","Проверено")
-                                    "SAVED"->t("Saved","Сохранено")
+                                    "SAVED","RESULT_SAVED"->t("Saved","Сохранено")
+                                    "UNKNOWN"->t("Check status","Проверить статус")
+                                    "CANCELLED"->t("Cancelled","Отменено")
+                                    "STOPPED"->t("Stopped","Остановлено")
                                     "WAITING_INPUT"->t("Needs you","Нужен ответ")
                                     "REJECTED"->t("Rejected","Отклонено")
                                     "ACCEPTED","PENDING","ACTIVE"->t("In progress","В работе")
@@ -205,6 +218,9 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                 }
                             }
                             if(section==2) TextButton(onClick={open(home+"#files")}) { Text(t("All files","Все файлы")) }
+                            if(section==1 && feed.cursor.isNotEmpty()) TextButton(
+                                onClick=older,enabled=!working,modifier=Modifier.testTag("older")
+                            ) { Text(t("Show earlier tasks","Показать предыдущие задачи")) }
                             if(section==1) TextButton(onClick={open(home)}) { Text(t("All history and messages","Вся история и сообщения")) }
                         }
                     }

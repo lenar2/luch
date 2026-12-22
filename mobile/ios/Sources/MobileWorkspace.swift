@@ -21,8 +21,31 @@ enum Pearl {
     }
 }
 
-struct GoalRow: Identifiable, Decodable {
+struct GoalRow: Identifiable, Decodable, Equatable {
     let id, title, source, state, result, version, updated: String
+}
+
+struct HistoryPages {
+    private(set) var cursor = ""
+    private var visited = Set<String>()
+    init(_ cursor:String = "") { self.cursor = cursor }
+    mutating func append(_ page:[GoalRow], to rows:[GoalRow], next:String) -> [GoalRow]? {
+        guard !cursor.isEmpty, next != cursor, !visited.contains(next) else { return nil }
+        var result = rows
+        var byID = [String:GoalRow]()
+        for row in rows { byID[row.id] = row }
+        for row in page {
+            if let current = byID[row.id] {
+                guard current == row else { return nil }
+            } else {
+                byID[row.id] = row
+                result.append(row)
+            }
+        }
+        visited.insert(cursor)
+        cursor = next
+        return result
+    }
 }
 
 @MainActor final class MobileWorkspace:NSObject, ObservableObject, WKNavigationDelegate {
@@ -36,6 +59,11 @@ struct GoalRow: Identifiable, Decodable {
     @Published var canSend = false
     @Published var telegram = false
     @Published var working = false
+    @Published private(set) var pages = HistoryPages()
+    func older() {
+        guard status=="ready", section==1, !working, pending==nil, !scope.isEmpty, !pages.cursor.isEmpty else { return }
+        read("older")
+    }
     @Published var file:ExportedFile?
     private var temporary:URL?
     func finishFile() {
@@ -69,6 +97,23 @@ struct GoalRow: Identifiable, Decodable {
     private func key(_ value:String)->String {
         SHA256.hash(data:Data(value.utf8)).map { String(format:"%02x",$0) }.joined()
     }
+    @Published var localAvailable = false
+    private var localRecord:URL {
+        FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
+            .appendingPathComponent("goal-"+key("local-guest"))
+    }
+    func importLocal() {
+        guard status=="ready", !working, pending==nil, !scope.isEmpty,
+              let data=try? Data(contentsOf:localRecord),
+              let local=try? JSONDecoder().decode(Recovery.self,from:data), local.id==nil else { return }
+        let previous=draft
+        if draft != local.text && !draft.hasSuffix("\n"+local.text) {
+            draft=[draft,local.text].filter{ !$0.isEmpty }.joined(separator:"\n")
+        }
+        guard persist() else { draft=previous;status="storage";return }
+        do { try FileManager.default.removeItem(at:localRecord);localAvailable=false }
+        catch { status="storage" }
+    }
     private var record:URL {
         FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
             .appendingPathComponent("goal-"+key(scope.isEmpty ? "local-guest" : scope))
@@ -90,11 +135,12 @@ struct GoalRow: Identifiable, Decodable {
     }
     private func restore() {
         guard let data=try? Data(contentsOf:record),let entry=try? JSONDecoder().decode(Recovery.self,from:data) else { return }
+        guard !scope.isEmpty || entry.id == nil else { return }
         if draft.isEmpty || entry.id != nil { draft=entry.text; pending=entry.id }
     }
     func edit(_ text:String) {
         draft=text
-        if status=="ready" || status=="guest" || !scope.isEmpty { persist() }
+        if !persist() { status="storage" }
     }
     @Published var incoming:ShareInbox.Entry?
     @Published private(set) var pending:String?
@@ -106,6 +152,7 @@ struct GoalRow: Identifiable, Decodable {
     override init() {
         super.init()
         worker.navigationDelegate = self
+        restore()
     }
 
     func suspend() {
@@ -117,6 +164,7 @@ struct GoalRow: Identifiable, Decodable {
         finishFile()
         canSend = false
         items = []
+        pages = HistoryPages()
         account = ""
         query = ""
         status = "loading"
@@ -124,8 +172,8 @@ struct GoalRow: Identifiable, Decodable {
         working = false
     }
     func refresh() {
-
         guard !working else { return }
+        if scope.isEmpty && draft.isEmpty { restore() }
         if worker.url != state || status == "offline" {
             status = "loading"
             if !worker.isLoading { worker.load(URLRequest(url:state,cachePolicy:.reloadIgnoringLocalCacheData)) }
@@ -155,6 +203,7 @@ struct GoalRow: Identifiable, Decodable {
         generation += 1
         let tick = generation
         var operation:[String:Any] = ["kind":kind,"channels":section != 0,"reusing":reusing]
+        if kind=="older" { operation["scope"]=scope; operation["user"]=account; operation["cursor"]=pages.cursor }
         if let fileID { operation["id"]=fileID;operation["scope"]=scope }
         if let pending { operation["id"] = pending; operation["scope"] = scope; operation["text"] = draft }
         Task { @MainActor in
@@ -169,11 +218,15 @@ struct GoalRow: Identifiable, Decodable {
                 return
             }
             let next = data["scope"] as? String ?? ""
+            if kind=="older" && status=="ready" && (next != scope || data["user"] as? String != account) {
+                status="changed"
+            }
             if ["changed","guest","link"].contains(status) || (!next.isEmpty && !scope.isEmpty && next != scope) {
                 if !scope.isEmpty { draft = ""; pending = nil }
                 scope = ""; query = ""; incoming = nil
                 ShareInbox.changeOwner(to:"guest")
-                if status == "guest" { restore(); incoming = ShareInbox.next() }
+                restore()
+                if status == "guest" { incoming = ShareInbox.next() }
             }
             if status=="retry", next==scope, pending != nil {
                 canSend = data["canSend"] as? Bool == true
@@ -190,10 +243,24 @@ struct GoalRow: Identifiable, Decodable {
                 items = []; account = ""; canSend = false
                 return
             }
+            let cursor = data["cursor"] as? String ?? ""
+            if kind=="older" {
+                guard let merged = pages.append(goals,to:items,next:cursor) else {
+                    status = "conflict"; items = []; pages = HistoryPages(); canSend = false; return
+                }
+                items = merged
+                canSend = data["canSend"] as? Bool == true
+                telegram = data["telegram"] as? Bool == true
+                return
+            }
+            pages = HistoryPages(cursor)
             let restoring = scope.isEmpty
             scope = next
             ShareInbox.changeOwner(to:key(next))
             if restoring {
+                // A local draft is never silently attached to a signed-in identity.
+                localAvailable = FileManager.default.fileExists(atPath:localRecord.path)
+                draft = ""
                 restore()
                 if pending != nil { status="loading"; read("resolve");return }
             }
@@ -323,6 +390,9 @@ struct NativeHome: View {
     }
     private func rowState(_ row:GoalRow)->String {
         let translations = ["VERIFIED":t("Verified","Проверено"),"SAVED":t("Saved","Сохранено"),
+            "RESULT_SAVED":t("Saved","Сохранено"),"UNKNOWN":t("Check status","Проверить статус"),
+            "CANCELLED":t("Cancelled","Отменено"),"STOPPED":t("Stopped","Остановлено"),
+            "ACTIVE":t("In progress","В работе"),"ACCEPTED":t("In progress","В работе"),
             "PENDING":t("In progress","В работе"),"WAITING_INPUT":t("Needs you","Нужен ответ"),
             "REJECTED":t("Rejected","Отклонено"),"PAUSED":t("Paused","На паузе"),
             "FILE":t("Check and share","Проверить и поделиться"),"WAIT":t("Check status","Проверить статус"),
@@ -348,6 +418,10 @@ struct NativeHome: View {
                 }.buttonStyle(.plain)
             }
             if model.section == 2 { Button(t("All files","Все файлы")) { open(home+"#files") }.frame(minHeight:44) }
+            if model.section == 1 && !model.pages.cursor.isEmpty {
+                Button(t("Show earlier tasks","Показать предыдущие задачи")) { model.older() }
+                    .frame(minHeight:48).disabled(model.working)
+            }
             if model.section == 1 { Button(t("All history and messages","Вся история и сообщения")) { open(home) }.frame(minHeight:44) }
         }
     }
@@ -361,7 +435,7 @@ struct NativeHome: View {
                         Text(t("You live. LUCH works.","Ты живёшь — ЛУЧ работает.")).font(Pearl.face(12,relative:.caption)).foregroundColor(Pearl.muted).frame(maxWidth:116,alignment:.leading)
                     }
                     Spacer()
-                    Button(signed ? t("Account","Аккаунт") : t("Sign in","Войти")) { open(home+"#permissions") }
+                    Button((signed || model.status=="retry") ? t("Account","Аккаунт") : t("Sign in","Войти")) { open(home+"#permissions") }
                         .font(Pearl.face(14,strong:true)).padding(.horizontal,14).frame(minHeight:44)
                         .overlay(RoundedRectangle(cornerRadius:22).strokeBorder(Pearl.line,lineWidth:1))
                 }
@@ -372,6 +446,10 @@ struct NativeHome: View {
                 if model.section==0 {
                     editor
                     if guest { Button(t("Open browser","Открыть браузер")) { open("/home/guest-browser/?lang="+model.language.rawValue) }.frame(minHeight:48) }
+                    if signed && model.localAvailable && model.pending==nil {
+                        Button(t("Add draft from this device","Добавить черновик с устройства")) { model.importLocal() }
+                            .frame(minHeight:48).disabled(model.working)
+                    }
                     if signed { Button(t("Resume a task","Продолжить задачу")) { choose(1) }.frame(minHeight:48) }
                 } else {
                     if signed { TextField(t("Search recent","Поиск по недавним"),text:$model.query).textFieldStyle(.roundedBorder) }

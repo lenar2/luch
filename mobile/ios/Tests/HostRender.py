@@ -6,6 +6,9 @@ out=Path(sys.argv[1]).resolve()
 out.mkdir(parents=True,exist_ok=True)
 if os.getloadavg()[0]>8: print('busy',os.getloadavg());sys.exit(2)
 src=(root/'Sources/MobileWorkspace.swift').read_text()
+# Test the shipping persistence methods in a new private temporary directory.
+storage=src[src.index('    private struct Recovery:'):src.index('    @Published var incoming:ShareInbox.Entry?')]
+storage=storage.replace('FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]','sandbox')
 # Use the actual view and type styles. Inject offline UI state and the two
 # UIKit traits missing from the macOS SDK, without starting WebKit or a login.
 src=src[:src.index('@MainActor final class MobileWorkspace')]+r'''
@@ -27,13 +30,22 @@ final class MobileWorkspace:ObservableObject {
     @Published var canSend = false
     @Published var telegram = false
     @Published var working = false
+    @Published var pages = HistoryPages()
+    func older() {}
+
     @Published var chatsAvailable = true
     @Published var filesAvailable = true
     @Published var incoming:ShareInbox.Entry?
     @Published var pending:String?
     @Published var scope = ""
     func refresh() {}
-    func edit(_ text:String) { draft=text }
+    let sandbox:URL
+    init(_ folder:URL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)) {
+        sandbox=folder
+        restore()
+    }
+    func restoreForTest(_ owner:String) { scope=owner;draft="";pending=nil;restore() }
+''' + storage + r'''
     func send() {}
     func take(_ entry:ShareInbox.Entry,add:Bool) {}
 }
@@ -48,12 +60,62 @@ import AppKit
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
 Pearl.registerFonts()
+let sample=GoalRow(id:"a",title:"A",source:"telegram",state:"SAVED",result:"",version:"1",updated:"")
+let older=GoalRow(id:"b",title:"B",source:"extension",state:"SAVED",result:"",version:"1",updated:"")
+let changed=GoalRow(id:"a",title:"A",source:"telegram",state:"SAVED",result:"",version:"2",updated:"")
+var pages=HistoryPages("first")
+precondition(pages.append([sample,older],to:[sample],next:"second")==[sample,older])
+precondition(pages.append([],to:[sample],next:"first")==nil)
+precondition(pages.append([changed],to:[sample],next:"third")==nil)
+precondition(pages.append([],to:[sample],next:"")==[sample])
+print("history pages 4/4")
+func checkStorage() {
+    let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:folder) }
+    let first=MobileWorkspace(folder)
+    first.status="offline";first.edit("Device draft")
+    let next=MobileWorkspace(folder)
+    precondition(next.draft=="Device draft")
+    next.status="ready";next.restoreForTest("A")
+    precondition(next.draft.isEmpty)
+    next.edit("Account A");next.restoreForTest("B")
+    precondition(next.draft.isEmpty)
+    next.restoreForTest("A")
+    precondition(next.draft=="Account A")
+    next.importLocal()
+    precondition(next.draft=="Account A"+"\\n"+"Device draft")
+    let last=MobileWorkspace(folder)
+    precondition(last.draft.isEmpty)
+    last.restoreForTest("A")
+    precondition(last.draft==next.draft)
+    print("offline drafts 7/7")
+}
+checkStorage()
 for weight in [400,550] {
     let path=URL(fileURLWithPath:"Resources/inter_\\(weight).ttf")
     CTFontManagerRegisterFontsForURL(path as CFURL,.process,nil)
 }
-for (w,h) in [(390,844),(900,1000),(320,720)] {
+for (w,h,shot) in [(390,844,"390"),(900,1000,"900"),(320,720,"320"),
+                  (390,844,"history"),(390,844,"offline"),(390,844,"retry")] {
     let model=MobileWorkspace()
+    if shot=="history" {
+        model.status="ready"
+        model.canSend=true
+        model.account="demo"
+        model.section=1
+        model.telegram=true
+        model.pages=HistoryPages("fixture")
+        model.items=[GoalRow(id:"42763bc7-38dc-4c62-974f-bb46708335e7",title:"Составить список для поездки",
+            source:"telegram",state:"VERIFIED",result:"Паспорт, билеты, зарядка",version:"1",updated:"")]
+    }
+    if shot=="offline" { model.status="offline";model.section=1 }
+    if shot=="retry" {
+        model.status="retry"
+        model.canSend=true
+        model.pending="42763bc7-38dc-4c62-974f-bb46708335e7"
+        model.draft="Составить список для поездки"
+        model.account="demo"
+    }
     let content=NativeHome(model:model,open:{ _ in },width:w>680 ? .regular : .compact)
         .buttonStyle(.plain).textFieldStyle(.plain)
         .environment(\\.dynamicTypeSize,w==320 ? .accessibility2 : .large)
@@ -69,7 +131,7 @@ for (w,h) in [(390,844),(900,1000),(320,720)] {
     let bitmap=view.bitmapImageRepForCachingDisplay(in:rect)!
     view.cacheDisplay(in:rect,to:bitmap)
     let data=bitmap.representation(using:.png,properties:[:])!
-    try! data.write(to:URL(fileURLWithPath:CommandLine.arguments[1]+"/swiftui-host-\\(w).png"))
+    try! data.write(to:URL(fileURLWithPath:CommandLine.arguments[1]+"/swiftui-host-\\(shot).png"))
     print(w,h,data.count)
 }
 '''

@@ -10,13 +10,24 @@ android {
     namespace = "com.luch.mobile"
     compileSdk = 35
     defaultConfig {
-        // Isolated fixture: not the registered commercial application identifier.
-        applicationId = "com.luch.mobile.fixture"
+        // Fixture and internal mobile installs use different application IDs.
+        applicationId = "com.luch.mobile"
         minSdk = 26
         targetSdk = 35
         versionCode = 18
-        versionName = "M18-fixture"
+        versionName = "M27"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    buildTypes {
+        getByName("debug") { applicationIdSuffix = ".fixture"; versionNameSuffix = "-fixture" }
+        // Local install only, separate from the isolated fixture and any store release.
+        create("mobile") {
+            applicationIdSuffix = ".home"
+            versionNameSuffix = "-P029"
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("debug")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -55,17 +66,19 @@ android {
         }
     }
     sourceSets {
-        getByName("test").java.srcDir("src/uiTest/java")
-        getByName("test").resources.srcDir("../../contracts")
+        // These historical harnesses depend on src/debug activities.
+        getByName("test").java.setSrcDirs(emptyList<String>())
+        getByName("testDebug").java.srcDirs("src/uiTest/java", "src/test/java")
+        getByName("testDebug").resources.srcDirs("../../contracts","src/test/resources")
         getByName("androidTest").java.srcDir("src/uiTest/java")
         // Debug-only shared synthetic fixture; same bytes consumed by exact Home loopback tests.
         getByName("debug").assets.srcDir("../../contracts")
     }
 }
 
-// The only executable target is a clearly marked fixture, with no production native login endpoint.
+// Keep store packaging off this development lane.
 androidComponents.beforeVariants { variant ->
-    if (variant.buildType != "debug") variant.enable = false
+    if (variant.buildType == "release") variant.enable = false
 }
 
 dependencies {

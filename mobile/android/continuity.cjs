@@ -1,0 +1,86 @@
+// Run with Node 18+. Executes the deployed client against deterministic in-memory responses.
+const fs=require("node:fs"),vm=require("node:vm"),test=require("node:test"),assert=require("node:assert/strict")
+const source=fs.readFileSync(process.argv[2]||require("node:path").join(__dirname,"app/src/mobile/assets/HomeContinuity.js"),"utf8")
+const id="42763bc7-38dc-4c62-974f-bb46708335e7",scope="own",text="check this\none item"
+const task={id,intent:text,state:"SAVED",surface:"home",revision:2}
+function client({rows=[],scopeAtPage=scope,auth=true,failBefore=false,chats=[],files=[],changeAfter=10,ack=id,lost=false,exact=task,http=202,
+  href="https://luchone.com/home/api/state",page,telegram=true}={}){
+ let states=0,sends=0,reads=0
+ const fetch=async (url,options)=>{
+   assert.equal(options.credentials,"same-origin")
+   assert.equal(options.cache,"no-store")
+   assert.equal(options.redirect,"error")
+   const json=(data,status=200)=>({ok:status<300,status,json:async()=>data})
+   if (failBefore) throw Error()
+   if(url.endsWith("/chats"))return json({jobs:chats})
+   if(url.endsWith("/native-jobs"))return json({jobs:files})
+   if(url.endsWith("/state"))return json({authenticated:auth,username:"A",csrf:++states>changeAfter?"B":"private"})
+   assert.equal(options.headers["X-LUCH-CSRF"],"private")
+   const q=JSON.parse(options.body)
+   if (url.endsWith("/tasks/submit")) {
+     sends++
+     assert.deepEqual(q,{id,scope,text})
+     if(lost)throw Error()
+     return json({id:ack,scope,ok:true},http)
+   }
+   assert.ok(url.endsWith("/tasks/history"));reads++
+   if(q.view==="workspace-task")return json({scope,task:exact})
+   if(q.view==="workspace-history")return json({scope:scopeAtPage,tasks:page})
+   return json({scope,tasks:rows,available:true,telegram_history_available:telegram,workspace_history:!!page})
+ }
+ const fn=vm.runInNewContext(source,{fetch,location:{href},AbortController,TextEncoder,setTimeout,clearTimeout})
+ return {run:op=>fn({kind:"refresh",...op}),sends:()=>sends,reads:()=>reads}
+}
+const send={kind:"send",id,scope,text}
+test("guest and wrong origins cannot dispatch", async()=>{
+ for (const arg of [{auth:false},{href:"https://luchone.com.evil/home/api/state"}]){
+  const c=client(arg);await c.run(send);assert.equal(c.sends()+c.reads(),0)
+ }
+})
+test("same task across two pages is rendered once without session data",async()=>{
+ const r=await client({rows:[task],page:[task]}).run()
+ assert.equal(r.items.length,1);assert.equal(r.items[0].version,"2");assert.ok(!JSON.stringify(r).includes("private"))
+})
+test("conflicting revisions are not merged",async()=>{
+ const r=await client({rows:[task],page:[{...task,state:"VERIFIED",revision:3}]}).run()
+ assert.equal(r.status,"conflict");assert.equal(r.items,undefined)
+})
+test("cross-account reads and late replies are discarded",async()=>{
+ for(const a of [{changeAfter:1},{page:[task],scopeAtPage:"other"}]){
+  const r=await client(a).run();assert.equal(r.status,"changed");assert.ok(!r.items)
+ }
+})
+test("preflight account changes block send",async()=>{
+ const c=client({changeAfter:1}); assert.equal((await c.run(send)).status,"changed");assert.equal(c.sends(),0)
+})
+test("single acknowledgement isn't a completed result",async()=>{
+ const c=client();const r=await c.run(send)
+ assert.equal(c.sends(),1);assert.equal(r.focus,id);assert.equal(r.items[0].state,"SAVED");assert.equal(r.items[0].result,"")
+})
+test("if delivery is unknown only resolve by the original id",async()=>{
+ const c=client({lost:true});assert.equal((await c.run(send)).status,"unknown")
+ assert.equal((await c.run({...send,kind:"resolve"})).focus,id);assert.equal(c.sends(),1)
+})
+test("wrong acknowledgements, mismatched answer and 409 never confirm",async()=>{
+ for(const a of [{ack:"other"},{exact:{...task,intent:"different"}},{http:409}]){
+  const c=client(a);const r=await c.run(send);assert.ok(["unknown","conflict"].includes(r.status));assert.equal(c.sends(),1)
+ }
+})
+test("Unicode byte limit stops before dispatch",async()=>{
+ const c=client();assert.equal((await c.run({...send,text:"🍃".repeat(1025)})).status,"invalid");assert.equal(c.sends(),0)
+})
+test("a missing channel remains visible as partial history",async()=>{
+ const r=await client({telegram:false}).run();assert.equal(r.telegram,false)
+})
+
+test("preflight network failure never locks a draft in unknown delivery",async()=>{
+ const c=client({failBefore:true});assert.equal((await c.run(send)).status,"unsent");assert.equal(c.sends(),0)
+})
+test("project one latest conversation and only eligible file receipts",async()=>{
+ const j={id:'a'.repeat(32),device:'phone',provider:'a',thread:'safe',message:'Hi',created:1,state:'done',reply:'OK'}
+ const f={id,tool:'files_read',state:'DONE'}
+ const c=client({chats:[j,{...j,id:'b'.repeat(32),created:2}],files:[f,{...f,id:'a'+id.slice(1),outcomeUnknown:true}]})
+ const r=await c.run({channels:true});assert.equal(r.items.length,2)
+ assert.equal(r.items[0].id,'chat:'+'b'.repeat(32));assert.equal(r.items[1].id,'file:'+id)
+ assert.equal(r.items[0].result,'OK')
+})

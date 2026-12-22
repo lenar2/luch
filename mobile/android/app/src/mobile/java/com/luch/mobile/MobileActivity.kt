@@ -1,0 +1,304 @@
+package com.luch.mobile
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
+import android.util.AtomicFile
+import java.io.File
+import java.security.MessageDigest
+import android.webkit.*
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.*
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.*
+import org.json.JSONObject
+import org.json.JSONArray
+import java.util.UUID
+
+internal const val SITE = "https://luchone.com"
+private const val READ = "$SITE/home/api/state"
+internal const val LIVE = "/home/telegram/oauth/agent/app/"
+internal fun homeOrigin(url: Uri) = url.scheme == "https" && url.host == "luchone.com" &&
+    url.userInfo == null && url.port in listOf(-1,443)
+
+internal data class GoalRow(val id:String, val title:String, val state:String, val result:String, val source:String)
+internal data class HomeFeed(val status:String = "loading", val scope:String = "", val user:String = "",
+    val rows: List<GoalRow> = emptyList(), val canSend:Boolean = false, val telegram:Boolean = false,
+    val more:Boolean = false, val chatsAvailable:Boolean = true, val filesAvailable:Boolean = true) {
+    companion object {
+        fun read(data:JSONObject): HomeFeed {
+            val state = data.getString("status")
+            if (state != "ready") return HomeFeed(state)
+            val a = data.getJSONArray("items")
+            return HomeFeed(state,data.getString("scope"),data.getString("user"),List(a.length()) { i ->
+                val t = a.getJSONObject(i)
+                GoalRow(t.getString("id"),t.getString("title"),t.getString("state"),t.getString("result"),t.getString("source"))
+            },data.getBoolean("canSend"),data.getBoolean("telegram"),data.getBoolean("more"),
+                data.optJSONObject("channels")?.optBoolean("chats") == true,
+                data.optJSONObject("channels")?.optBoolean("files") == true)
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+class MobileActivity : ComponentActivity() {
+    private lateinit var worker: WebView
+    private var browser by mutableStateOf<WebView?>(null)
+    private var feed by mutableStateOf(HomeFeed())
+    private var draft by mutableStateOf("")
+    private var incoming by mutableStateOf<String?>(null)
+    private var unresolved by mutableStateOf<String?>(null)
+    private var working by mutableStateOf(false)
+    private var section by mutableStateOf(0)
+    private var notice by mutableStateOf("")
+    private var owner = ""
+    // Only private, non-backup storage. No cookies or account names on disk.
+    private fun record():AtomicFile {
+        val key=MessageDigest.getInstance("SHA-256").digest(owner.toByteArray()).joinToString("") { "%02x".format(it) }
+        return AtomicFile(File(noBackupFilesDir,"goal-$key"))
+    }
+    private fun persist():Boolean {
+        if(owner.isBlank()) return false
+        val file=record()
+        if(draft.isEmpty() && unresolved==null) { file.delete();return true }
+        return runCatching {
+            val stream=file.startWrite()
+            try {
+                stream.write(JSONObject().put("draft",draft).put("pending",unresolved).toString().toByteArray())
+                file.finishWrite(stream)
+            } catch (e:Exception) { file.failWrite(stream);throw e }
+        }.isSuccess
+    }
+    private fun restore():Boolean {
+        val saved=runCatching { JSONObject(String(record().readFully())) }.getOrNull() ?: return false
+        val id=saved.optString("pending").takeIf { it.isNotBlank() }
+        val text=saved.getString("draft")
+        if(id!=null || draft.isBlank()) draft=text
+        unresolved=id
+        return id!=null
+    }
+    private var epoch = 0L
+    private var foreground = false
+    private val source by lazy { assets.open("HomeContinuity.js").bufferedReader().use { it.readText() } }
+    private var mic:PermissionRequest? = null
+    private var file:ValueCallback<Array<Uri>>? = null
+    private val pick = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files ->
+        val callback = file
+        file = null
+        callback?.onReceiveValue(files.filter { it.scheme=="content" && it.authority != "$packageName.exports" }
+            .takeIf { it.isNotEmpty() && trustedPage() }?.toTypedArray())
+    }
+    private val allow = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        val request = mic
+        mic = null
+        request?.let { if (allowed && isLive(it)) it.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else it.deny() }
+    }
+
+    override fun onCreate(savedInstanceState:Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) receive(intent)
+        worker = newPage()
+        worker.webViewClient = object:WebViewClient() {
+            override fun shouldOverrideUrlLoading(v:WebView,r:WebResourceRequest) = r.url.toString()!=READ
+            override fun onPageFinished(v:WebView,url:String) { if (url==READ && foreground && !working && browser==null) query(if(unresolved==null) "refresh" else "resolve") }
+            override fun onReceivedError(v:WebView,r:WebResourceRequest,e:WebResourceError) {
+                if(r.isForMainFrame) feed=HomeFeed("offline")
+            }
+        }
+        setContent {
+            val ru = resources.configuration.locales[0].language == "ru"
+            BackHandler(browser!=null || section!=0) {
+                if(browser!=null) closePage() else section=0
+            }
+            LuchTheme {
+                HomeScreen(ru,feed,draft,{ draft=it; if(owner.isNotBlank())persist() },working,unresolved!=null,section,
+                    { section=it; if(it!=0) refresh() }, browser, ::openPage, ::closePage, ::refresh,
+                    ::send, incoming,{ use ->
+                        if(use) {
+                            val value = incoming.orEmpty()
+                            if (value != draft) draft = listOf(draft,value).filter { it.isNotBlank() }.joinToString("\n")
+                            if(owner.isNotBlank())persist()
+                            section=0
+                            if(browser!=null) closePage()
+                        }
+                        incoming=null
+                    },notice)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent:Intent) { super.onNewIntent(intent); receive(intent) }
+    private fun receive(i:Intent) {
+        if(i.action!=Intent.ACTION_SEND || i.type!="text/plain") return
+        val body = i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        if(body.isBlank()) return
+        val subject = i.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
+        incoming = if(subject.isBlank() || body.contains(subject)) body else "$subject\n$body"
+        setIntent(Intent(Intent.ACTION_MAIN))
+    }
+    private fun newPage() = WebView(this).apply {
+        settings.javaScriptEnabled=true
+        settings.domStorageEnabled=true
+        settings.allowFileAccess=false
+        settings.mixedContentMode=WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        CookieManager.getInstance().setAcceptThirdPartyCookies(this,false)
+    }
+
+    private fun send() {
+        if(working || !feed.canSend || unresolved!=null || draft.isBlank() || feed.scope!=owner) return
+        unresolved=UUID.randomUUID().toString()
+        if(!persist()) { unresolved=null;feed=HomeFeed("storage");return }
+        query("send")
+    }
+    private fun refresh() {
+        if (working || browser!=null) return
+        if (worker.url!=READ || feed.status=="offline") {
+            feed=HomeFeed()
+            worker.loadUrl(READ)
+        } else query(if(unresolved==null) "refresh" else "resolve")
+    }
+
+    // Only the JSON document can execute this private request. No JavascriptInterface on any page.
+    private fun query(kind:String) {
+        if (working || worker.url!=READ) return
+        working=true
+        val generation=++epoch
+        val op=JSONObject().put("kind",kind).put("channels",section!=0).apply {
+            if (kind!="refresh") put("scope",owner).put("id",unresolved).put("text",draft)
+        }
+        val slot="p029_$generation"
+        val script="if(location.href==='$READ'){window.$slot=null;($source)($op).then(x=>window.$slot=x)}"
+        worker.evaluateJavascript(script,null)
+        lifecycleScope.launch {
+            val data=withTimeoutOrNull(26000) {
+                val ready=CompletableDeferred<JSONObject>()
+                while(!ready.isCompleted && epoch==generation) {
+                    delay(140)
+                    worker.evaluateJavascript("window.$slot || null") { value ->
+                        if (value != "null" && !value.isNullOrBlank()) runCatching { ready.complete(JSONObject(value)) }
+                    }
+                }
+                if(epoch!=generation)return@withTimeoutOrNull null
+                ready.await()
+            }
+            if (epoch!=generation) return@launch
+            worker.evaluateJavascript("delete window.$slot",null)
+            working=false
+            val result=runCatching { HomeFeed.read(requireNotNull(data)) }.getOrElse {
+                HomeFeed(if (unresolved!=null) "unknown" else "offline")
+            }
+            if (result.status in setOf("changed","guest","link") ||
+                (result.scope.isNotBlank() && owner.isNotBlank() && owner!=result.scope)) {
+                if (owner.isNotBlank()) { draft=""; unresolved=null }
+                owner=""
+            }
+            if(result.status=="ready") {
+                val restoring=owner.isEmpty()
+                owner=result.scope
+                if(restoring && restore()) { feed=HomeFeed();query("resolve");return@launch }
+                if(unresolved!=null && data?.optString("focus")==unresolved) {
+                    draft=""; unresolved=null; persist();section=1
+                }
+            }
+            if(result.status in setOf("invalid","unsent")) { unresolved=null; persist() }
+            feed=result
+        }
+    }
+
+    private fun trustedPage() = browser?.url?.let { homeOrigin(Uri.parse(it)) } == true
+    private fun isLive(req:PermissionRequest) = foreground && homeOrigin(req.origin) && trustedPage() &&
+        Uri.parse(browser?.url).encodedPath==LIVE && req.resources.contentEquals(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+
+    private fun openPage(path:String) {
+        if(browser!=null || !path.startsWith("/") || path.startsWith("//")) return
+        notice=""
+        epoch++;working=false
+        if(owner.isNotEmpty()) { persist();owner="";draft="";unresolved=null }
+        feed=HomeFeed()
+        val v=newPage()
+        browser=v
+        var guestDraft=if(path in setOf("/","/ru/")) draft else ""
+        v.webViewClient=object:WebViewClient() {
+            override fun onPageFinished(view:WebView,url:String) {
+                if(guestDraft.isBlank() || url!=SITE+path || browser!==view) return
+                val value=JSONArray().put(guestDraft).toString()
+                guestDraft=""
+                view.evaluateJavascript("""
+                    (() => {
+                      if(location.href!=='$SITE$path')return false;
+                      const el=document.getElementById('guest-text');
+                      const draft=$value[0];
+                      if(!el||el.value||el.disabled||draft.length>el.maxLength)return false;
+                      el.value=draft;
+                      el.dispatchEvent(new Event('input',{bubbles:true}));
+                      return true;
+                    })()
+                """.trimIndent()) { if(it!="true" && browser===view)notice="draft" }
+            }
+            override fun shouldOverrideUrlLoading(view:WebView,r:WebResourceRequest):Boolean {
+                val u=r.url
+                if(homeOrigin(u)) return false
+                if (r.isForMainFrame && r.hasGesture() && u.scheme=="https" && u.userInfo==null)
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW,u)) }
+                return true
+            }
+            override fun onPageStarted(view:WebView,url:String,icon:android.graphics.Bitmap?) {
+                revoke(); notice=""
+                if(!homeOrigin(Uri.parse(url))) { view.stopLoading();notice="offline" }
+            }
+            override fun onReceivedError(view:WebView,r:WebResourceRequest,e:WebResourceError) {
+                if(r.isForMainFrame) notice="offline"
+            }
+        }
+        v.webChromeClient=object:WebChromeClient() {
+            override fun onPermissionRequest(r:PermissionRequest) {
+                if (mic!=null || !isLive(r)) { r.deny();return }
+                if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED) r.grant(r.resources)
+                else { mic=r; allow.launch(Manifest.permission.RECORD_AUDIO) }
+            }
+            override fun onPermissionRequestCanceled(r:PermissionRequest) { if(mic===r) mic=null }
+            override fun onShowFileChooser(view:WebView,callback:ValueCallback<Array<Uri>>,params:FileChooserParams):Boolean {
+                if(!trustedPage() || file!=null) return false
+                file=callback
+                pick.launch(params.acceptTypes.filter { it.contains('/') }.ifEmpty { listOf("*/*") }.toTypedArray())
+                return true
+            }
+        }
+        v.loadUrl(SITE+path)
+    }
+    private fun revoke() { mic?.deny();mic=null;file?.onReceiveValue(null);file=null }
+    private fun stopLive() { browser?.evaluateJavascript("window.LUCHLive?.instance?.stop();",null) }
+    private fun closePage() {
+        stopLive(); revoke()
+        browser?.let { it.stopLoading(); it.destroy() }
+        browser=null
+        notice=""
+        feed=HomeFeed()
+        refresh()
+    }
+    override fun onStart() {
+        super.onStart();foreground=true
+        if(browser==null && !working) refresh()
+    }
+    override fun onStop() {
+        foreground=false
+        stopLive()
+        if(browser==null) {
+            epoch++;working=false
+            if(owner.isNotBlank()) { persist();owner="";draft="";unresolved=null }
+            feed=HomeFeed()
+        }
+        super.onStop()
+    }
+    override fun onDestroy() {
+        epoch++
+        revoke();browser?.destroy();worker.destroy()
+        super.onDestroy()
+    }
+}

@@ -1,0 +1,109 @@
+package com.luch.mobile
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.net.Uri
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Density
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.time.Duration
+
+@OptIn(InternalComposeUiApi::class, ExperimentalComposeUiApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk=[35],qualifiers="w390dp-h844dp-port-mdpi")
+class MobileHomeTest {
+    private fun root(v:View):ViewRootForTest? {
+        if(v is ViewRootForTest)return v
+        if(v is ViewGroup) for(i in 0 until v.childCount)root(v.getChildAt(i))?.let{return it}
+        return null
+    }
+    private fun tree(n:SemanticsNode):List<SemanticsNode> = listOf(n)+n.children.flatMap(::tree)
+    @Test fun exactOrigin() {
+        assertTrue(homeOrigin(Uri.parse("https://luchone.com/home/")))
+        listOf("https://luchone.com.evil","https://name@luchone.com","http://luchone.com","https://luchone.com:123")
+            .forEach { assertFalse(homeOrigin(Uri.parse(it))) }
+    }
+    @Test fun phoneTabletAndLargeText() {
+        val controller=Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            val activity=controller.get()
+            var feed by mutableStateOf(HomeFeed("guest"))
+            var scale by mutableFloatStateOf(1f)
+            var draft by mutableStateOf("")
+            var section by mutableIntStateOf(0)
+            var route=""
+            var sends=0
+            activity.setContent {
+                CompositionLocalProvider(LocalDensity provides Density(1f,scale)) {
+                    LuchTheme {
+                        HomeScreen(true,feed,draft,{draft=it},false,false,section,{section=it},null,
+                            {route=it},{},{},{sends++},null,{},"")
+                    }
+                }
+            }
+            val decor=activity.window.decorView
+            fun frame(w:Int,h:Int,name:String=""):List<SemanticsNode> {
+                repeat(4) {
+                    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(120))
+                    decor.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY))
+                    decor.layout(0,0,w,h)
+                    root(decor)?.measureAndLayoutForTest()
+                }
+                val output=System.getenv("LUCH_MOBILE_VISUAL_DIR")
+                if(output!=null && name.isNotEmpty()){
+                    val map=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+                    decor.draw(Canvas(map))
+                    File(output).mkdirs()
+                    File(output,"$name.png").outputStream().use { map.compress(Bitmap.CompressFormat.PNG,100,it) }
+                    map.recycle()
+                }
+                return tree(requireNotNull(root(decor)).semanticsOwner.rootSemanticsNode)
+            }
+            fun List<SemanticsNode>.tag(name:String)=first{it.config.getOrNull(SemanticsProperties.TestTag)==name}
+            val phone=frame(390,844,"guest-390")
+            assertTrue(phone.tag("primary").boundsInRoot.height>=48f)
+            val share="Маршрут\nhttps://maps.app.goo.gl/example"
+            assertTrue(phone.tag("goal").config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(share)))
+            assertEquals(share,draft)
+            frame(900,1000,"draft-900")
+            scale=2f
+            val large=frame(320,720,"draft-320-200")
+            assertTrue(large.tag("goal").boundsInRoot.width>0)
+            assertEquals(0,sends)
+            scale=1f
+            val go=frame(390,844).tag("primary")
+            assertTrue(go.config[SemanticsActions.OnClick].action!!.invoke())
+            assertEquals("/ru/",route)
+            assertEquals(0,sends)
+            feed=HomeFeed("ready","fixture","demo",listOf(
+                GoalRow("42763bc7-38dc-4c62-974f-bb46708335e7","Составить список для поездки","VERIFIED","Паспорт, билеты, зарядка","telegram")
+            ),true,true)
+            section=1
+            val history=frame(390,844,"history-390-synthetic")
+            assertTrue(history.any{n->n.config.getOrNull(SemanticsProperties.Text)?.any{it.text.contains("Паспорт")}==true})
+            feed=HomeFeed("offline")
+            val offline=frame(390,844,"offline-390")
+            assertFalse(offline.any{n->n.config.getOrNull(SemanticsProperties.Text)?.any{it.text.contains("Паспорт")}==true})
+        } finally {controller.pause().stop().destroy()}
+    }
+}

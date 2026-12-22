@@ -234,9 +234,16 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
 
     // A non-secret document nonce is all the native layer sees. Check the
     // current Home login before creating the destination and before each sheet.
-    private func exportLease(_ expected: String? = nil) async -> String? {
+    private func exportLease(_ expected: String? = nil, response: URL? = nil) async -> String? {
         guard let current = web.url else { return nil }
-        if RoutePolicy.isCompanionWorkspace(current) { return "companion-" + String(exportEpoch) }
+        if RoutePolicy.isCompanionWorkspace(current) {
+            // The public Shortcuts template contains no account data.
+            // Private exports must always obtain a validated Home binding.
+            let template = "public-template-" + String(exportEpoch)
+            if let expected { return expected == template ? template : nil }
+            guard response?.absoluteString == "https://api.lenarsalimov.ru/browser-bridge-v1/iphone/LUCH-iPhone-Sync.shortcut" else { return nil }
+            return template
+        }
         guard RoutePolicy.isHomeWorkspace(current) || RoutePolicy.isLive(current) else { return nil }
         let js = """
         const r = await fetch('/home/api/state',{credentials:'same-origin',cache:'no-store',redirect:'error'});
@@ -726,7 +733,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         }
         let epoch = exportEpoch
         Task { @MainActor in
-        guard let lease = await exportLease(), epoch == exportEpoch else {
+        guard let lease = await exportLease(response:url), epoch == exportEpoch else {
             status = ("Sign in again before downloading.", "Перед скачиванием войдите заново.")
             completionHandler(nil)
             return
@@ -787,6 +794,10 @@ struct WorkspaceView: View {
     private func tr(_ english: String, _ russian: String) -> String { mobile.language.label(english, russian) }
     private func openPage(_ path: String) {
         guard let url = URL(string:"https://luchone.com"+path), RoutePolicy.trusted(url) else { return }
+        if let fragment = url.fragment, fragment.hasPrefix("files=") {
+            mobile.download(String(fragment.dropFirst(6)))
+            return
+        }
         session.guestDraft = ["/","/ru/"].contains(path) ? mobile.draft : nil
         mobile.suspend()
         showingCompanion = false
@@ -818,6 +829,7 @@ struct WorkspaceView: View {
         VStack(spacing: 0) {
             if !pageVisible {
                 NativeHome(model:mobile, open:openPage)
+                    .sheet(item:$mobile.file, onDismiss:mobile.finishFile) { ShareSheet(url:$0.url) }
             } else {
             HStack {
                 Button(action:closePage) { Label(tr("Close","Закрыть"), systemImage:"xmark") }

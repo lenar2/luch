@@ -3,7 +3,7 @@ const fs=require("node:fs"),vm=require("node:vm"),test=require("node:test"),asse
 const source=fs.readFileSync(process.argv[2]||require("node:path").join(__dirname,"../Resources/HomeContinuity.js"),"utf8")
 const id="42763bc7-38dc-4c62-974f-bb46708335e7",scope="own",text="check this\none item"
 const task={id,intent:text,state:"SAVED",surface:"home",revision:2}
-function client({rows=[],scopeAtPage=scope,auth=true,failBefore=false,chats=[],files=[],changeAfter=10,ack=id,lost=false,exact=task,http=202,
+function client({rows=[],scopeAtPage=scope,auth=true,failBefore=false,chats=[],files=[],fileName="report.pdf",changeAfter=10,ack=id,lost=false,exact=task,http=202,
   href="https://luchone.com/home/api/state",page,telegram=true}={}){
  let states=0,sends=0,reads=0
  const fetch=async (url,options)=>{
@@ -12,6 +12,9 @@ function client({rows=[],scopeAtPage=scope,auth=true,failBefore=false,chats=[],f
    assert.equal(options.redirect,"error")
    const json=(data,status=200)=>({ok:status<300,status,json:async()=>data})
    if (failBefore) throw Error()
+   if(url.endsWith("/artifacts/"+id))return {ok:true,headers:new Map([
+     ["Content-Disposition",'attachment; filename="'+fileName+'"'],["Content-Type","application/octet-stream"]
+   ]),arrayBuffer:async()=>new Uint8Array([0,41,255]).buffer}
    if(url.endsWith("/chats"))return json({jobs:chats})
    if(url.endsWith("/native-jobs"))return json({jobs:files})
    if(url.endsWith("/state"))return json({authenticated:auth,username:"A",csrf:++states>changeAfter?"B":"private"})
@@ -28,7 +31,7 @@ function client({rows=[],scopeAtPage=scope,auth=true,failBefore=false,chats=[],f
    if(q.view==="workspace-history")return json({scope:scopeAtPage,tasks:page})
    return json({scope,tasks:rows,available:true,telegram_history_available:telegram,workspace_history:!!page})
  }
- const fn=vm.runInNewContext(source,{fetch,location:{href},AbortController,TextEncoder,setTimeout,clearTimeout})
+ const fn=vm.runInNewContext(source,{fetch,btoa,location:{href},AbortController,TextEncoder,setTimeout,clearTimeout})
  return {run:op=>fn({kind:"refresh",...op}),sends:()=>sends,reads:()=>reads}
 }
 const send={kind:"send",id,scope,text}
@@ -83,4 +86,32 @@ test("project one latest conversation and only eligible file receipts",async()=>
  const r=await c.run({channels:true});assert.equal(r.items.length,2)
  assert.equal(r.items[0].id,'chat:'+'b'.repeat(32));assert.equal(r.items[1].id,'file:'+id)
  assert.equal(r.items[0].result,'OK')
+})
+
+test("download only the exact verified original and reject stale session or unsafe name",async()=>{
+ const files=[{id,tool:'files_read',state:'DONE'}], op={kind:'artifact',id,scope}
+ const ok=await client({files}).run(op)
+ assert.equal(ok.data,"ACn/");assert.equal(ok.id,id)
+ for(const config of [{files,changeAfter:2},{files,fileName:'../x'},{files:[{...files[0],outcomeUnknown:true}]}]){
+   const r=await client(config).run(op);assert.equal(r.data,undefined)
+ }
+})
+
+test("killed after reservation and missing in both reads offers the same id without dispatch",async()=>{
+ const c=client({exact:null})
+ const r=await c.run({...send,kind:"resolve"})
+ assert.equal(r.status,"retry");assert.equal(r.scope,scope);assert.equal(c.sends(),0)
+ const late=client({exact:null,rows:[task]})
+ assert.equal((await late.run({...send,kind:"resolve"})).status,"unknown");assert.equal(late.sends(),0)
+ const changed=client({exact:null,changeAfter:1})
+ assert.equal((await changed.run({...send,kind:"resolve"})).status,"changed")
+})
+
+test("preflight failure on an explicit retry cannot discard a prior uncertain id",async()=>{
+ const c=client({failBefore:true})
+ assert.equal((await c.run({...send,reusing:true})).status,"unknown")
+ assert.equal(c.sends(),0)
+ const found=client()
+ assert.equal((await found.run({...send,kind:"resolve"})).focus,id)
+ assert.equal(found.sends(),0)
 })

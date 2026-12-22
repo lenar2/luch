@@ -36,6 +36,33 @@ struct GoalRow: Identifiable, Decodable {
     @Published var canSend = false
     @Published var telegram = false
     @Published var working = false
+    @Published var file:ExportedFile?
+    private var temporary:URL?
+    func finishFile() {
+        if let temporary { try? FileManager.default.removeItem(at:temporary) }
+        temporary = nil;file = nil
+    }
+    func download(_ id:String) {
+        guard file == nil, !working, pending == nil, !scope.isEmpty, status=="ready",
+              items.contains(where:{ $0.id=="file:"+id && $0.source=="file" }) else { return }
+        read("artifact",fileID:id)
+    }
+    private func offer(_ data:[String:Any], id:String)->Bool {
+        guard data["scope"] as? String == scope, data["id"] as? String == id,
+              UIApplication.shared.applicationState == .active,
+              let name=data["name"] as? String,RoutePolicy.filename(name)==name,
+              let base64=data["data"] as? String,let content=Data(base64Encoded:base64),
+              content.count<=2097152 else { return false }
+        let folder=FileManager.default.temporaryDirectory.appendingPathComponent("luch-export-"+UUID().uuidString,isDirectory:true)
+        do {
+            try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:false)
+            temporary=folder
+            let url=folder.appendingPathComponent(name)
+            try content.write(to:url,options:[.atomic,.completeFileProtection])
+            file=ExportedFile(url:url,lease:key(scope))
+            return true
+        } catch { finishFile();return false }
+    }
     @Published var chatsAvailable = false
     @Published var filesAvailable = false
     private struct Recovery:Codable { let text:String;let id:String? }
@@ -87,6 +114,7 @@ struct GoalRow: Identifiable, Decodable {
             draft = ""; pending = nil; scope = ""
         }
         incoming = nil
+        finishFile()
         canSend = false
         items = []
         account = ""
@@ -112,20 +140,22 @@ struct GoalRow: Identifiable, Decodable {
     func webViewWebContentProcessDidTerminate(_ webView:WKWebView) { suspend();status="offline" }
 
     func send() {
-        guard status == "ready", !working, pending == nil, canSend,
+        guard (status == "ready" && pending == nil) || (status=="retry" && pending != nil), !working, canSend,
               !draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return }
-        pending = UUID().uuidString.lowercased()
-        guard persist() else { pending = nil; status = "storage";return }
-        read("send")
+        let original = pending
+        if original == nil { pending = UUID().uuidString.lowercased() }
+        guard persist() else { pending = original; status = "storage";return }
+        read("send", reusing:original != nil)
     }
-    private func read(_ kind:String) {
+    private func read(_ kind:String, fileID:String? = nil, reusing:Bool = false) {
         guard !working, worker.url == state,
               let file = Bundle.main.url(forResource:"HomeContinuity",withExtension:"js"),
               let source = try? String(contentsOf:file,encoding:.utf8) else { return }
         working = true
         generation += 1
         let tick = generation
-        var operation:[String:Any] = ["kind":kind,"channels":section != 0]
+        var operation:[String:Any] = ["kind":kind,"channels":section != 0,"reusing":reusing]
+        if let fileID { operation["id"]=fileID;operation["scope"]=scope }
         if let pending { operation["id"] = pending; operation["scope"] = scope; operation["text"] = draft }
         Task { @MainActor in
             let raw = try? await worker.callAsyncJavaScript("return await ("+source+")(op)",
@@ -134,6 +164,10 @@ struct GoalRow: Identifiable, Decodable {
             working = false
             let data = raw as? [String:Any] ?? [:]
             status = data["status"] as? String ?? (pending == nil ? "offline" : "unknown")
+            if let fileID, status == "artifact" {
+                status = offer(data,id:fileID) ? "ready" : "missing"
+                return
+            }
             let next = data["scope"] as? String ?? ""
             if ["changed","guest","link"].contains(status) || (!next.isEmpty && !scope.isEmpty && next != scope) {
                 if !scope.isEmpty { draft = ""; pending = nil }
@@ -141,7 +175,13 @@ struct GoalRow: Identifiable, Decodable {
                 ShareInbox.changeOwner(to:"guest")
                 if status == "guest" { restore(); incoming = ShareInbox.next() }
             }
-            if ["invalid","unsent"].contains(status) { pending = nil;persist() }
+            if status=="retry", next==scope, pending != nil {
+                canSend = data["canSend"] as? Bool == true
+                account = data["user"] as? String ?? ""
+                items = []
+                return
+            }
+            if !reusing && ["invalid","unsent"].contains(status) { pending = nil;persist() }
             guard status == "ready", !next.isEmpty,
                   let rows = data["items"] as? [[String:Any]],
                   let json = try? JSONSerialization.data(withJSONObject:rows),
@@ -173,10 +213,11 @@ struct GoalRow: Identifiable, Decodable {
 
     func take(_ entry:ShareInbox.Entry, add:Bool) {
         guard entry.owner == ShareInbox.owner else { incoming = nil; return }
-        if add && draft != entry.text {
+        if add && draft != entry.text && !draft.hasSuffix("\n"+entry.text) {
+            let previous = draft
             draft = [draft,entry.text].filter{ !$0.isEmpty }.joined(separator:"\n")
             section = 0
-            guard persist() else { status="storage";return }
+            guard persist() else { draft=previous;status="storage";return }
         }
         _ = ShareInbox.consume(entry)
         incoming = nil
@@ -206,10 +247,12 @@ struct NativeHome: View {
         case "loading":return t("Checking account…","Проверяю аккаунт…")
         case "changed":return t("Account changed. Refresh.","Аккаунт изменился. Обновите историю.")
         case "link":return t("Reconnect your LUCH account.","Подключите свой аккаунт ЛУЧ заново.")
+        case "missing":return t("File not verified or not available.","Файл не подтверждён или недоступен.")
         case "unsent":return t("Offline. Nothing sent. Your draft is here.","Нет связи. Поручение осталось в черновике.")
         case "storage":return t("Draft could not be saved. Nothing sent.","Не удалось сохранить черновик. Отправки не было.")
         case "invalid":return t("Check the text. Limit is 4096 bytes.","Проверьте текст. Предел — 4096 байт.")
         case "conflict":return t("Versions differ. Check the original.","Версии расходятся. Проверьте оригинал.")
+        case "retry":return t("No receipt yet. You can resend this same request.","Подтверждения нет. Можно повторить запрос с тем же номером.")
         case "unknown":return t("Delivery unconfirmed. Check the original.","Доставка не подтверждена. Проверьте исходную задачу.")
         default:return t("Connection lost. Refresh to check.","Связь прервалась. Обновите данные.")
         }
@@ -240,6 +283,7 @@ struct NativeHome: View {
         }
     }
     private var action:String {
+        if model.status=="retry" { return model.canSend ? t("Review retry","Проверить повтор") : t("Connect","Подключить") }
         if model.pending != nil { return t("Check delivery","Проверить отправку") }
         if guest { return t("Start","Начать") }
         if !signed { return t("Refresh","Обновить") }
@@ -253,7 +297,9 @@ struct NativeHome: View {
                 .disabled(model.pending != nil).accessibilityIdentifier("goal")
             Button(action) {
                 editing = false
-                if model.pending != nil { model.refresh() }
+                if model.status=="retry" && model.canSend { review = true }
+                else if model.status=="retry" { open(home+"#permissions") }
+                else if model.pending != nil { model.refresh() }
                 else if guest { open(t("/","/ru/")) }
                 else if !signed { model.refresh() }
                 else if !model.canSend { open(home+"#permissions") }
@@ -267,7 +313,8 @@ struct NativeHome: View {
         }
         .padding(16).background(.white,in:RoundedRectangle(cornerRadius:20))
         .overlay(RoundedRectangle(cornerRadius:20).stroke(Pearl.line,lineWidth:1))
-        .shadow(color:Pearl.ink.opacity(0.063),radius:17,x:0,y:12)
+        .compositingGroup()
+        .shadow(color:Pearl.primary.opacity(0.063),radius:17,x:0,y:12)
     }
     private func detail(_ row:GoalRow)->String {
         if row.source=="chat" { return home+"#chat="+String(row.id.dropFirst(5)) }
@@ -278,7 +325,7 @@ struct NativeHome: View {
         let translations = ["VERIFIED":t("Verified","Проверено"),"SAVED":t("Saved","Сохранено"),
             "PENDING":t("In progress","В работе"),"WAITING_INPUT":t("Needs you","Нужен ответ"),
             "REJECTED":t("Rejected","Отклонено"),"PAUSED":t("Paused","На паузе"),
-            "FILE":t("Check availability","Проверить наличие"),"WAIT":t("Check status","Проверить статус"),
+            "FILE":t("Check and share","Проверить и поделиться"),"WAIT":t("Check status","Проверить статус"),
             "ANSWER":t("Reply saved","Ответ сохранён")]
         return translations[row.state] ?? row.state
     }
@@ -308,7 +355,7 @@ struct NativeHome: View {
         ScrollView {
             VStack(alignment:.leading,spacing:0) {
                 HStack(spacing:10) {
-                    Image("luch_wordmark").resizable().frame(width:48,height:48)
+                    Image("luch_wordmark").resizable().interpolation(.high).frame(width:48,height:48)
                         .clipShape(RoundedRectangle(cornerRadius:11)).accessibilityLabel("LUCH")
                     if !type.isAccessibilitySize {
                         Text(t("You live. LUCH works.","Ты живёшь — ЛУЧ работает.")).font(Pearl.face(12,relative:.caption)).foregroundColor(Pearl.muted).frame(maxWidth:116,alignment:.leading)
@@ -316,7 +363,7 @@ struct NativeHome: View {
                     Spacer()
                     Button(signed ? t("Account","Аккаунт") : t("Sign in","Войти")) { open(home+"#permissions") }
                         .font(Pearl.face(14,strong:true)).padding(.horizontal,14).frame(minHeight:44)
-                        .overlay(Capsule().stroke(Pearl.line,lineWidth:1))
+                        .overlay(RoundedRectangle(cornerRadius:22).strokeBorder(Pearl.line,lineWidth:1))
                 }
                 Text(model.section==0 ? t("How can I help?","Чем вам помочь?") : model.section==2 ? labels[2] : t("Your history","Ваша история"))
                     .font(Pearl.face(28,strong:true,relative:.title)).tracking(-1.26)
@@ -346,10 +393,18 @@ struct NativeHome: View {
         .background(EllipticalGradient(stops:[.init(color:Pearl.glow,location:0),.init(color:Pearl.paper,location:0.58)],center:.top).ignoresSafeArea())
         .font(Pearl.face(16)).foregroundColor(Pearl.ink).tint(Pearl.primary)
         .preferredColorScheme(.light)
-        .alert(t("Send task?","Отправить задачу?"),isPresented:$review) {
+        .alert(model.status=="retry" ? t("Retry the same request?","Повторить запрос с тем же номером?") : t("Send task?","Отправить задачу?"),isPresented:$review) {
             Button(t("Send","Отправить")) { model.send() }
             Button(t("Edit","Изменить"),role:.cancel){}
         } message: { Text(model.account+"\n\n"+model.draft) }
+        .toolbar {
+            if editing {
+                ToolbarItemGroup(placement:.keyboard) {
+                    Spacer()
+                    Button(t("Done","Готово")) { editing = false }
+                }
+            }
+        }
         .onChange(of:model.scope) { _ in review = false }
         .alert(item:$model.incoming) { entry in
             Alert(title:Text(t("Add to your draft?","Добавить в черновик?")),message:Text(entry.text),

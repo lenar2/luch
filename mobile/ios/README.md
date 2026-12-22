@@ -1,3 +1,9 @@
+# P029 · iPhone and iPad
+
+[22 December 2026 build, native screens and acceptance boundaries](evidence/2026-12-22/README.md)
+
+Open LUCH.xcodeproj and build the LUCH target with its LUCHShare dependency. The app starts in NativeHome. Run `node Tests/continuity.cjs` for the shared journal tests. The earlier milestones below document the original WebKit integration.
+
 # LUCH native iPhone/iPad — existing product, first source slice
 
 Founder: https://github.com/lenar2/ai-factory-evidence/issues/4104#issuecomment-7413583111; existing #4187 iPhone work. Native app source only, not Safari extension, no second service or SDK. Reuses Home PR35 exact 8156a132dbee0674e704f686f13d3ab79abcc460 and the ordinary PWA launch entry. One persistent WKWebsiteDataStore in the app, separate retained Home and Companion WKWebViews, Home’s own login/OAuth/CSRF/history; user signs in normally. No transfer of Safari/PWA cookies, pairings, device credentials or owner tokens. Session is shared across the native workspace surfaces according to existing server auth, not across unrelated browser origins or devices by copying tokens.

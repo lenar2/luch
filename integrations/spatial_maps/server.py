@@ -93,6 +93,34 @@ def location_links(latitude, longitude):
         entry("osm", url(BASE["osm"], mlat=lat, mlon=lon)+"#map=16/"+lat+"/"+lon, "place"),
     ]
 
+# Only an explicitly shared point. A map search such as geo:0,0?q=Cafe
+# is not a pin at (0,0). Never resolve query text, nested URI or label.
+GEO_PAIR = re.compile(r"(-?[0-9]{1,3}(?:\.[0-9]{1,12})?),(-?[0-9]{1,3}(?:\.[0-9]{1,12})?)")
+
+def parse_geo(shared_url, uri):
+    if uri.netloc or uri.fragment or "#" in shared_url:
+        raise ValueError("Invalid geo URI")
+    pair = GEO_PAIR.fullmatch(uri.path)
+    if not pair:
+        raise ValueError("Provide latitude and longitude")
+    lat, lon = map(float, pair.groups())
+    point({"latitude":lat, "longitude":lon})
+    if uri.query:
+        fields = parse_qs(uri.query, strict_parsing=True, keep_blank_values=True, max_num_fields=2)
+        if set(fields) != {"q"} or len(fields["q"]) != 1:
+            raise ValueError("Ambiguous geo query")
+        target = GEO_PAIR.fullmatch(fields["q"][0])
+        if not target:
+            raise ValueError("A map search does not specify a pin")
+        a, b = map(float, target.groups())
+        point({"latitude":a, "longitude":b})
+        if (lat,lon) not in ((0,0),(a,b)):
+            raise ValueError("Conflicting geo coordinates")
+        lat,lon = a,b
+    return {"provider":"geo","source_url":shared_url,
+            "explicit_fields":{"latitude":lat,"longitude":lon},
+            "unresolved":False,"verified_place":False,"visit_confirmed":False,"fetched":False}
+
 def parse_shared_link(shared_url):
     """Classify and parse explicit parameters only; never fetch or resolve a URL."""
     if not isinstance(shared_url, str) or len(shared_url) > 4096:
@@ -100,6 +128,8 @@ def parse_shared_link(shared_url):
     if any(ord(c) < 32 or c.isspace() for c in shared_url):
         raise ValueError("Provide one URL, not surrounding text")
     p = urlsplit(shared_url)
+    if p.scheme == "geo":
+        return parse_geo(shared_url,p)
     if p.scheme != "https" or not p.hostname or p.username or p.password or p.port not in (None, 443):
         raise ValueError("Expected an HTTPS map link without credentials")
     host = p.hostname.lower()
@@ -137,8 +167,11 @@ def parse_shared_text(shared_text):
     if not isinstance(shared_text, str) or not shared_text.strip() or len(shared_text) > 16384:
         raise ValueError("Invalid shared text")
     links, seen = [], set()
-    for match in re.finditer(r'https://[^\s<>"\']+', shared_text):
+    for match in re.finditer(r'(?:https://|(?<!\S)(?i:geo:))[^\s<>"\']+', shared_text):
         candidate = match.group().rstrip(".,;:!?)]}")
+        if candidate.lower().startswith("geo:") and candidate!=match.group():
+            # Never turn a truncated or malformed query into a different point.
+            continue
         if candidate in seen:
             continue
         seen.add(candidate)

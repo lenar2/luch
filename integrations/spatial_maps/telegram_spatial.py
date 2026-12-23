@@ -70,6 +70,10 @@ def destination(item):
     if item.get("unresolved"):return None
     f=item.get("explicit_fields") or {}
     provider=item.get("provider")
+    if provider=="geo":
+        try:maps.point(f)
+        except (ValueError,TypeError):return None
+        return f
     if provider=="google":
         key=f.get("destination") or f.get("query") or f.get("q")
         if (f.get("query_place_id") or f.get("destination_place_id")) and not coordinate(key):return None
@@ -124,7 +128,7 @@ def plan(text,lang):
         value=match[1].strip()
         if not value or len(value)>180 or OTHER_INTENT.search(value):return None
         if re.search(r"(?i)\b(?:мо[йеяю]|наш[аеиу]?|домой|дома|работы|home|my|our|previous|last)\b",value):return None
-        if "://" in value:return None
+        if "://" in value or value.lower().startswith("geo:"):return None
         dest=coordinate(value) or value
     elif len(found)==1:
         # A request of the form "Directions to https://..." is explicit.
@@ -140,7 +144,14 @@ def plan(text,lang):
     if original and len(original["source_url"])>2048:return None
     labels=LABELS if ru else LABELS_EN
     rows=[]
-    if original:
+    handoff=None
+    if original and original["provider"]=="geo":
+        if dest is None:return None
+        # Telegram inline buttons use HTTPS. The journal keeps the original geo URI.
+        handoff=next(item for item in maps.location_links(**dest) if item["provider"]=="osm")
+        rows.append([{"text":("Открыть точку" if ru else "Open pin")+" · OpenStreetMap",
+                      "url":handoff["url"]}])
+    elif original:
         rows.append([{"text":("Открыть место · " if ru else "Open shared place · ")+labels[original["provider"]],
                       "url":original["source_url"]}])
     for entry in rs:
@@ -161,6 +172,7 @@ def plan(text,lang):
           if ru else "What should I do with this place? Reply to your original shared message or ask a follow-up.")
     saved=[title,tip]
     if original:saved.append(original["source_url"])
+    if handoff:saved.append(handoff["url"])
     saved.extend(e["url"] for e in rs)
     saved.append(more)
     return "\n\n".join(saved),{"inline_keyboard":rows}

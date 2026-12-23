@@ -38,7 +38,9 @@
   function appendDraft(draft,map,ru){
     if(!map)return draft;
     const context=(ru?"Контекст открытой карты (не подтверждает посещение): ":"Current map context (not a confirmed visit): ")+map.label+" — "+map.url;
-    if(draft.includes(context))return draft;
+    // A mobile handoff or saved Telegram answer can already contain this
+    // exact map URL. Preserve its wording even after a language change.
+    if(draft.split(/\s+/u).includes(map.url))return draft;
     return draft.trim()?draft.trimEnd()+"\n\n"+context:context+"\n\n";
   }
   function mount(doc,ext){

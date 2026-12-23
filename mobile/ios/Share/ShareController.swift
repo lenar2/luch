@@ -47,8 +47,15 @@ final class ShareController:UIViewController {
                     let type=provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) ? UTType.url : UTType.plainText
                     guard let value=try? await provider.loadItem(forTypeIdentifier:type.identifier,options:nil) else { continue }
                     // Never expand a map short link or trigger a navigation here.
-                    let text=(value as? URL)?.absoluteString ?? (value as? String) ?? ""
-                    if !text.isEmpty && !lines.contains(where:{$0.contains(text)}) { lines.append(text) }
+                    let text:String
+                    if let link=value as? URL {
+                        guard ((link.scheme=="https" || link.scheme=="http") && link.host != nil && link.user==nil && link.password==nil)
+                            || link.scheme=="geo" else { continue }
+                        text=link.absoluteString
+                    } else { text=(value as? String)?.trimmingCharacters(in:.whitespacesAndNewlines) ?? "" }
+                    if !text.isEmpty && !lines.contains(where:{
+                        $0==text || $0.split(whereSeparator:{ $0.isWhitespace }).contains(Substring(text))
+                    }) { lines.append(text) }
                 }
             }
             editor.text=lines.joined(separator:"\n")

@@ -39,6 +39,7 @@ final class MobileWorkspace:ObservableObject {
     @Published var pending:String?
     @Published var scope = ""
     func refresh() {}
+    func checkAvailability() {}
     let sandbox:URL
     init(_ folder:URL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)) {
         sandbox=folder
@@ -135,6 +136,25 @@ for (w,h,shot) in [(390,844,"390"),(900,1000,"900"),(320,720,"320"),
     print(w,h,data.count)
 }
 '''
+if "--core-only" in sys.argv:
+    # Render only the changed state. Keep untouched storage and page tests separate.
+    start=src.index('let sample=GoalRow')
+    end=src.index('for weight in [400,550]')
+    src=src[:start]+src[end:]
+    start=src.index('for (w,h,shot) in')
+    end=src.index('    let content=NativeHome')
+    src=src[:start]+'''var oldPages = HistoryPages("one")
+let deleted = GoalRow(id:"old",title:"Old",source:"telegram",state:"VERIFIED",result:"",version:"1",updated:"")
+precondition(oldPages.append([],to:[deleted],next:"two",deleted:["old"]) == [])
+precondition(oldPages.append([deleted],to:[],next:"",deleted:[]) == nil)
+print("tombstone 2/2")
+for (w,h,shot) in [(390,844,"core-390"),(320,740,"core-320"),(900,920,"core-900")] {
+    let model=MobileWorkspace()
+    model.status="ready"
+    model.canSend=false
+    model.account="demo"
+    if w != 390 { model.draft="Собрать список" }
+'''+src[end:]
 os.chdir(root)
 (out/'main.swift').write_text(src)
 cmd=['/usr/bin/nice','-n','16','/usr/bin/xcrun','swiftc','-module-cache-path',str(out/'cache'),str(out/'main.swift'),'-o',str(out/'capture')]

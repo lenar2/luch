@@ -79,11 +79,13 @@ test("a missing channel remains visible as partial history",async()=>{
 test("preflight network failure never locks a draft in unknown delivery",async()=>{
  const c=client({failBefore:true});assert.equal((await c.run(send)).status,"unsent");assert.equal(c.sends(),0)
 })
-test("project one latest conversation and only eligible file receipts",async()=>{
+test("retain older messages for search, one visible conversation and eligible files",async()=>{
  const j={id:'a'.repeat(32),device:'phone',provider:'a',thread:'safe',message:'Hi',created:1,state:'done',reply:'OK'}
  const f={id,tool:'files_read',state:'DONE'}
  const c=client({chats:[j,{...j,id:'b'.repeat(32),created:2}],files:[f,{...f,id:'a'+id.slice(1),outcomeUnknown:true}]})
- const r=await c.run({channels:true});assert.equal(r.items.length,2)
+ const r=await c.run({channels:true});assert.equal(r.items.length,3)
+ assert.equal(r.items.filter(x=>!x.earlier).length,2)
+ assert.equal(r.items[2].id,'chat:'+'a'.repeat(32))
  assert.equal(r.items[0].id,'chat:'+'b'.repeat(32));assert.equal(r.items[1].id,'file:'+id)
  assert.equal(r.items[0].result,'OK')
 })

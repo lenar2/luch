@@ -296,9 +296,9 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         }
     }
 
-    func stopLive() {
+    func stopLive(background:Bool=false) {
         voice.interrupt()
-        web.evaluateJavaScript("window.LUCHLive?.instance?.stop()")
+        web.evaluateJavaScript("window.LUCHLive?.instance?.stop(undefined,\(background ? "true" : "false"))")
         web.setMicrophoneCaptureState(.none, completionHandler: nil)
     }
 
@@ -887,7 +887,7 @@ struct WorkspaceView: View {
         // ends it; otherwise granting permission can cancel the pending start.
         .onChange(of: scenePhase) { phase in
             if RoutePolicy.voiceShouldInterrupt(sceneIsBackground: phase == .background) {
-                session.stopLive(); companion.stopLive()
+                session.stopLive(background:true); companion.stopLive(background:true)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { notification in

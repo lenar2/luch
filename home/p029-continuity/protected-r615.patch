@@ -1,0 +1,20 @@
+--- a/protected-candidate.mjs
++++ b/protected-candidate.mjs
+@@ -552,4 +552,16 @@
+ function r615Register(s,user,principal,portableOnly=false){
+   const schemas={task_submit:{requestKey:z.string().min(1).max(200),text:z.string().min(1).max(4096),serverId:z.string().min(1).optional()},task_status:{operationId:z.string().regex(R615_ID)}};
+-  for(const d of R615_DESCRIPTORS)s.registerTool(d.name,{title:d.title,description:d.description,inputSchema:schemas[d.name],annotations:d.annotations,_meta:appToolMeta},args=>portableOnly&&args.serverId?coreR614Error("TASK_SERVER_NOT_GRANTED"):r615Port(user,principal,d.name,args));
++  // Advertise the same two callable Home operations that the server bound
++  // here. Never infer a grant from a mixed tools/list or alter preferences.
++  function homeTaskMeta(name) {
++    if(!portableOnly || !["task_submit","task_status"].includes(name))return appToolMeta;
++    const meta=appToolMeta||{};
++    const ok=!!user && principal?.subject===user && principal.client===CORE_HOME_TASK_CLIENT &&
++      PUBLIC_CORE_ALLOWED_TOOLS.has(name) && coreR614ToolEnabled(user,name)===true &&
++      (!("luch/enabled" in meta)||meta["luch/enabled"]===true) &&
++      (!("luch/availability" in meta)||meta["luch/availability"]==="AVAILABLE") &&
++      (!("luch/preferenceState" in meta)||meta["luch/preferenceState"]==="ENABLED");
++    return {...meta,"luch/enabled":ok,"luch/availability":ok?"AVAILABLE":"UNAVAILABLE"};
++  }
++  for(const d of R615_DESCRIPTORS)s.registerTool(d.name,{title:d.title,description:d.description,inputSchema:schemas[d.name],annotations:d.annotations,_meta:homeTaskMeta(d.name)},args=>portableOnly&&args.serverId?coreR614Error("TASK_SERVER_NOT_GRANTED"):r615Port(user,principal,d.name,args));
+ }

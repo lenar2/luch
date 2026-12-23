@@ -23,18 +23,22 @@ enum Pearl {
 
 struct GoalRow: Identifiable, Decodable, Equatable {
     let id, title, source, state, result, version, updated: String
+    var earlier:Bool? = nil
 }
 
 struct HistoryPages {
     private(set) var cursor = ""
     private var visited = Set<String>()
-    init(_ cursor:String = "") { self.cursor = cursor }
-    mutating func append(_ page:[GoalRow], to rows:[GoalRow], next:String) -> [GoalRow]? {
+    private var removed = Set<String>()
+    init(_ cursor:String = "", deleted:[String] = []) { self.cursor = cursor; self.removed = Set(deleted) }
+    mutating func append(_ page:[GoalRow], to rows:[GoalRow], next:String, deleted:[String] = []) -> [GoalRow]? {
         guard !cursor.isEmpty, next != cursor, !visited.contains(next) else { return nil }
-        var result = rows
+        let tombstones = removed.union(deleted)
+        var result = rows.filter { !tombstones.contains($0.id) }
         var byID = [String:GoalRow]()
-        for row in rows { byID[row.id] = row }
+        for row in result { byID[row.id] = row }
         for row in page {
+            guard !tombstones.contains(row.id) else { return nil }
             if let current = byID[row.id] {
                 guard current == row else { return nil }
             } else {
@@ -42,6 +46,7 @@ struct HistoryPages {
                 result.append(row)
             }
         }
+        removed = tombstones
         visited.insert(cursor)
         cursor = next
         return result
@@ -171,6 +176,10 @@ struct HistoryPages {
         generation += 1
         working = false
     }
+    func checkAvailability() {
+        guard !scope.isEmpty, worker.url == state else { refresh(); return }
+        read(pending == nil ? "refresh" : "resolve",check:true)
+    }
     func refresh() {
         guard !working else { return }
         if scope.isEmpty && draft.isEmpty { restore() }
@@ -195,7 +204,7 @@ struct HistoryPages {
         guard persist() else { pending = original; status = "storage";return }
         read("send", reusing:original != nil)
     }
-    private func read(_ kind:String, fileID:String? = nil, reusing:Bool = false) {
+    private func read(_ kind:String, fileID:String? = nil, reusing:Bool = false, check:Bool=false) {
         guard !working, worker.url == state,
               let file = Bundle.main.url(forResource:"HomeContinuity",withExtension:"js"),
               let source = try? String(contentsOf:file,encoding:.utf8) else { return }
@@ -203,8 +212,12 @@ struct HistoryPages {
         generation += 1
         let tick = generation
         var operation:[String:Any] = ["kind":kind,"channels":section != 0,"reusing":reusing]
+        if check { operation["recheck"]=true;operation["scope"]=scope }
         if kind=="older" { operation["scope"]=scope; operation["user"]=account; operation["cursor"]=pages.cursor }
-        if let fileID { operation["id"]=fileID;operation["scope"]=scope }
+        if let fileID {
+            operation["id"]=fileID;operation["scope"]=scope
+            operation["version"]=items.first(where:{ $0.id=="file:"+fileID })?.version ?? ""
+        }
         if let pending { operation["id"] = pending; operation["scope"] = scope; operation["text"] = draft }
         Task { @MainActor in
             let raw = try? await worker.callAsyncJavaScript("return await ("+source+")(op)",
@@ -243,9 +256,10 @@ struct HistoryPages {
                 items = []; account = ""; canSend = false
                 return
             }
+            let removed = data["removed"] as? [String] ?? []
             let cursor = data["cursor"] as? String ?? ""
             if kind=="older" {
-                guard let merged = pages.append(goals,to:items,next:cursor) else {
+                guard let merged = pages.append(goals,to:items,next:cursor,deleted:removed) else {
                     status = "conflict"; items = []; pages = HistoryPages(); canSend = false; return
                 }
                 items = merged
@@ -253,7 +267,7 @@ struct HistoryPages {
                 telegram = data["telegram"] as? Bool == true
                 return
             }
-            pages = HistoryPages(cursor)
+            pages = HistoryPages(cursor,deleted:removed)
             let restoring = scope.isEmpty
             scope = next
             ShareInbox.changeOwner(to:key(next))
@@ -309,17 +323,18 @@ struct NativeHome: View {
             if model.section==2 { return model.filesAvailable ? t("Recent file tasks","Недавние задачи с файлами") : t("Some files could not be checked.","Часть файлов не удалось проверить.") }
             if model.section==1 && !model.chatsAvailable { return t("Some messages could not be checked.","Часть сообщений не удалось проверить.") }
             if model.section==1 && !model.telegram { return t("Telegram history unavailable.","История Telegram недоступна.") }
+            if model.section==0 && !model.canSend { return t("Sending is unavailable. You can edit your draft and view history.","Отправка недоступна. Можно править черновик и смотреть историю.") }
             return model.section==1 ? t("Recent tasks · ","Недавние задачи · ")+model.account : t("What result do you want?","Какой результат вам нужен?")
         case "guest":return t("First task free. No sign-up.","Первая задача бесплатно. Без регистрации.")
         case "loading":return t("Checking account…","Проверяю аккаунт…")
         case "changed":return t("Account changed. Refresh.","Аккаунт изменился. Обновите историю.")
-        case "link":return t("Reconnect your LUCH account.","Подключите свой аккаунт ЛУЧ заново.")
+        case "link":return t("Could not verify access to tasks.","Не удалось подтвердить доступ к задачам.")
         case "missing":return t("File not verified or not available.","Файл не подтверждён или недоступен.")
-        case "unsent":return t("Offline. Nothing sent. Your draft is here.","Нет связи. Поручение осталось в черновике.")
+        case "unsent":return t("Nothing sent. Your draft is here.","Отправки не было. Текст остался в черновике.")
         case "storage":return t("Draft could not be saved. Nothing sent.","Не удалось сохранить черновик. Отправки не было.")
         case "invalid":return t("Check the text. Limit is 4096 bytes.","Проверьте текст. Предел — 4096 байт.")
         case "conflict":return t("Versions differ. Check the original.","Версии расходятся. Проверьте оригинал.")
-        case "retry":return t("No receipt yet. You can resend this same request.","Подтверждения нет. Можно повторить запрос с тем же номером.")
+        case "retry":return !model.canSend ? t("No receipt yet. Sending is unavailable.","Подтверждения нет. Отправка недоступна.") : t("No receipt yet. You can resend this same request.","Подтверждения нет. Можно повторить запрос с тем же номером.")
         case "unknown":return t("Delivery unconfirmed. Check the original.","Доставка не подтверждена. Проверьте исходную задачу.")
         default:return t("Connection lost. Refresh to check.","Связь прервалась. Обновите данные.")
         }
@@ -350,11 +365,11 @@ struct NativeHome: View {
         }
     }
     private var action:String {
-        if model.status=="retry" { return model.canSend ? t("Review retry","Проверить повтор") : t("Connect","Подключить") }
+        if model.status=="retry" { return model.canSend ? t("Review retry","Проверить повтор") : t("Check again","Проверить снова") }
         if model.pending != nil { return t("Check delivery","Проверить отправку") }
         if guest { return t("Start","Начать") }
         if !signed { return t("Refresh","Обновить") }
-        return model.canSend ? t("Review","Проверить") : t("Connect","Подключить")
+        return model.canSend ? t("Review","Проверить") : t("Check again","Проверить снова")
     }
     private var editor:some View {
         VStack(alignment:.trailing,spacing:8) {
@@ -365,17 +380,17 @@ struct NativeHome: View {
             Button(action) {
                 editing = false
                 if model.status=="retry" && model.canSend { review = true }
-                else if model.status=="retry" { open(home+"#permissions") }
+                else if model.status=="retry" { model.checkAvailability() }
                 else if model.pending != nil { model.refresh() }
                 else if guest { open(t("/","/ru/")) }
                 else if !signed { model.refresh() }
-                else if !model.canSend { open(home+"#permissions") }
+                else if !model.canSend { model.checkAvailability() }
                 else { review = true }
             }
             .font(Pearl.face(15,strong:true)).foregroundColor(.white)
             .padding(.horizontal,18).frame(minHeight:46)
             .background(Pearl.primary,in:Capsule())
-            .disabled(model.working || (signed && model.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && model.pending==nil))
+            .disabled(model.working || (signed && model.canSend && model.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && model.pending==nil))
             .accessibilityIdentifier("primary")
         }
         .padding(16).background(.white,in:RoundedRectangle(cornerRadius:20))
@@ -401,7 +416,7 @@ struct NativeHome: View {
     }
     private var goals:some View {
         let visible = model.section==0 ? Array(model.items.prefix(1)) : model.items.filter {
-            ($0.source=="file") == (model.section==2) && (model.query.isEmpty || $0.title.localizedCaseInsensitiveContains(model.query) || $0.result.localizedCaseInsensitiveContains(model.query))
+            ($0.source=="file") == (model.section==2) && ($0.earlier != true || !model.query.isEmpty) && (model.query.isEmpty || $0.title.localizedCaseInsensitiveContains(model.query) || $0.result.localizedCaseInsensitiveContains(model.query))
         }
         return VStack(alignment:.leading,spacing:12) {
             if model.section != 0 && visible.isEmpty { Text(t("No matching recent tasks.","Нет подходящих недавних задач.")) }

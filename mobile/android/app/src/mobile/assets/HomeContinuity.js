@@ -22,19 +22,34 @@
     if (!r.ok) throw Object.assign(new Error(), {code:r.status});
     return await r.json();
   }
+  const conflict = () => { throw Object.assign(Error(),{code:409}) };
+  const version = x => String(x.revision ?? x.version ?? '');
+  const active = x => !x.deleted && !x.tombstone && x.state !== 'DELETED' && x.state !== 'CLEARED';
+  const fileReady = j => active(j) && j.tool === 'files_read' && j.state === 'DONE' &&
+    !j.error && !j.outcomeUnknown && uuid.test(j.id);
+  // A file selection is for one result version. A revoked or replaced job must
+  // never turn into a share of the replacement, even with an unchanged job ID.
+  function selected(list) {
+    if (!Array.isArray(list?.jobs) || list.partial) return null;
+    const matches = list.jobs.filter(x => x.id === op.id);
+    if (matches.length !== 1 || !fileReady(matches[0])) return null;
+    const job=matches[0];
+    if (op.version !== undefined && op.version !== version(job)) conflict();
+    return JSON.stringify([version(job),job.name,job.created,job.updated,job.size,job.digest]);
+  }
   function clean(x) {
     if (!uuid.test(x?.id) || typeof x.intent !== 'string' || typeof x.state !== 'string') throw Error();
     const result = typeof x.result === 'string' ? x.result : '';
     return {id:x.id, title:x.intent, state:x.state, result,
       source: ['telegram','extension','agent_web','home'].includes(x.surface) ? x.surface : 'unknown',
-      version: String(x.revision ?? x.version ?? ''), updated:String(x.updated ?? x.created ?? '')};
+      version: version(x), updated:String(x.updated ?? x.created ?? '')};
   }
   try {
     const s = await api('state');
     if (!s.authenticated) return {status:'guest'};
     if (!s.username || !s.csrf) return {status:'changed'};
     const history = body => api('core/tasks/history',body,s);
-    const first = await history({});
+    let first = await history({});
     if (!current() || !first.scope || typeof first.scope !== 'string' || !Array.isArray(first.tasks))
       return {status:'changed'};
     const scope = first.scope;
@@ -43,12 +58,19 @@
       const now = await api('state');
       return current() && now.authenticated === true && now.username === s.username && now.csrf === s.csrf;
     };
+    if (op.recheck === true && op.scope === scope && ['refresh','resolve'].includes(op.kind) &&
+        first.available !== true && first.task_gate?.connected === true) {
+      if (!await same()) return {status:'changed'};
+      const gate=await history({view:'task-availability',scope});
+      if (gate.scope!==scope) return {status:'changed'};
+      first=await history({});
+      if (first.scope!==scope || !Array.isArray(first.tasks)) return {status:'changed'};
+    }
     if (op.kind === 'artifact') {
       if (!uuid.test(op.id) || op.scope !== scope || !await same()) return {status:'changed'};
       const list = await api('core/native-jobs');
-      const job = list.jobs?.find(x=>x.id === op.id);
-      if (!job || job.tool !== 'files_read' || job.state !== 'DONE' || job.error || job.outcomeUnknown)
-        return {status:'missing'};
+      const before = selected(list);
+      if (!before) return {status:'missing'};
       const file = await fetch(base+'core/artifacts/'+op.id,{credentials:'same-origin',cache:'no-store',
         redirect:'error',signal:timer.signal});
       const header = file.headers.get('Content-Disposition') || '';
@@ -56,28 +78,39 @@
       if (!file.ok || file.headers.get('Content-Type')!=='application/octet-stream' || !ok) return {status:'missing'};
       const name = ok[2] ? decodeURIComponent(ok[2]) : ok[1];
       if (!/^[\p{L}\p{M}\p{N}._ -]+$/u.test(name) || /^[ .]|[ .]$/.test(name)) return {status:'missing'};
+      if (Number(file.headers.get('Content-Length')) > 2097152) return {status:'missing'};
       const buf = new Uint8Array(await file.arrayBuffer());
       if (buf.length > 2097152) return {status:'missing'};
       let bytes = '';
       for(let i=0;i<buf.length;i+=8192) bytes+=String.fromCharCode(...buf.subarray(i,i+8192));
+      if (selected(await api('core/native-jobs')) !== before) conflict();
       const after = await history({});
       if (after.scope!==scope || !await same()) return {status:'changed'};
       return {status:'artifact',id:op.id,scope,name,data:btoa(bytes)};
     }
     const seen = new Map();
+    const removed = new Set();
+    function put(key,row) {
+      if (!row) {
+        if (seen.has(key)) conflict();
+        removed.add(key);
+        return;
+      }
+      const known=seen.get(key);
+      if (removed.has(key) || (known && JSON.stringify(known)!==JSON.stringify(row))) conflict();
+      seen.set(key,row);
+    }
     function include(rows) {
       for (const raw of rows) {
-        const row = clean(raw), known = seen.get(row.id);
-        // Disagreement in overlapping sources requires a new read. No client-side LWW.
-        if (known && JSON.stringify(known) !== JSON.stringify(row)) throw Object.assign(Error(),{code:409});
-        seen.set(row.id,row);
+        if (!uuid.test(raw.id)) conflict();
+        put(raw.id,active(raw) ? clean(raw) : null);
       }
     }
     let cursor = '', focus = '';
     if (op.kind === 'send' || op.kind === 'resolve') {
       if (!uuid.test(op.id) || op.scope !== scope) return {status:'changed'};
       if (op.kind === 'send') {
-        if (!first.available) return {status:'link'};
+        if (first.available !== true) return {status:op.reusing ? 'unknown' : 'unsent',blocked:true};
         if (typeof op.text !== 'string' || !op.text.trim() || op.text.includes('\0') ||
             new TextEncoder().encode(op.text).length > 4096) return {status:'invalid'};
         if (!await same()) return {status:'changed'};
@@ -100,7 +133,7 @@
         if (!Array.isArray(check.tasks) || check.tasks.some(t=>t.id===op.id)) return {status:'unknown'};
         return {status:'retry',scope,user:s.username,canSend:check.available===true};
       }
-      if (exact.task?.id !== op.id || (op.text != null && exact.task.intent !== op.text)) return {status:'unknown'};
+      if (exact.task?.id !== op.id || !active(exact.task) || (op.text != null && exact.task.intent !== op.text)) return {status:'unknown'};
       focus = op.id;
       include([exact.task]);
     } else if (op.kind !== 'refresh' && op.kind !== 'older') return {status:'changed'};
@@ -116,6 +149,7 @@
       }
       const page = await history(query);
       if (page.scope !== scope || !Array.isArray(page.tasks)) return {status:'changed'};
+      if (older && query.cursor.v && page.snapshot !== query.cursor.v) conflict();
       include(page.tasks);
       cursor = page.next_cursor ? JSON.stringify(page.next_cursor) : '';
       if (older && cursor === op.cursor) return {status:'conflict'};
@@ -132,39 +166,52 @@
         } catch { return null }
       }));
       channels = {chats:!!chats,files:!!files && !files.partial};
-      const routes = new Set();
+      const routes = new Set(), messageIds = new Map();
+      // Retain every original message for search. Only the newest per
+      // conversation is shown until the user types a search term.
       for (const j of (chats?.jobs || []).slice().sort((a,b)=>b.created-a.created)) {
         if (!/^[a-f0-9]{32}$/.test(j.id) || typeof j.thread!=='string' || typeof j.message!=='string'
             || typeof j.device!=='string') continue;
+        const fingerprint=JSON.stringify([j.device,j.provider,j.thread,j.created,version(j),j.state,j.message,j.reply,active(j)]);
+        if(messageIds.has(j.id)) {
+          if(messageIds.get(j.id)!==fingerprint) conflict();
+          continue;
+        }
+        messageIds.set(j.id,fingerprint);
+        if (!active(j)) continue;
         const key = JSON.stringify([j.device,j.provider,j.thread]);
-        if (routes.has(key)) continue;
+        const earlier=routes.has(key);
         routes.add(key);
-        seen.set('chat:'+j.id, {id:'chat:'+j.id, title:j.message, state:j.state==='done' ? 'ANSWER' : 'WAIT',
-          result:j.state==='done' && typeof j.reply==='string' ? j.reply : '',source:'chat',
-          version:String(j.revision ?? ''),updated:String(j.created ?? '')});
+        put('chat:'+j.id, {id:'chat:'+j.id, title:j.message, state:j.state==='done' ? 'ANSWER' : 'WAIT',
+          result:j.state==='done' && typeof j.reply==='string' ? j.reply : '',source:'chat',earlier,
+          version:version(j),updated:String(j.updated ?? j.created ?? '')});
       }
       for (const j of files?.jobs || []) {
-        if (j.tool!=='files_read' || j.state!=='DONE' || j.error || j.outcomeUnknown || !uuid.test(j.id)) continue;
-        seen.set('file:'+j.id, {id:'file:'+j.id,title:typeof j.name==='string'?j.name:'',state:'FILE',
-          result:'',source:'file',version:String(j.revision ?? ''),updated:String(j.created ?? '')});
+        if (!uuid.test(j.id) || j.tool!=='files_read') continue;
+        if (!fileReady(j)) { put('file:'+j.id,null); continue }
+        put('file:'+j.id, {id:'file:'+j.id,title:typeof j.name==='string'?j.name:'',state:'FILE',
+          result:'',source:'file',version:version(j),updated:String(j.updated ?? j.created ?? '')});
       }
       const check = await history({});
       if (check.scope !== scope) return {status:'changed'};
+      if (first.feed_revision && check.feed_revision !== first.feed_revision) conflict();
     }
     if (older) {
       const check = await history({});
       if (check.scope !== scope || check.workspace_history !== true) return {status:'changed'};
       if (!Array.isArray(check.tasks)) return {status:'offline'};
+      if (first.feed_revision && check.feed_revision !== first.feed_revision) conflict();
       include(check.tasks);
     }
     if (!await same()) return {status:'changed'};
-    return {status:'ready', scope, channels, user:s.username, focus, items:[...seen.values()],
+    return {status:'ready', removed:[...removed], scope, channels, user:s.username, focus, items:[...seen.values()].sort((a,b)=>Number(!!a.earlier)-Number(!!b.earlier)),
             canSend:first.available === true, telegram:first.telegram_history_available === true, more:!!cursor, cursor};
   } catch(e) {
     if (op.kind === 'send' && !dispatch && ![401,403].includes(e.code)) {
       // Only a first attempt can prove that this ID has never left the device.
       return {status:op.reusing ? 'unknown' : 'unsent'};
     }
+    if (dispatch && e.code === 503) return {status:'unknown'};
     if (e.code === 409) return {status:'conflict'};
     if (e.code === 401) return {status:'guest'};
     if (e.code === 403) return {status:'link'};

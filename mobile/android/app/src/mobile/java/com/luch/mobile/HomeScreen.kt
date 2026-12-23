@@ -124,16 +124,17 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                 else if(section==1 && !feed.chatsAvailable) t("Some messages could not be checked.","Часть сообщений не удалось проверить.")
                                 else if(section==1 && !feed.telegram) t("Telegram history is unavailable.","История Telegram недоступна.")
                                 else if(section==1) t("Recent tasks · ","Недавние задачи · ")+feed.user
+                                else if(!feed.canSend) t("Sending is unavailable. You can edit your draft and view history.","Отправка недоступна. Можно править черновик и смотреть историю.")
                                 else t("What result do you want?","Какой результат вам нужен?")
                             "guest" -> t("First task free. No sign-up.","Первая задача бесплатно. Без регистрации.")
                             "runtime" -> t("Update Android System WebView to connect to LUCH.","Обновите Android System WebView для подключения к ЛУЧу.")
                             "loading" -> t("Checking your account…","Проверяю аккаунт…")
-                            "link" -> t("Reconnect your LUCH account.","Подключите свой аккаунт ЛУЧ заново.")
+                            "link" -> t("Could not verify access to tasks.","Не удалось подтвердить доступ к задачам.")
                             "changed" -> t("Account changed. Refresh your history.","Аккаунт изменился. Обновите историю.")
                             "conflict" -> t("Versions differ. Check the original.","Версии расходятся. Проверьте оригинал.")
-                            "retry" -> t("No receipt yet. You can resend this same request.","Подтверждения нет. Можно повторить запрос с тем же номером.")
+                            "retry" -> if(!feed.canSend) t("No receipt yet. Sending is unavailable.","Подтверждения нет. Отправка недоступна.") else t("No receipt yet. You can resend this same request.","Подтверждения нет. Можно повторить запрос с тем же номером.")
                             "unknown" -> t("Delivery unconfirmed. Check by ID.","Доставка не подтверждена. Проверьте по ID.")
-                            "unsent" -> t("Offline. Nothing sent. Your draft is here.","Нет связи. Поручение осталось в черновике.")
+                            "unsent" -> t("Nothing sent. Your draft is here.","Отправки не было. Текст остался в черновике.")
                             "storage" -> t("Draft could not be saved. Nothing sent.","Не удалось сохранить черновик. Отправки не было.")
                             "invalid" -> t("Review the text. Limit is 4096 bytes.","Проверьте текст. Предел — 4096 байт.")
                             else -> failure
@@ -158,21 +159,21 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                 Button(onClick={
                                     when {
                                         retry && feed.canSend -> review=true
-                                        retry -> open(home+"#permissions")
+                                        retry -> refresh()
                                         unresolved -> refresh()
                                         guest -> open(free)
                                         !signed -> refresh()
-                                        !feed.canSend -> open(home+"#permissions")
+                                        !feed.canSend -> refresh()
                                         else -> review=true
                                     }
-                                },enabled=!working && (!signed || draft.isNotBlank() || unresolved),
+                                },enabled=!working && (!signed || !feed.canSend || draft.isNotBlank() || unresolved),
                                     modifier=Modifier.align(Alignment.End).heightIn(min=48.dp).testTag("primary")) {
                                     Text(when {
-                                        retry -> if(feed.canSend) t("Review retry","Проверить повтор") else t("Connect","Подключить")
+                                        retry -> if(feed.canSend) t("Review retry","Проверить повтор") else t("Check again","Проверить снова")
                                         unresolved -> t("Check delivery","Проверить отправку")
                                         guest -> t("Start","Начать")
                                         !signed -> t("Refresh","Обновить")
-                                        !feed.canSend -> t("Connect","Подключить")
+                                        !feed.canSend -> t("Check again","Проверить снова")
                                         else -> t("Review","Проверить")
                                     })
                                 }
@@ -190,7 +191,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                         }
                         if(signed) {
                             val rows=if(section==0) feed.rows.take(1) else feed.rows.filter {
-                                (it.source=="file")== (section==2) && (it.title.contains(query,true)||it.result.contains(query,true))
+                                (it.source=="file")== (section==2) && (!it.earlier || query.isNotBlank()) && (it.title.contains(query,true)||it.result.contains(query,true))
                             }
                             if(section!=0 && rows.isEmpty()) Text(t("No matching recent tasks.","Нет подходящих недавних задач."))
                             rows.forEach { row ->

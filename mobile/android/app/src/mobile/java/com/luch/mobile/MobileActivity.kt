@@ -25,6 +25,31 @@ import java.util.UUID
 internal fun mergeSharedDraft(before:String,text:String):String =
     if(before==text || before.endsWith("\n$text")) before
     else listOf(before,text).filter { it.isNotBlank() }.joinToString("\n")
+// Only material explicitly present in Share. Never resolve a short link, content URI or GPS.
+internal fun sharedContent(i:Intent):String? {
+    if(i.action!=Intent.ACTION_SEND || i.type !in listOf("text/plain","text/uri-list")) return null
+    val pieces=linkedSetOf<String>()
+    fun add(value:CharSequence?) {
+        val s=value?.toString()?.trim().orEmpty()
+        if(s.isNotBlank() && pieces.none { it==s || s in it.split(Regex("\\s+")) }) pieces.add(s)
+    }
+    add(i.getCharSequenceExtra(Intent.EXTRA_TEXT))
+    i.clipData?.let { clip ->
+        for(n in 0 until clip.itemCount) {
+            val item=clip.getItemAt(n)
+            add(item.text)
+            item.uri?.let { u ->
+                if((u.scheme in listOf("https","http") && !u.host.isNullOrBlank() && u.userInfo==null) ||
+                    (u.scheme=="geo" && u.isOpaque)) add(u.toString())
+            }
+        }
+    }
+    if(pieces.isEmpty())return null
+    val subject=i.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
+    val body=pieces.joinToString("\n")
+    return if(subject.isBlank() || body.contains(subject)) body else "$subject\n$body"
+}
+
 internal const val SITE = "https://luchone.com"
 private const val READ = "$SITE/home/api/state"
 internal const val LIVE = "/home/telegram/oauth/agent/app/"
@@ -32,24 +57,26 @@ internal fun homeOrigin(url: Uri) = url.scheme == "https" && url.host == "luchon
     url.userInfo == null && url.port in listOf(-1,443)
 
 internal data class GoalRow(val id:String, val title:String, val state:String, val result:String, val source:String,
-    val version:String = "", val updated:String = "")
+    val version:String = "", val updated:String = "", val earlier:Boolean = false)
 internal data class HomeFeed(val status:String = "loading", val scope:String = "", val user:String = "",
     val rows: List<GoalRow> = emptyList(), val canSend:Boolean = false, val telegram:Boolean = false,
     val cursor:String = "", val chatsAvailable:Boolean = true, val filesAvailable:Boolean = true,
-    val visited:Set<String> = emptySet()) {
+    val visited:Set<String> = emptySet(), val removed:Set<String> = emptySet()) {
     // The cursor lives only as long as this account's in-memory snapshot.
     fun append(page:HomeFeed):HomeFeed {
         if(page.status!="ready")return page
         if(status!="ready" || cursor.isEmpty() || scope.isEmpty() || scope!=page.scope || user!=page.user)
             return HomeFeed("changed")
         if(page.cursor==cursor || page.cursor in visited) return HomeFeed("conflict")
-        val merged=rows.associateByTo(linkedMapOf()) { it.id }
+        val deleted=removed+page.removed
+        val merged=rows.filterNot { it.id in deleted }.associateByTo(linkedMapOf()) { it.id }
         for(row in page.rows) {
+            if(row.id in deleted) return HomeFeed("conflict")
             val current=merged[row.id]
             if(current!=null && current!=row)return HomeFeed("conflict")
             merged[row.id]=row
         }
-        return copy(rows=merged.values.toList(),cursor=page.cursor,visited=visited+cursor,
+        return copy(rows=merged.values.toList(),cursor=page.cursor,visited=visited+cursor,removed=deleted,
             canSend=page.canSend,telegram=page.telegram)
     }
     companion object {
@@ -61,10 +88,13 @@ internal data class HomeFeed(val status:String = "loading", val scope:String = "
             return HomeFeed(state,data.getString("scope"),data.getString("user"),List(a.length()) { i ->
                 val t = a.getJSONObject(i)
                 GoalRow(t.getString("id"),t.getString("title"),t.getString("state"),t.getString("result"),t.getString("source"),
-                    t.optString("version"),t.optString("updated"))
+                    t.optString("version"),t.optString("updated"),t.optBoolean("earlier"))
             },data.getBoolean("canSend"),data.getBoolean("telegram"),data.optString("cursor"),
                 data.optJSONObject("channels")?.optBoolean("chats") == true,
-                data.optJSONObject("channels")?.optBoolean("files") == true)
+                data.optJSONObject("channels")?.optBoolean("files") == true,
+                removed=data.optJSONArray("removed")?.let { deleted ->
+                    List(deleted.length()) { deleted.getString(it) }.toSet()
+                }.orEmpty())
         }
     }
 }
@@ -159,7 +189,7 @@ class MobileActivity : ComponentActivity() {
             }
             LuchTheme {
                 HomeScreen(ru,feed,draft,{ draft=it; notice=if(persist()) "" else "storage" },working,unresolved!=null,section,
-                    { section=it; if(it!=0) refresh() }, browser, ::openPage, ::closePage, ::refresh,
+                    { section=it; if(it!=0) refresh() }, browser, ::openPage, ::closePage, { refresh(check=true) },
                     ::send, incoming,{ use ->
                         var consumed=!use
                         if(use) {
@@ -184,11 +214,7 @@ class MobileActivity : ComponentActivity() {
 
     override fun onNewIntent(intent:Intent) { super.onNewIntent(intent); receive(intent) }
     private fun receive(i:Intent) {
-        if(i.action!=Intent.ACTION_SEND || i.type!="text/plain") return
-        val body = i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim().orEmpty()
-        if(body.isBlank()) return
-        val subject = i.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
-        incoming = if(subject.isBlank() || body.contains(subject)) body else "$subject\n$body"
+        incoming=sharedContent(i) ?: return
         setIntent(Intent(Intent.ACTION_MAIN))
     }
     private fun newPage() = WebView(this).apply {
@@ -212,22 +238,24 @@ class MobileActivity : ComponentActivity() {
         if(!persist()) { unresolved=original;feed=HomeFeed("storage");return }
         query("send",reusing=original!=null)
     }
-    private fun refresh() {
+    private fun refresh(check:Boolean=false) {
         if (working || browser!=null) return
         if (worker.url!=READ || feed.status=="offline") {
             feed=HomeFeed()
             worker.loadUrl(READ)
-        } else query(if(unresolved==null) "refresh" else "resolve")
+        } else query(if(unresolved==null) "refresh" else "resolve",check=check)
     }
 
     // Only the JSON document can execute this private request. No JavascriptInterface on any page.
-    private fun query(kind:String, fileId:String?=null, reusing:Boolean=false) {
+    private fun query(kind:String, fileId:String?=null, reusing:Boolean=false, check:Boolean=false) {
         if (working || worker.url!=READ || !foreground) return
         working=true
         val generation=++epoch
         val op=JSONObject().put("kind",kind).put("channels",section!=0).put("reusing",reusing).apply {
+            if(check && !feed.canSend && owner.isNotBlank()) put("recheck",true).put("scope",owner)
             if (kind=="older") put("scope",owner).put("user",feed.user).put("cursor",feed.cursor)
             else if (kind=="artifact") put("scope",owner).put("id",fileId)
+                .put("version",feed.rows.firstOrNull { it.id=="file:$fileId" }?.version.orEmpty())
             else if (kind!="refresh") put("scope",owner).put("id",unresolved).put("text",draft)
         }
         val slot="p029_$generation"
@@ -364,7 +392,11 @@ class MobileActivity : ComponentActivity() {
         v.loadUrl(SITE+path)
     }
     private fun revoke() { mic?.deny();mic=null;file?.onReceiveValue(null);file=null }
-    private fun stopLive() { browser?.evaluateJavascript("if(window.LUCHLive && window.LUCHLive.instance)window.LUCHLive.instance.stop();",null) }
+    private fun stopLive(background:Boolean=false) {
+        mic?.deny()
+        mic=null
+        browser?.evaluateJavascript("if(window.LUCHLive && window.LUCHLive.instance)window.LUCHLive.instance.stop(undefined,$background);",null)
+    }
     private fun closePage() {
         stopLive(); revoke()
         browser?.let { it.stopLoading(); it.destroy() }
@@ -380,7 +412,7 @@ class MobileActivity : ComponentActivity() {
     }
     override fun onStop() {
         foreground=false
-        stopLive()
+        stopLive(background=true)
         if(browser==null) {
             epoch++;working=false
             if(owner.isNotBlank() || feed.status=="guest") { persist();owner="";draft="";unresolved=null }

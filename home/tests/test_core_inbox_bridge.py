@@ -74,6 +74,19 @@ class Test(unittest.TestCase):
     def test_public_read(self):
         r=self.call(Q,u.HISTORY,{"thread":self.thread(Q)})
         self.assertTrue(r["ok"]);self.assertEqual(r["result"]["messages"][0]["id"],"m123")
+    def test_quote_roundtrip_is_reauthorized_via_each_core_resource(self):
+        for principal, other in ((P, Q), (Q, P)):
+            with self.subTest(resource=principal["resource"]):
+                args = {"thread": self.thread(principal), "source": {"message_id": "m123"}}
+                opened = self.call(principal, u.HISTORY, args)
+                call = opened["result"]["source_call"]
+                self.assertEqual(self.call(principal, call["name"], call["arguments"]), opened)
+                self.assertEqual(self.call(other, call["name"], call["arguments"])["error"], "inbox_stale_thread")
+                grant = (self.a.k(principal), u.HISTORY)
+                self.a.revoked.add(grant)
+                self.assertEqual(self.call(principal, call["name"], call["arguments"])["error"], "provider_not_authorized")
+                self.a.revoked.remove(grant)
+        self.assertEqual(self.posts, [])
     def test_other_subject_ref_denied(self):
         r=self.call(R,u.HISTORY,{"thread":self.thread(P)})
         self.assertEqual(r["error"],"inbox_stale_thread")

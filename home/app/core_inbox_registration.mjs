@@ -13,10 +13,12 @@ const INBOX_CURSOR_JSON={type:"object",additionalProperties:false,required:["con
 const INBOX_THREAD_JSON={type:"object",additionalProperties:false,required:["provider","id","connection","parent_cursor","parent_limit"],
   properties:{provider:{enum:["instagram","avito"]},id:{type:"string",minLength:1,maxLength:512},connection:{type:"string",pattern:"^[0-9a-f]{64}$"},parent_cursor:{oneOf:[INBOX_CURSOR_JSON,{type:"null"}]},parent_limit:{oneOf:[{type:"integer",minimum:1,maximum:50},{type:"null"}]}}};
 const INBOX_LIMIT_JSON={type:"integer",minimum:1,maximum:50};
+const INBOX_SOURCE_JSON={type:"object",additionalProperties:false,required:["message_id"],
+  properties:{message_id:{type:"string",minLength:1,maxLength:512},revision:{type:"string",pattern:"^[0-9a-f]{64}$"}}};
 const INBOX_PORT_DESCRIPTORS=[
   {name:"inbox_list",title:"List Inbox conversations",description:"Unified Instagram and Avito conversations; connected accounts only. Each provider has a separate status and cursor.",
    inputSchema:{type:"object",additionalProperties:false,required:["providers"],properties:{providers:{type:"array",items:{enum:["instagram","avito"]},minItems:1,maxItems:2,uniqueItems:true},limit:INBOX_LIMIT_JSON,cursors:{type:"object",additionalProperties:false,properties:{instagram:INBOX_CURSOR_JSON,avito:INBOX_CURSOR_JSON}}}},annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true}},
-  {name:"inbox_history",title:"Read Inbox history",description:"Read an exact conversation returned by inbox_list, on its current authorized connection.",inputSchema:{type:"object",additionalProperties:false,required:["thread"],properties:{thread:INBOX_THREAD_JSON,cursor:INBOX_CURSOR_JSON,limit:INBOX_LIMIT_JSON}},annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true}},
+  {name:"inbox_history",title:"Read Inbox history",description:"Read an authorized conversation page. To quote or reopen an original message on this page, pass source.message_id. The result includes a replayable source_call and identifies changed revisions.",inputSchema:{type:"object",additionalProperties:false,required:["thread"],properties:{thread:INBOX_THREAD_JSON,cursor:INBOX_CURSOR_JSON,limit:INBOX_LIMIT_JSON,source:INBOX_SOURCE_JSON}},annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true}},
   {name:"inbox_reply",title:"Reply to Inbox conversation",description:"Send a text reply to an exact inbound Instagram message. Requires connected provider, existing task operation id and shared receipt boundary; provider acceptance is not delivery. Avito remains read only.",
    inputSchema:{type:"object",additionalProperties:false,required:["thread","inbound_message_id","message"],properties:{thread:INBOX_THREAD_JSON,cursor:INBOX_CURSOR_JSON,limit:INBOX_LIMIT_JSON,inbound_message_id:{type:"string",minLength:1,maxLength:512},message:{type:"string",minLength:1}}},annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:true}}
 ];
@@ -27,7 +29,7 @@ function inboxRegisterPort(s,userId,principal,requestMeta,invoke){
   const limit=z.number().int().min(1).max(50).optional();
   const schemas={
     inbox_list:{providers:z.array(z.enum(["instagram","avito"])).min(1).max(2),limit,cursors:z.object({instagram:cursor.optional(),avito:cursor.optional()}).strict().optional()},
-    inbox_history:{thread,cursor:cursor.optional(),limit},
+    inbox_history:{thread,cursor:cursor.optional(),limit,source:z.object({message_id:z.string().min(1).max(512),revision:hash.optional()}).strict().optional()},
     inbox_reply:{thread,cursor:cursor.optional(),limit,inbound_message_id:z.string().min(1).max(512),message:z.string().min(1)}
   };
   for(const d of INBOX_PORT_DESCRIPTORS){

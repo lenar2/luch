@@ -1,0 +1,48 @@
+{
+  "before": {
+    "ordinary/server.mjs": "684190af42912a18b8479503c5f6f101f0ce2db56fc6b603a4bd75a1afa871f2",
+    "protected/server.mjs": "374d063a1cbb175d4656fa4da56711058b8a5d0a9f25b508f4afea9b9dea4516",
+    "worker/home/app/unified_inbox.py": "041442a12f74c55d46a49d0511b272e4c01722de22f8e601883eeaf167ee32fe"
+  },
+  "after": {
+    "ordinary/server.mjs": "a0a8731c1961af786f7422ea8baf9f101c5910383253ad347594783d9f826d40",
+    "protected/server.mjs": "8a3711d0206fdf80e62ba0a3c9cf0ad41180b02c7b72b714bdceed8f2d20e905",
+    "worker/home/app/unified_inbox.py": "01fd76a2d10b7bbe3586603628911bbaa2293ee0c177ef1a90a54b4177bab84a"
+  },
+  "forward": {
+    "filename": "forward.tar.gz",
+    "archive_sha256": "f6f6d2f67b70ca244e3337791a7cfed55024ffc3e316314b21838675cabee960",
+    "manifest_sha256": "7423181aceacf27160c8a96058b44580e838f52aacc59715ad5a972386a0f146"
+  },
+  "rollback": {
+    "filename": "rollback.tar.gz",
+    "archive_sha256": "283e35ced29931754c162838bef173254969c5bb79fa2ae020bb11ebb6301ace",
+    "manifest_sha256": "4478375ab7f0bb0e7bbbb27dff171e13bb7a392fc9e80c6ad60628fb070d3e5f"
+  },
+  "installer_sha256": "bf53093fa51c115add15e759bcc94432d9baf369998f3e5711f2e0dee76dd3ce",
+  "upstream_installer_sha256": "89a208552b08f4b20bf33b654ae5b680e5662c7472209f9d2b57ff54daef62c2",
+  "input_source": "lenar2/luch@553f8a41de314272b6d9c2b4f41f953b3ced41b3",
+  "aws_build_directory": "/home/lenar/.local/share/luch-release-staging/inbox-f315-only-Si6kZXZY",
+  "fresh_preimage_observations": [
+    "ordinary /proc/586738/cwd/server.mjs",
+    "protected /proc/560426/root/app/staging/server.mjs",
+    "worker /usr/lib/luch-inbox/home/app/unified_inbox.py"
+  ],
+  "result": {
+    "worker_fixture_tests": 52,
+    "installer_fixture_tests": 37,
+    "gateway_real_zod": [
+      "ordinary",
+      "protected"
+    ],
+    "production_changed": false,
+    "provider_data_read": false
+  },
+  "r7_after_f315": {
+    "filename": "r7-after-f315.tar.gz",
+    "archive_sha256": "61dfd41be28936953b5bcd3692f40cdc991bfac203b42d1a1af4aff4247d08e2",
+    "manifest_sha256": "b268cccb72270213c4896f45b7f9447266b291ba76ccae6ac1132dcc6b9ad22c",
+    "targets": 15,
+    "usage": "only if F315 is actually installed, original R7 gates still apply"
+  }
+}

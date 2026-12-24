@@ -8,6 +8,7 @@ provider account, authority generation or operation ID. No new store or queue.
 from datetime import datetime, timezone
 import hashlib
 import json
+import re
 
 from . import avito_inbox as avito
 from . import instagram_professional as ig
@@ -29,6 +30,9 @@ _THREAD_SCHEMA={"type":"object","additionalProperties":False,
         "parent_cursor":{"oneOf":[_CURSOR_SCHEMA,{"type":"null"}]},
         "parent_limit":{"oneOf":[{"type":"integer","minimum":1,"maximum":50},{"type":"null"}]}},
     "required":["provider","id","connection","parent_cursor","parent_limit"]}
+_SOURCE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["message_id"],
+                  "properties": {"message_id": {"type": "string", "minLength": 1, "maxLength": 512},
+                                 "revision": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}}
 
 # These are shared schema candidates for the current ordinary/protected
 # registries, not registrations or a grant. Both use the same dispatch below.
@@ -47,9 +51,9 @@ DESCRIPTORS = {
         "annotations":{"readOnlyHint":True}},
     HISTORY: {
         "title":"Read Inbox conversation",
-        "description":"Read selected thread using its account-bound reference; return normalized messages.",
+        "description":"Read an authorized conversation page. To quote or reopen an original message on this page, pass source.message_id. The result includes a replayable source_call and identifies changed revisions.",
         "inputSchema":{"type":"object","additionalProperties":False,
-            "properties":{"thread":_THREAD_SCHEMA,"cursor":_CURSOR_SCHEMA,
+            "properties":{"thread":_THREAD_SCHEMA,"cursor":_CURSOR_SCHEMA,"source":_SOURCE_SCHEMA,
                           "limit":{"type":"integer","minimum":1,"maximum":50}},
             "required":["thread"]},
         "annotations":{"readOnlyHint":True}},
@@ -216,12 +220,20 @@ def execute(subject,client,operation,args,*,resolve,version=None,
     if not isinstance(operation,str) or operation not in OPERATIONS or not isinstance(args,dict):
         raise InboxError("inbox_invalid_operation")
     allowed={"providers","limit","cursors"} if operation==LIST else {"thread","limit","cursor"}
+    if operation==HISTORY:allowed.add("source")
     if operation==REPLY:allowed|={"inbound_message_id","message"}
     if set(args)-allowed:
         raise InboxError("inbox_invalid_arguments")
     limit=args.get("limit",20)
     if type(limit) is not int or not 1<=limit<=50:
         raise InboxError("inbox_invalid_limit")
+    if "source" in args:
+        source = args["source"]
+        if (not isinstance(source, dict) or set(source) - {"message_id", "revision"}
+                or not _text(source.get("message_id"))
+                or ("revision" in source and (not isinstance(source["revision"], str)
+                                              or not re.fullmatch("[0-9a-f]{64}", source["revision"])))):
+            raise InboxError("inbox_invalid_source")
 
     if operation==LIST:
         providers=args.get("providers")
@@ -300,5 +312,14 @@ def execute(subject,client,operation,args,*,resolve,version=None,
         out.append({"id":mid,"direction":direction,"sender_id":sender_id,
                     "text":text if isinstance(text,str) else None,"type":kind,"created_at":_epoch(stamp)})
     current()
+    if "source" in args:
+        message = next((row for row in out if row["id"] == source["message_id"]), None)
+        if message is None:
+            raise InboxError("inbox_source_not_on_page")
+        revision = hashlib.sha256(json.dumps(message, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        source_args = {**args, "limit": limit, "source": {"message_id": message["id"], "revision": revision}}
+        return {"thread": args["thread"], "messages": [message],
+                "source_state": "changed" if "revision" in source and source["revision"] != revision else "current",
+                "source_call": {"name": HISTORY, "arguments": source_args}}
     return {"thread":args["thread"],"messages":out,
             "next_cursor":_next_cursor(page["after"] if provider=="instagram" else page["next_offset"],ref)}

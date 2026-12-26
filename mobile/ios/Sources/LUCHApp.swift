@@ -118,7 +118,14 @@ final class VoiceBridge: NSObject, WKScriptMessageHandler {
         latest=""; stopping=false
     }
     func interrupt() {
-        if let incoming=id { complete(incoming,"error","Recording interrupted / Запись прервана") }
+        guard let incoming=id else { return }
+        // The original Home editor validates its active recording and input
+        // before inserting the result. A partial phrase is never submitted.
+        if latest.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+            complete(incoming,"error","Recording interrupted / Запись прервана")
+        } else {
+            complete(incoming,"result",latest)
+        }
     }
     func audioInterruption(_ notification: Notification) {
         let type = (notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.uintValue
@@ -262,7 +269,11 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         }
         return window.__luchExport.nonce;
         """
-        let value = try? await web.callAsyncJavaScript(js, arguments: [:], in: nil, in: .defaultClient)
+        let value: Any? = await withCheckedContinuation { continuation in
+            web.callAsyncJavaScript(js, arguments:[:], in:nil, in:.defaultClient,completionHandler:{ result in
+                continuation.resume(returning:try? result.get())
+            })
+        }
         guard let lease = value as? String, expected == nil || expected == lease else { return nil }
         return lease
     }

@@ -1,6 +1,32 @@
 import UIKit
 import UniformTypeIdentifiers
 
+// One place can arrive as the title, a text attachment and a URL, in any
+// order. Keep the descriptive title and never follow a link to expand it.
+struct IncomingDraft {
+    private(set) var lines = [String]()
+    mutating func add(_ raw:String) {
+        let value = raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !value.isEmpty, !lines.contains(value) else { return }
+        func contains(_ phrase:String, _ link:String) -> Bool {
+            guard let scheme = URL(string:link)?.scheme?.lowercased(),
+                  ["geo","http","https"].contains(scheme) else { return false }
+            return phrase.split(whereSeparator:{ $0.isWhitespace }).contains(Substring(link))
+        }
+        if lines.contains(where:{ contains($0,value) }) { return }
+        lines.removeAll(where:{ contains(value,$0) })
+        lines.append(value)
+    }
+    mutating func addLink(_ link:URL) {
+        guard let scheme = link.scheme?.lowercased(),
+              link.user == nil, link.password == nil,
+              (["https","http"].contains(scheme) && link.host?.isEmpty == false)
+                || (scheme == "geo" && link.host == nil && !link.path.isEmpty)
+        else { return }
+        add(link.absoluteString)
+    }
+}
+
 final class ShareController:UIViewController {
     private let editor=UITextView()
     private let save=UIButton(type:.system)
@@ -40,24 +66,25 @@ final class ShareController:UIViewController {
             cancel.heightAnchor.constraint(greaterThanOrEqualToConstant:44)])
         let items=extensionContext?.inputItems.compactMap{$0 as? NSExtensionItem} ?? []
         Task { @MainActor in
-            var lines=[String]()
+            var draft=IncomingDraft()
             for item in items {
-                if let title=item.attributedContentText?.string, !title.isEmpty { lines.append(title) }
+                if let title=item.attributedContentText?.string { draft.add(title) }
                 for provider in item.attachments ?? [] {
                     let type=provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) ? UTType.url : UTType.plainText
                     guard let value=try? await provider.loadItem(forTypeIdentifier:type.identifier,options:nil) else { continue }
-                    // Never expand a map short link or trigger a navigation here.
-                    let text:String
                     if let link=value as? URL {
-                        guard ((link.scheme=="https" || link.scheme=="http") && link.host != nil && link.user==nil && link.password==nil)
-                            || link.scheme=="geo" else { continue }
-                        text=link.absoluteString
-                    } else { text=(value as? String)?.trimmingCharacters(in:.whitespacesAndNewlines) ?? "" }
-                    if !text.isEmpty && !lines.contains(where:{
-                        $0==text || $0.split(whereSeparator:{ $0.isWhitespace }).contains(Substring(text))
-                    }) { lines.append(text) }
+                        draft.addLink(link)
+                    } else if let raw=value as? String {
+                        if type == .url {
+                            if let url=URL(string:raw.trimmingCharacters(in:.whitespacesAndNewlines)) { draft.addLink(url) }
+                        } else { draft.add(raw) }
+                    } else if type == .url, let data=value as? Data,
+                              let url=URL(dataRepresentation:data,relativeTo:nil) {
+                        draft.addLink(url)
+                    }
                 }
             }
+            let lines=draft.lines
             editor.text=lines.joined(separator:"\n")
             save.isEnabled = !lines.isEmpty
             if lines.isEmpty { heading.text=ru ? "Не удалось прочитать ссылку или текст":"Could not read the link or text" }

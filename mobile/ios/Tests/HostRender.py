@@ -28,10 +28,13 @@ final class MobileWorkspace:ObservableObject {
     @Published var status = "guest"
     @Published var account = ""
     @Published var canSend = false
+    @Published var gate = ""
+    @Published var position:GoalPosition?
     @Published var telegram = false
     @Published var working = false
     @Published var pages = HistoryPages()
     func older() {}
+    func share(_ row:GoalRow) {}
 
     @Published var chatsAvailable = true
     @Published var filesAvailable = true
@@ -51,7 +54,7 @@ final class MobileWorkspace:ObservableObject {
     func take(_ entry:ShareInbox.Entry,add:Bool) {}
 }
 enum Layout { case compact,regular }
-''' + src[src.index("struct NativeHome: View"):]
+''' + src[src.index("private struct LuchLettering:Shape"):]
 src=src.replace(r'@Environment(\.horizontalSizeClass) private var width','let width:Layout')
 src=src.replace('Image("luch_wordmark")','Image(nsImage:NSImage(contentsOfFile:"Resources/luch_wordmark.png")!)')
 src=src.replace('.scrollDismissesKeyboard(.interactively)','')
@@ -136,7 +139,30 @@ for (w,h,shot) in [(390,844,"390"),(900,1000,"900"),(320,720,"320"),
     print(w,h,data.count)
 }
 '''
-if "--core-only" in sys.argv:
+if "--agent" in sys.argv:
+    start=src.index('let sample=GoalRow')
+    end=src.index('for weight in [400,550]')
+    src=src[:start]+src[end:]
+    start=src.index('for (w,h,shot) in')
+    end=src.index('    let content=NativeHome')
+    src=src[:start]+'''for (w,h,shot) in [(390,844,"agent-390"),(320,740,"agent-320"),(900,920,"agent-pad"),(390,844,"agent-result"),(390,844,"agent-access")] {
+    let model=MobileWorkspace()
+    model.status="ready"
+    model.canSend = shot != "agent-access"
+    model.gate = model.canSend ? "ready" : "disabled"
+    model.scope="owner-A"
+    model.account="demo"
+    if w==320 || !model.canSend { model.draft="Подготовь список для похода" }
+    if w==900 || shot=="agent-result" {
+        model.telegram=true
+        model.section=1
+        let row=GoalRow(id:"42763bc7-38dc-4c62-974f-bb46708335e7",title:"Список для похода",
+            source:"telegram",state:"VERIFIED",result:"Тёплая куртка, фонарь, термос.",version:"2",updated:"")
+        model.items=[row]
+        model.position=GoalPosition(scope:model.scope,id:row.id)
+    }
+'''+src[end:]
+elif "--core-only" in sys.argv:
     # Render only the changed state. Keep untouched storage and page tests separate.
     start=src.index('let sample=GoalRow')
     end=src.index('for weight in [400,550]')
@@ -165,3 +191,5 @@ if result.returncode:
 if os.getloadavg()[0]>8: print('capture deferred');sys.exit(2)
 result=subprocess.run(['/usr/bin/nice','-n','16',str(out/'capture'),str(out)],capture_output=True,timeout=16)
 print(result.returncode,result.stdout.decode(),result.stderr.decode()[-480:],os.getloadavg())
+
+if result.returncode: sys.exit(1)

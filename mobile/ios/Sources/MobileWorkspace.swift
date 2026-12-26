@@ -26,6 +26,26 @@ struct GoalRow: Identifiable, Decodable, Equatable {
     var earlier:Bool? = nil
 }
 
+// Keep only a position in memory across backgrounding. Content, versions
+// and authority always come from a fresh owner-scoped read.
+struct GoalPosition: Equatable {
+    let scope, id:String
+    func item(in rows:[GoalRow], owner:String) -> GoalRow? {
+        guard !scope.isEmpty, owner == scope else { return nil }
+        return rows.first { $0.id == id }
+    }
+    func bind(to op:inout [String:Any]) {
+        guard op["kind"] as? String == "refresh", !scope.isEmpty, UUID(uuidString:id) != nil else { return }
+        op["scope"] = scope
+        op["focus"] = id
+    }
+    func verifiedText(_ displayed:GoalRow, from fresh:[GoalRow], owner:String) -> String? {
+        guard displayed.id == id, !displayed.result.isEmpty, displayed.source != "file",
+              item(in:fresh,owner:owner) == displayed else { return nil }
+        return displayed.result
+    }
+}
+
 struct HistoryPages {
     private(set) var cursor = ""
     private var visited = Set<String>()
@@ -62,6 +82,8 @@ struct HistoryPages {
     @Published var status = "loading"
     @Published var account = ""
     @Published var canSend = false
+    @Published var gate = ""
+    @Published var position:GoalPosition?
     @Published var telegram = false
     @Published var working = false
     @Published private(set) var pages = HistoryPages()
@@ -79,6 +101,11 @@ struct HistoryPages {
         guard file == nil, !working, pending == nil, !scope.isEmpty, status=="ready",
               items.contains(where:{ $0.id=="file:"+id && $0.source=="file" }) else { return }
         read("artifact",fileID:id)
+    }
+    func share(_ row:GoalRow) {
+        guard status=="ready", !working, pending==nil, file==nil,
+              position?.item(in:items,owner:scope) == row else { return }
+        read("refresh",sharing:row)
     }
     private func offer(_ data:[String:Any], id:String)->Bool {
         guard data["scope"] as? String == scope, data["id"] as? String == id,
@@ -204,7 +231,7 @@ struct HistoryPages {
         guard persist() else { pending = original; status = "storage";return }
         read("send", reusing:original != nil)
     }
-    private func read(_ kind:String, fileID:String? = nil, reusing:Bool = false, check:Bool=false) {
+    private func read(_ kind:String, fileID:String? = nil, reusing:Bool = false, check:Bool=false, sharing:GoalRow? = nil) {
         guard !working, worker.url == state,
               let file = Bundle.main.url(forResource:"HomeContinuity",withExtension:"js"),
               let source = try? String(contentsOf:file,encoding:.utf8) else { return }
@@ -212,6 +239,7 @@ struct HistoryPages {
         generation += 1
         let tick = generation
         var operation:[String:Any] = ["kind":kind,"channels":section != 0,"reusing":reusing]
+        if section == 1 { position?.bind(to:&operation) }
         if check { operation["recheck"]=true;operation["scope"]=scope }
         if kind=="older" { operation["scope"]=scope; operation["user"]=account; operation["cursor"]=pages.cursor }
         if let fileID {
@@ -220,11 +248,16 @@ struct HistoryPages {
         }
         if let pending { operation["id"] = pending; operation["scope"] = scope; operation["text"] = draft }
         Task { @MainActor in
-            let raw = try? await worker.callAsyncJavaScript("return await ("+source+")(op)",
-                arguments:["op":operation],in:nil,in:.defaultClient)
+            let raw: Any? = await withCheckedContinuation { continuation in
+                worker.callAsyncJavaScript("return await ("+source+")(op)",
+                    arguments:["op":operation],in:nil,in:.defaultClient,completionHandler:{ result in
+                        continuation.resume(returning:try? result.get())
+                    })
+            }
             guard tick == generation else { return }
             working = false
             let data = raw as? [String:Any] ?? [:]
+            if kind != "artifact" { gate = data["gate"] as? String ?? "" }
             status = data["status"] as? String ?? (pending == nil ? "offline" : "unknown")
             if let fileID, status == "artifact" {
                 status = offer(data,id:fileID) ? "ready" : "missing"
@@ -235,6 +268,7 @@ struct HistoryPages {
                 status="changed"
             }
             if ["changed","guest","link"].contains(status) || (!next.isEmpty && !scope.isEmpty && next != scope) {
+                position = nil
                 if !scope.isEmpty { draft = ""; pending = nil }
                 scope = ""; query = ""; incoming = nil
                 ShareInbox.changeOwner(to:"guest")
@@ -287,7 +321,17 @@ struct HistoryPages {
             telegram = data["telegram"] as? Bool == true
             canSend = data["canSend"] as? Bool == true
             if let pending, data["focus"] as? String == pending {
+                position = GoalPosition(scope:next,id:pending)
                 draft = ""; self.pending = nil;persist(); section = 1
+            }
+            if let sharing, let position, position.id == sharing.id, section == 1 {
+                guard let text=position.verifiedText(sharing,from:goals,owner:next) else {
+                    status="conflict"
+                    return
+                }
+                let payload:[String:Any]=["scope":next,"id":sharing.id,"name":"LUCH.txt",
+                    "data":Data(text.utf8).base64EncodedString()]
+                if !offer(payload,id:sharing.id) { status="missing" }
             }
         }
     }
@@ -297,11 +341,93 @@ struct HistoryPages {
         if add && draft != entry.text && !draft.hasSuffix("\n"+entry.text) {
             let previous = draft
             draft = [draft,entry.text].filter{ !$0.isEmpty }.joined(separator:"\n")
+            position = nil
             section = 0
             guard persist() else { draft=previous;status="storage";return }
         }
         _ = ShareInbox.consume(entry)
         incoming = nil
+    }
+}
+
+// Four vector outlines of the existing luchone.com/assets/luch-ray.svg.
+private struct LuchLettering:Shape {
+    func path(in rect:CGRect) -> Path {
+        var path = Path()
+        path.move(to:CGPoint(x:5.3000,y:8.8480))
+        path.addLine(to:CGPoint(x:11.9893,y:8.8480))
+        path.addLine(to:CGPoint(x:11.9893,y:70.8470))
+        path.addCurve(to:CGPoint(x:27.0401,y:73.9990),control1:CGPoint(x:11.9893,y:72.9480),control2:CGPoint(x:17.0062,y:73.9990))
+        path.addLine(to:CGPoint(x:88.9160,y:73.9990))
+        path.addLine(to:CGPoint(x:88.9160,y:77.1520))
+        path.addLine(to:CGPoint(x:5.3000,y:77.1520))
+        path.addLine(to:CGPoint(x:5.3000,y:8.8480))
+        path.closeSubpath()
+        path.move(to:CGPoint(x:110.6560,y:8.3230))
+        path.addLine(to:CGPoint(x:117.3450,y:8.3230))
+        path.addLine(to:CGPoint(x:117.3450,y:60.1630))
+        path.addCurve(to:CGPoint(x:157.4800,y:73.8240),control1:CGPoint(x:117.3450,y:70.3210),control2:CGPoint(x:134.0680,y:73.8240))
+        path.addCurve(to:CGPoint(x:197.6160,y:60.1630),control1:CGPoint(x:180.8930,y:73.8240),control2:CGPoint(x:197.6160,y:70.3210))
+        path.addLine(to:CGPoint(x:197.6160,y:8.3230))
+        path.addLine(to:CGPoint(x:204.3050,y:8.3230))
+        path.addLine(to:CGPoint(x:204.3050,y:61.5650))
+        path.addCurve(to:CGPoint(x:157.4800,y:77.6770),control1:CGPoint(x:204.3050,y:73.1240),control2:CGPoint(x:182.5650,y:77.6770))
+        path.addCurve(to:CGPoint(x:110.6560,y:61.5650),control1:CGPoint(x:132.3960,y:77.6770),control2:CGPoint(x:110.6560,y:73.1240))
+        path.addLine(to:CGPoint(x:110.6560,y:8.3230))
+        path.closeSubpath()
+        path.move(to:CGPoint(x:324.7120,y:16.8850))
+        path.addLine(to:CGPoint(x:319.6950,y:20.7380))
+        path.addCurve(to:CGPoint(x:251.1300,y:15.1340),control1:CGPoint(x:294.6100,y:12.6820),control2:CGPoint(x:269.5250,y:10.2300))
+        path.addCurve(to:CGPoint(x:229.3900,y:42.1050),control1:CGPoint(x:232.7340,y:20.3880),control2:CGPoint(x:229.3900,y:31.5970))
+        path.addCurve(to:CGPoint(x:256.1470,y:71.5280),control1:CGPoint(x:229.3900,y:56.8170),control2:CGPoint(x:237.7510,y:66.2740))
+        path.addCurve(to:CGPoint(x:321.3670,y:63.4720),control1:CGPoint(x:279.5590,y:77.4830),control2:CGPoint(x:307.9880,y:71.8780))
+        path.addLine(to:CGPoint(x:326.3840,y:67.3250))
+        path.addCurve(to:CGPoint(x:251.1300,y:74.3300),control1:CGPoint(x:311.3330,y:76.7820),control2:CGPoint(x:279.5590,y:80.6350))
+        path.addCurve(to:CGPoint(x:221.0280,y:42.1050),control1:CGPoint(x:227.7170,y:68.3760),control2:CGPoint(x:221.0280,y:56.8170))
+        path.addCurve(to:CGPoint(x:249.4580,y:11.9810),control1:CGPoint(x:221.0280,y:29.1450),control2:CGPoint(x:229.3900,y:18.2860))
+        path.addCurve(to:CGPoint(x:324.7120,y:16.8850),control1:CGPoint(x:277.8870,y:4.6260),control2:CGPoint(x:307.9880,y:10.5800))
+        path.closeSubpath()
+        path.move(to:CGPoint(x:348.1240,y:8.8480))
+        path.addLine(to:CGPoint(x:354.8130,y:8.8480))
+        path.addLine(to:CGPoint(x:354.8130,y:40.0230))
+        path.addCurve(to:CGPoint(x:410.0000,y:40.0230),control1:CGPoint(x:371.5360,y:38.6220),control2:CGPoint(x:389.9320,y:38.6220))
+        path.addLine(to:CGPoint(x:410.0000,y:8.8480))
+        path.addLine(to:CGPoint(x:416.6890,y:8.8480))
+        path.addLine(to:CGPoint(x:416.6890,y:77.1520))
+        path.addLine(to:CGPoint(x:410.0000,y:77.1520))
+        path.addLine(to:CGPoint(x:410.0000,y:43.8760))
+        path.addCurve(to:CGPoint(x:354.8130,y:43.8760),control1:CGPoint(x:389.9320,y:42.1240),control2:CGPoint(x:371.5360,y:42.1240))
+        path.addLine(to:CGPoint(x:354.8130,y:77.1520))
+        path.addLine(to:CGPoint(x:348.1240,y:77.1520))
+        path.addLine(to:CGPoint(x:348.1240,y:8.8480))
+        path.closeSubpath()
+        return path.applying(CGAffineTransform(scaleX:rect.width/422,y:rect.height/86))
+    }
+}
+
+// The quiet state, not a progress meter. No microphone session or animation
+// is started by displaying the home screen.
+private struct PearlLight:View {
+    let diameter:CGFloat
+    var body:some View {
+        ZStack {
+            Circle().fill(RadialGradient(colors:[.white,Pearl.glow,Pearl.glow.opacity(0)],
+                center:.center,startRadius:diameter*0.16,endRadius:diameter*0.78))
+                .frame(width:diameter*1.6,height:diameter*1.6)
+            Circle().fill(RadialGradient(colors:[Pearl.color(0xfffef9),Pearl.color(0xfffef7),Pearl.glow,Pearl.color(0xa6ceca)],
+                center:UnitPoint(x:0.63,y:0.39),startRadius:0,endRadius:diameter*0.7))
+                .frame(width:diameter,height:diameter)
+                .overlay(Circle().strokeBorder(.white.opacity(0.82),lineWidth:1))
+                .shadow(color:Pearl.accent.opacity(0.17),radius:16,x:-4,y:12)
+            ZStack {
+                Ellipse().stroke(Pearl.accent.opacity(0.20),lineWidth:0.8)
+                Ellipse().stroke(Pearl.accent.opacity(0.12),lineWidth:0.7).rotationEffect(.degrees(4))
+                Circle().fill(Color.white).frame(width:9,height:9)
+                    .overlay(Circle().stroke(Pearl.accent.opacity(0.37),lineWidth:0.6))
+                    .shadow(color:.white,radius:8)
+                    .offset(x:diameter*0.52,y:diameter*0.16)
+            }.frame(width:diameter*1.57,height:diameter*0.43).rotationEffect(.degrees(-30))
+        }.frame(width:diameter*1.66,height:diameter*1.36).accessibilityHidden(true)
     }
 }
 
@@ -316,22 +442,78 @@ struct NativeHome: View {
     private var home:String { "/home/?lang=" + model.language.rawValue }
     private var signed:Bool { model.status == "ready" }
     private var guest:Bool { model.status == "guest" }
-    private var labels:[String] { [t("Task","Задача"),t("History","История"),t("Files","Файлы"),"Live"] }
+    private var blank:Bool { model.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
+    private var selected:GoalRow? { signed ? model.position?.item(in:model.items,owner:model.scope) : nil }
+    private var labels:[String] { [t("New task","Новое поручение"),t("My tasks","Мои дела"),t("Files","Файлы"),"Live"] }
+    private func choose(_ index:Int) {
+        editing = false
+        if index == 3 { open("/home/telegram/oauth/agent/app/?entry=home&lang="+model.language.rawValue);return }
+        model.query = ""
+        model.position = nil
+        model.section = index
+        if index != 0 { model.refresh() }
+    }
+    private func inspect(_ row:GoalRow) {
+        guard signed, !model.working else { return }
+        editing = false
+        model.position = GoalPosition(scope:model.scope,id:row.id)
+        model.section = row.source == "file" ? 2 : 1
+    }
+    private func title(_ text:String) -> some View {
+        Text(text).font(Pearl.face(28,strong:true,relative:.title)).tracking(-1.26)
+            .fixedSize(horizontal:false,vertical:true).accessibilityAddTraits(.isHeader)
+    }
+    private var toolbar:some View {
+        HStack {
+            if model.section==0 {
+                Button { choose(1) } label: {
+                    Image(systemName:"line.3.horizontal").frame(width:48,height:48).contentShape(Rectangle())
+                }.accessibilityLabel(labels[1]).accessibilityIdentifier("my-tasks")
+            } else {
+                Button {
+                    if model.position != nil { model.position=nil; model.refresh() }
+                    else { choose(0) }
+                } label: {
+                    Image(systemName:"chevron.backward").frame(width:48,height:48).contentShape(Rectangle())
+                }.accessibilityLabel(t("Back","Назад"))
+            }
+            Spacer()
+            LuchLettering().fill(Pearl.ink).frame(width:84,height:17).accessibilityLabel("LUCH")
+            Spacer()
+            Menu {
+                Button { open(home+"#permissions") } label: {
+                    Label(signed ? t("My account","Мой аккаунт") : t("Sign in","Войти"),systemImage:"person.crop.circle")
+                }
+                Button { choose(0) } label: { Label(labels[0],systemImage:"square.and.pencil") }
+                Button { choose(1) } label: { Label(labels[1],systemImage:"list.bullet") }
+                Button { choose(2) } label: { Label(labels[2],systemImage:"folder") }
+                Button { choose(3) } label: { Label("Live",systemImage:"waveform") }
+                Button { open(home+"#assistants") } label: {
+                    Label(t("Assistants","Ассистенты"),systemImage:"square.grid.2x2")
+                }
+            } label: {
+                Image(systemName:"person.crop.circle").font(.title2).frame(width:48,height:48)
+            }.accessibilityLabel(t("My space","Моё пространство"))
+        }.padding(.horizontal,12).padding(.vertical,4)
+    }
     private var message:String {
         switch model.status {
         case "ready":
             if model.section==2 { return model.filesAvailable ? t("Recent file tasks","Недавние задачи с файлами") : t("Some files could not be checked.","Часть файлов не удалось проверить.") }
             if model.section==1 && !model.chatsAvailable { return t("Some messages could not be checked.","Часть сообщений не удалось проверить.") }
             if model.section==1 && !model.telegram { return t("Telegram history unavailable.","История Telegram недоступна.") }
-            if model.section==0 && !model.canSend { return t("Sending is unavailable. You can edit your draft and view history.","Отправка недоступна. Можно править черновик и смотреть историю.") }
+            if model.section==0 && !model.canSend {
+                if model.gate=="unlinked" { return t("Task access is not confirmed. Your draft is here.","Доступ к поручениям не подтверждён. Черновик остаётся здесь.") }
+                if model.gate=="disabled" { return t("A required operation is off. You can still edit your draft.","Для отправки нужна отключённая операция. Можно править черновик.") }
+                return t("Sending is unavailable. You can edit your draft and view history.","Отправка недоступна. Можно править черновик и смотреть историю.") }
             return model.section==1 ? t("Recent tasks · ","Недавние задачи · ")+model.account : t("What result do you want?","Какой результат вам нужен?")
-        case "guest":return t("First task free. No sign-up.","Первая задача бесплатно. Без регистрации.")
+        case "guest":return t("Your draft stays here. Sign in to continue in your account.","Черновик останется здесь. Войдите, чтобы продолжить в своём аккаунте.")
         case "loading":return t("Checking account…","Проверяю аккаунт…")
         case "changed":return t("Account changed. Refresh.","Аккаунт изменился. Обновите историю.")
         case "link":return t("Could not verify access to tasks.","Не удалось подтвердить доступ к задачам.")
         case "missing":return t("File not verified or not available.","Файл не подтверждён или недоступен.")
         case "unsent":return t("Nothing sent. Your draft is here.","Отправки не было. Текст остался в черновике.")
-        case "storage":return t("Draft could not be saved. Nothing sent.","Не удалось сохранить черновик. Отправки не было.")
+        case "storage":return t("Could not save your draft. Check the original task.","Не удалось сохранить черновик. Проверьте исходное дело.")
         case "invalid":return t("Check the text. Limit is 4096 bytes.","Проверьте текст. Предел — 4096 байт.")
         case "conflict":return t("Versions differ. Check the original.","Версии расходятся. Проверьте оригинал.")
         case "retry":return !model.canSend ? t("No receipt yet. Sending is unavailable.","Подтверждения нет. Отправка недоступна.") : t("No receipt yet. You can resend this same request.","Подтверждения нет. Можно повторить запрос с тем же номером.")
@@ -339,65 +521,60 @@ struct NativeHome: View {
         default:return t("Connection lost. Refresh to check.","Связь прервалась. Обновите данные.")
         }
     }
-    private func choose(_ i:Int) {
-        editing = false
-        switch i {
-        case 3: open("/home/telegram/oauth/agent/app/?entry=home&lang="+model.language.rawValue)
-        default:model.section=i; if i != 0 { model.refresh() }
-        }
-    }
-    private func tabs(_ rail:Bool) -> some View {
-        let layout = rail ? AnyLayout(VStackLayout(spacing:16)) : AnyLayout(HStackLayout(spacing:0))
-        return layout {
-            ForEach(0..<4,id:\.self) { i in
-                Button { choose(i) } label: {
-                    VStack(spacing:5) {
-                        Image(systemName:["square.and.pencil","clock","folder","waveform"][i]).font(.title3)
-                        if !type.isAccessibilitySize || rail {
-                            Text(labels[i]).font(Pearl.face(11,strong:true,relative:.caption2))
-                        }
-                    }.frame(maxWidth:.infinity,minHeight:52).contentShape(Rectangle())
-                }
-                .foregroundColor(i==model.section ? Pearl.accent : Pearl.muted)
-                .accessibilityLabel(labels[i])
-                .accessibilityAddTraits(i==model.section ? .isSelected : [])
-            }
-        }
-    }
-    private var action:String {
+    private var primaryLabel:String {
         if model.status=="retry" { return model.canSend ? t("Review retry","Проверить повтор") : t("Check again","Проверить снова") }
         if model.pending != nil { return t("Check delivery","Проверить отправку") }
-        if guest { return t("Start","Начать") }
+        if guest || model.status=="link" { return t("Account","Аккаунт") }
         if !signed { return t("Refresh","Обновить") }
-        return model.canSend ? t("Review","Проверить") : t("Check again","Проверить снова")
+        if blank { return t("Talk","Говорить") }
+        return model.canSend ? t("Delegate","Поручить") : t("Check again","Проверить снова")
+    }
+    private var canTalk:Bool { signed && blank && model.pending == nil }
+    private func primary() {
+        editing=false
+        if model.status=="retry" && model.canSend { review = true }
+        else if model.status=="retry" { model.checkAvailability() }
+        else if model.pending != nil { model.refresh() }
+        else if guest || model.status=="link" { open(home+"#permissions") }
+        else if !signed { model.refresh() }
+        else if canTalk { choose(3) }
+        else if !model.canSend { model.checkAvailability() }
+        else { review = true }
     }
     private var editor:some View {
-        VStack(alignment:.trailing,spacing:8) {
-            let placeholder = t("Describe a task…","Опишите задачу…")
+        VStack(alignment:.leading,spacing:10) {
+            let placeholder=t("Type or speak…","Напишите или скажите…")
             TextField(placeholder,text:Binding(get:{model.draft},set:model.edit),axis:.vertical)
-                .lineLimit(3...9).focused($editing).accessibilityLabel(placeholder)
-                .disabled(model.pending != nil).accessibilityIdentifier("goal")
-            Button(action) {
-                editing = false
-                if model.status=="retry" && model.canSend { review = true }
-                else if model.status=="retry" { model.checkAvailability() }
-                else if model.pending != nil { model.refresh() }
-                else if guest { open(t("/","/ru/")) }
-                else if !signed { model.refresh() }
-                else if !model.canSend { model.checkAvailability() }
-                else { review = true }
+                .textFieldStyle(.plain).lineLimit(3...9).focused($editing)
+                .disabled(model.pending != nil).accessibilityLabel(placeholder).accessibilityIdentifier("goal")
+            let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)) : AnyLayout(HStackLayout(spacing:6))
+            layout {
+                Menu {
+                    Button { choose(2) } label: { Label(labels[2],systemImage:"folder") }
+                    Button { choose(3) } label: { Label(t("Talk in Live","Говорить в Live"),systemImage:"waveform") }
+                    if signed && model.localAvailable && model.pending==nil {
+                        Button(t("Add draft from this device","Добавить черновик с устройства")) { model.importLocal() }
+                    }
+                    Button { open(home+"#assistants") } label: { Label(t("Tools","Инструменты"),systemImage:"square.grid.2x2") }
+                } label: {
+                    Image(systemName:"plus").font(.title3).frame(width:44,height:44)
+                }.accessibilityLabel(t("Files, Live and tools","Файлы, Live и инструменты"))
+                if !type.isAccessibilitySize { Spacer(minLength:0) }
+                Button(action:primary) {
+                    HStack(spacing:8) {
+                        if model.working { ProgressView().tint(.white) }
+                        else if canTalk { Image(systemName:"waveform") }
+                        Text(primaryLabel).font(Pearl.face(15,strong:true)).fixedSize(horizontal:false,vertical:true)
+                    }
+                    .foregroundColor(.white).padding(.horizontal,17).padding(.vertical,8).frame(minHeight:46)
+                    .background(Pearl.primary,in:Capsule())
+                }.disabled(model.working).accessibilityIdentifier(canTalk ? "voice-first-live" : "primary")
             }
-            .font(Pearl.face(15,strong:true)).foregroundColor(.white)
-            .padding(.horizontal,18).frame(minHeight:46)
-            .background(Pearl.primary,in:Capsule())
-            .disabled(model.working || (signed && model.canSend && model.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && model.pending==nil))
-            .accessibilityIdentifier("primary")
         }
         .padding(16).background(.white,in:RoundedRectangle(cornerRadius:20))
-        .overlay(RoundedRectangle(cornerRadius:20).stroke(Pearl.line,lineWidth:1))
-        .compositingGroup()
-        .shadow(color:Pearl.primary.opacity(0.063),radius:17,x:0,y:12)
+        .compositingGroup().shadow(color:Pearl.primary.opacity(0.063),radius:17,x:0,y:12)
     }
+
     private func detail(_ row:GoalRow)->String {
         if row.source=="chat" { return home+"#chat="+String(row.id.dropFirst(5)) }
         if row.source=="file" { return home+"#files="+String(row.id.dropFirst(5)) }
@@ -407,83 +584,191 @@ struct NativeHome: View {
         let translations = ["VERIFIED":t("Verified","Проверено"),"SAVED":t("Saved","Сохранено"),
             "RESULT_SAVED":t("Saved","Сохранено"),"UNKNOWN":t("Check status","Проверить статус"),
             "CANCELLED":t("Cancelled","Отменено"),"STOPPED":t("Stopped","Остановлено"),
-            "ACTIVE":t("In progress","В работе"),"ACCEPTED":t("In progress","В работе"),
+            "ACTIVE":t("In progress","В работе"),"ACCEPTED":t("Accepted","Принято"),
+            "PAUSING":t("Pausing","Пауза после текущего шага"),"STOPPING":t("Stopping","Останавливается"),
+            "UNCONFIRMED":t("Checking submission","Проверяем отправку"),
             "PENDING":t("In progress","В работе"),"WAITING_INPUT":t("Needs you","Нужен ответ"),
             "REJECTED":t("Rejected","Отклонено"),"PAUSED":t("Paused","На паузе"),
             "FILE":t("Check and share","Проверить и поделиться"),"WAIT":t("Check status","Проверить статус"),
             "ANSWER":t("Reply saved","Ответ сохранён")]
-        return translations[row.state] ?? row.state
+        return translations[row.state] ?? t("Check status","Проверить состояние")
     }
-    private var goals:some View {
-        let visible = model.section==0 ? Array(model.items.prefix(1)) : model.items.filter {
-            ($0.source=="file") == (model.section==2) && ($0.earlier != true || !model.query.isEmpty) && (model.query.isEmpty || $0.title.localizedCaseInsensitiveContains(model.query) || $0.result.localizedCaseInsensitiveContains(model.query))
-        }
-        return VStack(alignment:.leading,spacing:12) {
-            if model.section != 0 && visible.isEmpty { Text(t("No matching recent tasks.","Нет подходящих недавних задач.")) }
-            ForEach(visible) { row in
-                Divider()
-                Button { open(detail(row)) } label: {
-                    VStack(alignment:.leading,spacing:6) {
-                        let source = ["chat":t("Chat","Чат"),"file":t("File","Файл"),"telegram":"Telegram","extension":t("Extension","Расширение")][row.source] ?? "LUCH"
-                        let state = rowState(row)
-                        Text(source+" · "+state).font(Pearl.face(13,strong:true,relative:.caption)).foregroundColor(Pearl.accent)
-                        Text(row.title.isEmpty ? t("File task · ","Задача с файлом · ")+String(row.id.suffix(6)) : row.title).font(Pearl.face(16,strong:true)).lineLimit(3)
-                        if !row.result.isEmpty { Text(row.result).foregroundColor(Pearl.muted).lineLimit(4) }
-                    }.frame(maxWidth:.infinity,minHeight:48,alignment:.leading).multilineTextAlignment(.leading)
-                }.buttonStyle(.plain)
-            }
-            if model.section == 2 { Button(t("All files","Все файлы")) { open(home+"#files") }.frame(minHeight:44) }
-            if model.section == 1 && !model.pages.cursor.isEmpty {
-                Button(t("Show earlier tasks","Показать предыдущие задачи")) { model.older() }
-                    .frame(minHeight:48).disabled(model.working)
-            }
-            if model.section == 1 { Button(t("All history and messages","Вся история и сообщения")) { open(home) }.frame(minHeight:44) }
+    private func origin(_ row:GoalRow)->String {
+        ["chat":t("Chat","Чат"),"file":t("File","Файл"),"telegram":"Telegram",
+         "agent_web":t("Web agent","Веб-агент"),"extension":t("Extension","Расширение"),
+         "home":t("Website","Сайт")][row.source] ?? "LUCH"
+    }
+    private func caption(_ row:GoalRow)->String {
+        row.title.isEmpty ? t("File · ","Файл · ")+String(row.id.suffix(6)) : row.title
+    }
+    private func brief(_ row:GoalRow) -> some View {
+        Button { inspect(row) } label: {
+            HStack(spacing:12) {
+                VStack(alignment:.leading,spacing:6) {
+                    Text(origin(row)+" · "+rowState(row)).font(Pearl.face(13,strong:true,relative:.caption))
+                        .foregroundColor(Pearl.accent)
+                    Text(caption(row)).font(Pearl.face(16,strong:true)).lineLimit(type.isAccessibilitySize ? nil : 3)
+                    if !row.result.isEmpty {
+                        Text(row.result).font(Pearl.face(15)).foregroundColor(Pearl.muted).lineLimit(2)
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading)
+                Image(systemName:"chevron.forward").font(.footnote).foregroundColor(Pearl.muted)
+            }.frame(maxWidth:.infinity,minHeight:52,alignment:.leading)
+             .padding(.vertical,8).contentShape(Rectangle()).multilineTextAlignment(.leading)
+        }.buttonStyle(.plain).disabled(model.working)
+    }
+    @ViewBuilder private var connection:some View {
+        if !signed || (!model.canSend && model.section==0) || model.section != 0 {
+            VStack(alignment:.leading,spacing:6) {
+                Text(message).font(Pearl.face(15)).foregroundColor(Pearl.muted)
+                    .fixedSize(horizontal:false,vertical:true)
+                if model.section != 0 || (signed && !model.canSend && blank) {
+                    Button {
+                        if signed && !model.canSend { model.checkAvailability() }
+                        else if guest || model.status=="link" { open(home+"#permissions") }
+                        else { model.refresh() }
+                    } label: {
+                        Text(guest || model.status=="link" ? t("Account","Аккаунт") : t("Refresh","Обновить"))
+                            .font(Pearl.face(15,strong:true)).frame(minHeight:44)
+                    }.disabled(model.working)
+                }
+            }.frame(maxWidth:.infinity,alignment:.leading)
         }
     }
-    private var dashboard:some View {
-        ScrollView {
-            VStack(alignment:.leading,spacing:0) {
-                HStack(spacing:10) {
-                    Image("luch_wordmark").resizable().interpolation(.high).frame(width:48,height:48)
-                        .clipShape(RoundedRectangle(cornerRadius:11)).accessibilityLabel("LUCH")
-                    if !type.isAccessibilitySize {
-                        Text(t("You live. LUCH works.","Ты живёшь — ЛУЧ работает.")).font(Pearl.face(12,relative:.caption)).foregroundColor(Pearl.muted).frame(maxWidth:116,alignment:.leading)
-                    }
-                    Spacer()
-                    Button((signed || model.status=="retry") ? t("Account","Аккаунт") : t("Sign in","Войти")) { open(home+"#permissions") }
-                        .font(Pearl.face(14,strong:true)).padding(.horizontal,14).frame(minHeight:44)
-                        .overlay(RoundedRectangle(cornerRadius:22).strokeBorder(Pearl.line,lineWidth:1))
+    private func start(_ size:CGSize) -> some View {
+        let compact = size.height < 550 || editing || type.isAccessibilitySize
+        let diameter = min(180,min(size.width*0.49,size.height*0.23))
+        return ScrollView {
+            VStack(spacing:18) {
+                if !compact { PearlLight(diameter:diameter) }
+                title(t("What can I take care of?","Что взять на себя?")).multilineTextAlignment(.center)
+                editor
+                connection
+                if signed && model.localAvailable && model.pending==nil {
+                    Button(t("Add draft from this device","Добавить черновик с устройства")) { model.importLocal() }
+                        .frame(minHeight:48).disabled(model.working)
                 }
-                Text(model.section==0 ? t("How can I help?","Чем вам помочь?") : model.section==2 ? labels[2] : t("Your history","Ваша история"))
-                    .font(Pearl.face(28,strong:true,relative:.title)).tracking(-1.26)
-                    .padding(.top,model.section==0 && !editing && !type.isAccessibilitySize ? 94 : 24).accessibilityAddTraits(.isHeader)
-                Text(message).font(Pearl.face(15)).foregroundColor(Pearl.muted).padding(.top,10).padding(.bottom,20)
-                if model.section==0 {
-                    editor
-                    if guest { Button(t("Open browser","Открыть браузер")) { open("/home/guest-browser/?lang="+model.language.rawValue) }.frame(minHeight:48) }
-                    if signed && model.localAvailable && model.pending==nil {
-                        Button(t("Add draft from this device","Добавить черновик с устройства")) { model.importLocal() }
-                            .frame(minHeight:48).disabled(model.working)
-                    }
-                    if signed { Button(t("Resume a task","Продолжить задачу")) { choose(1) }.frame(minHeight:48) }
-                } else {
-                    if signed { TextField(t("Search recent","Поиск по недавним"),text:$model.query).textFieldStyle(.roundedBorder) }
-                    Button(t("Refresh","Обновить")) { model.refresh() }.frame(minHeight:48)
+                if signed && !editing, let item = model.items.first(where: { $0.state=="WAITING_INPUT" }) ?? model.items.first {
+                    brief(item)
                 }
-                if signed { goals }
-            }.padding(.horizontal,20).padding(.vertical,12).frame(maxWidth:680)
-            .frame(maxWidth:.infinity)
+                if !signed && !guest && model.status != "loading" && model.status != "retry" {
+                    Button(t("Open my account","Открыть аккаунт")) { open(home+"#permissions") }.frame(minHeight:44)
+                }
+            }.padding(.horizontal,20).padding(.vertical,16).frame(maxWidth:600)
+                .frame(maxWidth:.infinity,minHeight:max(0,size.height-50),alignment:compact ? .top : .center)
         }.refreshable { model.refresh() }.scrollDismissesKeyboard(.interactively)
     }
+    private var library:some View {
+        let files = model.section==2
+        let visible = model.items.filter {
+            ($0.source=="file") == files && ($0.earlier != true || !model.query.isEmpty)
+                && (model.query.isEmpty || $0.title.localizedCaseInsensitiveContains(model.query)
+                      || $0.result.localizedCaseInsensitiveContains(model.query))
+        }
+        return ScrollView {
+            LazyVStack(alignment:.leading,spacing:12) {
+                title(labels[files ? 2 : 1])
+                connection
+                if signed {
+                    TextField(t("Search tasks and results","Поиск по делам и результатам"),text:$model.query)
+                        .textFieldStyle(.roundedBorder)
+                    if visible.isEmpty {
+                        Text(model.query.isEmpty ? t("No recent items here.","Пока нет записей.") : t("No matches on these pages.","На этих страницах совпадений нет."))
+                            .foregroundColor(Pearl.muted)
+                    }
+                    ForEach(visible) { row in
+                        brief(row)
+                        Divider()
+                    }
+                    if !files && !model.pages.cursor.isEmpty {
+                        Button(t("Show earlier tasks","Показать предыдущие дела")) { model.older() }
+                            .frame(minHeight:48).disabled(model.working)
+                    }
+                    Button(files ? t("All files","Все файлы") : t("All history and messages","Вся история и сообщения")) {
+                        open(files ? home+"#files" : home)
+                    }.frame(minHeight:48)
+                }
+            }.frame(maxWidth:640).padding(20).frame(maxWidth:.infinity)
+        }.refreshable { model.refresh() }.scrollDismissesKeyboard(.interactively)
+    }
+    private func task(_ row:GoalRow) -> some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:18) {
+                Text(origin(row)+" · "+rowState(row)).font(Pearl.face(15,strong:true)).foregroundColor(Pearl.accent)
+                title(caption(row))
+                if !row.result.isEmpty {
+                    Text(row.result).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                        .frame(maxWidth:.infinity,alignment:.leading).padding(18)
+                        .background(.white,in:RoundedRectangle(cornerRadius:20))
+                    Button { model.share(row) } label: {
+                        Label(t("Share text","Поделиться текстом"),systemImage:"square.and.arrow.up").frame(minHeight:44)
+                    }.disabled(model.working)
+                }
+                Button { open(detail(row)) } label: {
+                    Text(row.source=="file" ? t("Verify and share file","Проверить и передать файл")
+                         : row.state=="WAITING_INPUT" ? t("Reply in the original","Ответить в исходном деле")
+                         : t("Open original","Открыть оригинал"))
+                        .font(Pearl.face(15,strong:true)).foregroundColor(.white).multilineTextAlignment(.center)
+                        .padding(.horizontal,16).padding(.vertical,12).frame(maxWidth:.infinity,minHeight:48)
+                        .background(Pearl.primary,in:Capsule())
+                }.disabled(model.working)
+                Button { model.refresh() } label: {
+                    Label(t("Check status","Проверить состояние"),systemImage:"arrow.clockwise")
+                        .frame(maxWidth:.infinity,minHeight:46)
+                }.disabled(model.working)
+            }.frame(maxWidth:630).padding(20).frame(maxWidth:.infinity)
+        }.refreshable { model.refresh() }
+    }
+    private var rail:some View {
+        VStack(alignment:.leading,spacing:4) {
+            ForEach(0..<4,id:\.self) { i in
+                Button { choose(i) } label: {
+                    Label(labels[i],systemImage:["square.and.pencil","list.bullet","folder","waveform"][i])
+                        .frame(maxWidth:.infinity,minHeight:48,alignment:.leading)
+                        .padding(.horizontal,14)
+                        .background(i==model.section ? Pearl.glow : Color.clear,in:RoundedRectangle(cornerRadius:16))
+                }.accessibilityAddTraits(i==model.section ? .isSelected : [])
+            }
+            Divider()
+            if signed {
+                ScrollView {
+                    LazyVStack(alignment:.leading,spacing:6) {
+                        ForEach(model.items.filter { $0.earlier != true }.prefix(12)) { row in
+                            brief(row)
+                        }
+                    }
+                }
+            }
+            Spacer(minLength:0)
+        }.padding(16)
+    }
+    @ViewBuilder private func workspace(_ size:CGSize)->some View {
+        if model.section==0 { start(size) }
+        else if let selected { task(selected).id(selected.id) }
+        else if signed && model.position != nil {
+            VStack(spacing:15) {
+                Text(t("This item is no longer available.","Эта запись больше недоступна."))
+                Button(labels[model.section==2 ? 2 : 1]) { model.position=nil }.frame(minHeight:44)
+            }.padding().frame(maxWidth:.infinity,maxHeight:.infinity)
+        } else { library }
+    }
     var body: some View {
-        HStack(spacing:0) {
-            if width == .regular { tabs(true).frame(width:110); Divider() }
-            VStack(spacing:0) {
-                dashboard
-                if width != .regular && !editing { tabs(false).padding(.vertical,6) }
+        GeometryReader { outside in
+            HStack(spacing:0) {
+                if width == .regular && outside.size.width >= 730 && !type.isAccessibilitySize {
+                    rail.frame(width:min(320,outside.size.width*0.34))
+                    Divider()
+                }
+                VStack(spacing:0) {
+                    toolbar
+                    GeometryReader { box in
+                        workspace(box.size)
+                    }
+                }
             }
         }
         .background(EllipticalGradient(stops:[.init(color:Pearl.glow,location:0),.init(color:Pearl.paper,location:0.58)],center:.top).ignoresSafeArea())
+        .buttonStyle(.plain)
         .font(Pearl.face(16)).foregroundColor(Pearl.ink).tint(Pearl.primary)
         .preferredColorScheme(.light)
         .alert(model.status=="retry" ? t("Retry the same request?","Повторить запрос с тем же номером?") : t("Send task?","Отправить задачу?"),isPresented:$review) {
@@ -498,7 +783,7 @@ struct NativeHome: View {
                 }
             }
         }
-        .onChange(of:model.scope) { _ in review = false }
+        .onChange(of:model.scope) { _ in review = false; editing = false }
         .alert(item:$model.incoming) { entry in
             Alert(title:Text(t("Add to your draft?","Добавить в черновик?")),message:Text(entry.text),
                   primaryButton:.default(Text(t("Add","Добавить"))){ if model.pending==nil { model.take(entry,add:true) } },

@@ -1,0 +1,475 @@
+--- a/app/account_core.py
++++ b/app/account_core.py
+@@ -147,3 +147,9 @@
++def workspace_discovery(binding):
++    # Same read-only discovery as the existing authenticated device inventory.
++    return _discover(binding["token"])[1]
++
++
+ def _discover(token):
++    from workspace_revision import describe
+     client=mcp.MCP(mcp.ENDPOINTS["public"],token)
+     client.init()
+@@ -153,5 +159,5 @@
+         def tool_descriptors(self):return rows
+     enabled=set(mcp.public_account_tools(Snapshot()))
+-    catalog={"observed_at":int(time.time()),"tools":[{"name":r["name"],"available":r["name"] in enabled} for r in rows]}
++    catalog={"observed_at":int(time.time()),"tools":[describe(r,enabled) for r in rows]}
+     return client,catalog,[r for r in rows if r["name"] in enabled]
+ 
+--- a/app/account_core.py
++++ b/app/account_core.py
+@@ -676,4 +676,7 @@
+ def _chat_row(r):
+-    return {k:r[k] for k in ("id","device","provider","thread","message","state","created","job_id","reply","receipt")}
++    from workspace_revision import tag
++    result={k:r[k] for k in ("id","device","provider","thread","message","state","created","job_id","reply","receipt")}
++    result["revision"]=tag(r["subject"],result)
++    return result
+ 
+ def chat_history(c,uid,sid):
+--- a/app/goal_continuity.py
++++ b/app/goal_continuity.py
+@@ -63,4 +63,9 @@
+     if not isinstance(data,dict):raise ValueError("Invalid goal control.")
+     keys={"id","requestId","action","text"}
++    if "base_revision" in data:
++        import workspace_revision as revisions
++        if not isinstance(data["base_revision"],str) or not revisions.VERSION.fullmatch(data["base_revision"]):
++            raise ValueError("Invalid version.")
++        keys.add("base_revision")
+     if data.get("action")=="answer":keys.update(("operation","stepId"))
+     if set(data)!=keys:raise ValueError("Invalid goal control.")
+@@ -99,4 +104,8 @@
+             c.commit()
+             return 200,{"ok":True,"id":gid,"requestId":rid,"status":old[2],"replayed_receipt":True}
++        if "base_revision" in data:
++            import workspace_revision as revisions
++            if revisions.telegram_version(c,account,row)!=data["base_revision"]:
++                return 409,{"error":"Goal changed. Review the current version."}
+         kind="long" if row["long_phase"] else row["control_kind"]
+         phase=row["long_phase"] if kind=="long" else row["control_phase"]
+--- a/app/account_core.py
++++ b/app/account_core.py
+@@ -471,4 +471,8 @@
+         if isinstance(row.get("error"), str):
+             status["error"] = row["error"] if row["error"] in JOB_STATUS_ERRORS else "JOB_FAILED"
++        from workspace_revision import tag
++        status["revision"]=tag(subject,status)
++        status["created"]=status.get("createdAt",0)
++        status["updated"]=status.get("completedAt",status.get("claimedAt",status["created"]))
+         jobs.append(status)
+     return {"ok": True, "jobs": jobs, "partial": partial, "sources": sources}
+--- a/app/recovery_tasks.py
++++ b/app/recovery_tasks.py
+@@ -8,4 +8,5 @@
+ import home_goal_bridge
+ import telegram_task_workspace
++import workspace_revision as revisions
+ import goal_continuity
+ import sqlite3
+@@ -51,6 +52,5 @@
+ 
+ def available(binding):
+-    enabled = {item["name"] for item in binding["catalog"]["tools"] if item.get("available") is True}
+-    return {"task_submit", "task_status"} <= enabled
++    return revisions.availability(binding)["available"]
+ 
+ 
+@@ -74,4 +74,8 @@
+ 
+ def history(core, c, uid, sid, data, *, panel_subject=None):
++    if (panel_subject is None and isinstance(data,dict) and set(data)=={"view","scope"}
++            and data["view"]=="task-availability"):
++        return revisions.recheck(core,c,uid,sid,data["scope"])
++    paged = panel_subject is None and revisions.is_page(data)
+     # Exact continuation is read-only and bound to the current account scope.
+     exact = isinstance(data, dict) and set(data) == {"view", "id"} and data["view"] == "workspace-task"
+@@ -79,5 +83,5 @@
+         if not isinstance(data["id"], str) or not UUID.fullmatch(data["id"]):
+             return 400, {"error":"Invalid task identifier."}
+-    elif data != {}:
++    elif not paged and data != {}:
+         return 400, {"error":"Unexpected fields."}
+     with core.lock:
+@@ -102,9 +106,12 @@
+               ON d.scope=t.scope AND d.id=t.id AND d.operation=t.operation
+             """
+-        if exact:
++        if paged:
++            rows = c.execute(selection + """WHERE t.scope=? AND t.surface IN ('home','agent_web')
++                AND t.state NOT IN ('CLEARED','DELETED') ORDER BY t.created DESC,t.id DESC""", (scope,)).fetchall()
++        elif exact:
+             # Browser account subject is verified by source() above. Extension tickets
+             # retain their own consent/result protocol and are never exposed here.
+             rows = c.execute(selection + """WHERE t.scope=? AND t.id=?
+-                AND t.surface IN ('home','agent_web')""", (scope,data["id"])).fetchall()
++                AND t.surface IN ('home','agent_web') AND t.state NOT IN ('CLEARED','DELETED')""", (scope,data["id"])).fetchall()
+         else:
+             # Home is the account's workspace. Agent Web retains its own recent feed.
+@@ -125,4 +132,5 @@
+                 unavailable = task["state"] == "WAITING_INPUT" and bool(task["result"])
+                 task["github_connection_required"] = waiting and (not authorized or unavailable)
++            revisions.stamp(task, scope)
+         if exact and tasks:
+             return 200, {"scope":scope,"task":tasks[0]}
+@@ -130,14 +138,18 @@
+         # Telegram remains the source of truth; never create a new Home job.
+         try:
+-            original = telegram_task_workspace.read(subject, exact=data["id"] if exact else None)
++            original = telegram_task_workspace.read(subject, exact=data["id"] if exact else None, full=paged)
+         except (OSError, sqlite3.Error):
+-            if exact:
++            if exact or paged:
+                 return 503, {"error":"Telegram task history is temporarily unavailable."}
+-            return 200, {"scope":scope,"available":bool(binding and available(binding)),"tasks":tasks,
++            return 200, {"scope":scope,**revisions.availability(binding),"tasks":tasks,
+                          "task_resume":True,"telegram_history_available":False}
+         if exact:
+             return 200, {"scope":scope,"task":original}
+-        return 200, {"scope":scope,"available":bool(binding and available(binding)),
+-                     "tasks":telegram_task_workspace.merge(tasks,original),
++        merged = telegram_task_workspace.merge(tasks,original)
++        if paged:
++            return revisions.page(scope,merged,data)
++        return 200, {"scope":scope,**revisions.availability(binding),
++                     "tasks":merged,"workspace_history":panel_subject is None,
++                     "feed_revision":revisions.tag(scope,[(t["id"],t["revision"]) for t in merged]),
+                      "task_resume":True,"telegram_history_available":True}
+ 
+@@ -151,5 +163,5 @@
+             return 403,{"error":"Reconnect the matching LUCH account."}
+         try:
+-            if isinstance(data,dict) and data.get("action")=="answer":
++            if isinstance(data,dict) and data.get("action")=="answer" and "base_revision" not in data:
+                 status,payload=home_goal_bridge.answer(c,subject,data,uid=uid)
+                 if status!=404:
+@@ -183,10 +195,22 @@
+         if not surface or account_scope(core,c,uid,binding) != scope:
+             return 403, {"error":"Account connection changed."}
+-        previous = c.execute("SELECT intent,surface FROM home_recovery_tasks WHERE scope=? AND id=?", (scope,rid)).fetchone()
+-        if previous and (previous["intent"] != text or previous["surface"] != surface):
++        previous = c.execute("SELECT intent,surface,state FROM home_recovery_tasks WHERE scope=? AND id=?", (scope,rid)).fetchone()
++        if previous and (previous["intent"] != text or previous["surface"] not in ("home","agent_web")
++                         or previous["state"] in ("CLEARED","DELETED")):
+             return 409, {"error":"Task identifier belongs to a different request."}
++        if previous:
++            c.commit()
++            return 202, {"ok":True,"id":rid,"scope":scope,"replayed_receipt":True}
+         if not previous:
+             if not available(binding):
+-                return 503, {"error":"Reconnect to enable Core tasks."}
++                return 503, {"error":"CORE tasks unavailable.",**revisions.availability(binding)}
++            # Telegram stable IDs are UUIDv5, while new Home intents use UUIDv4.
++            # A stale link must never turn a Telegram operation into a Home job.
++            if rid[14]=="5":
++                try:
++                    if telegram_task_workspace.belongs(binding["subject"],rid):
++                        return 409, {"error":"Continue the original Telegram task."}
++                except (OSError, sqlite3.Error):
++                    return 503, {"error":"Cannot verify the original task."}
+             delivery, workflow, error = None, None, None
+             if surface == "home":
+--- a/app/telegram_task_workspace.py
++++ b/app/telegram_task_workspace.py
+@@ -7,4 +7,5 @@
+ """
+ import sqlite3
++import workspace_revision as revisions
+ import json
+ import uuid
+@@ -86,6 +87,18 @@
+     }
+ 
+-def read(subject, *, exact=None, db_path=DB):
+-    """Return original active tasks and latest 20 terminal tasks, or exact one.
++def belongs(subject, identifier, *, db_path=DB):
++    """Include cleared references to prevent recreation. No messages or results."""
++    c=sqlite3.connect(Path(db_path).as_uri()+"?mode=ro",uri=True,timeout=1)
++    try:
++        refs=c.execute("""SELECT i.uid,i.update_id FROM browser_agent_links l
++                       JOIN inbox i ON i.uid=l.telegram_uid AND i.execution_subject=l.account_id
++                       WHERE l.account_id=?""",(subject,))
++        return any(stable_id(subject,uid,update)==identifier for uid,update in refs)
++    finally:
++        c.close()
++
++
++def read(subject, *, exact=None, db_path=DB, full=False):
++    """Return recent, complete (for pagination), or one exact original task.
+     Unknown outcomes are never reclassified as successful or resubmitted.
+     """
+@@ -96,5 +109,7 @@
+         c.row_factory=sqlite3.Row
+         c.execute("PRAGMA query_only=ON")
++        c.execute("BEGIN")
+         result=[]
++        seqs=revisions.receipts(c,subject)
+         terminal=0
+         plans_available=c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='tg_goal_plan'").fetchone()
+@@ -102,5 +117,10 @@
+         review_available=c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='tg_professional_review'").fetchone()
+         for row in c.execute(SQL,(subject,)):
++            if exact and stable_id(subject,row["uid"],row["update_id"]) != exact:
++                continue
+             task=project(subject,row)
++            if not full and not exact and task["state"] in TERMINAL and terminal>=20:
++                continue
++            task["base_revision"]=revisions.telegram_version(c,subject,row,seqs)
+             if task["state"]=="WAITING_INPUT" and row["control_kind"]=="core" and row["control_intent"]=="run":
+                 import goal_continuity
+@@ -147,9 +167,10 @@
+                     if not task.get("result") and review["partial"]:
+                         task["professional_review"]["partial"]=review["partial"]
++            revisions.stamp(task,subject)
+             if exact:
+                 if task["id"]==exact:return task
+                 continue
+             if task["state"] in TERMINAL:
+-                if terminal>=20:continue
++                if not full and terminal>=20:continue
+                 terminal+=1
+             result.append(task)
+--- a/frontend/app.js
++++ b/frontend/app.js
+@@ -218,5 +218,5 @@
+  let paged = null, pageEpoch = 0, pageTimer = null, pageBusy = false, pageProblem = false, detail = null;
+  const inputQuery = () => search.value.trim();
+- const wantsPage = () => snapshot?.workspace_history === true && choice !== 'telegram' && isExpanded();
++ const wantsPage = () => snapshot?.workspace_history === true && choice !== 'extension' && isExpanded();
+  try { collapsed = localStorage.getItem('luch.home.sidebar-collapsed') === 'true'; } catch {}
+ 
+@@ -361,5 +361,5 @@
+   } catch (error) {
+    if (epoch !== pageEpoch || snapshot?.scope !== scope) return;
+-   if (error.status === 401 || error.status === 403) { paged = null; recoveryTasks?.refresh(); }
++   if ([401,403,409].includes(error.status)) { paged = null; recoveryTasks?.refresh(); }
+    pageProblem = true;
+   } finally {
+@@ -404,5 +404,5 @@
+     sourceLink.textContent = al('Open Telegram','Открыть Telegram');
+     sourceLink.hidden = false;
+-   } else if (choice === 'extension' && !snapshot?.workspace_history) {
++   } else if (choice === 'extension' && !snapshot?.extension_history) {
+     message = al('Open the browser workspace for extension activity.','Действия расширения доступны в рабочем пространстве браузера.');
+     sourceLink.href = '#browser';
+@@ -525,5 +525,5 @@
+   },
+   update: (data, unconfirmed, error, ready, inspected) => {
+-   const feedChanged = snapshot?.scope!==data?.scope || snapshot?.workspace_history!==data?.workspace_history;
++   const feedChanged = snapshot?.scope!==data?.scope || snapshot?.workspace_history!==data?.workspace_history || snapshot?.feed_revision!==data?.feed_revision;
+    const latest = data?.tasks?.[0]?.id;
+    const newTask = Boolean(latest && latest!==snapshot?.tasks?.[0]?.id);
+--- a/frontend/core-settings-panel.js
++++ b/frontend/core-settings-panel.js
+@@ -1881,9 +1881,15 @@
+       if(!valid(d)||d.revision!==prior+1||d.tools.find(x=>x.name===name)?.enabled!==wanted){snapshot=null;notice="unknown";return}
+       snapshot=d;notice="saved";
++      if(name==="task_submit"||name==="task_status")window.dispatchEvent(new Event("luch-task-catalogue"));
+     }catch(e){
+       if(run!==epoch||!signed)return;
+       snapshot=null;busy=false;
+-      if(e?.status===409){await load("conflict");return}
+-      notice="unknown";
++      // Lost ack or concurrent edit. Only re-read and compare. Never PUT twice.
++      await load(e?.status===409?"conflict":"unknown");
++      if(run+1!==epoch || !signed || !snapshot)return;
++      if(snapshot.revision>prior && snapshot.tools.find(x=>x.name===name)?.enabled===wanted){
++        notice="connected";paint();
++      }
++      if(name==="task_submit"||name==="task_status")window.dispatchEvent(new Event("luch-task-catalogue"));
+     }finally{if(run===epoch){busy=false;paint()}}
+   }
+--- a/frontend/recovery-tasks.js
++++ b/frontend/recovery-tasks.js
+@@ -27,4 +27,21 @@
+   let detail = null, detailKey = null, detailBusy = false, detailProblem = false, detailEpoch = 0, detailTimer;
+   const lines = element('lines');
++  const buttons = () => {
++    const canCheck = snapshot?.task_gate?.connected === true;
++    // The deployed textarea is required for a task, not a discovery-only click.
++    element('submit').formNoValidate = !snapshot?.available && canCheck;
++    element('submit').disabled = !scope || !session || inProgress ||
++      (snapshot?.available === true ? !pending && !lines.value.trim() : !canCheck);
++    element('submit').textContent = !snapshot?.available && canCheck
++      ? translate('Check again','Проверить снова')
++      : pending ? translate('Retry same request','Повторить с тем же номером') : translate('Start','Начать');
++    lines.disabled = !session || !scope || !!pending;
++  };
++  function explanation(data) {
++    if (!data.task_gate?.connected) return translate('Task access could not be verified.', 'Доступ к задачам не подтверждён.');
++    if (Object.values(data.task_gate.blocked).includes('disabled'))
++      return translate('A required CORE operation is off. Your draft is here.', 'Нужная операция CORE отключена. Черновик остаётся здесь.');
++    return translate('Sending is unavailable. You can edit your draft and view history.', 'Отправка недоступна. Можно править черновик и смотреть историю.');
++  }
+   const draftKey = () => 'luch.home.task-draft.v1.' + scope;
+   function saveDraft() {
+@@ -40,5 +57,5 @@
+   lines.addEventListener('input', () => {
+     saveDraft();
+-    element('submit').disabled = !scope || inProgress || !!pending || !snapshot?.available || !lines.value.trim();
++    buttons();
+   });
+   // Persist unacknowledged intents across tabs, not just reloads of one tab.
+@@ -234,10 +251,10 @@
+     element('label').textContent = translate('What would you like to achieve?', 'Чего вы хотите достичь?');
+     lines.placeholder = translate('What would you like to achieve?', 'Чего вы хотите достичь?');
+-    element('submit').textContent = translate('Start', 'Начать');
++
+     element('note').textContent = snapshot?.available
+       ? translate('Your progress and results stay with you across devices.', 'Ваш прогресс и результаты сохраняются при смене устройства.')
+       : '';
+-    element('submit').disabled = !scope || inProgress || !!pending || !snapshot?.available || !lines.value.trim();
+-    lines.disabled = !session || (!!scope && !snapshot?.available) || !!pending;
++    buttons();
++
+     workspace.update(snapshot, pending, historyProblem
+       ? translate('Task history could not be refreshed.', 'Не удалось обновить историю задач.')
+@@ -439,4 +456,5 @@
+           (expected&&(payload.operation!==expected.operation||payload.stepId!==expected.stepId))){
+         payload={id,action,text:value,requestId:crypto.randomUUID()};
++        if(task.surface==='telegram' && task.base_revision)payload.base_revision=task.base_revision;
+         if(expected){payload.operation=expected.operation;payload.stepId=expected.stepId;}
+       }
+@@ -461,5 +479,10 @@
+           ui.edit=false;ui.draft='';
+         }
+-      }catch(e){if(goalUI===ui&&scope===owner)ui.notice=e.message;}
++      }catch(e){
++        if (e.status===409) {
++          try{sessionStorage.removeItem(key)}catch{}
++          if(goalUI===ui && scope===owner)ui.notice=translate('The goal changed. Check the latest version.','Задача изменилась. Проверьте текущую версию.');
++        } else if(goalUI===ui&&scope===owner)ui.notice=e.message;
++      }
+       finally{if(goalUI===ui&&scope===owner){ui.busy=false;render();void progress();void loadDetail(id,{refresh:true,supersede:true});}}
+     }
+@@ -524,9 +547,17 @@
+     timer = setTimeout(() => { if (current(epoch)) progress(); }, delay);
+   }
+-  async function progress() {
++  // Only an explicit form submission passes an intent object identical to
++  // pending. Timers, online, storage, focus and a catalogue refresh are reads.
++  const checkOnly = Symbol();
++  async function progress(choice) {
+     if (inProgress || !session || identity() !== session) return;
+     const epoch = generation;
+     inProgress = true;
++    buttons();
+     try {
++      if (choice===checkOnly && scope) {
++        const gate = await request('core/tasks/history',{view:'task-availability',scope});
++        if (!current(epoch) || gate.scope!==scope) return;
++      }
+       const data = await request('core/tasks/history', {});
+       if (!current(epoch)) return;
+@@ -534,5 +565,5 @@
+       if (scope !== data.scope) {
+         const initialText = !scope ? lines.value : '';
+-        if (scope) saveDraft();
++        if (scope && !pending) saveDraft();
+         resetDetail();acceptedGrant=null;
+         scope = data.scope;
+@@ -543,7 +574,27 @@
+       snapshot = data;
+       if (!pending) pending = savedPending();
+-      if (pending && data.available) {
++      if (pending) {
+         const intent = pending;
+-        const existing = data.tasks.find(task => task.id === intent.id);
++        // A pending request from another tab is a temporary read-only preview.
++        // Never overwrite the editable draft stored under this account scope.
++        if (lines.value!==intent.text) {
++          if (lines.value) saveDraft();
++          lines.value=intent.text;
++        }
++        let existing = data.tasks.find(task => task.id === intent.id);
++        if (!existing) {
++          const exact = await request('core/tasks/history',{view:'workspace-task',id:intent.id});
++          if (!current(epoch) || pending!==intent || exact.scope!==scope || intent.scope!==scope) return;
++          if (!Object.prototype.hasOwnProperty.call(exact,'task') || (exact.task!==null && exact.task?.id!==intent.id))
++            throw new Error('Unconfirmed task receipt');
++          existing=exact.task;
++        }
++        if (!existing && (choice!==intent || data.available!==true)) {
++          element('status').textContent = data.available
++            ? translate('No receipt. Review the same request before retrying.', 'Подтверждения нет. Проверьте текст перед повтором.')
++            : explanation(data);
++          schedule(12000,epoch);
++          return;
++        }
+         if (existing && existing.intent !== intent.text) {
+           const conflict = new Error('Task identifier belongs to a different request.');
+@@ -552,5 +603,7 @@
+         }
+         if (!existing) {
+-          const accepted = await request('core/tasks/submit', intent);
++          const accepted = await request('core/tasks/submit', intent).catch(error=>{
++            error.rejectedBySubmit=true;throw error;
++          });
+           if (!current(epoch)) return;
+           if (!accepted?.ok || accepted.id !== intent.id || accepted.scope !== intent.scope) {
+@@ -558,8 +611,9 @@
+           }
+         }
+-        if (!existing) snapshot = {...data,tasks:[{id:intent.id,intent:intent.text,state:'SAVED'}, ...data.tasks]};
++        if (!data.tasks.some(t=>t.id===intent.id))
++          snapshot = {...data,tasks:[existing || {id:intent.id,intent:intent.text,state:'SAVED'}, ...data.tasks]};
+         store(null);
+-        lines.value = '';
+-        saveDraft();
++        restoreDraft();
++        if (lines.value.trim()===intent.text.trim()) { lines.value=''; saveDraft(); }
+         if (!workspace.selected() || workspace.selected() === intent.id) workspace.openTask(intent.id);
+         schedule(700, epoch);
+@@ -569,12 +623,14 @@
+         schedule(12000, epoch);
+       }
+-      element('status').textContent = data.available ? '' : translate('Your saved goals remain available. Connect CORE to start new work here.',
+-                                                                     'Сохранённые цели доступны. Подключите CORE, чтобы начать новую работу здесь.');
++      element('status').textContent = data.available ? '' : explanation(data);
+     } catch (error) {
+       if (!current(epoch)) return;
+-      if ([400,409].includes(error.status) && pending) {
++      if (error.status===400 && pending && choice===pending && error.rejectedBySubmit) {
+         const id = pending.id;
+-        lines.value = showIntent(pending.text);
+-        saveDraft();
++        restoreDraft();
++        if (!lines.value || lines.value.trim()===pending.text.trim()) {
++          lines.value = showIntent(pending.text);
++          saveDraft();
++        }
+         store(null);
+         if (workspace.selected() === id) workspace.openTask(null);
+@@ -589,5 +645,7 @@
+         element('status').textContent = translate('Reconnect your account to resume.', 'Для продолжения переподключите аккаунт.');
+       } else if ([400,409].includes(error.status)) {
+-        element('status').textContent = translate('Review the items and try again.', 'Проверьте пункты и повторите отправку.');
++        element('status').textContent = error.status===409
++          ? translate('Versions differ. Check the original task.', 'Версии расходятся. Проверьте исходную задачу.')
++          : translate('Review the items and try again.', 'Проверьте пункты и повторите отправку.');
+       } else {
+         element('status').textContent = translate('Waiting for a connection…', 'Ожидаем подключения…');
+@@ -602,5 +660,11 @@
+     event.preventDefault();
+     const lines = element('lines').value.trim();
+-    if (!lines || !scope || !session || pending || inProgress) return;
++    if (!scope || !session || inProgress) return;
++    if (snapshot?.available!==true) {
++      if(snapshot?.task_gate?.connected===true) void progress(checkOnly);
++      return;
++    }
++    if (pending) { void progress(pending); return; }
++    if (!lines) return;
+     const text = lines;
+     if (new TextEncoder().encode(text).length > 4096) {
+@@ -611,5 +675,8 @@
+     store({id:crypto.randomUUID(), scope, text});
+     render();
+-    progress();
++    progress(pending);
++  });
++  window.addEventListener('luch-task-catalogue',()=>{
++    if (session && !inProgress && snapshot?.task_gate?.connected) void progress(checkOnly);
+   });
+   window.addEventListener('online', progress);

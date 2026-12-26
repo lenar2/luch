@@ -1,0 +1,59 @@
+--- a/frontend/recovery-tasks.js
++++ b/frontend/recovery-tasks.js
+@@ -21,6 +21,17 @@
+     STOPPING: ['Stopping after the current step', 'Остановка после текущего шага'],
+   };
+   let session, scope, timer, generation = 0, pending, inProgress = false, snapshot;
++  // A read-only workspace and a usable task session can have the same identity.
++  // Catalogue changes trigger a history read. Only history authorizes the button.
++  let previousAccess = '', readAfterProgress = false;
++  function accessHint(view) {
++    if (!view?.session_ready) return 'read-only';
++    const tools = view.catalog?.tools;
++    if (!Array.isArray(tools)) return 'connected';
++    return 'connected:' + tools
++      .filter(t=>t?.name==='task_submit' || t?.name==='task_status')
++      .map(t=>t.name+'='+String(t.available===true)).sort().join(',');
++  }
+   let grantForm, grantTask, acceptedGrant;
+   let goalUI = {id:null,draft:'',busy:false,notice:'',edit:false};
+   let historyProblem = false;
+@@ -652,7 +663,13 @@
+         schedule(10000, epoch);
+       }
+     } finally {
+-      if (current(epoch)) { inProgress = false; render(); }
++      if (current(epoch)) {
++        inProgress = false;
++        if (readAfterProgress) {
++          readAfterProgress = false;
++          void progress();
++        } else render();
++      }
+     }
+   }
+ 
+@@ -686,7 +703,11 @@
+   });
+   return {refresh:()=>{progress();void loadDetail(workspace.selected(),{refresh:true});}, repaint:render, sync(view) {
+     const key = (view?.session_ready || view?.goal_workspace_ready) ? identity() : null;
++    const access = accessHint(view);
++    const changed = previousAccess !== access;
++    previousAccess = access;
+     if (key !== session) {
++      readAfterProgress = false;
+       closeGrant();
+       clearTimeout(timer);
+       generation++;
+@@ -700,6 +721,11 @@
+       element('status').textContent = '';
+       element('lines').value = '';
+       if (key) progress();
++    } else if (key && (changed || (!scope && !inProgress && historyProblem && view.session_ready))) {
++      // Preserve drafts, the exact pending ID and authority of the original account.
++      // Neither this transition nor its deferred read carries a submit intent.
++      if (inProgress) readAfterProgress = true;
++      else void progress();
+     }
+     panel.hidden = !key;
+     render();

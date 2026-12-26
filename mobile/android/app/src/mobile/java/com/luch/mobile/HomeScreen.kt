@@ -1,37 +1,171 @@
 package com.luch.mobile
 
 import android.webkit.WebView
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.geometry.Size
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
+
+private val brand = LuchBrand
+
+// Draw at the available density. The orbit is decorative, never a progress indicator.
+@Composable private fun Pearl(height:Dp) {
+    Canvas(Modifier.fillMaxWidth().height(height)) {
+        val r = minOf(size.width / 3.28f, size.height / 2.45f)
+        if(r <= 0f) return@Canvas
+        val white = Color(0xfffffef7)
+        val sea = Color(0xff91bebb)
+        drawCircle(Brush.radialGradient(0f to white, .58f to Color(0xffcee7e2),
+            1f to sea.copy(alpha=0f),center=center,radius=1.62f*r), radius=1.62f*r)
+        drawCircle(Brush.radialGradient(0f to white, .5f to white.copy(.94f),
+            .78f to Color(0xffe6f4ee),1f to Color(0xffb3d6d1), center=center-Offset(.11f*r,.12f*r),
+            radius=r*1.16f),radius=r)
+        drawCircle(Brush.linearGradient(listOf(white,Color.Transparent,white,Color.Transparent),
+            start=center-Offset(r,r),end=center+Offset(r,r)),radius=.985f*r,style=Stroke(1.3.dp.toPx()))
+        drawCircle(Brush.radialGradient(0f to Color.Transparent,.81f to Color.White.copy(.03f),
+            1f to white.copy(.66f),center=center,radius=.984f*r),radius=.984f*r)
+        rotate(-30f) {
+            val rim=Brush.horizontalGradient(listOf(sea.copy(.09f),sea.copy(.6f),Color.White,sea.copy(.68f),sea.copy(.35f)),
+                startX=center.x-r*1.55f,endX=center.x+r*1.55f)
+            fun oval(rx:Float,ry:Float,alpha:Float) {
+                val ax=r*rx;val ay=r*ry
+                drawOval(rim,topLeft=center-Offset(ax,ay),size=Size(ax*2f,ay*2f),alpha=alpha,style=Stroke(.95.dp.toPx()))
+            }
+            oval(1.55f,.42f,1f)
+            rotate(5f) {oval(1.49f,.47f,.46f)}
+            val pearl=center+Offset(1.04f*r,.31f*r)
+            drawCircle(Brush.radialGradient(listOf(white,white.copy(0f)),pearl,.39f*r),radius=.39f*r,center=pearl)
+            drawCircle(white,4.dp.toPx(),pearl)
+            drawCircle(sea.copy(.56f),4.dp.toPx(),pearl,style=Stroke(.75.dp.toPx()))
+        }
+    }
+}
+
+@Composable private fun VoiceWave() {
+    Canvas(Modifier.size(21.dp)) {
+        listOf(.24f,.65f,.91f,.48f,.25f).forEachIndexed { index, height ->
+            val x=size.width*(.1f+.2f*index)
+            drawLine(brand.white,Offset(x,center.y*(1-height)),Offset(x,center.y*(1+height)),1.9.dp.toPx(),StrokeCap.Round)
+        }
+    }
+}
+
+private fun GoalRow.label(ru:Boolean):String {
+    fun t(en:String,ruText:String)=if(ru) ruText else en
+    val status=when(state) {
+        "FILE"->t("File ready","Файл готов")
+        "ANSWER"->t("Reply saved","Ответ сохранён")
+        "VERIFIED"->t("Verified","Проверено")
+        "SAVED","RESULT_SAVED"->t("Saved","Сохранено")
+        "DONE","COMPLETED"->t("Done","Готово")
+        "CANCELLED"->t("Cancelled","Отменено")
+        "STOPPED"->t("Stopped","Остановлено")
+        "WAITING_INPUT"->t("Needs you","Нужен ответ")
+        "REJECTED"->t("Rejected","Отклонено")
+        "ACCEPTED","PENDING","ACTIVE","RUNNING"->t("In progress","В работе")
+        "FAILED","ERROR"->t("Could not finish","Не удалось завершить")
+        "PAUSED"->t("Paused","На паузе")
+        else->t("Check status","Проверьте статус")
+    }
+    val channel=when(source) {
+        "chat"->t("Chat","Чат")
+        "file"->t("Files","Файлы")
+        "telegram"->"Telegram"
+        "extension"->t("Extension","Расширение")
+        else->"LUCH"
+    }
+    return "$status · $channel"
+}
+
+internal fun GoalRow.location():String=when(source) {
+    "chat"->"#chat="+id.removePrefix("chat:")
+    "file"->"#files="+id.removePrefix("file:")
+    else->"#task="+id
+}
+
+@Composable private fun GoalPreview(row:GoalRow,ru:Boolean,compact:Boolean=false,onClick:()->Unit) {
+    Column(Modifier.fillMaxWidth().clickable(role=Role.Button,onClick=onClick)
+        .padding(vertical=14.dp).testTag(if(compact)"resume" else "goalPreview"),
+        horizontalAlignment=if(compact)Alignment.CenterHorizontally else Alignment.Start) {
+        val alignment=if(compact)TextAlign.Center else TextAlign.Start
+        Text(row.title.ifBlank { if(ru)"Файл" else "File" },style=MaterialTheme.typography.titleMedium,
+            maxLines=if(compact)1 else 3,color=brand.ink,textAlign=alignment,overflow=TextOverflow.Ellipsis)
+        Text(row.label(ru),style=MaterialTheme.typography.labelLarge,color=brand.accent,textAlign=alignment)
+        if(!compact && row.result.isNotBlank()) Text(row.result,color=brand.muted,maxLines=3,overflow=TextOverflow.Ellipsis)
+    }
+}
+
+@Composable private fun GoalDetail(row:GoalRow,ru:Boolean,working:Boolean,open:()->Unit,refresh:()->Unit,export:(AnswerExportAction)->Unit) {
+    fun t(en:String,ruText:String)=if(ru) ruText else en
+    Text(row.label(ru),color=brand.accent,style=MaterialTheme.typography.labelLarge,
+        modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+    Spacer(Modifier.height(10.dp))
+    SelectionContainer {
+        Column {
+            Text(row.title.ifBlank { t("File","Файл") },style=MaterialTheme.typography.headlineSmall,
+                color=brand.ink,modifier=Modifier.semantics { heading() })
+            Spacer(Modifier.height(18.dp))
+            if(row.result.isNotBlank()) {
+                Text(row.result,style=MaterialTheme.typography.bodyLarge,
+                    modifier=Modifier.fillMaxWidth().background(brand.white,RoundedCornerShape(20.dp)).padding(18.dp))
+                Spacer(Modifier.height(18.dp))
+            }
+        }
+    }
+    if(row.result.isNotBlank()) {
+        val large=LocalDensity.current.fontScale>1.3f
+        val actions:@Composable ()->Unit={
+            TextButton(onClick={export(AnswerExportAction.COPY)},enabled=!working,modifier=Modifier.testTag("copyResult")) {
+                Text(t("Copy","Скопировать"))
+            }
+            TextButton(onClick={export(AnswerExportAction.SHARE)},enabled=!working,modifier=Modifier.testTag("shareResult")) {
+                Text(t("Share","Поделиться"))
+            }
+        }
+        if(large) Column { actions() }
+        else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) { actions() }
+        Spacer(Modifier.height(8.dp))
+    }
+    Button(onClick=open,enabled=!working,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("openOriginal")) {
+        Text(when(row.source) {
+            "file"->t("Verify and share","Проверить и поделиться")
+            "chat"->t("Continue conversation","Продолжить разговор")
+            else->t("Open original task","Открыть исходное дело")
+        })
+    }
+    TextButton(onClick=refresh,enabled=!working,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("checkStatus")) {
+        Icon(Icons.Default.Refresh,null)
+        Spacer(Modifier.width(6.dp))
+        Text(t("Check status","Уточнить статус"))
+    }
+}
+
 
 @Composable
 internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->Unit,
     working:Boolean, unresolved:Boolean, section:Int, select:(Int)->Unit, browser:WebView?,
     open:(String)->Unit, close:()->Unit, refresh:()->Unit, send:()->Unit, incoming:String?,
-    accept:(Boolean)->Unit, notice:String, older:()->Unit, localAvailable:Boolean, importLocal:()->Unit) {
+    accept:(Boolean)->Unit, notice:String, older:()->Unit, localAvailable:Boolean, importLocal:()->Unit,
+    position:GoalPosition?=null, exportResult:(GoalRow,AnswerExportAction)->Unit={_,_->}, focus:(GoalPosition?)->Unit={}) {
     fun t(en:String,ruText:String)=if(ru) ruText else en
     val home="/home/?lang="+t("en","ru")
     val live=LIVE+"?entry=home&lang="+t("en","ru")
@@ -41,33 +175,50 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
     val free=t("/","/ru/")
     var review by remember(feed.scope) { mutableStateOf(false) }
     var query by remember(feed.scope) { mutableStateOf("") }
-    val brand=LuchBrand
-    val resources=LocalContext.current.resources
-    val density=LocalDensity.current.density
-    // Preserve the very fine lettering in the original 512 px mark at low density.
-    val wordmark=remember(density) {
-        var bitmap=BitmapFactory.decodeResource(resources,R.drawable.luch_wordmark)
-        while(bitmap.width>96*density) bitmap=Bitmap.createScaledBitmap(bitmap,bitmap.width/2,bitmap.height/2,true)
-        bitmap.asImageBitmap()
-    }
+
+    var attachments by remember(feed.scope) { mutableStateOf(false) }
     val enlarged=LocalDensity.current.fontScale>1.3f
-    val labels=listOf(t("Task","Задача"),t("History","История"),t("Files","Файлы"),"Live")
-    val navigate:(Int)->Unit={ when(it) {
-        3->open(live)
-        else->select(it)
-    } }
-    val glyph:@Composable (Int)->Unit={ i ->
-        when(i) {
-            0 -> Icon(Icons.Default.Edit,null)
-            1 -> Icon(Icons.AutoMirrored.Filled.List,null)
-            2 -> Icon(painterResource(R.drawable.ic_mobile_files),null)
-            else -> Icon(painterResource(R.drawable.ic_voice_mic),null)
-        }
+    val detail=if(section!=0) position?.row(feed) else null
+    val tasks=t("My tasks","Мои дела")
+    val files=t("Files","Файлы")
+    val account=if(signed || retry) t("My space","Моё пространство") else t("Sign in","Войти")
+    val showSection:(Int)->Unit={ focus(null);select(it) }
+    val show:(GoalRow)->Unit={ row ->
+        focus(GoalPosition(feed.scope,row.id))
+        val target=if(row.source=="file")2 else 1
+        if(section!=target)select(target)
     }
+    BackHandler(enabled=detail!=null && browser==null) { focus(null);refresh() }
     val failure=when {
         unresolved -> t("Delivery unconfirmed. Check the original task.","Доставка не подтверждена. Проверьте исходную задачу.")
         section==0 && browser==null -> t("No connection. You can still write your task.","Нет связи. Можно написать задачу в черновике.")
         else -> t("No connection. Try refreshing.","Нет связи. Попробуйте обновить данные.")
+    }
+    val explanation=when(feed.status) {
+        "ready" -> if(unresolved) t("Check delivery before continuing.","Проверьте доставку перед продолжением.")
+            else if(section==2 && !feed.filesAvailable) t("Some files could not be checked.","Часть файлов не удалось проверить.")
+            else if(section==2) t("Recent file tasks","Недавние задачи с файлами")
+            else if(section==1 && !feed.chatsAvailable) t("Some messages could not be checked.","Часть сообщений не удалось проверить.")
+            else if(section==1 && !feed.telegram) t("Telegram history is unavailable.","История Telegram недоступна.")
+            else if(section==1) feed.user
+            else if(!feed.canSend) when(feed.gate) {
+                "unlinked" -> t("This account is not connected to tasks. Your text stays here.","Аккаунт не подключён к поручениям. Текст останется здесь.")
+                "disabled" -> t("Sending is turned off for this account. Your draft stays here.","Отправка для этого аккаунта отключена. Черновик останется здесь.")
+                else -> t("Sending is unavailable. You can edit your draft and view history.","Отправка недоступна. Можно править черновик и смотреть историю.")
+            }
+            else ""
+        "guest" -> t("Sign in to pick up your tasks and results.","Войдите, чтобы продолжить свои дела и открыть результаты.")
+        "runtime" -> t("Update Android System WebView to connect to LUCH.","Обновите Android System WebView для подключения к ЛУЧу.")
+        "loading" -> t("Checking your account…","Проверяю аккаунт…")
+        "link" -> t("Could not verify access to tasks.","Не удалось подтвердить доступ к задачам.")
+        "changed" -> t("Account changed. Refresh your history.","Аккаунт изменился. Обновите историю.")
+        "conflict" -> t("Versions differ. Check the original.","Версии расходятся. Проверьте оригинал.")
+        "retry" -> if(!feed.canSend) t("No receipt yet. Sending is unavailable.","Подтверждения нет. Отправка недоступна.") else t("No receipt yet. You can resend this same request.","Подтверждения нет. Можно повторить запрос с тем же номером.")
+        "unknown" -> t("Delivery unconfirmed. Check by ID.","Доставка не подтверждена. Проверьте по ID.")
+        "unsent" -> t("Nothing sent. Your draft is here.","Отправки не было. Текст остался в черновике.")
+        "storage" -> t("Draft could not be saved. Nothing sent.","Не удалось сохранить черновик. Отправки не было.")
+        "invalid" -> t("Review the text. Limit is 4096 bytes.","Проверьте текст. Предел — 4096 байт.")
+        else -> failure
     }
     Surface(color=brand.paper,modifier=Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize().drawBehind {
@@ -77,7 +228,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                     topLeft=Offset(size.width/2-size.height,0f),size=Size(size.height*2,size.height))
             }
         }.safeDrawingPadding().imePadding()) {
-            val wide=maxWidth>=700.dp
+            val wide=maxWidth>=760.dp && !enlarged
             val small=maxWidth<=360.dp
             val fullHeight=maxHeight
             if (browser!=null) {
@@ -91,145 +242,188 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                     AndroidView(factory={browser},modifier=Modifier.weight(1f).fillMaxWidth())
                 }
             } else Row(Modifier.fillMaxSize()) {
-                if(wide) NavigationRail(containerColor=Color.Transparent) {
-                    Spacer(Modifier.height(48.dp))
-                    labels.forEachIndexed { i,name ->
-                        NavigationRailItem(selected=i==section,onClick={navigate(i)},icon={glyph(i)},label={Text(name)})
+                val composer=section==0
+                val formActive=working || unresolved || !signed || !feed.canSend
+                val liveReady=signed && feed.canSend && !unresolved && draft.isBlank()
+                val preview=feed.rows.firstOrNull { it.state=="WAITING_INPUT" && !it.earlier }
+                    ?: feed.rows.firstOrNull { !it.earlier }
+                val compact=fullHeight<480.dp || enlarged
+                if(wide) {
+                    Column(Modifier.width(250.dp).fillMaxHeight().background(brand.glow.copy(alpha=.45f))
+                        .verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick={showSection(0)}) {
+                            Icon(Icons.Default.Add,null)
+                            Text(t("New task","Новое дело"))
+                        }
+                        TextButton(onClick={showSection(1)}) { Text(tasks) }
+                        TextButton(onClick={showSection(2)}) { Text(files) }
+                        TextButton(onClick={open(live)}) { Text("LUCH Live") }
+                        if(signed) feed.rows.filterNot { it.earlier }.take(5).forEach { row ->
+                            HorizontalDivider(color=brand.line)
+                            GoalPreview(row,ru,onClick={show(row)})
+                        }
                     }
+                    VerticalDivider(color=brand.line)
                 }
-                Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally) {
-                    Column(Modifier.weight(1f).widthIn(max=680.dp).fillMaxWidth()
-                        .verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp)) {
-                        Row(verticalAlignment=Alignment.CenterVertically) {
-                            Image(wordmark,"LUCH",Modifier.size(if(small) 44.dp else 48.dp)
-                                .clip(RoundedCornerShape(11.dp)),filterQuality=FilterQuality.High)
-                            Spacer(Modifier.width(10.dp))
-                            if(!enlarged) Text(t("You live. LUCH works.","Ты живёшь — ЛУЧ работает."),Modifier.widthIn(max=if(small) 99.dp else 116.dp),
-                                style=MaterialTheme.typography.bodySmall,color=brand.muted)
-                            Spacer(Modifier.weight(1f))
-                            OutlinedButton(onClick={open(home+"#permissions")},border=BorderStroke(1.dp,brand.line),
-                                contentPadding=PaddingValues(horizontal=14.dp,vertical=8.dp),modifier=Modifier.heightIn(min=48.dp)) {
-                                Text(if(signed || retry) t("Account","Аккаунт") else t("Sign in","Войти"))
+                Column(Modifier.weight(1f).fillMaxHeight(),horizontalAlignment=Alignment.CenterHorizontally) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=if(compact)0.dp else 8.dp),
+                        verticalAlignment=Alignment.CenterVertically) {
+                        if(composer) {
+                            if(!wide) IconButton(onClick={showSection(1)},modifier=Modifier.testTag("tasks")) {
+                                Icon(Icons.Default.Menu,tasks)
                             }
-                        }
-                        Spacer(Modifier.height(if(section!=0 || fullHeight<540.dp || enlarged) 24.dp else if(wide) 100.dp else 94.dp))
-                        Text(if(section==2) labels[2] else if(section==1) t("Your history","Ваша история") else t("How can I help?","Чем вам помочь?"),
-                            style=MaterialTheme.typography.headlineMedium.copy(letterSpacing=(-1.26).sp,lineHeight=32.sp),
-                            color=brand.ink,modifier=Modifier.semantics { heading() })
-                        Spacer(Modifier.height(10.dp))
-                        val explanation=when(feed.status) {
-                            "ready" -> if(unresolved) t("Check delivery before continuing.","Проверьте доставку перед продолжением.")
-                                else if(section==2 && !feed.filesAvailable) t("Some files could not be checked.","Часть файлов не удалось проверить.")
-                                else if(section==2) t("Recent file tasks","Недавние задачи с файлами")
-                                else if(section==1 && !feed.chatsAvailable) t("Some messages could not be checked.","Часть сообщений не удалось проверить.")
-                                else if(section==1 && !feed.telegram) t("Telegram history is unavailable.","История Telegram недоступна.")
-                                else if(section==1) t("Recent tasks · ","Недавние задачи · ")+feed.user
-                                else if(!feed.canSend) t("Sending is unavailable. You can edit your draft and view history.","Отправка недоступна. Можно править черновик и смотреть историю.")
-                                else t("What result do you want?","Какой результат вам нужен?")
-                            "guest" -> t("First task free. No sign-up.","Первая задача бесплатно. Без регистрации.")
-                            "runtime" -> t("Update Android System WebView to connect to LUCH.","Обновите Android System WebView для подключения к ЛУЧу.")
-                            "loading" -> t("Checking your account…","Проверяю аккаунт…")
-                            "link" -> t("Could not verify access to tasks.","Не удалось подтвердить доступ к задачам.")
-                            "changed" -> t("Account changed. Refresh your history.","Аккаунт изменился. Обновите историю.")
-                            "conflict" -> t("Versions differ. Check the original.","Версии расходятся. Проверьте оригинал.")
-                            "retry" -> if(!feed.canSend) t("No receipt yet. Sending is unavailable.","Подтверждения нет. Отправка недоступна.") else t("No receipt yet. You can resend this same request.","Подтверждения нет. Можно повторить запрос с тем же номером.")
-                            "unknown" -> t("Delivery unconfirmed. Check by ID.","Доставка не подтверждена. Проверьте по ID.")
-                            "unsent" -> t("Nothing sent. Your draft is here.","Отправки не было. Текст остался в черновике.")
-                            "storage" -> t("Draft could not be saved. Nothing sent.","Не удалось сохранить черновик. Отправки не было.")
-                            "invalid" -> t("Review the text. Limit is 4096 bytes.","Проверьте текст. Предел — 4096 байт.")
-                            else -> failure
-                        }
-                        Text(explanation,style=MaterialTheme.typography.bodyLarge.copy(fontSize=15.sp,letterSpacing=0.sp,lineHeight=22.sp),color=brand.muted,
-                            modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
-                        Spacer(Modifier.height(20.dp))
-                        if(notice=="storage") Text(t("Draft could not be saved.","Не удалось сохранить черновик."),
-                            Modifier.semantics { liveRegion=LiveRegionMode.Polite },color=brand.muted)
-                        if(notice=="missing") Text(t("File not verified or not available.","Файл не подтверждён или недоступен."),
-                            Modifier.semantics { liveRegion=LiveRegionMode.Polite },color=brand.muted)
-                        if(section==0) {
-                            val shape=RoundedCornerShape(20.dp)
-                            Column(Modifier.fillMaxWidth().shadow(14.dp,shape,ambientColor=brand.ink.copy(.07f),
-                                spotColor=brand.ink.copy(.08f)).background(brand.white,shape).border(1.dp,brand.line,shape).padding(16.dp)) {
-                                val prompt=t("Describe a task…","Опишите задачу…")
-                                BasicTextField(draft,edit,readOnly=unresolved,modifier=Modifier.fillMaxWidth().heightIn(min=66.dp)
-                                    .testTag("goal").semantics { contentDescription=prompt },
-                                    textStyle=MaterialTheme.typography.bodyLarge.copy(color=brand.ink),
-                                    decorationBox={ field -> Box { if(draft.isEmpty()) Text(prompt,color=brand.muted);field() } })
-                                Spacer(Modifier.height(6.dp))
-                                Button(onClick={
-                                    when {
-                                        retry && feed.canSend -> review=true
-                                        retry -> refresh()
-                                        unresolved -> refresh()
-                                        guest -> open(free)
-                                        !signed -> refresh()
-                                        !feed.canSend -> refresh()
-                                        else -> review=true
-                                    }
-                                },enabled=!working && (!signed || !feed.canSend || draft.isNotBlank() || unresolved),
-                                    modifier=Modifier.align(Alignment.End).heightIn(min=48.dp).testTag("primary")) {
-                                    Text(when {
-                                        retry -> if(feed.canSend) t("Review retry","Проверить повтор") else t("Check again","Проверить снова")
-                                        unresolved -> t("Check delivery","Проверить отправку")
-                                        guest -> t("Start","Начать")
-                                        !signed -> t("Refresh","Обновить")
-                                        !feed.canSend -> t("Check again","Проверить снова")
-                                        else -> t("Review","Проверить")
-                                    })
-                                }
-                            }
-                            if(guest) TextButton(onClick={open("/home/guest-browser/?lang="+t("en","ru"))}) { Text(t("Open browser","Открыть браузер")) }
-                            if(signed && localAvailable && !unresolved) TextButton(onClick=importLocal,enabled=!working) {
-                                Text(t("Add draft from this device","Добавить черновик с устройства"))
-                            }
-                            if(signed) TextButton(onClick={navigate(1)}) { Text(t("Resume a task","Продолжить задачу")) }
-                        } else {
-                            if(signed) OutlinedTextField(query,{query=it},label={Text(t("Search recent","Поиск по недавним"))},
-                                singleLine=true,modifier=Modifier.fillMaxWidth())
-                            TextButton(onClick=refresh,enabled=!working) { Icon(Icons.Default.Refresh,null); Text(t("Refresh","Обновить")) }
-                            if(guest) Button(onClick={open(home)}) { Text(t("Sign in","Войти")) }
-                        }
-                        if(signed) {
-                            val rows=if(section==0) feed.rows.take(1) else feed.rows.filter {
-                                (it.source=="file")== (section==2) && (!it.earlier || query.isNotBlank()) && (it.title.contains(query,true)||it.result.contains(query,true))
-                            }
-                            if(section!=0 && rows.isEmpty()) Text(t("No matching recent tasks.","Нет подходящих недавних задач."))
-                            rows.forEach { row ->
-                                val state=when(row.state) {
-                                    "FILE"->t("Check and share","Проверить и поделиться")
-                                    "ANSWER"->t("Reply saved","Ответ сохранён")
-                                    "WAIT"->t("Check status","Проверить статус")
-                                    "VERIFIED"->t("Verified","Проверено")
-                                    "SAVED","RESULT_SAVED"->t("Saved","Сохранено")
-                                    "UNKNOWN"->t("Check status","Проверить статус")
-                                    "CANCELLED"->t("Cancelled","Отменено")
-                                    "STOPPED"->t("Stopped","Остановлено")
-                                    "WAITING_INPUT"->t("Needs you","Нужен ответ")
-                                    "REJECTED"->t("Rejected","Отклонено")
-                                    "ACCEPTED","PENDING","ACTIVE"->t("In progress","В работе")
-                                    "PAUSED"->t("Paused","На паузе")
-                                    else->row.state
-                                }
-                                val source=when(row.source) { "chat"->t("Chat","Чат");"file"->t("File","Файл"); "telegram"->"Telegram"; "extension"->t("Extension","Расширение");else->"LUCH" }
-                                HorizontalDivider(color=brand.line)
-                                Column(Modifier.fillMaxWidth().clickable { open(home+when(row.source) { "chat"->"#chat="+row.id.removePrefix("chat:");"file"->"#files="+row.id.removePrefix("file:");else->"#task="+row.id }) }.padding(vertical=16.dp)) {
-                                    Text("$source · $state",style=MaterialTheme.typography.labelMedium,color=brand.accent)
-                                    Text(row.title.ifBlank { t("File task · ","Задача с файлом · ")+row.id.takeLast(6) },style=MaterialTheme.typography.titleMedium,maxLines=3)
-                                    if (row.result.isNotBlank()) Text(row.result,color=brand.muted,maxLines=4)
-                                }
-                            }
-                            if(section==2) TextButton(onClick={open(home+"#files")}) { Text(t("All files","Все файлы")) }
-                            if(section==1 && feed.cursor.isNotEmpty()) TextButton(
-                                onClick=older,enabled=!working,modifier=Modifier.testTag("older")
-                            ) { Text(t("Show earlier tasks","Показать предыдущие задачи")) }
-                            if(section==1) TextButton(onClick={open(home)}) { Text(t("All history and messages","Вся история и сообщения")) }
+                        } else IconButton(onClick={
+                            if(detail!=null) {focus(null);refresh()} else showSection(0)
+                        }) {Icon(Icons.AutoMirrored.Filled.ArrowBack,t("Back","Назад"))}
+                        if(composer && wide) Spacer(Modifier.width(48.dp))
+                        Spacer(Modifier.weight(1f))
+                        Image(painterResource(R.drawable.luch_agent_wordmark),"LUCH",Modifier.width(84.dp).height(18.dp))
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick={open(home+"#permissions")},modifier=Modifier.testTag("account")) {
+                            Icon(Icons.Default.AccountCircle,account,Modifier.size(29.dp),tint=brand.primary)
                         }
                     }
-                    if(!wide) NavigationBar(containerColor=brand.paper,tonalElevation=0.dp,windowInsets=WindowInsets(0)) {
-                        labels.forEachIndexed { i,name ->
-                            NavigationBarItem(selected=i==section,onClick={navigate(i)},icon={glyph(i)},
-                                label=if(enlarged) null else ({ Text(name,style=MaterialTheme.typography.labelSmall) }),
-                                modifier=Modifier.semantics { if(enlarged) contentDescription=name })
+                    key(section,detail?.id) {
+                        Column(Modifier.weight(1f).widthIn(max=600.dp).fillMaxWidth()
+                            .verticalScroll(rememberScrollState()).padding(horizontal=if(small)16.dp else 20.dp,vertical=8.dp),
+                            horizontalAlignment=Alignment.CenterHorizontally) {
+                            val message=when(notice) {
+                                "storage" -> t("Draft could not be saved.","Не удалось сохранить черновик.")
+                                "missing" -> t("File not verified or not available.","Файл не подтверждён или недоступен.")
+                                "copied" -> t("Result copied.","Результат скопирован.")
+                                "resultChanged" -> t("Could not verify the result. Nothing shared.","Результат не подтверждён. Передачи не было.")
+                                "exportFailed" -> t("Could not export the result.","Не удалось передать результат.")
+                                else -> ""
+                            }
+                            if(message.isNotEmpty()) {
+                                Text(message,
+                                    color=brand.muted,modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+                                Spacer(Modifier.height(8.dp))
+                            }
+                            if(detail!=null) {
+                                Column(Modifier.fillMaxWidth().padding(top=18.dp)) {
+                                    GoalDetail(detail,ru,working,{open(home+detail.location())},refresh) { exportResult(detail,it) }
+                                }
+                            } else if(composer) {
+                                if(!compact) {
+                                    val orb=(fullHeight*(if(formActive).25f else .31f)).coerceAtMost(260.dp)
+                                    val room=fullHeight-160.dp-orb-(if(formActive)360.dp else 296.dp)
+                                    Spacer(Modifier.height((room*.48f).coerceIn(0.dp,120.dp)))
+                                    Pearl(orb)
+                                    Spacer(Modifier.height(20.dp))
+                                }
+                                Text(t("What can I take on?","Что взять на себя?"),
+                                    style=MaterialTheme.typography.headlineMedium.copy(letterSpacing=(-1.26).sp,lineHeight=32.sp),
+                                    color=brand.ink,textAlign=TextAlign.Center,modifier=Modifier.semantics { heading() })
+                                if(explanation.isNotBlank()) {
+                                    Spacer(Modifier.height(10.dp))
+                                    Text(explanation,style=MaterialTheme.typography.bodyLarge.copy(fontSize=15.sp,letterSpacing=0.sp,lineHeight=22.sp),
+                                        color=brand.muted,textAlign=TextAlign.Center,modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+                                }
+                                Spacer(Modifier.height(if(compact)12.dp else 20.dp))
+                                val shape=RoundedCornerShape(20.dp)
+                                Column(Modifier.fillMaxWidth().shadow(14.dp,shape,ambientColor=brand.ink.copy(.07f),
+                                    spotColor=brand.ink.copy(.08f)).background(brand.white,shape).padding(14.dp)) {
+                                    val prompt=t("Type or speak…","Напишите или скажите…")
+                                    BasicTextField(draft,edit,readOnly=unresolved,modifier=Modifier.fillMaxWidth()
+                                        .heightIn(min=if(compact)48.dp else 62.dp).padding(horizontal=3.dp)
+                                        .testTag("goal").semantics { contentDescription=prompt },
+                                        maxLines=if(compact)4 else 8,
+                                        textStyle=MaterialTheme.typography.bodyLarge.copy(color=brand.ink),
+                                        decorationBox={ field -> Box { if(draft.isEmpty()) Text(prompt,color=brand.muted);field() } })
+                                    Spacer(Modifier.height(4.dp))
+                                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                                        Box {
+                                            IconButton(onClick={attachments=true},modifier=Modifier.testTag("more")) {
+                                                Icon(Icons.Default.Add,t("Files and input methods","Файлы и способы ввода"))
+                                            }
+                                            DropdownMenu(expanded=attachments,onDismissRequest={attachments=false}) {
+                                                DropdownMenuItem(text={Text(files)},onClick={attachments=false;showSection(2)},
+                                                    leadingIcon={Icon(painterResource(R.drawable.ic_mobile_files),null)})
+                                                if(signed && localAvailable && !unresolved) DropdownMenuItem(
+                                                    text={ Text(t("Add draft from device","Добавить черновик с устройства")) },
+                                                    onClick={attachments=false;importLocal()},enabled=!working)
+                                                DropdownMenuItem(text={Text("LUCH Live")},onClick={attachments=false;open(live)},
+                                                    leadingIcon={Icon(painterResource(R.drawable.ic_voice_mic),null)})
+                                            }
+                                        }
+                                        Spacer(Modifier.weight(1f))
+                                        Button(onClick={
+                                            when {
+                                                retry && feed.canSend -> review=true
+                                                unresolved -> refresh()
+                                                guest -> open(home)
+                                                !signed || !feed.canSend -> refresh()
+                                                liveReady -> open(live)
+                                                else -> review=true
+                                            }
+                                        },enabled=!working,contentPadding=PaddingValues(horizontal=18.dp,vertical=10.dp),
+                                            modifier=Modifier.heightIn(min=48.dp).testTag("primary")) {
+                                            if(liveReady) {
+                                                VoiceWave()
+                                                Spacer(Modifier.width(8.dp))
+                                            }
+                                            Text(when {
+                                                retry -> if(feed.canSend) t("Review retry","Проверить повтор") else t("Check again","Проверить снова")
+                                                unresolved -> t("Check delivery","Проверить отправку")
+                                                guest -> t("Sign in","Войти")
+                                                !signed -> t("Refresh","Обновить")
+                                                !feed.canSend -> t("Check again","Проверить снова")
+                                                liveReady -> t("Speak","Говорить")
+                                                else -> t("Review","Далее")
+                                            },textAlign=TextAlign.Center)
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                if(guest) {
+                                    TextButton(onClick={open(free)},modifier=Modifier.testTag("guestEntry")) { Text(t("Continue as a guest","Открыть в гостевом режиме")) }
+                                    TextButton(onClick={open("/home/guest-browser/?lang="+t("en","ru"))}) { Text(t("Open browser","Открыть браузер")) }
+                                }
+                                if(signed && localAvailable && !unresolved) TextButton(onClick=importLocal,enabled=!working) {
+                                    Text(t("Add draft from this device","Добавить черновик с устройства"))
+                                }
+                                if(signed && !wide) {
+                                    if(preview!=null) GoalPreview(preview,ru,compact=true,onClick={show(preview)})
+                                    else TextButton(onClick={showSection(1)}) { Text(tasks) }
+                                }
+                            } else {
+                                Column(Modifier.fillMaxWidth()) {
+                                    Text(if(section==2)files else tasks,
+                                        style=MaterialTheme.typography.headlineMedium.copy(letterSpacing=(-1.26).sp),
+                                        color=brand.ink,modifier=Modifier.semantics { heading() })
+                                    if(explanation.isNotBlank()) Text(explanation,color=brand.muted,
+                                        modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+                                    Spacer(Modifier.height(16.dp))
+                                    if(signed) OutlinedTextField(query,{query=it},label={Text(t("Search recent","Поиск по недавним"))},
+                                        singleLine=true,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(18.dp))
+                                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,
+                                        verticalAlignment=Alignment.CenterVertically) {
+                                        TextButton(onClick={showSection(if(section==2)1 else 2)}) {
+                                            Text(if(section==2)tasks else files)
+                                        }
+                                        IconButton(onClick=refresh,enabled=!working) {Icon(Icons.Default.Refresh,t("Refresh","Обновить"))}
+                                    }
+                                    if(guest) Button(onClick={open(home)}) { Text(t("Sign in","Войти")) }
+                                    if(signed) {
+                                        val rows=feed.rows.filter {
+                                            (it.source=="file")== (section==2) && (!it.earlier || query.isNotBlank()) &&
+                                                (it.title.contains(query,true)||it.result.contains(query,true))
+                                        }
+                                        if(rows.isEmpty() && !working) Text(if(section==2) t("No recent files.","Нет недавних файлов.")
+                                            else t("No matching recent tasks.","Нет подходящих недавних дел."))
+                                        rows.forEach { row ->
+                                            HorizontalDivider(color=brand.line)
+                                            GoalPreview(row,ru,onClick={show(row)})
+                                        }
+                                        if(section==2) TextButton(onClick={open(home+"#files")}) { Text(t("All files","Все файлы")) }
+                                        if(section==1 && feed.cursor.isNotEmpty()) TextButton(
+                                            onClick=older,enabled=!working,modifier=Modifier.testTag("older")
+                                        ) { Text(t("Show earlier tasks","Показать предыдущие задачи")) }
+                                        if(section==1) TextButton(onClick={open(home)}) { Text(t("All history and messages","Вся история и сообщения")) }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

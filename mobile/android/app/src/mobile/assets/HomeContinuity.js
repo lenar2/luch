@@ -23,6 +23,16 @@
     return await r.json();
   }
   const conflict = () => { throw Object.assign(Error(),{code:409}) };
+  // Distinguish an unavailable operation from a missing account binding.
+  // Project only the user's actionable state. Never export the catalogue.
+  const gateState = snapshot => {
+    if (snapshot.available === true) return 'ready';
+    const gate = snapshot.task_gate;
+    if (gate?.connected === false) return 'unlinked';
+    if (gate?.connected === true && ['task_submit','task_status'].some(k => gate.blocked?.[k] === 'disabled'))
+      return 'disabled';
+    return 'unavailable';
+  };
   const version = x => String(x.revision ?? x.version ?? '');
   const active = x => !x.deleted && !x.tombstone && x.state !== 'DELETED' && x.state !== 'CLEARED';
   const fileReady = j => active(j) && j.tool === 'files_read' && j.state === 'DONE' &&
@@ -115,7 +125,15 @@
             new TextEncoder().encode(op.text).length > 4096) return {status:'invalid'};
         if (!await same()) return {status:'changed'};
         dispatch = true;
-        const ack = await api('core/tasks/submit',{id:op.id,scope,text:op.text},s);
+        let ack;
+        try {
+          ack = await api('core/tasks/submit',{id:op.id,scope,text:op.text},s);
+        } catch (e) {
+          // Only the submit endpoint can reject a new request as invalid.
+          // A failed readback after 202 must preserve the reserved ID.
+          if (e.code === 400 && !op.reusing) return {status:'invalid'};
+          throw e;
+        }
         if (!ack.ok || ack.id !== op.id || ack.scope !== scope) return {status:'unknown'};
       }
       let exact;
@@ -131,7 +149,7 @@
         const check = await history({});
         if (check.scope !== scope || !await same()) return {status:'changed'};
         if (!Array.isArray(check.tasks) || check.tasks.some(t=>t.id===op.id)) return {status:'unknown'};
-        return {status:'retry',scope,user:s.username,canSend:check.available===true};
+        return {status:'retry',scope,user:s.username,canSend:check.available===true,gate:gateState(check)};
       }
       if (exact.task?.id !== op.id || !active(exact.task) || (op.text != null && exact.task.intent !== op.text)) return {status:'unknown'};
       focus = op.id;
@@ -203,8 +221,25 @@
       if (first.feed_revision && check.feed_revision !== first.feed_revision) conflict();
       include(check.tasks);
     }
+    // Return to the exact goal, even if it no longer fits on page one. This
+    // is a read, not a resubmission. Never infer ownership from a visible ID.
+    let resume = '';
+    if (op.kind === 'refresh' && op.focus) {
+      if (op.scope !== scope || !uuid.test(op.focus)) return {status:'changed'};
+      const selectedId = op.focus;
+      if (!seen.has(selectedId) && !removed.has(selectedId)) {
+        const exact = await history({view:'workspace-task', id:selectedId});
+        if (exact.scope !== scope) return {status:'changed'};
+        if (exact.task === null) put(selectedId,null);
+        else {
+          if (exact.task?.id !== selectedId) conflict();
+          include([exact.task]);
+        }
+      }
+      if (seen.has(selectedId)) resume = selectedId;
+    }
     if (!await same()) return {status:'changed'};
-    return {status:'ready', removed:[...removed], scope, channels, user:s.username, focus, items:[...seen.values()].sort((a,b)=>Number(!!a.earlier)-Number(!!b.earlier)),
+    return {status:'ready', removed:[...removed], scope, channels, user:s.username, focus, resume, gate:gateState(first), items:[...seen.values()].sort((a,b)=>Number(!!a.earlier)-Number(!!b.earlier)),
             canSend:first.available === true, telegram:first.telegram_history_available === true, more:!!cursor, cursor};
   } catch(e) {
     if (op.kind === 'send' && !dispatch && ![401,403].includes(e.code)) {
@@ -215,7 +250,6 @@
     if (e.code === 409) return {status:'conflict'};
     if (e.code === 401) return {status:'guest'};
     if (e.code === 403) return {status:'link'};
-    if (e.code === 400 && dispatch) return {status:'invalid'};
     return {status:dispatch || op.kind === 'resolve' ? 'unknown' : 'offline'};
   } finally { clearTimeout(timeout); }
 })

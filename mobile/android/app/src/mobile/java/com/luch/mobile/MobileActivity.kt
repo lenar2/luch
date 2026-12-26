@@ -58,10 +58,33 @@ internal fun homeOrigin(url: Uri) = url.scheme == "https" && url.host == "luchon
 
 internal data class GoalRow(val id:String, val title:String, val state:String, val result:String, val source:String,
     val version:String = "", val updated:String = "", val earlier:Boolean = false)
+// Only an in-memory position, never a second task or a cached result.
+// A selection on another account cannot resolve, even when IDs happen to match.
+internal data class GoalPosition(val scope:String, val id:String) {
+    fun row(feed:HomeFeed):GoalRow? = if(scope.isNotBlank() && feed.status=="ready" && feed.scope==scope)
+        feed.rows.singleOrNull { it.id==id && it.id !in feed.removed } else null
+
+    fun addToRefresh(op:JSONObject) {
+        if(op.optString("kind")!="refresh" || scope.isBlank() ||
+            !runCatching { UUID.fromString(id).toString().equals(id,true) }.getOrDefault(false)) return
+        op.put("focus",id).put("scope",scope)
+    }
+}
+
+// Export only the result and revision the person actually selected. A background
+// transition invalidates the entire request via epoch, including the OS handoff.
+internal data class ResultExport(val selected:GoalPosition, val row:GoalRow, val action:AnswerExportAction) {
+    fun verified(current:GoalPosition?, feed:HomeFeed):String? {
+        if(selected!=current || row.result.isBlank() || selected.row(feed)!=row) return null
+        return row.result
+    }
+}
+
 internal data class HomeFeed(val status:String = "loading", val scope:String = "", val user:String = "",
     val rows: List<GoalRow> = emptyList(), val canSend:Boolean = false, val telegram:Boolean = false,
     val cursor:String = "", val chatsAvailable:Boolean = true, val filesAvailable:Boolean = true,
-    val visited:Set<String> = emptySet(), val removed:Set<String> = emptySet()) {
+    val visited:Set<String> = emptySet(), val removed:Set<String> = emptySet(),
+    val gate:String = "", val resume:String = "") {
     // The cursor lives only as long as this account's in-memory snapshot.
     fun append(page:HomeFeed):HomeFeed {
         if(page.status!="ready")return page
@@ -77,12 +100,12 @@ internal data class HomeFeed(val status:String = "loading", val scope:String = "
             merged[row.id]=row
         }
         return copy(rows=merged.values.toList(),cursor=page.cursor,visited=visited+cursor,removed=deleted,
-            canSend=page.canSend,telegram=page.telegram)
+            canSend=page.canSend,telegram=page.telegram,gate=page.gate)
     }
     companion object {
         fun read(data:JSONObject): HomeFeed {
             val state = data.getString("status")
-            if (state == "retry") return HomeFeed(state,data.getString("scope"),data.getString("user"),canSend=data.getBoolean("canSend"))
+            if (state == "retry") return HomeFeed(state,data.getString("scope"),data.getString("user"),canSend=data.getBoolean("canSend"),gate=data.optString("gate"))
             if (state != "ready") return HomeFeed(state)
             val a = data.getJSONArray("items")
             return HomeFeed(state,data.getString("scope"),data.getString("user"),List(a.length()) { i ->
@@ -94,7 +117,7 @@ internal data class HomeFeed(val status:String = "loading", val scope:String = "
                 data.optJSONObject("channels")?.optBoolean("files") == true,
                 removed=data.optJSONArray("removed")?.let { deleted ->
                     List(deleted.length()) { deleted.getString(it) }.toSet()
-                }.orEmpty())
+                }.orEmpty(),gate=data.optString("gate"),resume=data.optString("resume"))
         }
     }
 }
@@ -109,6 +132,7 @@ class MobileActivity : ComponentActivity() {
     private var unresolved by mutableStateOf<String?>(null)
     private var working by mutableStateOf(false)
     private var section by mutableStateOf(0)
+    private var position by mutableStateOf<GoalPosition?>(null)
     private var notice by mutableStateOf("")
     private var owner = ""
     // Only private, non-backup storage. No cookies or account names on disk.
@@ -203,11 +227,15 @@ class MobileActivity : ComponentActivity() {
                             } else {
                                 notice=""
                                 section=0
+                                position=null
                                 if(browser!=null)closePage()
                             }
                         }
                         if(consumed)incoming=null
-                    },notice,::older,localAvailable,::importLocal)
+                    },notice,::older,localAvailable,::importLocal,position,::exportResult) { next ->
+                        notice=""
+                        if(next==null || next.row(feed)!=null)position=next
+                    }
             }
         }
     }
@@ -230,6 +258,14 @@ class MobileActivity : ComponentActivity() {
            feed.status!="ready" || owner.isBlank() || feed.scope!=owner) return
         query("older")
     }
+    private fun exportResult(row:GoalRow,action:AnswerExportAction) {
+        val current=position ?: return
+        if(working || !foreground || browser!=null || owner!=current.scope || unresolved!=null ||
+           row.result.isBlank() || current.row(feed)!=row) return
+        notice=""
+        query("refresh",export=ResultExport(current,row,action))
+    }
+
     private fun send() {
         if(working || !feed.canSend || draft.isBlank() || feed.scope!=owner) return
         if(unresolved!=null && feed.status!="retry")return
@@ -247,11 +283,12 @@ class MobileActivity : ComponentActivity() {
     }
 
     // Only the JSON document can execute this private request. No JavascriptInterface on any page.
-    private fun query(kind:String, fileId:String?=null, reusing:Boolean=false, check:Boolean=false) {
+    private fun query(kind:String, fileId:String?=null, reusing:Boolean=false, check:Boolean=false, export:ResultExport?=null) {
         if (working || worker.url!=READ || !foreground) return
         working=true
         val generation=++epoch
         val op=JSONObject().put("kind",kind).put("channels",section!=0).put("reusing",reusing).apply {
+            if(section!=0) position?.addToRefresh(this)
             if(check && !feed.canSend && owner.isNotBlank()) put("recheck",true).put("scope",owner)
             if (kind=="older") put("scope",owner).put("user",feed.user).put("cursor",feed.cursor)
             else if (kind=="artifact") put("scope",owner).put("id",fileId)
@@ -303,6 +340,7 @@ class MobileActivity : ComponentActivity() {
                 (result.scope.isNotBlank() && owner.isNotBlank() && owner!=result.scope)) {
                 if (owner.isNotBlank()) { draft=""; unresolved=null }
                 owner=""
+                position=null
                 clearLocalExports(this@MobileActivity)
             }
             if(result.status in setOf("guest","offline","changed","link","runtime")) restoreLocal()
@@ -315,11 +353,26 @@ class MobileActivity : ComponentActivity() {
                 owner=result.scope
                 if(restoring && restore()) { feed=HomeFeed();query("resolve");return@launch }
                 if(unresolved!=null && data?.optString("focus")==unresolved) {
+                    position=GoalPosition(owner,requireNotNull(unresolved)).takeIf { it.row(result)!=null }
                     draft=""; unresolved=null; persist();section=1
+                } else if(position!=null && section!=0) {
+                    // The user can leave a detail while its read is in flight.
+                    // Never reselect it from a late response or a different account.
+                    position=position?.takeIf { selected ->
+                        selected.row(result)!=null &&
+                            (op.optString("focus")!=selected.id || result.resume==selected.id)
+                    }
                 }
             }
             if(!reusing && result.status in setOf("invalid","unsent")) { unresolved=null; persist() }
             feed=result
+            if(export!=null && foreground && position==export.selected) {
+                val text=export.verified(position,result)
+                notice=if(text==null) "resultChanged" else runCatching {
+                    deliverSavedAnswer(this@MobileActivity,export.action,text)
+                    if(export.action==AnswerExportAction.COPY) "copied" else ""
+                }.getOrDefault("exportFailed")
+            }
         }
     }
 

@@ -53,8 +53,12 @@ try{
     requireMatch(x.subject==null||x.subject===subject);
     if(x.channel!=='browser'||x.id!==op.id||typeof x.question!=='string'||x.question.trim()!==op.text.trim())
       throw Error('wrong_answer');
-    const result=x.state==='COMPLETED'&&typeof x.answer==='string'?x.answer.trim():'';
-    rows.push({id:'agent:'+x.id,title:x.question,result,state:result?'ANSWER':'PENDING',source:'agent'});
+    const value=typeof x.answer==='string'?x.answer.trim():'';
+    const empty=!value||value==='Модель не вернула завершённого текстового ответа.'||
+      value==='No completed text result was returned by the model.';
+    const terminal=x.state==='INCOMPLETE'||x.state==='COMPLETED';
+    const state=!terminal?'PENDING':empty?'UNAVAILABLE':x.state==='INCOMPLETE'?'PARTIAL':'ANSWER';
+    rows.push({id:'agent:'+x.id,title:x.question,result:terminal&&!empty?value:'',state,source:'agent'});
   }
   const last=await http(home+'core/tasks/history',{}, {'X-LUCH-CSRF':s.csrf});
   requireMatch(last.scope===op.owner);

@@ -202,6 +202,46 @@ class MobileHomeTest {
         }
     }
 
+    @Test fun unavailableAnswerClosesOnlyTheVerifiedQuestionAndKeepsItsText() {
+        val prompt=HomeQuestion("a".repeat(32),"Текст голосового вопроса")
+        val row=org.json.JSONObject().put("id","agent:"+prompt.id).put("title",prompt.text)
+            .put("state","UNAVAILABLE").put("source","agent").put("result","")
+        val data=org.json.JSONObject().put("state","verified").put("rows",org.json.JSONArray().put(row))
+        assertTrue(prompt.noAnswer(data))
+        assertNull(prompt.answer(data))
+        assertFalse(prompt.copy(id="b".repeat(32)).noAnswer(data))
+        assertFalse(prompt.copy(text="Другой вопрос").noAnswer(data))
+        assertFalse(prompt.noAnswer(data.put("state","unknown")))
+        val saved=prompt.copy(unavailable=true).encode("owner")
+        val restored=requireNotNull(HomeQuestion.decode(saved,"owner"))
+        assertTrue(restored.closed)
+        assertFalse(restored.completed)
+        assertEquals(prompt.id,restored.id)
+        assertEquals(prompt.text,restored.text)
+        assertNull(HomeQuestion.decode(saved,"other"))
+    }
+
+    @Test fun partialIsDisplayOnlyAndRemainsBoundToTheOriginalQuestion() {
+        val prompt=HomeQuestion("a".repeat(32),"Исправить файл")
+        val response="Какой файл изменить?"
+        val row=org.json.JSONObject().put("id","agent:"+prompt.id).put("title",prompt.text)
+            .put("state","PARTIAL").put("source","agent").put("result",response)
+        val data=org.json.JSONObject().put("state","verified").put("rows",org.json.JSONArray().put(row))
+        assertEquals(response,prompt.partialAnswer(data))
+        assertFalse(prompt.noAnswer(data))
+        assertNull(prompt.answer(data))
+        assertNull(prompt.copy(text="Заменённый вопрос").partialAnswer(data))
+        assertNull(prompt.copy(id="b".repeat(32)).partialAnswer(data))
+        val saved=prompt.copy(partial=prompt.partialAnswer(data)).encode("owner")
+        val restored=requireNotNull(HomeQuestion.decode(saved,"owner"))
+        assertTrue(restored.closed)
+        assertFalse(restored.completed)
+        assertFalse(restored.unavailable)
+        assertEquals(response,restored.partial)
+        assertEquals(prompt.text,restored.text)
+        assertNull(HomeQuestion.decode(saved,"other"))
+    }
+
     @Test fun mobileUsesPrivateSystemRecognitionWithoutPassingAnyDraft() {
         val context=org.robolectric.RuntimeEnvironment.getApplication()
         val take=HomeDictation(HomeFeed("ready","mine","demo"),"Первое",HomeLocale.RU,7L)
@@ -292,8 +332,31 @@ class MobileHomeTest {
             assertEquals(listOf(false),agentCalls)
             reply="Проверенный ответ"
             assertTrue(activity.frame(390,844).hasText("Проверенный ответ"))
-            latest=null
             reply=null
+            latest=latest?.copy(unavailable=true)
+            val finished=activity.frame(390,844)
+            assertTrue(finished.hasText("Вопрос сохранён"))
+            assertTrue(finished.hasText("Спросить ЛУЧ"))
+            assertFalse(finished.hasText("Проверить ответ"))
+            assertFalse(finished.hasText("Кредиты закончились"))
+            assertEquals(listOf(false),agentCalls)
+            latest=HomeQuestion("c".repeat(32),draft,partial="Какой файл изменить?")
+            val partial=activity.frame(390,844)
+            assertTrue(partial.hasText("Частичный ответ"))
+            assertTrue(partial.hasText("Какой файл изменить?"))
+            assertFalse(partial.hasText("Проверить ответ"))
+            assertFalse(partial.hasText("не смог ответить"))
+            assertEquals("Текст",draft)
+            assertTrue(partial.tag("goal").config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("Файл отчёта")))
+            val followUp=activity.frame(390,844)
+            assertTrue(followUp.hasText("Спросить ЛУЧ"))
+            assertFalse(followUp.tag("askAgent").config.contains(SemanticsProperties.Disabled))
+            assertTrue(followUp.hasText("Какой файл изменить?"))
+            assertEquals("Файл отчёта",draft)
+            assertEquals(listOf(false),agentCalls)
+            assertEquals(0,sends)
+            latest=null
+            draft="Текст"
             assertEquals("Текст",draft)
             assertEquals("",route)
             draft=""

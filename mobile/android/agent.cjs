@@ -77,7 +77,7 @@ test("mismatched or multiple replies and account changes cannot disclose answers
  }
 })
 test("reading pending, missing and incomplete answers never repeats a charge",async()=>{
- for(const rows of [[],[{...task,state:'PROCESSING'}],[{...task,state:'INCOMPLETE'}]]){
+ for(const rows of [[],[{...task,state:'PROCESSING'}],[{...task,state:'INCOMPLETE',answer:''}]]){
    const c=fixture({rows});const r=await c.run({kind:'read'})
    assert.equal(c.asked(),0);assert.ok(!r.rows[0]?.result)
  }
@@ -101,5 +101,58 @@ test("Home identity changed after the reply hides it without replaying the quest
    assert.equal(c.asked(),kind==='ask'?1:0);assert.equal(r.notSent,false)
    assert.equal(c.calls.filter(x=>x.path===base+'entitlements').length,2)
    assert.ok(!JSON.stringify(r).includes('other'))
+ }
+})
+test('a confirmed incomplete model response ends the request without exposing a service message',async()=>{
+ for(const answer of ['Модель не вернула завершённого текстового ответа.',
+                      'No completed text result was returned by the model.','']){
+   for(const state of ['INCOMPLETE','COMPLETED']){
+     const c=fixture({rows:[{...task,state,answer}]})
+     const r=await c.run()
+     assert.equal(r.state,'verified');assert.equal(r.rows[0].state,'UNAVAILABLE')
+     assert.equal(r.rows[0].result,'');assert.equal(r.rows[0].title,text)
+     assert.equal(r.rows[0].id,'agent:'+id)
+     if(answer)assert.ok(!JSON.stringify(r).includes(answer))
+     assert.equal(c.asked(),1)
+     const checked=await c.run({kind:'read'})
+     assert.equal(checked.rows[0].state,'UNAVAILABLE');assert.equal(c.asked(),1)
+     assert.equal(c.calls.filter(x=>x.path===base+'entitlements').length,4)
+   }
+ }
+})
+test('unavailability cannot be attributed to a different owner or question',async()=>{
+ const row={...task,state:'INCOMPLETE',answer:'No completed text result was returned by the model.'}
+ for(const o of [{scopeAt:2},{accountAt:2,account:'other'},{switchAt:3},
+                 {rows:[{...row,subject:'other'}]},{rows:[{...row,question:'changed'}]},{rows:[{...row,id:'other'}]}]){
+   const c=fixture({rows:[row],...o}),r=await c.run()
+   assert.ok(!r.rows);assert.equal(c.asked(),1);assert.notEqual(r.state,'budget')
+ }
+})
+test('processing and empty history still wait, completed real answers are unchanged',async()=>{
+ const c=fixture({rows:[{...task,state:'PROCESSING',answer:''}]})
+ assert.equal((await c.run({kind:'read'})).rows[0].state,'PENDING')
+ assert.equal(c.asked(),0)
+ const missing=fixture({rows:[]})
+ assert.equal((await missing.run({kind:'read'})).rows.length,0);assert.equal(missing.asked(),0)
+ const valid=fixture({rows:[{...task,answer:'No completed text result was returned by the model. See the attached report.'}]})
+ assert.equal((await valid.run({kind:'read'})).rows[0].state,'ANSWER')
+})
+
+test('a real incomplete reply is visible as a partial answer with no automatic follow-up',async()=>{
+ for(const answer of ['Какой файл изменить?', 'Which file should I edit?', 'First part of a longer answer.']){
+   const rows=[{...task,state:'INCOMPLETE',answer}]
+   const c=fixture({rows})
+   const r=await c.run()
+   assert.equal(r.state,'verified');assert.equal(r.rows[0].state,'PARTIAL')
+   assert.equal(r.rows[0].result,answer);assert.equal(r.rows[0].title,text)
+   assert.equal(c.asked(),1)
+   const read=await c.run({kind:'read'})
+   assert.equal(read.rows[0].result,answer);assert.equal(read.rows[0].state,'PARTIAL')
+   assert.equal(c.asked(),1);assert.ok(!c.calls.some(x=>x.path.endsWith('tasks/submit')))
+   for(const option of [{switchAt:2},{accountAt:2,account:'other'},{scopeAt:2}]){
+     const stale=fixture({rows,...option})
+     const reply=await stale.run({kind:'read'})
+     assert.ok(!reply.rows);assert.equal(stale.asked(),0)
+   }
  }
 })

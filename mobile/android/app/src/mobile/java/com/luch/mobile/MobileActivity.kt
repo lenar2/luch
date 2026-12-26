@@ -147,16 +147,27 @@ internal class HomeDictation(feed:HomeFeed, private val before:String, locale:Ho
 
 // Only the latest question is kept, inside the existing per-scope draft file.
 // Its request ID never enters the task submission or task retry paths.
-internal data class HomeQuestion(val id:String,val text:String,val completed:Boolean=false) {
-    fun encode(user:String)=JSONObject().put("id",id).put("text",text).put("completed",completed)
+internal data class HomeQuestion(val id:String,val text:String,val completed:Boolean=false,
+                                 val unavailable:Boolean=false,val partial:String?=null) {
+    val closed get()=completed || unavailable || partial!=null
+    fun encode(user:String)=JSONObject().put("id",id).put("text",text).put("completed",completed).put("unavailable",unavailable)
+        .put("partial",partial)
         .put("userKey",sha256(user.toByteArray()))
-    fun answer(data:JSONObject?):String? {
+    private fun verifiedRow(data:JSONObject?):JSONObject? {
         if(data==null || data.optString("state")!="verified")return null
         val rows=data.optJSONArray("rows") ?: return null
         if(rows.length()!=1)return null
         val row=rows.optJSONObject(0) ?: return null
         if(row.optString("id")!="agent:$id" || row.optString("source")!="agent" ||
-            row.optString("title").trim()!=text.trim() || row.optString("state")!="ANSWER") return null
+            row.optString("title").trim()!=text.trim())return null
+        return row
+    }
+    fun noAnswer(data:JSONObject?):Boolean = verifiedRow(data)?.optString("state")=="UNAVAILABLE"
+    fun answer(data:JSONObject?)=content(data,"ANSWER")
+    fun partialAnswer(data:JSONObject?)=content(data,"PARTIAL")
+    private fun content(data:JSONObject?,state:String):String? {
+        val row=verifiedRow(data) ?: return null
+        if(row.optString("state")!=state)return null
         return (row.opt("result") as? String)?.takeIf { it.isNotBlank() }
     }
     companion object {
@@ -165,7 +176,8 @@ internal data class HomeQuestion(val id:String,val text:String,val completed:Boo
             val id=item.optString("id")
             val text=item.optString("text")
             if(!REQUEST_ID.matches(id)||text.isBlank())return null
-            return HomeQuestion(id,text,item.optBoolean("completed"))
+            val partial=(item.opt("partial") as? String)?.takeIf { it.isNotBlank() }
+            return HomeQuestion(id,text,item.optBoolean("completed"),item.optBoolean("unavailable"),partial)
         }
     }
 }
@@ -371,11 +383,11 @@ class MobileActivity : ComponentActivity() {
             unresolved!=null || worker.url!=READ) return
         val prior=question
         if(ask) {
-            if(prior?.completed==false || draft.isBlank())return
+            if(prior?.closed==false || draft.isBlank())return
             if(draft.encodeToByteArray().size>4096 || draft.contains('\u0000')) {notice="agentLong";return}
             question=HomeQuestion(requestId(),draft)
             if(!persist()) {question=prior;notice="storage";return}
-        } else if(prior==null) return
+        } else if(prior==null || prior.unavailable || prior.partial!=null) return
         discardSpeech()
         answer=null
         notice="agentWait"
@@ -446,6 +458,7 @@ class MobileActivity : ComponentActivity() {
                 if(!foreground || worker.url!=READ || question!=prompt || owner!=op.optString("owner") ||
                     verifiedUser!=op.optString("user"))return@launch
                 val result=prompt.answer(data)
+                val partial=prompt.partialAnswer(data)
                 when {
                     data?.optString("state")=="changed" -> {
                         if(kind=="ask" && data?.optBoolean("notSent")==true) {
@@ -455,6 +468,13 @@ class MobileActivity : ComponentActivity() {
                         forgetQuestion()
                         owner="";verifiedUser="";draft="";position=null
                         feed=HomeFeed("changed")
+                    }
+                    partial!=null || prompt.noAnswer(data) -> {
+                        // The attempt has ended. Keep the question, current edit and any clarification.
+                        // A partial answer is display-only, never an instruction to submit a follow-up.
+                        question=prompt.copy(completed=false,unavailable=partial==null,partial=partial)
+                        answer=null
+                        notice=if(persist())"" else "storage"
                     }
                     result!=null -> {
                         question=prompt.copy(completed=true)

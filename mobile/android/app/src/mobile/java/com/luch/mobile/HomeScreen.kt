@@ -396,7 +396,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                     }
                                 }
                                 Spacer(Modifier.height(10.dp))
-                                if(signed && !unresolved && draft.isNotBlank() && question?.completed!=false) {
+                                if(signed && !unresolved && draft.isNotBlank() && question?.closed!=false) {
                                     Button(onClick={askReview=true},enabled=!working,
                                         modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("askAgent")) {
                                         Text(t("Ask LUCH","Спросить ЛУЧ"))
@@ -407,16 +407,30 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                     Column(Modifier.fillMaxWidth().background(brand.white,shape).padding(16.dp)) {
                                         SelectionContainer {
                                             Column {
-                                                Text(if(answer==null && draft==question.text) t("Your question","Ваш вопрос") else question.text,
-                                                    style=MaterialTheme.typography.titleMedium,color=brand.ink)
-                                                if(!answer.isNullOrBlank()) {
+                                                val partial=question.partial
+                                                if(partial==null || draft!=question.text) {
+                                                    Text(if(answer==null && draft==question.text) t("Your question","Ваш вопрос") else question.text,
+                                                        style=MaterialTheme.typography.titleMedium,color=brand.ink)
+                                                }
+                                                if(partial!=null) {
+                                                    Text(t("Partial answer","Частичный ответ"),
+                                                        style=MaterialTheme.typography.labelLarge,color=brand.accent)
+                                                }
+                                                val shown=partial ?: answer
+                                                if(!shown.isNullOrBlank()) {
                                                     Spacer(Modifier.height(12.dp))
-                                                    Text(answer,style=MaterialTheme.typography.bodyLarge,
+                                                    Text(shown,style=MaterialTheme.typography.bodyLarge,
                                                         modifier=Modifier.testTag("agentAnswer").semantics { liveRegion=LiveRegionMode.Polite })
                                                 }
                                             }
                                         }
-                                        TextButton(onClick={agent(false)},enabled=!working && !unresolved,
+                                        if(question.unavailable) {
+                                            Spacer(Modifier.height(8.dp))
+                                            Text(t("LUCH couldn’t answer. Your question is saved.",
+                                                "ЛУЧ не смог ответить. Вопрос сохранён."),
+                                                color=brand.muted,modifier=Modifier.testTag("agentUnavailable")
+                                                    .semantics { liveRegion=LiveRegionMode.Polite })
+                                        } else if(question.partial==null) TextButton(onClick={agent(false)},enabled=!working && !unresolved,
                                             modifier=Modifier.heightIn(min=48.dp).testTag("checkAgent")) {
                                             Text(t("Check answer","Проверить ответ"))
                                         }
@@ -475,7 +489,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                 }
             }
         }
-        if(askReview && signed && !unresolved && question?.completed!=false && browser==null)
+        if(askReview && signed && !unresolved && question?.closed!=false && browser==null)
             AlertDialog(onDismissRequest={askReview=false},title={Text(t("Ask LUCH?","Спросить ЛУЧ?"))},
                 text={Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(t("The answer may use credits.","На ответ могут расходоваться кредиты."))

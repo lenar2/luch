@@ -181,6 +181,27 @@ class MobileHomeTest {
         assertNull(cancelled.consume(feed,"Первое"))
     }
 
+    @Test fun agentAnswerMustMatchTheOriginalQuestionAndOwner() {
+        val prompt=HomeQuestion("a".repeat(32),"Пример")
+        val stored=prompt.encode("owner")
+        assertEquals(prompt,HomeQuestion.decode(stored,"owner"))
+        assertNull(HomeQuestion.decode(stored,"another"))
+        val row=org.json.JSONObject().put("id","agent:"+prompt.id).put("title",prompt.text)
+            .put("result","Ответ").put("state","ANSWER").put("source","agent")
+        val data=org.json.JSONObject().put("state","verified").put("rows",org.json.JSONArray().put(row))
+        assertEquals("Ответ",prompt.answer(data))
+        assertNull(prompt.answer(data.put("state","unknown")))
+        data.put("state","verified")
+        assertNull(prompt.answer(data.put("rows",org.json.JSONArray().put(row).put(row))))
+        data.put("rows",org.json.JSONArray().put(row))
+        for((field,value) in mapOf("title" to "Замена","id" to "agent:other","state" to "PENDING","source" to "chat")) {
+            val original=row.getString(field)
+            row.put(field,value)
+            assertNull(prompt.answer(data))
+            row.put(field,original)
+        }
+    }
+
     @Test fun mobileUsesPrivateSystemRecognitionWithoutPassingAnyDraft() {
         val context=org.robolectric.RuntimeEnvironment.getApplication()
         val take=HomeDictation(HomeFeed("ready","mine","demo"),"Первое",HomeLocale.RU,7L)
@@ -204,6 +225,9 @@ class MobileHomeTest {
             var route=""
             var sends=0
             var dictations=0
+            var latest by mutableStateOf<HomeQuestion?>(null)
+            var reply by mutableStateOf<String?>(null)
+            val agentCalls=mutableListOf<Boolean>()
             var pages=0
             var reads=0
             var selected by mutableStateOf<GoalPosition?>(null)
@@ -212,7 +236,8 @@ class MobileHomeTest {
                 CompositionLocalProvider(LocalDensity provides Density(1f,scale)) {
                     LuchTheme {
                         HomeScreen(ru,feed,draft,{draft=it},false,false,section,{section=it},null,
-                            {route=it},{},{reads++},{sends++},null,{},"",{pages++},false,{},selected,dictate={dictations++}) {selected=it}
+                            {route=it},{},{reads++},{sends++},null,{},"",{pages++},false,{},selected,dictate={dictations++},
+                            question=latest,answer=reply,agent={agentCalls.add(it)}) {selected=it}
                     }
                 }
             }
@@ -257,6 +282,18 @@ class MobileHomeTest {
             draft="Текст"
             activity.frame(390,844).tap("dictate")
             assertEquals(3,dictations)
+            val withText=activity.frame(390,844)
+            assertTrue(withText.hasText("Спросить ЛУЧ"))
+            assertTrue(withText.hasText("Задача"))
+            latest=HomeQuestion("a".repeat(32),draft)
+            val reserved=activity.frame(390,844)
+            assertFalse(reserved.hasText("Спросить ЛУЧ"))
+            reserved.tap("checkAgent")
+            assertEquals(listOf(false),agentCalls)
+            reply="Проверенный ответ"
+            assertTrue(activity.frame(390,844).hasText("Проверенный ответ"))
+            latest=null
+            reply=null
             assertEquals("Текст",draft)
             assertEquals("",route)
             draft=""

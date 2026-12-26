@@ -165,7 +165,8 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
     working:Boolean, unresolved:Boolean, section:Int, select:(Int)->Unit, browser:WebView?,
     open:(String)->Unit, close:()->Unit, refresh:()->Unit, send:()->Unit, incoming:String?,
     accept:(Boolean)->Unit, notice:String, older:()->Unit, localAvailable:Boolean, importLocal:()->Unit,
-    position:GoalPosition?=null, exportResult:(GoalRow,AnswerExportAction)->Unit={_,_->}, dictate:()->Unit={}, focus:(GoalPosition?)->Unit={}) {
+    position:GoalPosition?=null, exportResult:(GoalRow,AnswerExportAction)->Unit={_,_->}, dictate:()->Unit={},
+    question:HomeQuestion?=null, answer:String?=null, agent:(Boolean)->Unit={}, focus:(GoalPosition?)->Unit={}) {
     fun t(en:String,ruText:String)=if(ru) ruText else en
     val home="/home/?lang="+t("en","ru")
     val live=LIVE+"?entry=home&lang="+t("en","ru")
@@ -173,6 +174,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
     val guest=feed.status=="guest"
     val retry=feed.status=="retry" && unresolved
     val free=t("/","/ru/")
+    var askReview by remember(feed.scope,feed.user,draft) { mutableStateOf(false) }
     var review by remember(feed.scope) { mutableStateOf(false) }
     var query by remember(feed.scope) { mutableStateOf("") }
 
@@ -291,6 +293,11 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                             horizontalAlignment=Alignment.CenterHorizontally) {
                             val message=when(notice) {
                                 "storage" -> t("Draft could not be saved.","Не удалось сохранить черновик.")
+                                "agentWait" -> t("Waiting for LUCH…","Жду ответ ЛУЧа…")
+                                "agentBudget" -> t("No credits left. Your question is saved.","Кредиты закончились. Вопрос сохранён в черновике.")
+                                "agentLong" -> t("Shorten the question to 4096 bytes.","Сократите вопрос до 4096 байт.")
+                                "agentUnsent" -> t("Question not sent. Your draft is saved.","Вопрос не отправлен. Черновик сохранён.")
+                                "agentPending" -> t("No confirmed answer yet. Check without resending.","Ответ пока не подтверждён. Можно проверить без повторной отправки.")
                                 "voiceWaiting" -> if(!working && feed.status!="loading")
                                     t("Refresh to add your dictation. Editing will discard it.","Обновите данные, чтобы добавить диктовку. Правка текста отменит её.")
                                     else t("Checking the account before adding your words…","Проверяю аккаунт перед добавлением текста…")
@@ -383,12 +390,38 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                                 !signed -> t("Refresh","Обновить")
                                                 !feed.canSend -> t("Check again","Проверить снова")
                                                 dictateReady -> t("Speak","Говорить")
-                                                else -> t("Review","Далее")
+                                                else -> t("Task","Задача")
                                             },textAlign=TextAlign.Center)
                                         }
                                     }
                                 }
                                 Spacer(Modifier.height(10.dp))
+                                if(signed && !unresolved && draft.isNotBlank() && question?.completed!=false) {
+                                    Button(onClick={askReview=true},enabled=!working,
+                                        modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("askAgent")) {
+                                        Text(t("Ask LUCH","Спросить ЛУЧ"))
+                                    }
+                                }
+                                if(signed && question!=null) {
+                                    Spacer(Modifier.height(12.dp))
+                                    Column(Modifier.fillMaxWidth().background(brand.white,shape).padding(16.dp)) {
+                                        SelectionContainer {
+                                            Column {
+                                                Text(if(answer==null && draft==question.text) t("Your question","Ваш вопрос") else question.text,
+                                                    style=MaterialTheme.typography.titleMedium,color=brand.ink)
+                                                if(!answer.isNullOrBlank()) {
+                                                    Spacer(Modifier.height(12.dp))
+                                                    Text(answer,style=MaterialTheme.typography.bodyLarge,
+                                                        modifier=Modifier.testTag("agentAnswer").semantics { liveRegion=LiveRegionMode.Polite })
+                                                }
+                                            }
+                                        }
+                                        TextButton(onClick={agent(false)},enabled=!working && !unresolved,
+                                            modifier=Modifier.heightIn(min=48.dp).testTag("checkAgent")) {
+                                            Text(t("Check answer","Проверить ответ"))
+                                        }
+                                    }
+                                }
                                 if(guest) {
                                     TextButton(onClick={open(free)},modifier=Modifier.testTag("guestEntry")) { Text(t("Continue as a guest","Открыть в гостевом режиме")) }
                                     TextButton(onClick={open("/home/guest-browser/?lang="+t("en","ru"))}) { Text(t("Open browser","Открыть браузер")) }
@@ -442,6 +475,16 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                 }
             }
         }
+        if(askReview && signed && !unresolved && question?.completed!=false && browser==null)
+            AlertDialog(onDismissRequest={askReview=false},title={Text(t("Ask LUCH?","Спросить ЛУЧ?"))},
+                text={Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(t("The answer may use credits.","На ответ могут расходоваться кредиты."))
+                    Spacer(Modifier.height(12.dp))
+                    SelectionContainer { Text(draft) }
+                }},
+                confirmButton={TextButton(enabled=!working,onClick={askReview=false;agent(true)},
+                    modifier=Modifier.testTag("confirmAgent")) { Text(t("Ask","Спросить")) }},
+                dismissButton={TextButton(onClick={askReview=false}) { Text(t("Edit","Изменить")) }})
         if(review) AlertDialog(onDismissRequest={review=false},title={Text(if(retry)t("Retry the same request?","Повторить запрос с тем же номером?") else t("Send task?","Отправить задачу?"))},
             text={SelectionContainer { Text(feed.user+"\n\n"+draft,Modifier.verticalScroll(rememberScrollState())) }},
             confirmButton={TextButton(onClick={review=false;send()}) { Text(t("Send","Отправить")) }},

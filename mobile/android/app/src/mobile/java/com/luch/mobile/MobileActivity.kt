@@ -145,6 +145,31 @@ internal class HomeDictation(feed:HomeFeed, private val before:String, locale:Ho
     }
 }
 
+// Only the latest question is kept, inside the existing per-scope draft file.
+// Its request ID never enters the task submission or task retry paths.
+internal data class HomeQuestion(val id:String,val text:String,val completed:Boolean=false) {
+    fun encode(user:String)=JSONObject().put("id",id).put("text",text).put("completed",completed)
+        .put("userKey",sha256(user.toByteArray()))
+    fun answer(data:JSONObject?):String? {
+        if(data==null || data.optString("state")!="verified")return null
+        val rows=data.optJSONArray("rows") ?: return null
+        if(rows.length()!=1)return null
+        val row=rows.optJSONObject(0) ?: return null
+        if(row.optString("id")!="agent:$id" || row.optString("source")!="agent" ||
+            row.optString("title").trim()!=text.trim() || row.optString("state")!="ANSWER") return null
+        return (row.opt("result") as? String)?.takeIf { it.isNotBlank() }
+    }
+    companion object {
+        fun decode(item:JSONObject?,user:String):HomeQuestion? {
+            if(item==null || user.isBlank() || item.optString("userKey")!=sha256(user.toByteArray()))return null
+            val id=item.optString("id")
+            val text=item.optString("text")
+            if(!REQUEST_ID.matches(id)||text.isBlank())return null
+            return HomeQuestion(id,text,item.optBoolean("completed"))
+        }
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 class MobileActivity : ComponentActivity() {
     private lateinit var worker: WebView
@@ -153,6 +178,13 @@ class MobileActivity : ComponentActivity() {
     private var draft by mutableStateOf("")
     private var incoming by mutableStateOf<String?>(null)
     private var unresolved by mutableStateOf<String?>(null)
+    private var question by mutableStateOf<HomeQuestion?>(null)
+    private var answer by mutableStateOf<String?>(null)
+    private fun forgetQuestion() {
+        question=null
+        answer=null
+        if(notice.startsWith("agent"))notice=""
+    }
     private var working by mutableStateOf(false)
     private var section by mutableStateOf(0)
     private var position by mutableStateOf<GoalPosition?>(null)
@@ -165,13 +197,15 @@ class MobileActivity : ComponentActivity() {
         return AtomicFile(File(noBackupFilesDir,"goal-$key"))
     }
     private fun persist():Boolean {
-        if(owner.isBlank() && unresolved!=null) return false
+        if(owner.isBlank() && (unresolved!=null || question!=null)) return false
         val file=record()
-        if(draft.isEmpty() && unresolved==null) { file.delete();return true }
+        if(draft.isEmpty() && unresolved==null && question==null) { file.delete();return true }
         return runCatching {
             val stream=file.startWrite()
             try {
-                stream.write(JSONObject().put("draft",draft).put("pending",unresolved).toString().toByteArray())
+                val saved=JSONObject().put("draft",draft).put("pending",unresolved)
+                question?.let { saved.put("question",it.encode(verifiedUser)) }
+                stream.write(saved.toString().toByteArray())
                 file.finishWrite(stream)
             } catch (e:Exception) { file.failWrite(stream);throw e }
         }.isSuccess
@@ -183,6 +217,7 @@ class MobileActivity : ComponentActivity() {
         if(id!=null && owner.isEmpty())return false
         if(id!=null || draft.isBlank()) draft=text
         unresolved=id
+        question=HomeQuestion.decode(saved.optJSONObject("question"),verifiedUser)
         return id!=null
     }
     private var localAvailable by mutableStateOf(false)
@@ -203,6 +238,7 @@ class MobileActivity : ComponentActivity() {
     }
     private var epoch = 0L
     private var foreground = false
+    private val agentSource by lazy { assets.open("HomeAgent.js").bufferedReader().use { it.readText() } }
     private val source by lazy { assets.open("HomeContinuity.js").bufferedReader().use { it.readText() } }
     private var mic:PermissionRequest? = null
     private var file:ValueCallback<Array<Uri>>? = null
@@ -293,7 +329,7 @@ class MobileActivity : ComponentActivity() {
                             }
                         }
                         if(consumed)incoming=null
-                    },notice,::older,localAvailable,::importLocal,position,::exportResult,::dictate) { next ->
+                    },notice,::older,localAvailable,::importLocal,position,::exportResult,::dictate,question,answer,::agent) { next ->
                         notice=""
                         if(next==null || next.row(feed)!=null)position=next
                     }
@@ -328,6 +364,24 @@ class MobileActivity : ComponentActivity() {
         query("refresh",export=ResultExport(current,row,action))
     }
 
+    // Only the explicit confirmation in the composer can call this with ask=true.
+    private fun agent(ask:Boolean) {
+        if(working || !foreground || browser!=null || incoming!=null || section!=0 ||
+            feed.status!="ready" || owner.isBlank() || feed.scope!=owner || verifiedUser!=feed.user ||
+            unresolved!=null || worker.url!=READ) return
+        val prior=question
+        if(ask) {
+            if(prior?.completed==false || draft.isBlank())return
+            if(draft.encodeToByteArray().size>4096 || draft.contains('\u0000')) {notice="agentLong";return}
+            question=HomeQuestion(requestId(),draft)
+            if(!persist()) {question=prior;notice="storage";return}
+        } else if(prior==null) return
+        discardSpeech()
+        answer=null
+        notice="agentWait"
+        query(if(ask)"ask" else "read")
+    }
+
     private fun send() {
         if(working || !feed.canSend || draft.isBlank() || feed.scope!=owner) return
         if(unresolved!=null && feed.status!="retry")return
@@ -348,9 +402,13 @@ class MobileActivity : ComponentActivity() {
     // Only the JSON document can execute this private request. No JavascriptInterface on any page.
     private fun query(kind:String, fileId:String?=null, reusing:Boolean=false, check:Boolean=false, export:ResultExport?=null) {
         if (working || worker.url!=READ || !foreground) return
+        val prompt=if(kind=="ask" || kind=="read") { question ?: return } else null
         working=true
         val generation=++epoch
-        val op=JSONObject().put("kind",kind).put("channels",section!=0).put("reusing",reusing).apply {
+        val op=if(prompt!=null) JSONObject().put("kind",kind).put("owner",owner).put("user",verifiedUser)
+            .put("id",prompt.id).put("text",prompt.text)
+            .put("lang",if(resources.configuration.locales[0].language=="ru")"ru" else "en")
+        else JSONObject().put("kind",kind).put("channels",section!=0).put("reusing",reusing).apply {
             if(owner.isNotBlank()) put("knownUser",verifiedUser)
             if(section!=0) position?.addToRefresh(this)
             if(check && !feed.canSend && owner.isNotBlank()) put("recheck",true).put("scope",owner)
@@ -360,7 +418,8 @@ class MobileActivity : ComponentActivity() {
             else if (kind!="refresh") put("scope",owner).put("id",unresolved).put("text",draft)
         }
         val slot="p029_$generation"
-        val script="if(location.href==='$READ'){window.$slot=null;($source)($op).then(x=>window.$slot=x);true}else{false}"
+        val program=if(prompt!=null)agentSource else source
+        val script="if(location.href==='$READ'){window.$slot=null;($program)($op).then(x=>window.$slot=x);true}else{false}"
         worker.evaluateJavascript(script) { result ->
             // Unsupported syntax on a factory WebView must not look like a network outage.
             if (result!="true" && epoch==generation && working) {
@@ -369,10 +428,10 @@ class MobileActivity : ComponentActivity() {
             }
         }
         lifecycleScope.launch {
-            val data=withTimeoutOrNull(26000) {
+            val data=withTimeoutOrNull(if(kind=="ask")100000L else 26000L) {
                 val ready=CompletableDeferred<JSONObject>()
                 while(!ready.isCompleted && epoch==generation) {
-                    delay(140)
+                    delay(if(kind=="ask")350L else 140L)
                     worker.evaluateJavascript("window.$slot || null") { value ->
                         if (value != "null" && !value.isNullOrBlank()) runCatching { ready.complete(JSONObject(value)) }
                     }
@@ -383,6 +442,34 @@ class MobileActivity : ComponentActivity() {
             worker.evaluateJavascript("delete window.$slot",null)
             if (epoch!=generation) return@launch
             working=false
+            if(prompt!=null) {
+                if(!foreground || worker.url!=READ || question!=prompt || owner!=op.optString("owner") ||
+                    verifiedUser!=op.optString("user"))return@launch
+                val result=prompt.answer(data)
+                when {
+                    data?.optString("state")=="changed" -> {
+                        if(kind=="ask" && data?.optBoolean("notSent")==true) {
+                            question=null
+                            persist()
+                        }
+                        forgetQuestion()
+                        owner="";verifiedUser="";draft="";position=null
+                        feed=HomeFeed("changed")
+                    }
+                    result!=null -> {
+                        question=prompt.copy(completed=true)
+                        answer=result
+                        if(draft==prompt.text && !prompt.completed)draft=""
+                        notice=if(persist())"" else "storage"
+                    }
+                    kind=="ask" && data?.optBoolean("notSent")==true -> {
+                        question=null
+                        notice=if(!persist()) "storage" else if(data?.optString("state")=="budget") "agentBudget" else "agentUnsent"
+                    }
+                    else -> notice="agentPending"
+                }
+                return@launch
+            }
             if(kind=="artifact" && data?.optString("status")=="artifact" &&
                 data.optString("scope")==owner && fileId!=null && data.optString("id")==fileId && foreground) {
                 val share=runCatching { withContext(Dispatchers.IO) {
@@ -403,6 +490,7 @@ class MobileActivity : ComponentActivity() {
             if (result.status in setOf("changed","guest","link") ||
                 (result.scope.isNotBlank() && owner.isNotBlank() && owner!=result.scope)) {
                 if (owner.isNotBlank()) { draft=""; unresolved=null }
+                forgetQuestion()
                 owner=""
                 verifiedUser=""
                 position=null
@@ -471,7 +559,7 @@ class MobileActivity : ComponentActivity() {
         }
         epoch++;working=false
         val localDraft=if(owner.isBlank())draft else ""
-        if(owner.isNotEmpty() || feed.status=="guest") { persist();owner="";verifiedUser="";draft="";unresolved=null }
+        if(owner.isNotEmpty() || feed.status=="guest") { persist();forgetQuestion();owner="";verifiedUser="";draft="";unresolved=null }
         feed=HomeFeed()
         clearLocalExports(this@MobileActivity)
         val v=newPage()
@@ -549,7 +637,7 @@ class MobileActivity : ComponentActivity() {
         stopLive(background=true)
         if(browser==null) {
             epoch++;working=false
-            if(owner.isNotBlank() || feed.status=="guest") { persist();owner="";verifiedUser="";draft="";unresolved=null }
+            if(owner.isNotBlank() || feed.status=="guest") { persist();forgetQuestion();owner="";verifiedUser="";draft="";unresolved=null }
             feed=HomeFeed()
         }
         super.onStop()

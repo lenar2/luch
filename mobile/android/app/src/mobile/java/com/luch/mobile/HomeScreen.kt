@@ -165,7 +165,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
     working:Boolean, unresolved:Boolean, section:Int, select:(Int)->Unit, browser:WebView?,
     open:(String)->Unit, close:()->Unit, refresh:()->Unit, send:()->Unit, incoming:String?,
     accept:(Boolean)->Unit, notice:String, older:()->Unit, localAvailable:Boolean, importLocal:()->Unit,
-    position:GoalPosition?=null, exportResult:(GoalRow,AnswerExportAction)->Unit={_,_->}, focus:(GoalPosition?)->Unit={}) {
+    position:GoalPosition?=null, exportResult:(GoalRow,AnswerExportAction)->Unit={_,_->}, dictate:()->Unit={}, focus:(GoalPosition?)->Unit={}) {
     fun t(en:String,ruText:String)=if(ru) ruText else en
     val home="/home/?lang="+t("en","ru")
     val live=LIVE+"?entry=home&lang="+t("en","ru")
@@ -181,7 +181,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
     val detail=if(section!=0) position?.row(feed) else null
     val tasks=t("My tasks","Мои дела")
     val files=t("Files","Файлы")
-    val account=if(signed || retry) t("My space","Моё пространство") else t("Sign in","Войти")
+    val account=if(guest) t("Sign in","Войти") else t("My space","Моё пространство")
     val showSection:(Int)->Unit={ focus(null);select(it) }
     val show:(GoalRow)->Unit={ row ->
         focus(GoalPosition(feed.scope,row.id))
@@ -207,6 +207,8 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                 else -> t("Sending is unavailable. You can edit your draft and view history.","Отправка недоступна. Можно править черновик и смотреть историю.")
             }
             else ""
+        "history" -> if(unresolved) t("Checking delivery failed. Check again before continuing.","Не удалось проверить отправку. Обновите статус.")
+            else t("You’re signed in. Your history is temporarily unavailable.","Вы вошли. История временно недоступна.")
         "guest" -> t("Sign in to pick up your tasks and results.","Войдите, чтобы продолжить свои дела и открыть результаты.")
         "runtime" -> t("Update Android System WebView to connect to LUCH.","Обновите Android System WebView для подключения к ЛУЧу.")
         "loading" -> t("Checking your account…","Проверяю аккаунт…")
@@ -244,7 +246,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
             } else Row(Modifier.fillMaxSize()) {
                 val composer=section==0
                 val formActive=working || unresolved || !signed || !feed.canSend
-                val liveReady=signed && feed.canSend && !unresolved && draft.isBlank()
+                val dictateReady=signed && feed.canSend && !unresolved && draft.isBlank()
                 val preview=feed.rows.firstOrNull { it.state=="WAITING_INPUT" && !it.earlier }
                     ?: feed.rows.firstOrNull { !it.earlier }
                 val compact=fullHeight<480.dp || enlarged
@@ -289,6 +291,12 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                             horizontalAlignment=Alignment.CenterHorizontally) {
                             val message=when(notice) {
                                 "storage" -> t("Draft could not be saved.","Не удалось сохранить черновик.")
+                                "voiceWaiting" -> if(!working && feed.status!="loading")
+                                    t("Refresh to add your dictation. Editing will discard it.","Обновите данные, чтобы добавить диктовку. Правка текста отменит её.")
+                                    else t("Checking the account before adding your words…","Проверяю аккаунт перед добавлением текста…")
+                                "voiceEmpty" -> t("No speech detected. Try again.","Не удалось расслышать. Попробуйте ещё раз.")
+                                "voiceUnavailable" -> t("Voice typing is unavailable on this device.","На этом устройстве голосовой ввод недоступен.")
+                                "voiceFailed" -> t("Dictation wasn’t added. Check your draft.","Диктовка не добавлена. Проверьте черновик.")
                                 "missing" -> t("File not verified or not available.","Файл не подтверждён или недоступен.")
                                 "copied" -> t("Result copied.","Результат скопирован.")
                                 "resultChanged" -> t("Could not verify the result. Nothing shared.","Результат не подтверждён. Передачи не было.")
@@ -348,18 +356,23 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                             }
                                         }
                                         Spacer(Modifier.weight(1f))
+                                        if(signed && !unresolved && !dictateReady) {
+                                            IconButton(onClick=dictate,enabled=!working,modifier=Modifier.testTag("dictate")) {
+                                                Icon(painterResource(R.drawable.ic_voice_mic),t("Dictate text","Надиктовать текст"))
+                                            }
+                                        }
                                         Button(onClick={
                                             when {
                                                 retry && feed.canSend -> review=true
                                                 unresolved -> refresh()
                                                 guest -> open(home)
                                                 !signed || !feed.canSend -> refresh()
-                                                liveReady -> open(live)
+                                                dictateReady -> dictate()
                                                 else -> review=true
                                             }
                                         },enabled=!working,contentPadding=PaddingValues(horizontal=18.dp,vertical=10.dp),
                                             modifier=Modifier.heightIn(min=48.dp).testTag("primary")) {
-                                            if(liveReady) {
+                                            if(dictateReady) {
                                                 VoiceWave()
                                                 Spacer(Modifier.width(8.dp))
                                             }
@@ -369,7 +382,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                                 guest -> t("Sign in","Войти")
                                                 !signed -> t("Refresh","Обновить")
                                                 !feed.canSend -> t("Check again","Проверить снова")
-                                                liveReady -> t("Speak","Говорить")
+                                                dictateReady -> t("Speak","Говорить")
                                                 else -> t("Review","Далее")
                                             },textAlign=TextAlign.Center)
                                         }

@@ -122,6 +122,29 @@ internal data class HomeFeed(val status:String = "loading", val scope:String = "
     }
 }
 
+// Android may stop the host while the system recognizer is in front. Keep the
+// recognition in memory only, then bind it to a fresh Home read and unchanged draft.
+internal class HomeDictation(feed:HomeFeed, private val before:String, locale:HomeLocale, epoch:Long) {
+    private val user=feed.user
+    private val gate=DictationGate()
+    val ticket=requireNotNull(gate.begin(DictationAnchor(epoch,feed.scope,null,0L,null,locale)))
+    private var result:DictationResult?=null
+    val returned get()=result!=null
+    fun receive(value:DictationResult):Boolean {
+        if(value.id!=ticket.id || value.phase!=DictationPhase.EDITABLE || returned) return false
+        result=value
+        return true
+    }
+    fun consume(feed:HomeFeed,draft:String):String? {
+        val value=result ?: return null
+        result=null
+        val current=ticket.anchor.takeIf { feed.status=="ready" && feed.scope.isNotBlank() &&
+            feed.scope==it.scope && user.isNotBlank() && feed.user==user && before==draft }
+        val text=gate.accept(value,current,draft) ?: return null
+        return if(draft.isEmpty()) text else draft+"\n"+text
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 class MobileActivity : ComponentActivity() {
     private lateinit var worker: WebView
@@ -135,6 +158,7 @@ class MobileActivity : ComponentActivity() {
     private var position by mutableStateOf<GoalPosition?>(null)
     private var notice by mutableStateOf("")
     private var owner = ""
+    private var verifiedUser = ""
     // Only private, non-backup storage. No cookies or account names on disk.
     private fun record(scope:String=owner):AtomicFile {
         val key=MessageDigest.getInstance("SHA-256").digest(scope.ifBlank { "local-guest" }.toByteArray()).joinToString("") { "%02x".format(it) }
@@ -172,6 +196,7 @@ class MobileActivity : ComponentActivity() {
         val local=record("")
         val text=runCatching { JSONObject(String(local.readFully())).getString("draft") }.getOrNull() ?: return
         val before=draft
+        discardSpeech()
         draft=mergeSharedDraft(before,text)
         if(!persist()) { draft=before;notice="storage";return }
         local.delete();localAvailable=false;notice=""
@@ -193,6 +218,42 @@ class MobileActivity : ComponentActivity() {
         request?.let { if (allowed && isLive(it)) it.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else it.deny() }
     }
 
+    private var speech:HomeDictation?=null
+    private fun discardSpeech() {
+        speech?.let { DictationAdmission.release(it.ticket.id) }
+        speech=null
+        if(notice=="voiceWaiting")notice=""
+    }
+    private val dictateLauncher=registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { reply ->
+        val attempt=speech ?: return@registerForActivityResult
+        val value=if(reply.resultCode==android.app.Activity.RESULT_OK) parseDictationReturn(reply.data) else null
+        if(attempt.returned || (value!=null && value.id!=attempt.ticket.id)) return@registerForActivityResult
+        DictationAdmission.release(attempt.ticket.id)
+        if(value==null || !attempt.receive(value)) {
+            discardSpeech()
+            notice=when(value?.phase) {
+                null,DictationPhase.CANCELLED -> ""
+                DictationPhase.NO_MATCH -> "voiceEmpty"
+                DictationPhase.DENIED,DictationPhase.UNAVAILABLE -> "voiceUnavailable"
+                else -> "voiceFailed"
+            }
+        } else notice="voiceWaiting"
+        // ActivityResult may be delivered during super.onStart or after it.
+        if(foreground && browser==null && (speech!=null || feed.status=="loading")) refresh()
+    }
+    private fun dictate() {
+        if(speech!=null || !foreground || working || browser!=null || section!=0 ||
+            incoming!=null || unresolved!=null || owner.isBlank() || owner!=feed.scope || feed.status!="ready")return
+        if(!persist()) {notice="storage";return}
+        val locale=if(resources.configuration.locales[0].language=="ru") HomeLocale.RU else HomeLocale.EN
+        val attempt=HomeDictation(feed,draft,locale,epoch)
+        if(!DictationAdmission.admit(attempt.ticket.id)) {notice="voiceUnavailable";return}
+        speech=attempt
+        notice=""
+        try { dictateLauncher.launch(dictationLaunch(this,attempt.ticket)) }
+        catch (_:Exception) {discardSpeech();notice="voiceUnavailable"}
+    }
+
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         pruneLocalExports(this)
@@ -212,8 +273,8 @@ class MobileActivity : ComponentActivity() {
                 if(browser!=null) closePage() else section=0
             }
             LuchTheme {
-                HomeScreen(ru,feed,draft,{ draft=it; notice=if(persist()) "" else "storage" },working,unresolved!=null,section,
-                    { section=it; if(it!=0) refresh() }, browser, ::openPage, ::closePage, { refresh(check=true) },
+                HomeScreen(ru,feed,draft,{ discardSpeech(); draft=it; notice=if(persist()) "" else "storage" },working,unresolved!=null,section,
+                    { discardSpeech(); section=it; if(it!=0) refresh() }, browser, ::openPage, ::closePage, { refresh(check=true) },
                     ::send, incoming,{ use ->
                         var consumed=!use
                         if(use) {
@@ -232,7 +293,7 @@ class MobileActivity : ComponentActivity() {
                             }
                         }
                         if(consumed)incoming=null
-                    },notice,::older,localAvailable,::importLocal,position,::exportResult) { next ->
+                    },notice,::older,localAvailable,::importLocal,position,::exportResult,::dictate) { next ->
                         notice=""
                         if(next==null || next.row(feed)!=null)position=next
                     }
@@ -243,6 +304,7 @@ class MobileActivity : ComponentActivity() {
     override fun onNewIntent(intent:Intent) { super.onNewIntent(intent); receive(intent) }
     private fun receive(i:Intent) {
         incoming=sharedContent(i) ?: return
+        discardSpeech()
         setIntent(Intent(Intent.ACTION_MAIN))
     }
     private fun newPage() = WebView(this).apply {
@@ -269,6 +331,7 @@ class MobileActivity : ComponentActivity() {
     private fun send() {
         if(working || !feed.canSend || draft.isBlank() || feed.scope!=owner) return
         if(unresolved!=null && feed.status!="retry")return
+        discardSpeech()
         val original=unresolved
         if(original==null)unresolved=UUID.randomUUID().toString()
         if(!persist()) { unresolved=original;feed=HomeFeed("storage");return }
@@ -288,6 +351,7 @@ class MobileActivity : ComponentActivity() {
         working=true
         val generation=++epoch
         val op=JSONObject().put("kind",kind).put("channels",section!=0).put("reusing",reusing).apply {
+            if(owner.isNotBlank()) put("knownUser",verifiedUser)
             if(section!=0) position?.addToRefresh(this)
             if(check && !feed.canSend && owner.isNotBlank()) put("recheck",true).put("scope",owner)
             if (kind=="older") put("scope",owner).put("user",feed.user).put("cursor",feed.cursor)
@@ -340,6 +404,7 @@ class MobileActivity : ComponentActivity() {
                 (result.scope.isNotBlank() && owner.isNotBlank() && owner!=result.scope)) {
                 if (owner.isNotBlank()) { draft=""; unresolved=null }
                 owner=""
+                verifiedUser=""
                 position=null
                 clearLocalExports(this@MobileActivity)
             }
@@ -351,7 +416,8 @@ class MobileActivity : ComponentActivity() {
                     draft=""
                 }
                 owner=result.scope
-                if(restoring && restore()) { feed=HomeFeed();query("resolve");return@launch }
+                verifiedUser=result.user
+                if(restoring && restore()) { discardSpeech(); feed=HomeFeed();query("resolve");return@launch }
                 if(unresolved!=null && data?.optString("focus")==unresolved) {
                     position=GoalPosition(owner,requireNotNull(unresolved)).takeIf { it.row(result)!=null }
                     draft=""; unresolved=null; persist();section=1
@@ -365,6 +431,20 @@ class MobileActivity : ComponentActivity() {
                 }
             }
             if(!reusing && result.status in setOf("invalid","unsent")) { unresolved=null; persist() }
+            if(kind=="refresh" && speech?.returned==true) {
+                if(result.status=="ready" && owner==result.scope && unresolved==null && section==0) {
+                    val merged=speech?.consume(result,draft)
+                    discardSpeech()
+                    if(merged==null) notice="voiceFailed"
+                    else {
+                        draft=merged
+                        notice=if(persist()) "" else "storage"
+                    }
+                } else if(result.status in setOf("changed","guest","link","ready")) {
+                    discardSpeech()
+                    notice="voiceFailed"
+                }
+            }
             feed=result
             if(export!=null && foreground && position==export.selected) {
                 val text=export.verified(position,result)
@@ -383,6 +463,7 @@ class MobileActivity : ComponentActivity() {
     private fun openPage(path:String) {
         if(browser!=null || !path.startsWith("/") || path.startsWith("//")) return
         notice=""
+        discardSpeech()
         if(path.contains("#files=")) {
             val id=path.substringAfter("#files=")
             if(feed.rows.any { it.id=="file:$id" && it.source=="file" } && owner.isNotBlank()) query("artifact",id)
@@ -390,7 +471,7 @@ class MobileActivity : ComponentActivity() {
         }
         epoch++;working=false
         val localDraft=if(owner.isBlank())draft else ""
-        if(owner.isNotEmpty() || feed.status=="guest") { persist();owner="";draft="";unresolved=null }
+        if(owner.isNotEmpty() || feed.status=="guest") { persist();owner="";verifiedUser="";draft="";unresolved=null }
         feed=HomeFeed()
         clearLocalExports(this@MobileActivity)
         val v=newPage()
@@ -461,20 +542,21 @@ class MobileActivity : ComponentActivity() {
     }
     override fun onStart() {
         super.onStart();foreground=true
-        if(browser==null && !working) { restoreLocal();refresh() }
+        if(browser==null && !working && speech?.returned!=false) { restoreLocal();refresh() }
     }
     override fun onStop() {
         foreground=false
         stopLive(background=true)
         if(browser==null) {
             epoch++;working=false
-            if(owner.isNotBlank() || feed.status=="guest") { persist();owner="";draft="";unresolved=null }
+            if(owner.isNotBlank() || feed.status=="guest") { persist();owner="";verifiedUser="";draft="";unresolved=null }
             feed=HomeFeed()
         }
         super.onStop()
     }
     override fun onDestroy() {
         epoch++
+        discardSpeech()
         revoke();browser?.destroy();worker.destroy()
         super.onDestroy()
     }

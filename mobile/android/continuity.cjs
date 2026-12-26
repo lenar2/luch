@@ -3,7 +3,7 @@ const fs=require("node:fs"),vm=require("node:vm"),test=require("node:test"),asse
 const source=fs.readFileSync(process.argv[2]||require("node:path").join(__dirname,"app/src/mobile/assets/HomeContinuity.js"),"utf8")
 const id="42763bc7-38dc-4c62-974f-bb46708335e7",scope="own",text="check this\none item"
 const task={id,intent:text,state:"SAVED",surface:"home",revision:2}
-function client({rows=[],scopeAtPage=scope,auth=true,failBefore=false,chats=[],files=[],fileName="report.pdf",changeAfter=10,ack=id,lost=false,exact=task,http=202,
+function client({historyAt, stateAt, rows=[],scopeAtPage=scope,auth=true,failBefore=false,chats=[],files=[],fileName="report.pdf",changeAfter=10,ack=id,lost=false,exact=task,http=202,
   href="https://luchone.com/home/api/state",page,telegram=true,cursor,afterPage=scope}={}){
  let states=0,sends=0,reads=0
  const fetch=async (url,options)=>{
@@ -17,7 +17,10 @@ function client({rows=[],scopeAtPage=scope,auth=true,failBefore=false,chats=[],f
    ]),arrayBuffer:async()=>new Uint8Array([0,41,255]).buffer}
    if(url.endsWith("/chats"))return json({jobs:chats})
    if(url.endsWith("/native-jobs"))return json({jobs:files})
-   if(url.endsWith("/state"))return json({authenticated:auth,username:"A",csrf:++states>changeAfter?"B":"private"})
+   if(url.endsWith("/state")){
+     const state={authenticated:auth,username:"A",csrf:++states>changeAfter?"B":"private"}
+     return json(stateAt?.(states,state) ?? state)
+   }
    assert.equal(options.headers["X-LUCH-CSRF"],"private")
    const q=JSON.parse(options.body)
    if (url.endsWith("/tasks/submit")) {
@@ -27,6 +30,8 @@ function client({rows=[],scopeAtPage=scope,auth=true,failBefore=false,chats=[],f
      return json({id:ack,scope,ok:true},http)
    }
    assert.ok(url.endsWith("/tasks/history"));reads++
+   const failed=historyAt?.(reads,q)
+   if(failed)return json(failed.body || {},failed.status)
    if(q.view==="workspace-task")return json({scope,task:exact})
    if(q.view==="workspace-history")return json({scope:scopeAtPage,tasks:typeof page==="function"?page(q):page,next_cursor:cursor})
    return json({scope:reads>2?afterPage:scope,tasks:rows,available:true,telegram_history_available:telegram,workspace_history:!!page})
@@ -142,4 +147,44 @@ test("a repeated cursor and a changed version both stop pagination",async()=>{
    const c=client(a);const r=await c.run({kind:"older",cursor:'"next"',scope,user:"A"})
    assert.equal(r.status,"conflict");assert.equal(r.items,undefined);assert.equal(c.sends(),0)
  }
+})
+
+test("history failure does not sign out a confirmed owner or expose stale content", async()=>{
+ for (const failed of [{status:401},{status:403},{status:503},{status:200,body:{ok:false}},
+                        {status:200,body:{scope,tasks:null}}]) {
+   const c=client({historyAt:()=>failed})
+   const r=await c.run()
+   assert.equal(r.status,"history")
+   assert.deepEqual(Object.keys(r),["status"])
+   assert.equal(c.reads(),1); assert.equal(c.sends(),0)
+ }
+})
+test("history readback needs an authenticated unchanged session", async()=>{
+ for(const [state,status] of [[{authenticated:false},"guest"],[{},"offline"],
+       [{authenticated:true,username:"B",csrf:"private"},"changed"]]){
+   const c=client({historyAt:()=>({status:403}),stateAt:(n,s)=>n===1?s:state})
+   assert.equal((await c.run()).status,status)
+ }
+ assert.equal((await client({stateAt:()=>({})}).run()).status,"offline")
+})
+test("history errors before and after submission preserve uncertainty without repeating",async()=>{
+ const pre=client({historyAt:()=>({status:401})})
+ assert.equal((await pre.run(send)).status,"unsent"); assert.equal(pre.sends(),0)
+ const c=client({historyAt:(n,q)=>q.view==="workspace-task"?{status:403}:null})
+ assert.equal((await c.run(send)).status,"unknown")
+ assert.equal((await c.run({...send,kind:"resolve"})).status,"unknown")
+ assert.equal(c.sends(),1)
+})
+test("failure on a later page hides stale rows and a manual refresh recovers",async()=>{
+ const c=client({rows:[task],page:[task],historyAt:n=>n===2?{status:401}:null})
+ const failed=await c.run()
+ assert.equal(failed.status,"history");assert.ok(!failed.items)
+ const fresh=await c.run()
+ assert.equal(fresh.items.length,1);assert.equal(c.sends(),0)
+})
+
+test("a stale owner is rejected even when history is unavailable",async()=>{
+ const c=client({historyAt:()=>({status:403})})
+ assert.equal((await c.run({knownUser:"B"})).status,"changed")
+ assert.equal(c.reads(),0);assert.equal(c.sends(),0)
 })

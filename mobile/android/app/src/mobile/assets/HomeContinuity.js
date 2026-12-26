@@ -8,7 +8,7 @@
   if (!current()) return {status:'changed'};
   const timer = new AbortController();
   const timeout = setTimeout(() => timer.abort(), 20000);
-  let dispatch = false;
+  let dispatch = false, session;
   async function api(path, body, session) {
     const headers = {Accept:'application/json'};
     const opts = {credentials:'same-origin', cache:'no-store', redirect:'error', signal:timer.signal, headers};
@@ -55,10 +55,20 @@
       version: version(x), updated:String(x.updated ?? x.created ?? '')};
   }
   try {
-    const s = await api('state');
-    if (!s.authenticated) return {status:'guest'};
-    if (!s.username || !s.csrf) return {status:'changed'};
-    const history = body => api('core/tasks/history',body,s);
+    const s = session = await api('state');
+    if (s?.authenticated === false) return {status:'guest'};
+    if (s?.authenticated !== true || !s.username || !s.csrf) return {status:'offline'};
+    if (op.knownUser && s.username !== op.knownUser) return {status:'changed'};
+    const history = async body => {
+      try {
+        const h = await api('core/tasks/history',body,s);
+        if (!h || h.ok === false || typeof h.scope !== 'string' || !h.scope ||
+            ((!body.view || body.view === 'workspace-history') && !Array.isArray(h.tasks))) throw Error();
+        return h;
+      } catch (e) {
+        throw Object.assign(Error(), {history:true,code:e?.code});
+      }
+    };
     let first = await history({});
     if (!current() || !first.scope || typeof first.scope !== 'string' || !Array.isArray(first.tasks))
       return {status:'changed'};
@@ -242,6 +252,20 @@
     return {status:'ready', removed:[...removed], scope, channels, user:s.username, focus, resume, gate:gateState(first), items:[...seen.values()].sort((a,b)=>Number(!!a.earlier)-Number(!!b.earlier)),
             canSend:first.available === true, telegram:first.telegram_history_available === true, more:!!cursor, cursor};
   } catch(e) {
+    // A task/history denial is not proof of logout. Ask Home once, without
+    // retrying history or submit. Never reuse history or rights after a failure.
+    if (e.history && e.code !== 409) {
+      let now;
+      try { now = await api('state') } catch (error) {
+        if (error.code === 401) return {status:'guest'};
+      }
+      if (now?.authenticated === false) return {status:'guest'};
+      if (now?.authenticated === true && (!current() || now.username !== session.username || now.csrf !== session.csrf))
+        return {status:'changed'};
+      if (op.kind === 'send' && !dispatch) return {status:op.reusing ? 'unknown' : 'unsent'};
+      if (dispatch || op.kind === 'resolve') return {status:'unknown'};
+      return {status:now?.authenticated === true ? 'history' : 'offline'};
+    }
     if (op.kind === 'send' && !dispatch && ![401,403].includes(e.code)) {
       // Only a first attempt can prove that this ID has never left the device.
       return {status:op.reusing ? 'unknown' : 'unsent'};

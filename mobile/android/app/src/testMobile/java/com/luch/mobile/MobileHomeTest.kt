@@ -157,6 +157,42 @@ class MobileHomeTest {
         }
     }
 
+    @Test fun dictationIsConsumedOnceForTheUnchangedOwnerAndDraft() {
+        val feed=HomeFeed("ready","mine","demo")
+        fun capture()=HomeDictation(feed,"Первое",HomeLocale.RU,7L)
+        val take=capture()
+        val words=DictationResult(take.ticket.id,DictationPhase.EDITABLE,"Второе")
+        assertFalse(take.receive(words.copy(id="other")))
+        assertTrue(take.receive(words))
+        assertFalse(take.receive(words))
+        assertEquals("Первое\nВторое",take.consume(feed,"Первое"))
+        assertNull(take.consume(feed,"Первое"))
+        for(next in listOf(feed.copy(scope="other"),feed.copy(user="other"),HomeFeed("guest"),HomeFeed("history"))) {
+            val changed=capture()
+            assertTrue(changed.receive(words.copy(id=changed.ticket.id)))
+            assertNull(changed.consume(next,"Первое"))
+            assertNull(changed.consume(feed,"Первое"))
+        }
+        val edited=capture()
+        assertTrue(edited.receive(words.copy(id=edited.ticket.id)))
+        assertNull(edited.consume(feed,"Изменено"))
+        val cancelled=capture()
+        assertFalse(cancelled.receive(DictationResult(cancelled.ticket.id,DictationPhase.CANCELLED)))
+        assertNull(cancelled.consume(feed,"Первое"))
+    }
+
+    @Test fun mobileUsesPrivateSystemRecognitionWithoutPassingAnyDraft() {
+        val context=org.robolectric.RuntimeEnvironment.getApplication()
+        val take=HomeDictation(HomeFeed("ready","mine","demo"),"Первое",HomeLocale.RU,7L)
+        val request=dictationLaunch(context,take.ticket)
+        val info=context.packageManager.getActivityInfo(requireNotNull(request.component),0)
+        assertFalse(info.exported)
+        assertEquals(2,requireNotNull(request.extras).size())
+        val recognition=systemDictationIntent(take.ticket.anchor.locale)
+        assertEquals(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH,recognition.action)
+        assertEquals("ru-RU",recognition.getStringExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE))
+    }
+
     @Test fun phoneTabletAndLargeText() {
         val controller=Robolectric.buildActivity(ComponentActivity::class.java).setup()
         try {
@@ -167,6 +203,7 @@ class MobileHomeTest {
             var section by mutableIntStateOf(0)
             var route=""
             var sends=0
+            var dictations=0
             var pages=0
             var reads=0
             var selected by mutableStateOf<GoalPosition?>(null)
@@ -175,7 +212,7 @@ class MobileHomeTest {
                 CompositionLocalProvider(LocalDensity provides Density(1f,scale)) {
                     LuchTheme {
                         HomeScreen(ru,feed,draft,{draft=it},false,false,section,{section=it},null,
-                            {route=it},{},{reads++},{sends++},null,{},"",{pages++},false,{},selected) {selected=it}
+                            {route=it},{},{reads++},{sends++},null,{},"",{pages++},false,{},selected,dictate={dictations++}) {selected=it}
                     }
                 }
             }
@@ -195,7 +232,11 @@ class MobileHomeTest {
             assertEquals(0,sends)
             assertEquals("",route)
 
-            // New native flow: Live is the empty editor action. It cannot dispatch a text task.
+            // A disabled task gate must not prevent dictating into the editable local draft.
+            assertTrue(small.tag("dictate").config[SemanticsActions.OnClick].action!!.invoke())
+            assertEquals(1,dictations)
+            assertEquals("Собрать список",draft)
+            // Empty editor uses native dictation. It never navigates or submits a task.
             val task=GoalRow("42763bc7-38dc-4c62-974f-bb46708335e7","Проверить запись в поход","VERIFIED",
                 "Форма открывается в исправленной копии.","telegram","2")
             draft=""
@@ -210,7 +251,21 @@ class MobileHomeTest {
             assertTrue(ready.hasText("Что взять на себя?"))
             assertTrue(ready.hasText("Говорить"))
             ready.tap("primary")
-            assertEquals(LIVE+"?entry=home&lang=ru",route)
+            assertEquals(2,dictations)
+            assertEquals("",route)
+            assertEquals(0,sends)
+            draft="Текст"
+            activity.frame(390,844).tap("dictate")
+            assertEquals(3,dictations)
+            assertEquals("Текст",draft)
+            assertEquals("",route)
+            draft=""
+            val prior=feed
+            feed=HomeFeed("history")
+            val missing=activity.frame(390,844)
+            assertTrue(missing.hasText("История временно недоступна"))
+            assertFalse(missing.hasText("Войти"))
+            feed=prior
             route=""
             ru=false
             val landscape=activity.frame(844,390,"agent-844-en")

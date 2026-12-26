@@ -48,9 +48,22 @@ struct GoalPosition: Equatable {
 
 struct HistoryPages {
     private(set) var cursor = ""
+    private let includesLibrary:Bool
     private var visited = Set<String>()
     private var removed = Set<String>()
-    init(_ cursor:String = "", deleted:[String] = []) { self.cursor = cursor; self.removed = Set(deleted) }
+    init(_ cursor:String = "", deleted:[String] = [], includesLibrary:Bool = false, consumed:[String] = []) {
+        self.cursor = cursor
+        self.removed = Set(deleted)
+        self.includesLibrary = includesLibrary
+        self.visited = Set(consumed)
+    }
+    var pageCount:Int { visited.count + 1 }
+    // The start screen and a submit receipt omit messages and files. Only
+    // a list already read for this owner can be restored without another read.
+    func returnAnchor(_ selected:GoalPosition, owner:String, rows:[GoalRow]) -> String? {
+        guard includesLibrary else { return nil }
+        return selected.item(in:rows,owner:owner)?.id
+    }
     mutating func append(_ page:[GoalRow], to rows:[GoalRow], next:String, deleted:[String] = []) -> [GoalRow]? {
         guard !cursor.isEmpty, next != cursor, !visited.contains(next) else { return nil }
         let tombstones = removed.union(deleted)
@@ -239,7 +252,14 @@ struct HistoryPages {
         generation += 1
         let tick = generation
         var operation:[String:Any] = ["kind":kind,"channels":section != 0,"reusing":reusing]
-        if section == 1 { position?.bind(to:&operation) }
+        if section == 1 {
+            position?.bind(to:&operation)
+            if kind == "refresh", pages.pageCount > 1, !scope.isEmpty, !account.isEmpty {
+                operation["scope"] = scope
+                operation["user"] = account
+                operation["pageCount"] = pages.pageCount
+            }
+        }
         if check { operation["recheck"]=true;operation["scope"]=scope }
         if kind=="older" { operation["scope"]=scope; operation["user"]=account; operation["cursor"]=pages.cursor }
         if let fileID {
@@ -301,7 +321,9 @@ struct HistoryPages {
                 telegram = data["telegram"] as? Bool == true
                 return
             }
-            pages = HistoryPages(cursor,deleted:removed)
+            pages = HistoryPages(cursor,deleted:removed,
+                                 includesLibrary:kind == "refresh" && operation["channels"] as? Bool == true,
+                                 consumed:data["consumed"] as? [String] ?? [])
             let restoring = scope.isEmpty
             scope = next
             ShareInbox.changeOwner(to:key(next))
@@ -437,6 +459,7 @@ struct NativeHome: View {
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.dynamicTypeSize) private var type
     @State private var review = false
+    @State private var returnTo:GoalPosition?
     @FocusState private var editing:Bool
     private func t(_ en:String,_ ru:String)->String { model.language.label(en,ru) }
     private var home:String { "/home/?lang=" + model.language.rawValue }
@@ -447,11 +470,22 @@ struct NativeHome: View {
     private var labels:[String] { [t("New task","Новое поручение"),t("My tasks","Мои дела"),t("Files","Файлы"),"Live"] }
     private func choose(_ index:Int) {
         editing = false
+        returnTo = nil
         if index == 3 { open("/home/telegram/oauth/agent/app/?entry=home&lang="+model.language.rawValue);return }
         model.query = ""
         model.position = nil
         model.section = index
         if index != 0 { model.refresh() }
+    }
+    private func goBack() {
+        guard let current = model.position else { choose(0); return }
+        model.position = nil
+        if signed, model.pages.returnAnchor(current,owner:model.scope,rows:model.items) != nil {
+            returnTo = current
+        } else {
+            returnTo = nil
+            model.refresh()
+        }
     }
     private func inspect(_ row:GoalRow) {
         guard signed, !model.working else { return }
@@ -470,10 +504,7 @@ struct NativeHome: View {
                     Image(systemName:"line.3.horizontal").frame(width:48,height:48).contentShape(Rectangle())
                 }.accessibilityLabel(labels[1]).accessibilityIdentifier("my-tasks")
             } else {
-                Button {
-                    if model.position != nil { model.position=nil; model.refresh() }
-                    else { choose(0) }
-                } label: {
+                Button(action:goBack) {
                     Image(systemName:"chevron.backward").frame(width:48,height:48).contentShape(Rectangle())
                 }.accessibilityLabel(t("Back","Назад"))
             }
@@ -665,7 +696,8 @@ struct NativeHome: View {
                 && (model.query.isEmpty || $0.title.localizedCaseInsensitiveContains(model.query)
                       || $0.result.localizedCaseInsensitiveContains(model.query))
         }
-        return ScrollView {
+        return ScrollViewReader { reader in
+          ScrollView {
             LazyVStack(alignment:.leading,spacing:12) {
                 title(labels[files ? 2 : 1])
                 connection
@@ -677,7 +709,7 @@ struct NativeHome: View {
                             .foregroundColor(Pearl.muted)
                     }
                     ForEach(visible) { row in
-                        brief(row)
+                        brief(row).id(row.id)
                         Divider()
                     }
                     if !files && !model.pages.cursor.isEmpty {
@@ -689,7 +721,14 @@ struct NativeHome: View {
                     }.frame(minHeight:48)
                 }
             }.frame(maxWidth:640).padding(20).frame(maxWidth:.infinity)
-        }.refreshable { model.refresh() }.scrollDismissesKeyboard(.interactively)
+          }.refreshable { model.refresh() }.scrollDismissesKeyboard(.interactively)
+           .onAppear {
+               defer { returnTo = nil }
+               guard signed, let previous = returnTo,
+                     let row = previous.item(in:visible,owner:model.scope) else { return }
+               reader.scrollTo(row.id,anchor:.center)
+           }
+        }
     }
     private func task(_ row:GoalRow) -> some View {
         ScrollView {
@@ -783,7 +822,7 @@ struct NativeHome: View {
                 }
             }
         }
-        .onChange(of:model.scope) { _ in review = false; editing = false }
+        .onChange(of:model.scope) { _ in review = false; editing = false; returnTo = nil }
         .alert(item:$model.incoming) { entry in
             Alert(title:Text(t("Add to your draft?","Добавить в черновик?")),message:Text(entry.text),
                   primaryButton:.default(Text(t("Add","Добавить"))){ if model.pending==nil { model.take(entry,add:true) } },

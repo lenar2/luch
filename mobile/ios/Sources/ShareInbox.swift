@@ -8,7 +8,13 @@ enum ShareInbox {
         let owner:String
     }
     static let group = "group.ru.lenarsalimov.luch.mobile"
-    static var directory:URL? { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:group) }
+    static var directory:URL? {
+#if BALI_PRODUCT || LUCH_PREVIEW
+        return nil
+#else
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:group)
+#endif
+    }
     static var owner:String {
         guard let file=directory?.appendingPathComponent("draft-owner") else { return "guest" }
         return (try? String(contentsOf:file,encoding:.utf8)) ?? "guest"

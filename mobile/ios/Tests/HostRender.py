@@ -139,7 +139,7 @@ for (w,h,shot) in [(390,844,"390"),(900,1000,"900"),(320,720,"320"),
     print(w,h,data.count)
 }
 '''
-if "--agent" in sys.argv:
+if "--agent" in sys.argv or "--iphone" in sys.argv:
     start=src.index('let sample=GoalRow')
     end=src.index('for weight in [400,550]')
     src=src[:start]+src[end:]
@@ -161,6 +161,25 @@ if "--agent" in sys.argv:
         model.items=[row]
         model.position=GoalPosition(scope:model.scope,id:row.id)
     }
+'''+src[end:]
+    if "--iphone" in sys.argv:
+        # iPhone 11 Pro Max portrait content area (414 × 896 minus safe areas).
+        # Retain the narrow Dynamic Type case. No tablet render in this mode.
+        start=src.index('for (w,h,shot) in')
+        end=src.index('    let content=NativeHome')
+        src=src[:start]+'''for (w,h,shot) in [(414,818,"phone-home"),(414,818,"phone-history"),(414,818,"phone-result"),(320,680,"phone-large-text")] {
+    let model=MobileWorkspace()
+    model.status="ready"
+    model.canSend=true
+    model.scope="owner-A"
+    model.account="demo"
+    model.telegram=true
+    let row=GoalRow(id:"42763bc7-38dc-4c62-974f-bb46708335e7",title:"Список для похода",
+        source:"telegram",state:"VERIFIED",result:"Тёплая куртка, фонарь, термос.",version:"2",updated:"")
+    model.items=[row]
+    if w==320 { model.draft="Что взять с собой?" }
+    if shot=="phone-history" || shot=="phone-result" { model.section=1 }
+    if shot=="phone-result" { model.position=GoalPosition(scope:model.scope,id:row.id) }
 '''+src[end:]
 elif "--core-only" in sys.argv:
     # Render only the changed state. Keep untouched storage and page tests separate.

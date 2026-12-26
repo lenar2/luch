@@ -16,7 +16,7 @@ async function run({tasks=[nearby],exact=selected,gate={connected:true},page=[],
    if(q.view==='workspace-task'){
       assert.equal(q.id,focus);return reply({scope:swap?'new':scope,task:exact})
    }
-   if(q.view==='workspace-history')return reply({scope,tasks:page});
+   if(q.view==='workspace-history')return reply(typeof page==='function' ? page(q.cursor) : {scope,tasks:page});
    return reply({scope,tasks,workspace_history:true,task_gate:gate,available:false})
  };
  const fn=vm.runInNewContext(src,{location:{href:'https://luchone.com/home/api/state'},fetch,AbortController,setTimeout,clearTimeout,TextEncoder});
@@ -32,6 +32,33 @@ test('recent or paged goal reuses one row without an extra lookup',async()=>{
  for(const option of [{tasks:[selected],page:[selected]},{page:[selected]}]){
  const {r,calls}=await run(option);assert.equal(r.resume,focus);assert.equal(r.items.filter(x=>x.id===focus).length,1);assert.ok(!calls.includes('workspace-task'))
  }
+});
+test('checking status keeps the second page and refreshes its neighbours with new cursors',async()=>{
+ const item={...selected,id:'3'+focus.slice(1),intent:'another match'};
+ const op={user:'A',pageCount:2};
+ const cursor={v:'latest',position:1}, tail={v:'latest',position:2};
+ const page=x=>x ? {scope,snapshot:x.v,tasks:[selected,item],next_cursor:tail} :
+                    {scope,snapshot:cursor.v,tasks:[nearby],next_cursor:cursor};
+ const {r,calls}=await run({op,page});
+ assert.equal(r.status,'ready');
+ assert.equal(r.resume,focus);
+ assert.equal(r.items.length,3);
+ assert.equal(r.consumed[0],JSON.stringify(cursor));
+ assert.equal(r.cursor,JSON.stringify(tail));
+ assert.equal(calls.filter(x=>x==='workspace-history').length,2);
+ assert.ok(!calls.includes('workspace-task'));
+ for (let bad of [{snapshot:'changed'},{next_cursor:cursor},{scope:'other'}]){
+  let out=await run({op,page:x=>x?{...page(x),...bad}:page(x)});
+  assert.equal(out.r.status,bad.scope?'changed':'conflict');
+  assert.equal(out.r.items,undefined)
+ }
+ const shortened=await run({op,page:[],exact:null});
+ assert.equal(shortened.r.resume,'');
+ assert.equal(shortened.r.consumed.length,0);
+ assert.equal(shortened.r.items.length,1);
+ const invalid=await run({op:{...op,user:'other'},page});
+ assert.equal(invalid.r.status,'changed');
+ assert.equal(invalid.calls.includes('workspace-history'),false);
 });
 test('removed goal never selects another item or resurrects the old value',async()=>{
  for(const exact of [null,{...selected,state:'DELETED'},{...selected,tombstone:true}]){

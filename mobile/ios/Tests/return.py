@@ -11,6 +11,26 @@ share = (src.parent / "Share/ShareController.swift").read_text()
 body = "import Foundation\n" + model[model.index("struct GoalRow:"):model.index("@MainActor final class MobileWorkspace")]
 body += share[share.index("struct IncomingDraft"):share.index("final class ShareController")]
 body += """
+final class ListProbe {
+    var position:GoalPosition?
+    var scope = "one"
+    var items = [GoalRow]()
+    var pages = HistoryPages()
+    var query = "Ready"
+    var refreshCount = 0
+    func refresh() { refreshCount += 1; items = Array(items.prefix(1)) }
+}
+final class BackProbe {
+    let model = ListProbe()
+    var returnTo:GoalPosition?
+    var signed = true
+    var section = 1
+    func choose(_ index:Int) { section=index }
+    func press() { goBack() }
+"""
+body += model[model.index("    private func goBack()"):model.index("    private func inspect(")]
+body += "}\n"
+body += """
 final class SpeechProbe {
     var id: String? = "A"
     var latest = ""
@@ -60,6 +80,42 @@ precondition(pager.append([], to: [row()], next: "A") == nil)
 precondition(pager.append([], to: [row()], next: "C", deleted: [uuid]) == [])
 precondition(pager.append([row()], to: [], next: "") == nil)
 print("PASS pagination, conflicts and deletion")
+var library = HistoryPages("page-1",includesLibrary:true)
+let other = GoalRow(id:"recent",title:"First",source:"home",state:"SAVED",result:"",version:"1",updated:"")
+let next = library.append([row()],to:[other],next:"page-2")!
+let filtered = next.filter { $0.result == "Ready" }
+precondition(library.returnAnchor(focus,owner:"one",rows:filtered) == uuid)
+precondition(library.cursor == "page-2")
+precondition(library.pageCount == 2)
+var reloaded = HistoryPages("new-B",includesLibrary:true,consumed:["new-A"])
+precondition(reloaded.pageCount == 2)
+precondition(reloaded.append([],to:next,next:"new-A") == nil)
+precondition(library.returnAnchor(focus,owner:"two",rows:filtered) == nil)
+precondition(HistoryPages().returnAnchor(focus,owner:"one",rows:filtered) == nil)
+let nav = BackProbe()
+nav.model.position=focus
+nav.model.items=next
+nav.model.pages=library
+nav.press()
+precondition(nav.returnTo == focus && nav.model.position == nil)
+precondition(nav.model.items.filter { $0.result == nav.model.query } == [row()])
+precondition(nav.model.pages.cursor == "page-2" && nav.model.refreshCount == 0)
+nav.press()
+precondition(nav.section == 0)
+for mode in ["summary","other-owner","disconnected"] {
+    let detail = BackProbe()
+    detail.model.items=next
+    detail.model.position=focus
+    if mode != "summary" { detail.model.pages=library }
+    if mode == "other-owner" { detail.model.scope="two" }
+    if mode == "disconnected" { detail.signed=false }
+    detail.press()
+    precondition(detail.returnTo == nil && detail.model.refreshCount == 1)
+}
+print("PASS Back handler keeps a loaded list, refreshes summary or changed identity")
+let pruned = library.append([],to:next,next:"",deleted:[uuid])!
+precondition(library.returnAnchor(focus,owner:"one",rows:pruned) == nil)
+print("PASS filtered second page, original owner, missing channels and removal")
 for phrase in ["", "  ", "собери список"] {
     let probe = SpeechProbe()
     probe.latest = phrase

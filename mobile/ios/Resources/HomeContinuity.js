@@ -156,6 +156,9 @@
       include([exact.task]);
     } else if (op.kind !== 'refresh' && op.kind !== 'older') return {status:'changed'};
     const older = op.kind === 'older';
+    const consumed = [];
+    if (op.pageCount !== undefined && (op.kind !== 'refresh' || op.scope !== scope || op.user !== s.username ||
+        !Number.isSafeInteger(op.pageCount) || op.pageCount < 1)) return {status:'changed'};
     if (older && (!first.workspace_history || op.scope !== scope || op.user !== s.username ||
                   typeof op.cursor !== 'string' || !op.cursor)) return {status:'changed'};
     include(first.tasks.filter(x=>x.id !== focus));
@@ -165,12 +168,27 @@
         try { query.cursor = JSON.parse(op.cursor) } catch (e) { return {status:'changed'} }
         if (!query.cursor) return {status:'changed'};
       }
-      const page = await history(query);
-      if (page.scope !== scope || !Array.isArray(page.tasks)) return {status:'changed'};
-      if (older && query.cursor.v && page.snapshot !== query.cursor.v) conflict();
-      include(page.tasks);
-      cursor = page.next_cursor ? JSON.stringify(page.next_cursor) : '';
-      if (older && cursor === op.cursor) return {status:'conflict'};
+      // Re-read exactly the portion the user has opened, using fresh cursors.
+      // Never append the previous owner's rows or combine different snapshots.
+      const count = op.pageCount || 1;
+      const used = new Set(older ? [op.cursor] : []);
+      let snapshot;
+      for (let index=0; index<count; index++) {
+        const page = await history(query);
+        if (!current() || page.scope !== scope || !Array.isArray(page.tasks)) return {status:'changed'};
+        if (index && snapshot !== page.snapshot) conflict();
+        if (query.cursor?.v && page.snapshot !== query.cursor.v) conflict();
+        snapshot = page.snapshot;
+        include(page.tasks);
+        cursor = page.next_cursor ? JSON.stringify(page.next_cursor) : '';
+        if (!cursor) break;
+        if (used.has(cursor)) conflict();
+        if (index+1 < count) {
+          used.add(cursor);
+          consumed.push(cursor);
+          query.cursor = page.next_cursor;
+        }
+      }
     }
     // Optional projections have independent grants. Never manufacture a successful
     // empty list for a channel that did not respond. Open the original conversation,
@@ -239,7 +257,7 @@
       if (seen.has(selectedId)) resume = selectedId;
     }
     if (!await same()) return {status:'changed'};
-    return {status:'ready', removed:[...removed], scope, channels, user:s.username, focus, resume, gate:gateState(first), items:[...seen.values()].sort((a,b)=>Number(!!a.earlier)-Number(!!b.earlier)),
+    return {status:'ready', removed:[...removed], consumed, scope, channels, user:s.username, focus, resume, gate:gateState(first), items:[...seen.values()].sort((a,b)=>Number(!!a.earlier)-Number(!!b.earlier)),
             canSend:first.available === true, telegram:first.telegram_history_available === true, more:!!cursor, cursor};
   } catch(e) {
     if (op.kind === 'send' && !dispatch && ![401,403].includes(e.code)) {

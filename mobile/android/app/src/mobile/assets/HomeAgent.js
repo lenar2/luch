@@ -33,8 +33,8 @@ try{
   if(access.ok!==true||access.signed_in!==true||typeof subject!=='string'||!subject)throw Error('session');
   const bind=async()=>{
     stage='binding';
-    const b=await http(home+'browser/binding',null,{'X-LUCH-Browser-Subject':subject});
-    requireMatch(b.ok===true);
+    const b=await http(home+'entitlements');
+    requireMatch(b.ok===true&&typeof b.account_id==='string'&&b.account_id===subject);
   };
   await bind();
   if(op.kind==='ask'){

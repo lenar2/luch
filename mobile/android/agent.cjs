@@ -15,7 +15,9 @@ function fixture(options={}) {
    switch(path){
     case base+'state': return response({authenticated:true,csrf:'test-only',username:n===options.switchAt?'changed':user})
     case base+'core/tasks/history':return response({scope:options.scopeAt===n?'other':owner})
-    case base+'browser/binding':return response({ok:n!==options.denyAt})
+    case base+'browser/binding':return {ok:false,status:403,json:async()=>({ok:false})}
+    case base+'entitlements':
+       return response({ok:n!==options.denyAt,account_id:n===options.accountAt?options.account:subject})
     case agent+'auth/home':return response({ok:true,signed_in:true})
     case agent+'status':return response({ok:true,signed_in:true,remaining:options.empty?0:1,subject})
     case agent+'chat':
@@ -38,10 +40,17 @@ test("a confirmed question uses Agent once, never task submission",async()=>{
  assert.ok(!c.calls.some(x=>x.path.endsWith('tasks/submit')))
  for(const {path,config} of c.calls){
    assert.equal(config.credentials,'same-origin');assert.equal(config.redirect,'error');assert.equal(config.cache,'no-store')
-   if(path===base+'browser/binding')assert.equal(config.headers['X-LUCH-Browser-Subject'],subject)
+   assert.notEqual(path,base+'browser/binding')
+   assert.equal(config.headers['X-LUCH-Browser-Subject'],undefined)
+   if(path===base+'entitlements'){
+     assert.equal(config.method||'GET','GET');assert.equal(config.body,undefined)
+   }
    if(path===base+'core/tasks/history')assert.equal(config.headers['X-LUCH-CSRF'],'test-only')
  }
+ assert.equal(c.calls.filter(x=>x.path===base+'entitlements').length,2)
  assert.ok(!JSON.stringify(r).includes('test-only'))
+ assert.ok(!JSON.stringify(r).includes('account_id'))
+ assert.ok(!JSON.stringify(r).includes(subject))
 })
 test("lost receipt recovers only by the original result id",async()=>{
  const c=fixture({lost:true});const first=await c.run()
@@ -71,5 +80,26 @@ test("reading pending, missing and incomplete answers never repeats a charge",as
  for(const rows of [[],[{...task,state:'PROCESSING'}],[{...task,state:'INCOMPLETE'}]]){
    const c=fixture({rows});const r=await c.run({kind:'read'})
    assert.equal(c.asked(),0);assert.ok(!r.rows[0]?.result)
+ }
+})
+
+test("missing, malformed or different Home identity cannot submit or read history",async()=>{
+ for(const account of [undefined,null,12,'', 'other','binding ']){
+   for(const kind of ['ask','read']){
+     const c=fixture({accountAt:1,account}),r=await c.run({kind})
+     assert.equal(r.state,'changed');assert.ok(!r.rows);assert.equal(c.asked(),0)
+     assert.equal(c.calls.filter(x=>x.path===agent+'history').length,0)
+     assert.equal(r.notSent,kind==='ask')
+     assert.ok(!JSON.stringify(r).includes('account_id'))
+   }
+ }
+})
+test("Home identity changed after the reply hides it without replaying the question",async()=>{
+ for(const kind of ['ask','read']){
+   const c=fixture({accountAt:2,account:'other'}),r=await c.run({kind})
+   assert.equal(r.state,'changed');assert.ok(!r.rows)
+   assert.equal(c.asked(),kind==='ask'?1:0);assert.equal(r.notSent,false)
+   assert.equal(c.calls.filter(x=>x.path===base+'entitlements').length,2)
+   assert.ok(!JSON.stringify(r).includes('other'))
  }
 })

@@ -1,0 +1,60 @@
+{
+  "record": "P029 / Website Experience / #4247",
+  "https_origin": "https://luchone.com",
+  "readback_at": "2026-12-26T16:25:45+07:00",
+  "groups": {
+    "home-saved-return": {
+      "patch": "home-saved-return.patch",
+      "patch_sha256": "a589b63f92f4c4797ca04600a0faeb72a327c7ca7aff501502f2c79d62d38418",
+      "files": [
+        {
+          "name": "app.js",
+          "route": "/home/app.js",
+          "mount": "/opt/luch-home-aws-r1-20261206/frontend/app.js",
+          "before_sha256": "8a29537e37fe58fb7f554f4adc5ad3d55da6849a872984857b10402cc3045e6b",
+          "after_sha256": "2a0bab0f6190e49b5afb8b6ba482b76c5d72b748354f0af5b4f4a5896d4e7264"
+        },
+        {
+          "name": "home-login.js",
+          "route": "/home/login.js",
+          "mount": "/opt/luch-home-aws-r1-20261206/frontend/home-login.js",
+          "before_sha256": "5f77f2440eb0486eb1dee3eb3fc6f8b8079d2e661ac0ca50668fea3a521a281f",
+          "after_sha256": "ebb01c36afd8b2139187739e4be13e07ede823a10721a42cb7bdd74e91ed6194"
+        },
+        {
+          "name": "login-return.js",
+          "route": "/home/login-return.js",
+          "mount": "/opt/luch-home-aws-r1-20261206/frontend/login-return.js",
+          "before_sha256": "5dadac6e5c44e48342efbb76af5c6dcb357cf550beb5cad1f0aad7badfac4a09",
+          "after_sha256": "a1d5e2a96c6c2a5b12ebca7b3a86c16061910e8206f835dcecc2ac2928e9eb65"
+        },
+        {
+          "name": "identity-consent.js",
+          "route": "/identity/consent.js",
+          "mount": "/var/www/luch-identity-r3/consent.js",
+          "before_sha256": "c55f590c0dfded2d9bcd717016b1aa159f6020bc9a082b030f6c5d41218dbae6",
+          "after_sha256": "0bd14fb5700cfb84599b76036977c41086a5bccaf23439b8c2164f78078b4a8e"
+        }
+      ]
+    },
+    "catalog-alias": {
+      "patch": "catalog-alias.patch",
+      "patch_sha256": "329d17fe5307fcb8ad14c70f9931bb57ef6db90b72000ae331ac11d72e64f6a8",
+      "files": [
+        {
+          "name": "luch-catalog.js",
+          "route": "/assets/luch-catalog.js",
+          "mount": "/srv/luch-public-releases/20261205-aws-static-id72vho1/assets/luch-catalog.js",
+          "before_sha256": "62cef6a2bd5aed65853f637af6abb25c7a5e6cbb7c73ab27fc83e59e60432633",
+          "after_sha256": "2f1cb2cd6ba9617ae77f22cf24d2785fefb7cca28ec2d6e6db68c0724e83ff63"
+        }
+      ]
+    }
+  },
+  "unchanged_observed_assets": {
+    "/": "514010b63da97692dae33caa5393ba6bd53fdbc314db8993c3f169a0846374ad",
+    "/ru/": "1b8432997dd26bf17f186a2bc02b1842a0eb20b5a15524de0cbafb4342427e76",
+    "/home/telegram/oauth/agent/app/panel-chat.js": "5c815d4615ac12aefd2085a0743f2b9b7d04ef2c8418c7604869f102046056b4",
+    "/home/luch-voice.js": "8c9b15dacb457b125748c4cdd5a15fafef979e98ae74ddb5c0c3279b2cb97857"
+  }
+}

@@ -1,0 +1,195 @@
+--- a/app.js
++++ b/app.js
+@@ -1221,4 +1221,5 @@
+ let accountChatReading=false,accountChatReadFailed=false,accountChatThreadDevice=null;
+ let accountChatView='',accountChatViewEpoch=0,accountChatDraftRoute=null,accountChatReceiptRevision=0;
++let accountChatRestoreView=-1;
+ const accountChatDrafts=new Map(),accountChatReceipts=new Map(),accountChatTimers=new Map(),accountChatResultReads=new Set();
+ const accountChatHistoryLimit=20,accountChatAutoReads=6;
+@@ -1253,5 +1254,7 @@
+   accountChatView=view;
+   accountChatViewEpoch++;
+-  if(page==='conversation')text('account-chat-state','');
++  if(page==='conversation'){
++   text('account-chat-state','');accountChatRestoreSelected();
++  }
+  }
+  accountChatControls();
+@@ -1278,5 +1281,5 @@
+ function clearAccountChat(){
+  accountChatEpoch++;accountChatIdentity=accountChatConnection=null;accountChatReady=false;accountChatBusy=false;accountChatRows=[];accountChatThreads=[];
+- accountChatReading=accountChatReadFailed=false;accountChatThreadDevice=accountChatDraftRoute=null;
++ accountChatReading=accountChatReadFailed=false;accountChatRestoreView=-1;accountChatThreadDevice=accountChatDraftRoute=null;
+  accountChatDrafts.clear();accountChatReceipts.clear();accountChatReceiptRevision=0;
+  for(const timer of accountChatTimers.values())clearTimeout(timer);
+@@ -1294,6 +1297,13 @@
+   if(!selected){
+    const feedback=document.createElement('p');
+-   feedback.textContent=accountChatReading?al('Opening conversation…','Открываем чат…'):al('This saved conversation is unavailable.','Этот сохранённый чат недоступен.');
+-   panel.append(feedback);accountChatControls();return;
++   const loading=accountChatReading||accountChatResultReads.has(workspace.selectedChat());
++   feedback.textContent=loading?al('Opening conversation…','Открываем чат…'):al('This saved conversation is unavailable.','Этот сохранённый чат недоступен.');
++   panel.append(feedback);
++   if(!loading&&accountChatReady&&accountChatRestoreView===accountChatViewEpoch){
++    const retry=document.createElement('button');retry.type='button';retry.className='button secondary';
++    retry.textContent=al('Read result','Получить ответ');
++    retry.addEventListener('click',()=>accountChatRestoreSelected(true));panel.append(retry);
++   }
++   accountChatControls();return;
+   }
+   const key=chatRouteKey(selected.device,selected.provider,selected.thread);
+@@ -1394,4 +1404,12 @@
+  return refresh;
+ }
++function accountChatRestoreSelected(retry=false){
++ const id=workspace.selectedChat(),view=accountChatViewEpoch;
++ if(!accountChatReady||accountChatReading||page!=='conversation'||!chatIdPattern.test(id)||
++    location.hash!=='#chat='+id||accountChatSaved()||accountChatResultReads.has(id)||
++    (!retry&&accountChatRestoreView===view))return;
++ accountChatRestoreView=view;
++ void accountChatResult(id,0,true);
++}
+ async function accountChatHistory(retry=true){
+  const epoch=accountChatEpoch, identity=accountChatIdentity;
+@@ -1415,4 +1433,5 @@
+    accountChatReading=false;accountChatRender();workspace.renderChats();
+    if(retry&&refresh)void accountChatHistory(false);
++   else accountChatRestoreSelected();
+   }
+  }
+@@ -1476,16 +1495,28 @@
+  if(accountChatSaved()===saved)void accountChatLoad(saved);
+ }
+-async function accountChatResult(id,remaining=0){
+- const epoch=accountChatEpoch,view=accountChatViewEpoch;
++async function accountChatResult(id,remaining=0,restoring=false){
++ const epoch=accountChatEpoch,view=accountChatViewEpoch,identity=accountChatIdentity;
+  const source=accountChatRows.find(job=>job.id===id);
+- if(!accountChatCurrent(epoch)||!source||source.state==='done'||accountChatResultReads.has(id))return;
++ const current=()=>accountChatCurrent(epoch)&&(!restoring||(view===accountChatViewEpoch&&
++  page==='conversation'&&workspace.selectedChat()===id&&location.hash==='#chat='+id));
++ if(!current()||(!source&&!restoring)||source?.state==='done'||accountChatResultReads.has(id))return;
+  accountChatResultReads.add(id);
++ if(restoring)accountChatRender();
+  try{
+-  const x=await request('core/chats/result',{id});if(!accountChatCurrent(epoch))return;
+-  if(!sameChatMessage(source,x.job))throw new Error('Unconfirmed chat receipt');
+-  const job=accountChatRemember(x.job);
++  const x=await request('core/chats/result',{id});if(!current())return;
++  const received=x?.job;
++  if(restoring){
++   const active=await request('state');if(!current())return;
++   if(coreIdentity(active)!==identity){applyWorkspaceState(active);return;}
++   if(x?.ok!==true||received?.id!==id||!Number.isFinite(received.created)||
++      [received.device,received.provider,received.thread,received.message].some(value=>typeof value!=='string')){
++    throw new Error('Unconfirmed chat receipt');
++   }
++  }else if(!sameChatMessage(source,received))throw new Error('Unconfirmed chat receipt');
++  const job=accountChatRemember(received);
++  if(restoring)text('account-chat-state','');
+   if(job.state==='pending'&&remaining)scheduleChatRead(id,remaining,3000);
+  }catch(error){
+-  if(!accountChatCurrent(epoch))return;
++  if(!current())return;
+   if(error.status===401||error.status===403)clearAccountChat();
+   else{
+@@ -1493,9 +1524,9 @@
+    // The Home result handler reports this after checking the exact ID under the current binding.
+    const missing=error.status===404&&error.message==='Message not found.';
+-   if(missing&&!receipt?.attempt&&accountChatRows.find(job=>job.id===id)===source){
++   if(source&&missing&&!receipt?.attempt&&accountChatRows.find(job=>job.id===id)===source){
+     accountChatReceipts.delete(id);stopChatRead(id);
+     accountChatRows=accountChatRows.filter(job=>job.id!==id);
+     accountChatRender();workspace.renderChats();
+-   }else if(error.status===404&&!missing&&source.state==='pending'&&remaining){
++   }else if(error.status===404&&!missing&&source?.state==='pending'&&remaining){
+     scheduleChatRead(id,remaining,3000);
+    }
+@@ -1505,5 +1536,11 @@
+   }
+  }finally{
+-  if(accountChatCurrent(epoch))accountChatResultReads.delete(id);
++  if(accountChatCurrent(epoch)){
++   accountChatResultReads.delete(id);
++   if(restoring){
++    if(!current())accountChatRestoreSelected();
++    else if(!accountChatSaved())accountChatRender();
++   }
++  }
+  }
+ }
+@@ -1973,5 +2010,6 @@
+ });
+ 
+-function render(){
++let endingHomeSession=false;
++function render(returnFragment=''){
+  const signed=Boolean(state.authenticated);
+  updateLocation();
+@@ -1985,4 +2023,5 @@
+   if(new URLSearchParams(location.search).get('legacy')!=='1'){
+    const target=new URL('/home/',location.origin);target.searchParams.set('lang',lang);
++   target.hash=returnFragment;
+    const incoming=new URLSearchParams(location.search);
+    if(incoming.get('connections')==='services'){
+@@ -2038,7 +2077,8 @@
+ }
+ function applyWorkspaceState(next){
++ const returnFragment=next.authenticated||endingHomeSession?'':location.hash;
+  const returning=instagramReturnPage();
+  if(!next.authenticated||coreIdentity()!==coreIdentity(next)){workspace.clear();clearAgent();clearCore();lastResult=null;selectingOtherSite=false;failedAttempt=null;}
+- state=next;render();
++ state=next;render(returnFragment);
+  if(next.authenticated){
+   if(returning)clearDirectoryIntent();else resumeDirectory();
+@@ -2172,8 +2212,10 @@
+ }
+ async function logout(){
+- if(busy)return;setBusy(true);
++ if(busy)return;
++ endingHomeSession=true;
++ setBusy(true);
+  try{await request('logout',{});state={authenticated:false};workspace.clear();recoveryTasks?.sync(null);page='overview';lastResult=null;pendingGuestSite='';selectingOtherSite=false;$('guest-website-url').value='';$('website-url').value='';$('consent-box').checked=false;render();showToast(tx('signedOut'))}
+  catch(e){showToast(tx('error'))}
+- finally{setBusy(false)}
++ finally{endingHomeSession=false;setBusy(false)}
+ }
+ async function deleteAccount(){
+@@ -2183,4 +2225,5 @@
+  const answer=window.prompt(lang==='ru'?'Для удаления введите имя пользователя:':'Type your username to confirm deletion:');
+  if(answer!==state.username)return;
++ endingHomeSession=true;
+  setBusy(true);
+  try{
+@@ -2189,5 +2232,5 @@
+   showToast(lang==='ru'?'Аккаунт и данные удалены.':'Account and data deleted.');
+  }catch(e){reportError('account-feedback',e)}
+- finally{setBusy(false)}
++ finally{endingHomeSession=false;setBusy(false)}
+ }
+ async function recoverPassword(e){
+--- a/home-login.js
++++ b/home-login.js
+@@ -24,5 +24,5 @@
+ }
+ const loginOrigin=location.origin;
+-const validHash=/^#(?:overview|assistants|check|permissions|activity|browser|panel-task=[A-Za-z0-9_-]{43}|files=[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-4[a-fA-F0-9]{3}-[89aAbB][a-fA-F0-9]{3}-[a-fA-F0-9]{12})$/.test(returnHash)?returnHash:'';
++const validHash=/^#(?:overview|assistants|check|permissions|activity|browser|task=[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|chat=[a-f0-9]{32}|panel-task=[A-Za-z0-9_-]{43}|files=[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-4[a-fA-F0-9]{3}-[89aAbB][a-fA-F0-9]{3}-[a-fA-F0-9]{12})$/.test(returnHash)?returnHash:'';
+ // Canonical Home never renders a second sign-in chooser. Keep the existing
+ // explicit Google shortcut and legacy-origin compatibility.
+--- a/login-return.js
++++ b/login-return.js
+@@ -1 +1 @@
+-(()=>{if(new URLSearchParams(location.search).get('login')!=='ok')return;try{const h=sessionStorage.getItem('luch.home.return');sessionStorage.removeItem('luch.home.return');if(h&&/^#(?:overview|assistants|check|permissions|activity|browser|panel-task=[A-Za-z0-9_-]{43}|files=[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-4[a-fA-F0-9]{3}-[89aAbB][a-fA-F0-9]{3}-[a-fA-F0-9]{12})$/.test(h)&&!location.hash){const u=new URL(location.href);u.hash=h;u.searchParams.delete('login');history.replaceState(null,'',u.href)}}catch{}})();
+\ No newline at end of file
++(()=>{if(new URLSearchParams(location.search).get('login')!=='ok')return;try{const h=sessionStorage.getItem('luch.home.return');sessionStorage.removeItem('luch.home.return');if(h&&/^#(?:overview|assistants|check|permissions|activity|browser|task=[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|chat=[a-f0-9]{32}|panel-task=[A-Za-z0-9_-]{43}|files=[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-4[a-fA-F0-9]{3}-[89aAbB][a-fA-F0-9]{3}-[a-fA-F0-9]{12})$/.test(h)&&!location.hash){const u=new URL(location.href);u.hash=h;u.searchParams.delete('login');history.replaceState(null,'',u.href)}}catch{}})();
+\ No newline at end of file
+--- a/identity-consent.js
++++ b/identity-consent.js
+@@ -92,5 +92,5 @@
+   var selectedLanguage = !homeEntry && homeReturn ? homeReturn.lang : params.get("lang");
+   var russian = selectedLanguage === "ru" || (selectedLanguage !== "en" && /^ru(?:-|$)/i.test(navigator.language || ""));
+-  var validReturn = /^#(?:overview|assistants|check|permissions|activity|browser|panel-task=[A-Za-z0-9_-]{43}|files=[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-4[a-fA-F0-9]{3}-[89aAbB][a-fA-F0-9]{3}-[a-fA-F0-9]{12})$/.test(window.location.hash || "") ? window.location.hash : "";
++  var validReturn = /^#(?:overview|assistants|check|permissions|activity|browser|task=[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|chat=[a-f0-9]{32}|panel-task=[A-Za-z0-9_-]{43}|files=[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-4[a-fA-F0-9]{3}-[89aAbB][a-fA-F0-9]{3}-[a-fA-F0-9]{12})$/.test(window.location.hash || "") ? window.location.hash : "";
+   var homeSessionCheck = null;
+   function homeLanguage() { return russian ? "ru" : "en"; }

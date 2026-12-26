@@ -1,0 +1,220 @@
+{
+  "preimage": {
+    "auth": [
+      {
+        "language": "ru",
+        "input": "#task=00000000-0000-4000-8000-000000000033",
+        "restored": "",
+        "loginPreparations": 1,
+        "taskSubmissions": 0
+      },
+      {
+        "language": "en",
+        "input": "#chat=00000000000040008000000000000033",
+        "restored": "",
+        "loginPreparations": 1,
+        "taskSubmissions": 0
+      },
+      {
+        "language": "ru",
+        "input": "#files=00000000-0000-4000-8000-000000000033",
+        "restored": "#files=00000000-0000-4000-8000-000000000033",
+        "loginPreparations": 1,
+        "taskSubmissions": 0
+      },
+      {
+        "language": "en",
+        "input": "#panel-task=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "restored": "#panel-task=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "loginPreparations": 1,
+        "taskSubmissions": 0
+      },
+      {
+        "language": "ru",
+        "input": "#task=invalid-id",
+        "restored": "",
+        "loginPreparations": 1,
+        "taskSubmissions": 0
+      }
+    ],
+    "catalog": {
+      "ru": [
+        {
+          "name": "amoCRM",
+          "kommoVisible": false
+        },
+        {
+          "name": "amo crm",
+          "kommoVisible": true
+        },
+        {
+          "name": "Kommo",
+          "kommoVisible": true
+        },
+        {
+          "name": "GetCourse",
+          "kommoVisible": false
+        }
+      ],
+      "en": [
+        {
+          "name": "amoCRM",
+          "kommoVisible": false
+        },
+        {
+          "name": "amo crm",
+          "kommoVisible": true
+        },
+        {
+          "name": "Kommo",
+          "kommoVisible": true
+        },
+        {
+          "name": "GetCourse",
+          "kommoVisible": false
+        }
+      ]
+    }
+  },
+  "candidate": {
+    "auth": [
+      {
+        "language": "ru",
+        "input": "#task=00000000-0000-4000-8000-000000000033",
+        "restored": "#task=00000000-0000-4000-8000-000000000033",
+        "loginPreparations": 1,
+        "taskSubmissions": 0
+      },
+      {
+        "language": "en",
+        "input": "#chat=00000000000040008000000000000033",
+        "restored": "#chat=00000000000040008000000000000033",
+        "loginPreparations": 1,
+        "taskSubmissions": 0
+      },
+      {
+        "language": "ru",
+        "input": "#files=00000000-0000-4000-8000-000000000033",
+        "restored": "#files=00000000-0000-4000-8000-000000000033",
+        "loginPreparations": 1,
+        "taskSubmissions": 0
+      },
+      {
+        "language": "en",
+        "input": "#panel-task=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "restored": "#panel-task=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "loginPreparations": 1,
+        "taskSubmissions": 0
+      },
+      {
+        "language": "ru",
+        "input": "#task=invalid-id",
+        "restored": "",
+        "loginPreparations": 1,
+        "taskSubmissions": 0
+      }
+    ],
+    "catalog": {
+      "ru": [
+        {
+          "name": "amoCRM",
+          "kommoVisible": true
+        },
+        {
+          "name": "amo crm",
+          "kommoVisible": true
+        },
+        {
+          "name": "Kommo",
+          "kommoVisible": true
+        },
+        {
+          "name": "GetCourse",
+          "kommoVisible": false
+        }
+      ],
+      "en": [
+        {
+          "name": "amoCRM",
+          "kommoVisible": true
+        },
+        {
+          "name": "amo crm",
+          "kommoVisible": true
+        },
+        {
+          "name": "Kommo",
+          "kommoVisible": true
+        },
+        {
+          "name": "GetCourse",
+          "kommoVisible": false
+        }
+      ]
+    },
+    "desktop": {
+      "auth": [
+        {
+          "language": "en",
+          "input": "#task=00000000-0000-4000-8000-000000000033",
+          "restored": "#task=00000000-0000-4000-8000-000000000033",
+          "loginPreparations": 1,
+          "taskSubmissions": 0
+        },
+        {
+          "language": "ru",
+          "input": "#chat=00000000000040008000000000000033",
+          "restored": "#chat=00000000000040008000000000000033",
+          "loginPreparations": 1,
+          "taskSubmissions": 0
+        }
+      ],
+      "catalog": {
+        "en": [
+          {
+            "name": "amoCRM",
+            "kommoVisible": true
+          },
+          {
+            "name": "amo crm",
+            "kommoVisible": true
+          },
+          {
+            "name": "Kommo",
+            "kommoVisible": true
+          },
+          {
+            "name": "GetCourse",
+            "kommoVisible": false
+          }
+        ],
+        "ru": [
+          {
+            "name": "amoCRM",
+            "kommoVisible": true
+          },
+          {
+            "name": "amo crm",
+            "kommoVisible": true
+          },
+          {
+            "name": "Kommo",
+            "kommoVisible": true
+          },
+          {
+            "name": "GetCourse",
+            "kommoVisible": false
+          }
+        ]
+      }
+    },
+    "existingSession": {
+      "sameChat": true,
+      "loginPreparations": 0
+    },
+    "selectedService": {
+      "instagram": true,
+      "loginPreparations": 0
+    }
+  }
+}

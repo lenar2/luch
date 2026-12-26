@@ -1,0 +1,9 @@
+--- a/luch-catalog.js
++++ b/luch-catalog.js
+@@ -90,5 +90,5 @@
+   let limit = history.state?.luchCatalogLimit || size;
+   function render(save) {
+-    const phrase = clean(search.value);
++    const phrase = clean(search.value).replace(/\bamocrm\b/g, 'amo crm');
+     const words = phrase ? phrase.split(' ') : [];
+     let total=0, alternative=0;

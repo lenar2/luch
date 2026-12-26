@@ -1,0 +1,22 @@
+{
+  "altai": "2026-12-26T16:41:57+07:00",
+  "manifest_sha256": "3909366465a428c845392413b62d2ee1e3a6a3bb04a801618046310f2f9de126",
+  "groups": {
+    "home-saved-return": {
+      "archive": "/home/lenar/.local/share/luch-release-staging/p029-website-continuation-20261226-3909366465a4/home-saved-return/home-saved-return.tar.gz",
+      "archive_sha256": "14b6296d16638d26f0f660f1a597a325f7aef6751f49edd51574f44aced56b97",
+      "bytes": 120926,
+      "members_verified": 10,
+      "https_and_mount_match": 4,
+      "patched_and_reversed": 4
+    },
+    "catalog-alias": {
+      "archive": "/home/lenar/.local/share/luch-release-staging/p029-website-continuation-20261226-3909366465a4/catalog-alias/catalog-alias.tar.gz",
+      "archive_sha256": "0ffee8353b26250e972b9480894b86000f6785c6ac8681386552edaaa3d30fa1",
+      "bytes": 5211,
+      "members_verified": 4,
+      "https_and_mount_match": 1,
+      "patched_and_reversed": 1
+    }
+  }
+}

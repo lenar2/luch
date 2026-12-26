@@ -1,0 +1,51 @@
+{
+  "links": [
+    {
+      "type": "task",
+      "status": 200,
+      "path": "/identity/consent",
+      "retainsId": false,
+      "title": "LUCH — Вход"
+    },
+    {
+      "type": "chat",
+      "status": 200,
+      "path": "/identity/consent",
+      "retainsId": false,
+      "title": "LUCH — Вход"
+    },
+    {
+      "type": "files",
+      "status": 200,
+      "path": "/identity/consent",
+      "retainsId": true,
+      "title": "LUCH — Вход"
+    }
+  ],
+  "catalogSearch": [
+    {
+      "term": "amoCRM",
+      "kommo": false,
+      "visibleCards": 0,
+      "emptyNotice": true
+    },
+    {
+      "term": "amo crm",
+      "kommo": true,
+      "visibleCards": 1,
+      "emptyNotice": false
+    },
+    {
+      "term": "Kommo",
+      "kommo": true,
+      "visibleCards": 1,
+      "emptyNotice": false
+    },
+    {
+      "term": "GetCourse",
+      "kommo": false,
+      "visibleCards": 1,
+      "emptyNotice": false
+    }
+  ]
+}

@@ -142,13 +142,21 @@ final class HomeLanguageBridge: NSObject, WKScriptMessageHandler {
               let source = message.frameInfo.request.url,
               let session, let current = session.web.url,
               let value = message.body as? String else { return }
+        if message.name == "luchWebSignIn", value == "website",
+           source == current, current.host == RoutePolicy.homeHost,
+           RoutePolicy.isHomeLanguageConsent(current) || RoutePolicy.isHomeWorkspace(current) {
+            session.webSignInChoice = true
+            return
+        }
         if message.name == "luchGuestOffer", value == "changed", source == current,
            RoutePolicy.isHomeWorkspace(current) || RoutePolicy.isHomeLanguageConsent(current) {
             session.refreshGuestOffer()
             return
         }
         if message.name == "luchHomeReady", value == "ready",
-           RoutePolicy.isHomeWorkspace(source), RoutePolicy.isHomeWorkspace(current) {
+           RoutePolicy.isHomeWorkspace(source), RoutePolicy.isHomeWorkspace(current),
+           source.host == current.host {
+            if !session.loading && RoutePolicy.canFinishSignIn(at:current) { session.readyCount += 1 }
             session.resumePostLoginSelection()
             return
         }
@@ -184,7 +192,11 @@ private struct NativeHomeLoadIntent {
 @MainActor
 final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     @Published var status: (en: String, ru: String)? = nil
-    @Published private(set) var homeLanguage: RoutePolicy.HomeLanguage = .en
+    @Published private(set) var homeLanguage: RoutePolicy.HomeLanguage = .initial()
+    @Published var webSignInChoice = false
+    @Published var readyCount = 0
+    @Published var usernameMode = false
+    @Published var canGoBack = false
     func updateHomeLanguage(_ language: RoutePolicy.HomeLanguage) { homeLanguage = language }
     @Published var loading = false
     @Published private(set) var offersGuestTask = false
@@ -357,7 +369,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         waitingForInitialWorkspace = false
         sectionRequest += 1
     }
-    private func probeHomeReady() {
+    func probeHomeReady() {
         guard let current = web.url, RoutePolicy.isHomeWorkspace(current) else { return }
         web.evaluateJavaScript(RoutePolicy.homeReadyProbe, completionHandler: nil)
     }
@@ -415,6 +427,8 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         config.userContentController.add(languageBridge, name: "luchLanguage")
         config.userContentController.add(languageBridge, name: "luchHomeReady")
         config.userContentController.add(languageBridge, name: "luchGuestOffer")
+        config.userContentController.add(languageBridge, name: "luchWebSignIn")
+        config.userContentController.addUserScript(WKUserScript(source: RoutePolicy.signInOptionsScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         config.userContentController.addUserScript(WKUserScript(source: Self.guestOfferObserver, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         config.userContentController.addUserScript(WKUserScript(source: RoutePolicy.homeReadyScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         config.userContentController.addUserScript(WKUserScript(source: RoutePolicy.homeLanguageScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
@@ -669,6 +683,9 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         if let homeLoad, homeLoad !== navigation { return }
         loading = false
         homeLoad = nil
+        canGoBack = webView.canGoBack
+        usernameMode = web.url.flatMap { URLComponents(url:$0,resolvingAgainstBaseURL:false) }?
+            .queryItems?.contains(where:{ $0.name == "legacy" && $0.value == "1" }) == true
         prepareGuestDraft()
         if let current = web.url, RoutePolicy.isHomeLanguageConsent(current) {
             // Covers a same-navigation redirect as well as a distinct document load.
@@ -724,8 +741,10 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         revealMediaAfterLoad = false
         clearGuestOffer()
         loading = false
-        if (error as NSError).code == NSURLErrorCancelled { return }
-        status = (en: "Page not confirmed. Check the connection and reopen Home. No task was automatically retried.", ru: "Загрузка страницы не подтверждена. Проверьте соединение и снова откройте главную. Задачи не запускались повторно автоматически.")
+        let failure = error as NSError
+        if (failure.domain == NSURLErrorDomain && failure.code == NSURLErrorCancelled)
+            || (failure.domain == "WebKitErrorDomain" && failure.code == 102) { return }
+        status = (en: "The page couldn’t load. Check your connection and try again.", ru: "Не удалось загрузить страницу. Проверьте соединение и попробуйте ещё раз.")
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
@@ -798,6 +817,8 @@ struct WorkspaceView: View {
     @StateObject private var session = BrowserSession(initial: nil)
     @StateObject private var mobile = MobileWorkspace()
     @State private var pageVisible = false
+    @State private var signingIn = false
+    @State private var checkingReturn = false
     @StateObject private var companion = BrowserSession(initial: nil)
     @State private var showingCompanion = false
     @State private var showFile = false
@@ -810,12 +831,21 @@ struct WorkspaceView: View {
             return
         }
         session.guestDraft = ["/","/ru/"].contains(path) ? mobile.draft : nil
+        signingIn = RoutePolicy.isHomeWorkspace(url) && url.fragment == nil && mobile.scope.isEmpty
+        checkingReturn = false
+        session.updateHomeLanguage(mobile.language)
+        session.webSignInChoice = false
+        session.usernameMode = false
+        session.canGoBack = false
         mobile.suspend()
         showingCompanion = false
         pageVisible = true
         session.open(url)
     }
-    private func closePage() {
+    private func closePage(verified:Bool = false) {
+        signingIn = false
+        checkingReturn = false
+        session.webSignInChoice = false
         session.stopLive()
         companion.stopLive()
         session.web.stopLoading()
@@ -823,9 +853,16 @@ struct WorkspaceView: View {
         companion.clearExports()
         session.guestDraft = nil
         showingCompanion = false
-        mobile.suspend()
         pageVisible = false
-        mobile.refresh()
+        if !verified {
+            mobile.suspend()
+            mobile.refresh()
+        }
+    }
+    private func restartSignIn(username:Bool) {
+        checkingReturn = false
+        mobile.suspend()
+        session.open(RoutePolicy.accountURL(mobile.language,username:username))
     }
     private var active: BrowserSession { showingCompanion ? companion : session }
     private func home(_ section: RoutePolicy.HomeSection, focus: RoutePolicy.HomeFocus? = nil) {
@@ -842,10 +879,17 @@ struct WorkspaceView: View {
                 NativeHome(model:mobile, open:openPage)
                     .sheet(item:$mobile.file, onDismiss:mobile.finishFile) { ShareSheet(url:$0.url) }
             } else {
-            HStack {
-                Button(action:closePage) { Label(tr("Close","Закрыть"), systemImage:"xmark") }
-                    .frame(minHeight:44)
+            HStack(spacing:8) {
+                Button { closePage() } label: { Image(systemName:"xmark").frame(width:44,height:44) }
+                    .accessibilityLabel(tr("Close","Закрыть"))
                 Spacer()
+                if signingIn {
+                    Text(tr("Sign in","Вход")).font(Pearl.face(17,strong:true))
+                    Spacer()
+                    Button(session.usernameMode ? tr("Email","По почте") : tr("Username","По логину")) {
+                        restartSignIn(username:!session.usernameMode)
+                    }.frame(minHeight:44)
+                } else {
                 Menu(tr("More", "Ещё")) {
                     Button(tr("Account & credits", "Аккаунт и кредиты")) { showingCompanion = false; session.openAccountOverview() }
                     Button(tr("Assistants & Core", "Ассистенты и Core")) { home(.assistants) }
@@ -853,7 +897,7 @@ struct WorkspaceView: View {
                     Button(tr("Permissions", "Разрешения")) { home(.permissions) }
                     Button(tr("Activity & results", "История и результаты")) { home(.activity) }
                     Button(tr("Read my devices", "Мои устройства")) { showingCompanion = false; session.performCoreAction(.readDevices) }
-                    Button(tr("Saved files", "Сохранённые файлы")) { openPage("/home/#files") }
+                    Button(tr("Saved files", "Сохранённые файлы")) { openPage("/home/?lang="+mobile.language.rawValue+"#files") }
                     Button(tr("Refresh recent tasks", "Обновить недавние задачи")) { showingCompanion = false; session.performCoreAction(.recentJobs) }
                     Button(tr("Download by task ID", "Скачать по ID задачи")) {
                         showingCompanion = false
@@ -866,13 +910,22 @@ struct WorkspaceView: View {
                     Button(tr("iPhone / iPad Companion", "Компаньон iPhone / iPad")) { showCompanion() }
                 }
                 Spacer()
-                Button { active.discardPendingHomeSelection(); if active.web.canGoBack { active.web.goBack() } } label: { Image(systemName: "chevron.backward") }
-                    .accessibilityLabel(tr("Back", "Назад"))
-            }.padding(.horizontal).padding(.vertical, 4)
-            if active.loading { ProgressView().progressViewStyle(.linear) }
+                if active.canGoBack {
+                    Button { active.discardPendingHomeSelection(); if active.web.canGoBack { active.web.goBack() } } label: {
+                        Image(systemName: "chevron.backward").frame(width:44,height:44)
+                    }.accessibilityLabel(tr("Back", "Назад"))
+                }
+                }
+            }.padding(.horizontal).padding(.vertical,4).font(Pearl.face(16)).tint(Pearl.accent)
+            if active.loading || checkingReturn { ProgressView().progressViewStyle(.linear).tint(Pearl.accent) }
             if let status = active.status {
                 Text(tr(status.en, status.ru)).font(.footnote).padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("luch-status")
+                if signingIn {
+                    Button(tr("Reopen sign-in","Снова открыть вход")) {
+                        restartSignIn(username:session.usernameMode)
+                    }.frame(minHeight:44)
+                }
             }
             ZStack {
                 WebSurface(web: session.web)
@@ -887,11 +940,46 @@ struct WorkspaceView: View {
             }
             }
         }
-        .onAppear { mobile.refresh() }
-        .onChange(of:session.homeLanguage) { mobile.language = $0 }
+        .background {
+            // Host the private JSON worker on the current scene. It has no
+            // interaction or accessibility surface.
+            WebSurface(web:mobile.worker).frame(width:1,height:1).clipped()
+                .allowsHitTesting(false).accessibilityHidden(true)
+        }
+        .onAppear { if !pageVisible { mobile.refresh() } }
+        .onChange(of:session.homeLanguage) { language in
+            if pageVisible && !showingCompanion { mobile.language = language }
+        }
+        .onChange(of:session.readyCount) { _ in
+            guard pageVisible, signingIn, !checkingReturn, !showingCompanion,
+                  RoutePolicy.canFinishSignIn(at:session.web.url), scenePhase == .active else { return }
+            mobile.suspend()
+            checkingReturn = true
+            mobile.refresh()
+        }
+        .onChange(of:mobile.status) { value in
+            guard signingIn, pageVisible, checkingReturn, value != "loading" else { return }
+            checkingReturn = false
+            if value == "ready" && !mobile.scope.isEmpty && RoutePolicy.canFinishSignIn(at:session.web.url) {
+                closePage(verified:true)
+            } else if value != "guest" {
+                session.status = (en:"Open the app again to check access to your tasks.",ru:"Вернитесь в приложение, чтобы проверить доступ к делам.")
+            }
+        }
+        .alert(tr("Google on the website","Google на сайте"),isPresented:$session.webSignInChoice) {
+            Button(tr("Open website","Открыть сайт")) {
+                let url = URL(string:"https://luchone.com/home/?lang="+mobile.language.rawValue+"&signin=google")!
+                UIApplication.shared.open(url)
+            }
+            Button(tr("Stay in the app","Остаться в приложении"),role:.cancel) {}
+        } message: {
+            Text(tr("Google will open LUCH in your browser. This won’t sign in to the app. To sign in here, use your existing LUCH email and password or username.",
+                    "Вход через Google действует только в браузере. Для входа в приложение используйте почту и пароль ЛУЧ или свой логин ЛУЧ."))
+        }
         .onChange(of:scenePhase) { phase in
             if phase == .active && !pageVisible { mobile.refresh() }
-            if phase == .background { mobile.suspend() }
+            if phase == .active && pageVisible && signingIn { session.probeHomeReady() }
+            if phase == .background { checkingReturn = false; mobile.suspend() }
         }
         // System permission sheets may make the scene inactive during the first
         // dictation request. Only backgrounding or an actual audio interruption

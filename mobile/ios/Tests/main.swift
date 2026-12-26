@@ -181,4 +181,19 @@ let long = RoutePolicy.filename(String(repeating:"🌱", count:140)+".pdf")
 check(long.utf8.count <= 240 && long.hasSuffix(".pdf"), "keep Unicode extension under filesystem limit")
 check(RoutePolicy.isLive(url("https://luchone.com/home/telegram/oauth/agent/app/?entry=home")), "Live only on official panel")
 check(!RoutePolicy.isLive(url("https://luchone.com.evil.example/home/telegram/oauth/agent/app/")), "deny foreign Live")
+let suite = "P029-language-tests-" + UUID().uuidString
+let preferences = UserDefaults(suiteName:suite)!
+defer { preferences.removePersistentDomain(forName:suite) }
+check(RoutePolicy.HomeLanguage.initial(preferences) == .ru, "Russian before Home is reachable")
+RoutePolicy.HomeLanguage.ru.alternate.remember(preferences)
+check(RoutePolicy.HomeLanguage.initial(preferences) == .en, "English choice survives restart")
+RoutePolicy.HomeLanguage.en.alternate.remember(preferences)
+check(RoutePolicy.HomeLanguage.initial(preferences) == .ru, "back to Russian")
+check(RoutePolicy.accountURL(.ru).absoluteString == "https://luchone.com/home/?lang=ru", "open existing identity in Russian")
+check(RoutePolicy.accountURL(.en,username:true).absoluteString == "https://luchone.com/home/?lang=en&legacy=1", "username form")
+check(RoutePolicy.canFinishSignIn(at:RoutePolicy.accountURL(.ru,username:true)), "username login can finish in place")
+check(RoutePolicy.canFinishSignIn(at:url("https://luchone.com/home/?login=ok&lang=ru")), "issuer returned Home")
+for value in ["https://luchone.com/home/?login=failed","https://luchone.com/home/?login=ok&login=failed","https://luchone.com/home/?state=test","https://luchone.com/home/?error=rejected","https://luchone.com/home/?code=test","https://luchone.com/home/api/state","https://luchone.com/identity/consent?entry=home","https://luch.lenarsalimov.ru/home/","https://luchone.com.example/home/"] {
+    check(!RoutePolicy.canFinishSignIn(at:url(value)), "ignore unverified return " + value)
+}
 print("\(count)/\(count) passed")

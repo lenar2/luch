@@ -15,12 +15,13 @@ src=src[:src.index('@MainActor final class MobileWorkspace')]+r'''
 enum RoutePolicy {
     enum HomeLanguage:String {
         case ru,en
+        var alternate:Self { self == .ru ? .en : .ru }
         func label(_ en:String,_ ru:String)->String { self == .ru ? ru : en }
     }
 }
 enum ShareInbox { struct Entry:Identifiable { let text:String;let id=UUID() } }
 final class MobileWorkspace:ObservableObject {
-    var language:RoutePolicy.HomeLanguage = .ru
+    @Published var language:RoutePolicy.HomeLanguage = .ru
     @Published var draft = ""
     @Published var query = ""
     @Published var section = 0
@@ -181,6 +182,13 @@ if "--agent" in sys.argv or "--iphone" in sys.argv:
     if shot=="phone-history" || shot=="phone-result" { model.section=1 }
     if shot=="phone-result" { model.position=GoalPosition(scope:model.scope,id:row.id) }
 '''+src[end:]
+        if "--signin" in sys.argv:
+            src=src[:start]+'''for (w,h,shot) in [(414,818,"guest-ru"),(414,818,"files-ru"),(320,680,"guest-en"),(414,818,"signed-in")] {
+    let model=MobileWorkspace()
+    if shot=="files-ru" { model.section=2 }
+    if shot=="guest-en" { model.language = .en }
+    if shot=="signed-in" { model.status="ready";model.canSend=true;model.scope="fixture" }
+'''+src[src.index('    let content=NativeHome'):]
 elif "--core-only" in sys.argv:
     # Render only the changed state. Keep untouched storage and page tests separate.
     start=src.index('let sample=GoalRow')

@@ -2,6 +2,7 @@ import SwiftUI
 import CoreText
 import CryptoKit
 import WebKit
+import UniformTypeIdentifiers
 
 enum Pearl {
     static func registerFonts() {
@@ -86,13 +87,27 @@ struct HistoryPages {
     }
 }
 
+enum DraftText {
+    static func appending(_ data:Data,to draft:String) -> String? {
+        guard data.count <= 4096, var text = String(data:data,encoding:.utf8),
+              !text.contains("\0") else { return nil }
+        if text.first == "\u{FEFF}" { text.removeFirst() }
+        guard !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return nil }
+        if draft == text || draft.hasSuffix("\n" + text) { return draft }
+        let next = draft.isEmpty ? text : draft + "\n" + text
+        return next.utf8.count <= 4096 ? next : nil
+    }
+}
+
 @MainActor final class MobileWorkspace:NSObject, ObservableObject, WKNavigationDelegate {
-    @Published var language:RoutePolicy.HomeLanguage = Locale.preferredLanguages.first?.hasPrefix("ru") == true ? .ru : .en
+    @Published var language:RoutePolicy.HomeLanguage = .initial() {
+        didSet { if language != oldValue { language.remember(); previewState() } }
+    }
     @Published var draft = ""
     @Published var query = ""
     @Published var section = 0
     @Published var items:[GoalRow] = []
-    @Published var status = "loading"
+    @Published var status = "loading" { didSet { previewState() } }
     @Published var account = ""
     @Published var canSend = false
     @Published var gate = ""
@@ -190,17 +205,41 @@ struct HistoryPages {
     @Published var incoming:ShareInbox.Entry?
     @Published private(set) var pending:String?
     @Published private(set) var scope = ""
-    private let worker = WKWebView(frame:.zero)
+    let worker:WKWebView
     private let state = URL(string:"https://luchone.com/home/api/state")!
     private var generation = 0
+    private var boot: WKNavigation?
+    private var deadline: Task<Void,Never>?
+    private var mounted = false
+    private var needsLibrary = false
+
+    // Development launch only. One overwritten, protected enum snapshot. No
+    // URL, token, identity, draft, user content, or network logging.
+    private func previewState() {
+        #if DEBUG || LUCH_PREVIEW
+        guard ProcessInfo.processInfo.arguments.contains("--verify-p029"),
+              let root = FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask).first else { return }
+        let value = ["loading","ready","guest","offline","link","changed","timeout","resource"].contains(status) ? status : "other"
+        let line = language.rawValue + " " + value
+        try? Data(line.utf8).write(to:root.appendingPathComponent("p029-check.txt"),options:[.atomic,.completeFileProtection])
+        #endif
+    }
 
     override init() {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default()
+        worker = WKWebView(frame:.zero,configuration:config)
         super.init()
         worker.navigationDelegate = self
         restore()
     }
 
     func suspend() {
+        generation += 1
+        deadline?.cancel()
+        boot = nil
+        needsLibrary = false
+        if worker.isLoading { mounted = false; worker.stopLoading() }
         if !scope.isEmpty || status=="guest" {
             persist()
             draft = ""; pending = nil; scope = ""
@@ -213,28 +252,61 @@ struct HistoryPages {
         account = ""
         query = ""
         status = "loading"
-        generation += 1
         working = false
     }
+    private func expire(after seconds:UInt64) {
+        deadline?.cancel()
+        let tick = generation
+        deadline = Task { @MainActor [weak self] in
+            do { try await Task.sleep(nanoseconds: seconds * 1_000_000_000) } catch { return }
+            guard let self, self.generation == tick else { return }
+            self.generation += 1
+            self.boot = nil
+            self.mounted = false
+            self.working = false
+            self.needsLibrary = false
+            self.worker.stopLoading()
+            self.status = self.pending == nil ? "timeout" : "unknown"
+        }
+    }
     func checkAvailability() {
-        guard !scope.isEmpty, worker.url == state else { refresh(); return }
+        guard !scope.isEmpty, mounted, worker.url == state else { refresh(); return }
         read(pending == nil ? "refresh" : "resolve",check:true)
     }
     func refresh() {
-        guard !working else { return }
+        guard boot == nil else { return }
+        guard !working else {
+            if section != 0 { needsLibrary = true }
+            return
+        }
         if scope.isEmpty && draft.isEmpty { restore() }
-        if worker.url != state || status == "offline" {
+        if !mounted || worker.url != state || status == "offline" {
+            generation += 1
+            mounted = false
             status = "loading"
-            if !worker.isLoading { worker.load(URLRequest(url:state,cachePolicy:.reloadIgnoringLocalCacheData)) }
+            boot = worker.load(URLRequest(url:state,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:10))
+            guard boot != nil else { status = "offline";return }
+            expire(after:12)
         } else { read(pending == nil ? "refresh" : "resolve") }
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard let boot, boot === navigation else { return }
+        self.boot = nil
+        deadline?.cancel()
         guard webView.url == state else { status = "offline";return }
-        if UIApplication.shared.applicationState != .background { read(pending == nil ? "refresh" : "resolve") }
+        mounted = true
+        read(pending == nil ? "refresh" : "resolve")
     }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error:Error) { status = "offline" }
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error:Error) { status = "offline" }
-    func webViewWebContentProcessDidTerminate(_ webView:WKWebView) { suspend();status="offline" }
+    private func failed(_ navigation:WKNavigation?) {
+        guard let boot, boot === navigation else { return }
+        self.boot = nil
+        deadline?.cancel()
+        mounted = false
+        status = pending == nil ? "offline" : "unknown"
+    }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error:Error) { failed(navigation) }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error:Error) { failed(navigation) }
+    func webViewWebContentProcessDidTerminate(_ webView:WKWebView) { mounted = false; suspend();status="offline" }
 
     func send() {
         guard (status == "ready" && pending == nil) || (status=="retry" && pending != nil), !working, canSend,
@@ -245,11 +317,13 @@ struct HistoryPages {
         read("send", reusing:original != nil)
     }
     private func read(_ kind:String, fileID:String? = nil, reusing:Bool = false, check:Bool=false, sharing:GoalRow? = nil) {
-        guard !working, worker.url == state,
-              let file = Bundle.main.url(forResource:"HomeContinuity",withExtension:"js"),
-              let source = try? String(contentsOf:file,encoding:.utf8) else { return }
+        guard !working else { return }
+        guard mounted, worker.url == state else { status = pending == nil ? "offline" : "unknown";return }
+        guard let file = Bundle.main.url(forResource:"HomeContinuity",withExtension:"js"),
+              let source = try? String(contentsOf:file,encoding:.utf8) else { status = "resource";return }
         working = true
         generation += 1
+        expire(after:kind == "refresh" && scope.isEmpty && section==0 ? 14 : 24)
         let tick = generation
         var operation:[String:Any] = ["kind":kind,"channels":section != 0,"reusing":reusing]
         if section == 1 {
@@ -275,7 +349,13 @@ struct HistoryPages {
                     })
             }
             guard tick == generation else { return }
+            deadline?.cancel()
             working = false
+            let loadLibrary = needsLibrary && operation["channels"] as? Bool != true
+            needsLibrary = false
+            defer {
+                if loadLibrary && section != 0 && status == "ready" && pending == nil && !working { refresh() }
+            }
             let data = raw as? [String:Any] ?? [:]
             if kind != "artifact" { gate = data["gate"] as? String ?? "" }
             status = data["status"] as? String ?? (pending == nil ? "offline" : "unknown")
@@ -459,10 +539,19 @@ struct NativeHome: View {
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.dynamicTypeSize) private var type
     @State private var review = false
+    @State private var navigationOpen = false
+    @State private var actionsOpen = false
+    @State private var selectingText = false
+    @State private var importError = false
+    @State private var importOwner = ""
     @State private var returnTo:GoalPosition?
     @FocusState private var editing:Bool
     private func t(_ en:String,_ ru:String)->String { model.language.label(en,ru) }
     private var home:String { "/home/?lang=" + model.language.rawValue }
+    private func accountPage() {
+        editing = false
+        open(signed || model.status=="link" ? home+"#permissions" : home)
+    }
     private var signed:Bool { model.status == "ready" }
     private var guest:Bool { model.status == "guest" }
     private var blank:Bool { model.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
@@ -475,7 +564,7 @@ struct NativeHome: View {
         model.query = ""
         model.position = nil
         model.section = index
-        if index != 0 { model.refresh() }
+        if index != 0 && !guest { model.refresh() }
     }
     private func goBack() {
         guard let current = model.position else { choose(0); return }
@@ -498,34 +587,85 @@ struct NativeHome: View {
             .fixedSize(horizontal:false,vertical:true).accessibilityAddTraits(.isHeader)
     }
     private var toolbar:some View {
-        HStack {
+        HStack(spacing:0) {
             if model.section==0 {
-                Button { choose(1) } label: {
-                    Image(systemName:"line.3.horizontal").frame(width:48,height:48).contentShape(Rectangle())
-                }.accessibilityLabel(labels[1]).accessibilityIdentifier("my-tasks")
+                Button { editing = false; navigationOpen = true } label: {
+                    Image(systemName:"line.3.horizontal").font(.title3).frame(width:48,height:48).contentShape(Rectangle())
+                }.accessibilityLabel(t("Menu","Меню")).accessibilityIdentifier("menu")
+                    .confirmationDialog(t("Menu","Меню"),isPresented:$navigationOpen,titleVisibility:.visible) {
+                        Button(labels[1]) { choose(1) }
+                        Button(labels[2]) { choose(2) }
+                        Button(t("Talk in Live","Говорить в Live")) { choose(3) }
+                        Button(t("Assistants","Ассистенты")) { open(home+"#assistants") }
+                        Button(signed ? t("My account","Мой аккаунт") : t("Sign in","Войти")) { accountPage() }
+                        Button(t("Cancel","Отмена"),role:.cancel) {}
+                    }
             } else {
                 Button(action:goBack) {
                     Image(systemName:"chevron.backward").frame(width:48,height:48).contentShape(Rectangle())
                 }.accessibilityLabel(t("Back","Назад"))
             }
-            Spacer()
+            Spacer(minLength:0)
+            Button { model.language = model.language.alternate } label: {
+                Text(t("РУ","EN")).font(Pearl.face(15,strong:true))
+                    .frame(minWidth:44,minHeight:44).contentShape(Rectangle())
+            }.accessibilityLabel(t("Переключить на русский","Switch to English"))
+                .accessibilityIdentifier("language")
+            Button(action:accountPage) {
+                Image(systemName:"person.crop.circle").font(.title2).frame(width:48,height:48).contentShape(Rectangle())
+            }.accessibilityLabel(signed ? t("My account","Мой аккаунт") : t("Sign in","Войти"))
+                .accessibilityIdentifier("account")
+        }.background {
             LuchLettering().fill(Pearl.ink).frame(width:84,height:17).accessibilityLabel("LUCH")
-            Spacer()
-            Menu {
-                Button { open(home+"#permissions") } label: {
-                    Label(signed ? t("My account","Мой аккаунт") : t("Sign in","Войти"),systemImage:"person.crop.circle")
-                }
-                Button { choose(0) } label: { Label(labels[0],systemImage:"square.and.pencil") }
-                Button { choose(1) } label: { Label(labels[1],systemImage:"list.bullet") }
-                Button { choose(2) } label: { Label(labels[2],systemImage:"folder") }
-                Button { choose(3) } label: { Label("Live",systemImage:"waveform") }
-                Button { open(home+"#assistants") } label: {
-                    Label(t("Assistants","Ассистенты"),systemImage:"square.grid.2x2")
-                }
-            } label: {
-                Image(systemName:"person.crop.circle").font(.title2).frame(width:48,height:48)
-            }.accessibilityLabel(t("My space","Моё пространство"))
         }.padding(.horizontal,12).padding(.vertical,4)
+    }
+    private var actions:some View {
+        Button {
+            editing = false
+            actionsOpen = true
+        } label: {
+            HStack(spacing:6) {
+                Image(systemName:"plus").font(.body)
+                Text(t("Actions","Действия")).font(Pearl.face(15,strong:true))
+            }.frame(minWidth:44,minHeight:46).padding(.horizontal,6).contentShape(Rectangle())
+        }.accessibilityIdentifier("actions")
+        .confirmationDialog(t("Actions","Действия"),isPresented:$actionsOpen,titleVisibility:.visible) {
+            if model.pending == nil {
+                Button(t("Add text from a file","Добавить текст из файла")) {
+                    importOwner = model.scope
+                    selectingText = true
+                }
+                if signed && model.localAvailable {
+                    Button(t("Add draft from this device","Добавить черновик с устройства")) { model.importLocal() }
+                }
+            }
+            Button(t("My files","Мои файлы")) { choose(2) }
+            Button(t("Talk in Live","Говорить в Live")) { choose(3) }
+            Button(t("Tools","Инструменты")) { open(home+"#assistants") }
+            Button(t("Cancel","Отмена"),role:.cancel) {}
+        }
+        .fileImporter(isPresented:$selectingText,allowedContentTypes:[.plainText]) { result in
+            do {
+                let url = try result.get()
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                let file = try FileHandle(forReadingFrom:url)
+                defer { try? file.close() }
+                guard model.scope == importOwner, model.pending == nil,
+                      try file.seekToEnd() <= 4096 else { importError = true; return }
+                try file.seek(toOffset:0)
+                guard let data = try file.read(upToCount:4097),
+                      let newDraft = DraftText.appending(data,to:model.draft) else { importError = true; return }
+                model.edit(newDraft)
+                editing = true
+            } catch let error as CocoaError where error.code == .userCancelled { }
+            catch { importError = true }
+        }
+        .alert(t("Couldn’t add text","Не удалось добавить текст"),isPresented:$importError) {
+            Button(t("OK","Понятно")) {}
+        } message: {
+            Text(t("Select a UTF-8 text file. The draft must fit in 4096 bytes.","Выберите текстовый файл UTF-8. Размер черновика — до 4096 байт."))
+        }
     }
     private var message:String {
         switch model.status {
@@ -538,8 +678,13 @@ struct NativeHome: View {
                 if model.gate=="disabled" { return t("A required operation is off. You can still edit your draft.","Для отправки нужна отключённая операция. Можно править черновик.") }
                 return t("Sending is unavailable. You can edit your draft and view history.","Отправка недоступна. Можно править черновик и смотреть историю.") }
             return model.section==1 ? t("Recent tasks · ","Недавние задачи · ")+model.account : t("What result do you want?","Какой результат вам нужен?")
-        case "guest":return t("Your draft stays here. Sign in to continue in your account.","Черновик останется здесь. Войдите, чтобы продолжить в своём аккаунте.")
+        case "guest":
+            if model.section==1 { return t("Sign in to see your tasks and messages.","Войдите, чтобы увидеть свои дела и переписку.") }
+            if model.section==2 { return t("Sign in to see files from your tasks.","Войдите, чтобы открыть файлы из ваших дел.") }
+            return t("Sign in to continue. Your draft stays on this iPhone.","Войдите, чтобы продолжить. Черновик останется на iPhone.")
         case "loading":return t("Checking account…","Проверяю аккаунт…")
+        case "timeout":return t("The account isn’t responding. Try again.","Аккаунт пока не отвечает. Попробуйте ещё раз.")
+        case "resource":return t("Update the app to check your account.","Для проверки аккаунта обновите приложение.")
         case "changed":return t("Account changed. Refresh.","Аккаунт изменился. Обновите историю.")
         case "link":return t("Could not verify access to tasks.","Не удалось подтвердить доступ к задачам.")
         case "missing":return t("File not verified or not available.","Файл не подтверждён или недоступен.")
@@ -555,7 +700,8 @@ struct NativeHome: View {
     private var primaryLabel:String {
         if model.status=="retry" { return model.canSend ? t("Review retry","Проверить повтор") : t("Check again","Проверить снова") }
         if model.pending != nil { return t("Check delivery","Проверить отправку") }
-        if guest || model.status=="link" { return t("Account","Аккаунт") }
+        if guest || model.status=="loading" { return t("Sign in","Войти") }
+        if model.status=="link" { return t("Account","Аккаунт") }
         if !signed { return t("Refresh","Обновить") }
         if blank { return t("Talk","Говорить") }
         return model.canSend ? t("Delegate","Поручить") : t("Check again","Проверить снова")
@@ -566,7 +712,7 @@ struct NativeHome: View {
         if model.status=="retry" && model.canSend { review = true }
         else if model.status=="retry" { model.checkAvailability() }
         else if model.pending != nil { model.refresh() }
-        else if guest || model.status=="link" { open(home+"#permissions") }
+        else if guest || model.status=="loading" || model.status=="link" { accountPage() }
         else if !signed { model.refresh() }
         else if canTalk { choose(3) }
         else if !model.canSend { model.checkAvailability() }
@@ -580,26 +726,18 @@ struct NativeHome: View {
                 .disabled(model.pending != nil).accessibilityLabel(placeholder).accessibilityIdentifier("goal")
             let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)) : AnyLayout(HStackLayout(spacing:6))
             layout {
-                Menu {
-                    Button { choose(2) } label: { Label(labels[2],systemImage:"folder") }
-                    Button { choose(3) } label: { Label(t("Talk in Live","Говорить в Live"),systemImage:"waveform") }
-                    if signed && model.localAvailable && model.pending==nil {
-                        Button(t("Add draft from this device","Добавить черновик с устройства")) { model.importLocal() }
-                    }
-                    Button { open(home+"#assistants") } label: { Label(t("Tools","Инструменты"),systemImage:"square.grid.2x2") }
-                } label: {
-                    Image(systemName:"plus").font(.title3).frame(width:44,height:44)
-                }.accessibilityLabel(t("Files, Live and tools","Файлы, Live и инструменты"))
+                actions
                 if !type.isAccessibilitySize { Spacer(minLength:0) }
                 Button(action:primary) {
                     HStack(spacing:8) {
-                        if model.working { ProgressView().tint(.white) }
+                        if model.working && model.status != "loading" { ProgressView().tint(.white) }
                         else if canTalk { Image(systemName:"waveform") }
                         Text(primaryLabel).font(Pearl.face(15,strong:true)).fixedSize(horizontal:false,vertical:true)
                     }
                     .foregroundColor(.white).padding(.horizontal,17).padding(.vertical,8).frame(minHeight:46)
                     .background(Pearl.primary,in:Capsule())
-                }.disabled(model.working).accessibilityIdentifier(canTalk ? "voice-first-live" : "primary")
+                }.disabled(model.working && (model.status != "loading" || model.pending != nil))
+                    .accessibilityIdentifier(canTalk ? "voice-first-live" : "primary")
             }
         }
         .padding(16).background(.white,in:RoundedRectangle(cornerRadius:20))
@@ -656,12 +794,13 @@ struct NativeHome: View {
                 if model.section != 0 || (signed && !model.canSend && blank) {
                     Button {
                         if signed && !model.canSend { model.checkAvailability() }
-                        else if guest || model.status=="link" { open(home+"#permissions") }
+                        else if guest || model.status=="loading" || model.status=="link" { accountPage() }
                         else { model.refresh() }
                     } label: {
-                        Text(guest || model.status=="link" ? t("Account","Аккаунт") : t("Refresh","Обновить"))
-                            .font(Pearl.face(15,strong:true)).frame(minHeight:44)
-                    }.disabled(model.working)
+                        Text(guest || model.status=="loading" ? t("Sign in","Войти") : model.status=="link" ? t("Account","Аккаунт") : t("Refresh","Обновить"))
+                            .font(Pearl.face(15,strong:true)).foregroundColor(.white)
+                            .padding(.horizontal,20).frame(minHeight:44).background(Pearl.primary,in:Capsule())
+                    }.disabled(model.working && model.status != "loading")
                 }
             }.frame(maxWidth:.infinity,alignment:.leading)
         }
@@ -683,7 +822,7 @@ struct NativeHome: View {
                     brief(item)
                 }
                 if !signed && !guest && model.status != "loading" && model.status != "retry" {
-                    Button(t("Open my account","Открыть аккаунт")) { open(home+"#permissions") }.frame(minHeight:44)
+                    Button(t("Open my account","Открыть аккаунт")) { accountPage() }.frame(minHeight:44)
                 }
             }.padding(.horizontal,20).padding(.vertical,16).frame(maxWidth:600)
                 .frame(maxWidth:.infinity,minHeight:max(0,size.height-50),alignment:compact ? .top : .center)
@@ -718,7 +857,7 @@ struct NativeHome: View {
                     }
                     Button(files ? t("All files","Все файлы") : t("All history and messages","Вся история и сообщения")) {
                         open(files ? home+"#files" : home)
-                    }.frame(minHeight:48)
+                    }.font(Pearl.face(15,strong:true)).foregroundColor(Pearl.accent).frame(minHeight:48)
                 }
             }.frame(maxWidth:640).padding(20).frame(maxWidth:.infinity)
           }.refreshable { model.refresh() }.scrollDismissesKeyboard(.interactively)

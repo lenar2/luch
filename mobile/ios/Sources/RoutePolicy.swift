@@ -17,11 +17,78 @@ enum RoutePolicy {
         sceneIsBackground || (audioInterruptionBegan && audioActive)
     }
 
-    // Home's existing explicit language preference is authoritative. No second setting.
+    // Mirror Home's language, including before the first network response.
     enum HomeLanguage: String {
         case en, ru
+        static let preference = "luch.website.language"
+        static func initial(_ store: UserDefaults = .standard) -> Self {
+            store.string(forKey: preference).flatMap(Self.init(rawValue:)) ?? .ru
+        }
+        func remember(_ store: UserDefaults = .standard) {
+            store.set(rawValue, forKey: Self.preference)
+        }
+        var alternate: Self { self == .ru ? .en : .ru }
         func label(_ english: String, _ russian: String) -> String { self == .ru ? russian : english }
     }
+
+    static func accountURL(_ language: HomeLanguage, username: Bool = false) -> URL {
+        var parts = URLComponents(url: home, resolvingAgainstBaseURL: false)!
+        parts.queryItems = [URLQueryItem(name:"lang",value:language.rawValue)]
+        if username { parts.queryItems?.append(URLQueryItem(name:"legacy",value:"1")) }
+        return parts.url!
+    }
+
+    static func canFinishSignIn(at url:URL?) -> Bool {
+        guard let url, isHomeWorkspace(url), url.host == homeHost,
+              let parts = URLComponents(url:url,resolvingAgainstBaseURL:false) else { return false }
+        let items = parts.queryItems ?? []
+        return !items.contains { ["code","state","authorization_id","error"].contains($0.name)
+            || ($0.name == "login" && $0.value != "ok") }
+    }
+
+    // The deployed Google flow is browser-bound. Do not start it inside WKWebView
+    // or forward a partly completed OAuth URL into another cookie store.
+    static let signInOptionsScript = """
+    (() => {
+      if (location.origin !== 'https://luchone.com') return;
+      const p = new URLSearchParams(location.search);
+      if (['code','state','authorization_id','error'].some(k => p.has(k))) return;
+      const consent = ['/identity/consent','/browser-bridge-v1/oauth/consent'].includes(location.pathname) &&
+        p.getAll('entry').length === 1 && p.get('entry') === 'home';
+      const legacy = location.pathname === '/home/' && p.get('legacy') === '1';
+      if (!consent && !legacy) return;
+      const button = document.getElementById(consent ? 'google-button' : 'google-signin');
+      if (!button) return;
+      // Put the existing in-app form first. Never touch form values, submit,
+      // or modify an issuer grant, permission choice or callback page.
+      if (consent) {
+        const panel = document.getElementById('login-panel');
+        const fields = panel?.querySelector('details.email-options');
+        const separator = panel?.querySelector('.separator');
+        if (fields && separator && button.parentElement === panel &&
+            fields.parentElement === panel && separator.parentElement === panel) {
+          fields.open = true;
+          fields.after(separator,button);
+        }
+      }
+      const text = button.querySelector('span') || button;
+      const setLabel = () => {
+        const ru = document.documentElement.lang === 'ru';
+        text.textContent = ru ? 'Google · открыть сайт' : 'Google · open website';
+        text.dataset.ru = 'Google · открыть сайт';
+        text.dataset.en = 'Google · open website';
+        button.setAttribute('aria-label', text.textContent);
+      };
+      setLabel();
+      new MutationObserver(setLabel).observe(document.documentElement, {attributes:true,attributeFilter:['lang']});
+      button.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (event.isTrusted && !button.disabled)
+          window.webkit?.messageHandlers?.luchWebSignIn?.postMessage('website');
+      }, true);
+    })()
+    """
 
     static func isHomeLanguageConsent(_ url: URL) -> Bool {
         guard trusted(url), url.host?.lowercased() == homeHost,
@@ -51,8 +118,10 @@ enum RoutePolicy {
       if (!home && !consent) return;
       const root = document.documentElement;
       let previous;
+      const requested = p.get('lang');
       const sync = () => {
         const lang = root.lang;
+        if (!previous && ['en','ru'].includes(requested) && requested !== lang) return;
         if ((lang !== 'en' && lang !== 'ru') || lang === previous) return;
         const bridge = window.webkit?.messageHandlers?.luchLanguage;
         if (!bridge) return;

@@ -1,6 +1,6 @@
 // Runs in a private WebView on the existing JSON resource, never on a login page.
 // No native cookie store, bridge object, access token, local task queue or retry.
-(async function continuity(op) {
+(async function continuity(op,lookup) {
   'use strict';
   const base = 'https://luchone.com/home/api/';
   const current = () => location.href === base + 'state';
@@ -187,13 +187,21 @@
     // file or task by its typed ID. All edits still run on the original executor.
     let channels = {};
     if (op.channels && !focus && !older) {
-      const [chats,files] = await Promise.all(['core/chats','core/native-jobs'].map(async path => {
+      // A passive Agent read runs alongside the other optional projections.
+      // Scope and session are checked around all three, before returning any row.
+      const list = op.kind==='refresh' && typeof lookup==='function';
+      const agent = list ? lookup({kind:'list',owner:scope,user:s.username},{scope,user:s.username}) : null;
+      const [chats,files,answers] = await Promise.all([...['core/chats','core/native-jobs'].map(async path => {
         try {
           const value = await api(path);
           return Array.isArray(value.jobs) ? value : null;
         } catch { return null }
-      }));
+      }),agent]);
       channels = {chats:!!chats,files:!!files && !files.partial};
+      if(list){
+        channels.agent=answers?.state==='verified' && Array.isArray(answers.rows);
+        if(channels.agent)for(const row of answers.rows)put(row.id,row);
+      }
       const routes = new Set(), messageIds = new Map();
       // Retain every original message for search. Only the newest per
       // conversation is shown until the user types a search term.

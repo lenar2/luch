@@ -84,7 +84,7 @@ internal data class HomeFeed(val status:String = "loading", val scope:String = "
     val rows: List<GoalRow> = emptyList(), val canSend:Boolean = false, val telegram:Boolean = false,
     val cursor:String = "", val chatsAvailable:Boolean = true, val filesAvailable:Boolean = true,
     val visited:Set<String> = emptySet(), val removed:Set<String> = emptySet(),
-    val gate:String = "", val resume:String = "") {
+    val gate:String = "", val resume:String = "", val agentAvailable:Boolean? = null) {
     // The cursor lives only as long as this account's in-memory snapshot.
     fun append(page:HomeFeed):HomeFeed {
         if(page.status!="ready")return page
@@ -117,7 +117,8 @@ internal data class HomeFeed(val status:String = "loading", val scope:String = "
                 data.optJSONObject("channels")?.optBoolean("files") == true,
                 removed=data.optJSONArray("removed")?.let { deleted ->
                     List(deleted.length()) { deleted.getString(it) }.toSet()
-                }.orEmpty(),gate=data.optString("gate"),resume=data.optString("resume"))
+                }.orEmpty(),gate=data.optString("gate"),resume=data.optString("resume"),
+                agentAvailable=data.optJSONObject("channels")?.takeIf { it.has("agent") }?.optBoolean("agent"))
         }
     }
 }
@@ -184,6 +185,11 @@ internal data class HomeQuestion(val id:String,val text:String,val completed:Boo
 
 @SuppressLint("SetJavaScriptEnabled")
 class MobileActivity : ComponentActivity() {
+    private var russian by mutableStateOf(false)
+    private fun setLanguage(ru:Boolean) {
+        russian=ru
+        getPreferences(MODE_PRIVATE).edit().putBoolean("russian",ru).apply()
+    }
     private lateinit var worker: WebView
     private var browser by mutableStateOf<WebView?>(null)
     private var feed by mutableStateOf(HomeFeed())
@@ -199,6 +205,7 @@ class MobileActivity : ComponentActivity() {
     }
     private var working by mutableStateOf(false)
     private var section by mutableStateOf(0)
+    private var waitingSection by mutableStateOf(false)
     private var position by mutableStateOf<GoalPosition?>(null)
     private var notice by mutableStateOf("")
     private var owner = ""
@@ -293,7 +300,7 @@ class MobileActivity : ComponentActivity() {
         if(speech!=null || !foreground || working || browser!=null || section!=0 ||
             incoming!=null || unresolved!=null || owner.isBlank() || owner!=feed.scope || feed.status!="ready")return
         if(!persist()) {notice="storage";return}
-        val locale=if(resources.configuration.locales[0].language=="ru") HomeLocale.RU else HomeLocale.EN
+        val locale=if(russian) HomeLocale.RU else HomeLocale.EN
         val attempt=HomeDictation(feed,draft,locale,epoch)
         if(!DictationAdmission.admit(attempt.ticket.id)) {notice="voiceUnavailable";return}
         speech=attempt
@@ -304,6 +311,7 @@ class MobileActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
+        russian=getPreferences(MODE_PRIVATE).getBoolean("russian",resources.configuration.locales[0].language=="ru")
         pruneLocalExports(this)
         restoreLocal()
         if (savedInstanceState == null) receive(intent)
@@ -316,13 +324,25 @@ class MobileActivity : ComponentActivity() {
             }
         }
         setContent {
-            val ru = resources.configuration.locales[0].language == "ru"
+            val ru = russian
+            // A navigation tap during a slow answer must still load the requested library.
+            LaunchedEffect(section,working,waitingSection) {
+                if(waitingSection && !working) {
+                    waitingSection=false
+                    if(section!=0 && foreground && browser==null && feed.status=="ready") refresh()
+                }
+            }
             BackHandler(browser!=null || section!=0) {
                 if(browser!=null) closePage() else section=0
             }
             LuchTheme {
                 HomeScreen(ru,feed,draft,{ discardSpeech(); draft=it; notice=if(persist()) "" else "storage" },working,unresolved!=null,section,
-                    { discardSpeech(); section=it; if(it!=0) refresh() }, browser, ::openPage, ::closePage, { refresh(check=true) },
+                    {
+                        discardSpeech()
+                        section=it
+                        waitingSection=it!=0 && working
+                        if(it!=0 && !working) refresh()
+                    }, browser, ::openPage, ::closePage, { refresh(check=true) },
                     ::send, incoming,{ use ->
                         var consumed=!use
                         if(use) {
@@ -341,7 +361,7 @@ class MobileActivity : ComponentActivity() {
                             }
                         }
                         if(consumed)incoming=null
-                    },notice,::older,localAvailable,::importLocal,position,::exportResult,::dictate,question,answer,::agent) { next ->
+                    },notice,::older,localAvailable,::importLocal,position,::exportResult,::dictate,question,answer,::agent,::setLanguage) { next ->
                         notice=""
                         if(next==null || next.row(feed)!=null)position=next
                     }
@@ -419,7 +439,7 @@ class MobileActivity : ComponentActivity() {
         val generation=++epoch
         val op=if(prompt!=null) JSONObject().put("kind",kind).put("owner",owner).put("user",verifiedUser)
             .put("id",prompt.id).put("text",prompt.text)
-            .put("lang",if(resources.configuration.locales[0].language=="ru")"ru" else "en")
+            .put("lang",if(russian)"ru" else "en")
         else JSONObject().put("kind",kind).put("channels",section!=0).put("reusing",reusing).apply {
             if(owner.isNotBlank()) put("knownUser",verifiedUser)
             if(section!=0) position?.addToRefresh(this)
@@ -430,7 +450,11 @@ class MobileActivity : ComponentActivity() {
             else if (kind!="refresh") put("scope",owner).put("id",unresolved).put("text",draft)
         }
         val slot="p029_$generation"
-        val program=if(prompt!=null)agentSource else source
+        val program=when {
+            prompt!=null -> agentSource
+            section==1 && kind=="refresh" -> "(op=>($source)(op,($agentSource)))"
+            else -> source
+        }
         val script="if(location.href==='$READ'){window.$slot=null;($program)($op).then(x=>window.$slot=x);true}else{false}"
         worker.evaluateJavascript(script) { result ->
             // Unsupported syntax on a factory WebView must not look like a network outage.

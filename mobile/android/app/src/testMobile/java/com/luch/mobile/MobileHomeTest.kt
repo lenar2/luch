@@ -242,6 +242,42 @@ class MobileHomeTest {
         assertNull(HomeQuestion.decode(saved,"other"))
     }
 
+    @Test fun nativeHistorySearchKeepsOriginalTextAndSeparatesFilesAndActiveWork() {
+        val task=GoalRow("one","Собрать список","ACTIVE","","telegram",updated="1700000000000")
+        val chat=GoalRow("chat:previous","Ранее","ANSWER","Авиабилет","chat",earlier=true)
+        val question=GoalRow("agent:example","  Перелёт\n   в Сочи  ","PARTIAL","Проверьте багаж","agent",
+            updated="1700000001")
+        val file=GoalRow("file:plan","План","FILE","","file")
+        val feed=HomeFeed("ready","mine","demo",listOf(task,chat,question,file))
+        fun find(query:String="",filter:HistoryFilter=HistoryFilter.ALL)=feed.visibleHistory(false,filter,query)
+        assertEquals(listOf(question,task),find())
+        val dated=task.copy(id="iso",updated="2026-01-02T03:04:05Z")
+        assertEquals(listOf(dated,question,task),feed.copy(rows=feed.rows+dated)
+            .visibleHistory(false,HistoryFilter.ALL,""))
+        assertEquals("Перелёт в Сочи",question.title.previewLine())
+        assertEquals(listOf(question),find("багаж   ПЕРЕЛЕТ"))
+        assertEquals(listOf(chat),find("билет"))
+        assertEquals(listOf(question),find(filter=HistoryFilter.CONVERSATIONS))
+        assertEquals(listOf(task),find(filter=HistoryFilter.ACTIVE))
+        assertEquals(listOf(file),feed.visibleHistory(true,HistoryFilter.ALL,"ПлАн"))
+        assertEquals("  Перелёт\n   в Сочи  ",question.title)
+        assertTrue(feed.copy(status="guest").visibleHistory(false,HistoryFilter.ALL,"").isEmpty())
+        assertTrue(feed.copy(removed=setOf(question.id)).visibleHistory(false,HistoryFilter.ALL,"багаж").isEmpty())
+    }
+
+    @Test fun resultFilterRequiresCompletedStateAndContent() {
+        val states=listOf("PARTIAL","WAITING_INPUT","PAUSED","CANCELLED","PENDING","SAVED","WAIT","UNAVAILABLE",
+            "STOPPED","UNKNOWN","FAILED","PAUSING","STOPPING","ANSWER","DONE","FINISHED","VERIFIED","COMPLETED","RESULT_SAVED")
+        val rows=states.map { GoalRow(it,"Проверить рейс",it,"Багаж","home") }
+        val empty=GoalRow("empty","Проверить рейс","COMPLETED","  ","home")
+        val feed=HomeFeed("ready","mine","demo",rows+empty)
+        val ready=feed.visibleHistory(false,HistoryFilter.READY,"")
+        assertEquals(listOf("ANSWER","DONE","FINISHED","VERIFIED","COMPLETED","RESULT_SAVED"),ready.map { it.id })
+        assertEquals(ready,feed.visibleHistory(false,HistoryFilter.READY,"  багаЖ    РеЙс "))
+        assertEquals(listOf("WAITING_INPUT"),feed.visibleHistory(false,HistoryFilter.NEEDS_REPLY,"").map { it.id })
+        assertEquals(listOf("PENDING","PAUSING","STOPPING"),feed.visibleHistory(false,HistoryFilter.ACTIVE,"").map { it.id })
+    }
+
     @Test fun mobileUsesPrivateSystemRecognitionWithoutPassingAnyDraft() {
         val context=org.robolectric.RuntimeEnvironment.getApplication()
         val take=HomeDictation(HomeFeed("ready","mine","demo"),"Первое",HomeLocale.RU,7L)
@@ -314,7 +350,7 @@ class MobileHomeTest {
             }
             assertTrue(phone.hasText("Отправка для этого аккаунта отключена"))
             assertTrue(ready.hasText("Что взять на себя?"))
-            assertTrue(ready.hasText("Говорить"))
+            assertTrue(ready.hasText("Диктовать"))
             ready.tap("primary")
             assertEquals(2,dictations)
             assertEquals("",route)
@@ -369,7 +405,7 @@ class MobileHomeTest {
             route=""
             ru=false
             val landscape=activity.frame(844,390,"agent-844-en")
-            assertTrue(landscape.hasText("Speak"))
+            assertTrue(landscape.hasText("Dictate"))
             assertTrue(landscape.tag("primary").boundsInRoot.bottom<=390)
             ru=true
             val tablet=activity.frame(900,920,"agent-900")
@@ -429,6 +465,32 @@ class MobileHomeTest {
             assertTrue(earlier.config[SemanticsActions.OnClick].action!!.invoke())
             assertEquals(1,pages)
             assertEquals(0,sends)
+            val question=GoalRow("agent:"+"e".repeat(32),"Как выбрать рейс?","ANSWER","Проверьте багаж","agent")
+            feed=feed.copy(rows=feed.rows+question,cursor="")
+            route=""
+            activity.frame(390,844).tap("filter-CONVERSATIONS")
+            val chats=activity.frame(390,844,"agent-history-390")
+            assertFalse(chats.hasText("Паспорт"))
+            assertTrue(chats.hasText("Проверьте багаж"))
+            assertTrue(chats.tag("historySearch").config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("БАГАЖ")))
+            activity.frame(390,844).tap("goalPreview")
+            val answerDetail=activity.frame(390,844,"agent-answer-detail-390")
+            assertTrue(answerDetail.hasText("Проверьте багаж"))
+            assertTrue(answerDetail.tag("detailResult").boundsInRoot.width>0)
+            scale=2f
+            val readable=activity.frame(320,740,"agent-answer-detail-320-200")
+            assertTrue(readable.hasText("Проверьте багаж"))
+            assertTrue(readable.tag("detailResult").boundsInRoot.width>0)
+            assertTrue(readable.tag("copyResult").boundsInRoot.height>=48f)
+            assertTrue(readable.tag("shareResult").boundsInRoot.height>=48f)
+            scale=1f
+            activity.frame(390,844).tap("openOriginal")
+            assertEquals(0,section)
+            assertEquals(share+"\n"+question.title,draft)
+            assertEquals("",route)
+            assertEquals(0,sends)
+            assertEquals(listOf(false),agentCalls)
+            section=1
             feed=HomeFeed("offline")
             val offline=activity.frame(390,844,"offline-390")
             assertFalse(offline.any{n->n.config.getOrNull(SemanticsProperties.Text)?.any{it.text.contains("Паспорт")}==true})

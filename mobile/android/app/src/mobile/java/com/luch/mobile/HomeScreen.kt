@@ -4,6 +4,9 @@ import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -73,10 +76,15 @@ private fun GoalRow.label(ru:Boolean):String {
     fun t(en:String,ruText:String)=if(ru) ruText else en
     val status=when(state) {
         "FILE"->t("File ready","Файл готов")
-        "ANSWER"->t("Reply saved","Ответ сохранён")
+        "ANSWER"->t("Answer","Ответ")
+        "PARTIAL"->t("Partial answer","Частичный ответ")
+        "UNAVAILABLE"->t("No answer","Нет ответа")
+        "WAIT"->t("Waiting","Ожидает ответа")
         "VERIFIED"->t("Verified","Проверено")
         "SAVED","RESULT_SAVED"->t("Saved","Сохранено")
-        "DONE","COMPLETED"->t("Done","Готово")
+        "DONE","FINISHED","COMPLETED"->t("Done","Готово")
+        "PAUSING"->t("Pausing","Переход на паузу")
+        "STOPPING"->t("Stopping","Останавливается")
         "CANCELLED"->t("Cancelled","Отменено")
         "STOPPED"->t("Stopped","Остановлено")
         "WAITING_INPUT"->t("Needs you","Нужен ответ")
@@ -88,6 +96,7 @@ private fun GoalRow.label(ru:Boolean):String {
     }
     val channel=when(source) {
         "chat"->t("Chat","Чат")
+        "agent"->"LUCH Agent"
         "file"->t("Files","Файлы")
         "telegram"->"Telegram"
         "extension"->t("Extension","Расширение")
@@ -97,9 +106,44 @@ private fun GoalRow.label(ru:Boolean):String {
 }
 
 internal fun GoalRow.location():String=when(source) {
+    "agent"->"" // Agent answers open the native editor, never a task URL.
     "chat"->"#chat="+id.removePrefix("chat:")
     "file"->"#files="+id.removePrefix("file:")
     else->"#task="+id
+}
+
+private val spaces=Regex("""\s+""")
+internal fun String.previewLine():String=trim().replace(spaces," ")
+private fun String.searchKey():String=lowercase().replace('ё','е')
+private val activeStates=setOf("ACTIVE","ACCEPTED","RUNNING","PAUSING","STOPPING","PENDING")
+private val completedStates=setOf("ANSWER","VERIFIED","DONE","FINISHED","COMPLETED","RESULT_SAVED")
+internal enum class HistoryFilter { ALL, CONVERSATIONS, NEEDS_REPLY, ACTIVE, READY }
+private fun String.epochSeconds():Double {
+    if(isBlank())return 0.0
+    val n=toDoubleOrNull()?.takeIf { it.isFinite() }
+    if(n!=null)return if(n>1e11)n/1000 else n
+    return runCatching { java.time.Instant.parse(this).toEpochMilli()/1000.0 }.getOrDefault(0.0)
+}
+internal fun HomeFeed.visibleHistory(files:Boolean,filter:HistoryFilter,query:String):List<GoalRow> {
+    if(status!="ready")return emptyList()
+    val words=query.trim().searchKey().split(spaces).filter(String::isNotEmpty)
+    return rows.asSequence().filter { row ->
+        row.id !in removed && (row.source=="file")==files && (!row.earlier || words.isNotEmpty()) &&
+            (files || when(filter) {
+                HistoryFilter.ALL -> true
+                HistoryFilter.CONVERSATIONS -> row.source=="chat" || row.source=="agent"
+                HistoryFilter.NEEDS_REPLY -> row.state=="WAITING_INPUT"
+                HistoryFilter.ACTIVE -> row.state in activeStates
+                HistoryFilter.READY -> row.state in completedStates && row.result.isNotBlank()
+            })
+    }.filter { row ->
+        if(words.isEmpty())true
+        else {
+            val text=(row.title+"\n"+row.result).searchKey()
+            words.all { it in text }
+        }
+    }.map { it to it.updated.epochSeconds() }
+        .sortedByDescending { it.second }.map { it.first }.toList()
 }
 
 @Composable private fun GoalPreview(row:GoalRow,ru:Boolean,compact:Boolean=false,onClick:()->Unit) {
@@ -107,26 +151,143 @@ internal fun GoalRow.location():String=when(source) {
         .padding(vertical=14.dp).testTag(if(compact)"resume" else "goalPreview"),
         horizontalAlignment=if(compact)Alignment.CenterHorizontally else Alignment.Start) {
         val alignment=if(compact)TextAlign.Center else TextAlign.Start
-        Text(row.title.ifBlank { if(ru)"Файл" else "File" },style=MaterialTheme.typography.titleMedium,
-            maxLines=if(compact)1 else 3,color=brand.ink,textAlign=alignment,overflow=TextOverflow.Ellipsis)
-        Text(row.label(ru),style=MaterialTheme.typography.labelLarge,color=brand.accent,textAlign=alignment)
-        if(!compact && row.result.isNotBlank()) Text(row.result,color=brand.muted,maxLines=3,overflow=TextOverflow.Ellipsis)
+        Text(row.title.previewLine().ifBlank { if(ru)"Файл" else "File" },style=MaterialTheme.typography.titleMedium,
+            maxLines=if(compact)1 else 2,color=brand.ink,textAlign=alignment,overflow=TextOverflow.Ellipsis)
+        if(!compact && row.result.isNotBlank()) Text(row.result.previewLine(),color=brand.muted,
+            style=MaterialTheme.typography.bodyMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+        Spacer(Modifier.height(3.dp))
+        Text(row.label(ru),style=MaterialTheme.typography.labelMedium,color=brand.accent,textAlign=alignment)
     }
 }
 
-@Composable private fun GoalDetail(row:GoalRow,ru:Boolean,working:Boolean,open:()->Unit,refresh:()->Unit,export:(AnswerExportAction)->Unit) {
+// Retain the list position across a native result and Back. Never put search
+// terms in saved instance state or reuse them across accounts.
+private class HistoryState {
+    var query by mutableStateOf("")
+        private set
+    var filter by mutableStateOf(HistoryFilter.ALL)
+        private set
+    var listState by mutableStateOf(LazyListState())
+        private set
+    fun search(value:String) {
+        if(value!=query) { query=value;listState=LazyListState() }
+    }
+    fun select(value:HistoryFilter) {
+        if(value!=filter) { filter=value;listState=LazyListState() }
+    }
+}
+
+@Composable private fun HistoryPane(modifier:Modifier,history:HistoryState,feed:HomeFeed,section:Int,
+    ru:Boolean,compact:Boolean,working:Boolean,explanation:String,notice:String,home:String,
+    refresh:()->Unit,older:()->Unit,showSection:(Int)->Unit,open:(String)->Unit,show:(GoalRow)->Unit) {
     fun t(en:String,ruText:String)=if(ru) ruText else en
+    val isFiles=section==2
+    val signed=feed.status=="ready"
+    val guest=feed.status=="guest"
+    val tasks=t("My tasks","Мои дела")
+    val files=t("Files","Файлы")
+    val query=history.query
+    val filter=history.filter
+    val rows=remember(feed,filter,query,isFiles) { feed.visibleHistory(isFiles,filter,query) }
+    Column(modifier) {
+        if(!compact || !signed) Row(verticalAlignment=Alignment.CenterVertically) {
+            Text(if(isFiles)files else tasks,
+                style=MaterialTheme.typography.headlineMedium.copy(letterSpacing=(-1.26).sp),
+                color=brand.ink,modifier=Modifier.weight(1f).semantics { heading() })
+            IconButton(onClick=refresh,enabled=!working) {
+                Icon(Icons.Default.Refresh,t("Refresh","Обновить"))
+            }
+        }
+        if(signed) OutlinedTextField(query,{history.search(it)},placeholder={
+            Text(if(isFiles)t("File name","Название файла") else t("Search tasks and answers","Поиск по делам и ответам"),
+                maxLines=1,overflow=TextOverflow.Ellipsis)
+        },leadingIcon={Icon(Icons.Default.Search,t("Search","Поиск"))},
+            trailingIcon={if(query.isNotEmpty()) IconButton(onClick={history.search("")},modifier=Modifier.testTag("clearSearch")) {
+                Icon(Icons.Default.Close,t("Clear search","Очистить поиск"))
+            }},singleLine=true,modifier=Modifier.fillMaxWidth().testTag("historySearch"),shape=RoundedCornerShape(18.dp))
+        if(signed) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            if(compact) IconButton(onClick=refresh,enabled=!working) {
+                Icon(Icons.Default.Refresh,t("Refresh","Обновить"))
+            }
+            if(!isFiles) HistoryFilter.values().forEach { option ->
+                FilterChip(selected=filter==option,onClick={history.select(option)},
+                    modifier=Modifier.testTag("filter-"+option.name),label={Text(when(option) {
+                        HistoryFilter.ALL -> t("All","Все")
+                        HistoryFilter.CONVERSATIONS -> t("Chats","Диалоги")
+                        HistoryFilter.NEEDS_REPLY -> t("Needs you","Нужен ответ")
+                        HistoryFilter.ACTIVE -> t("Active","В работе")
+                        HistoryFilter.READY -> t("Ready","Готово")
+                    })})
+            }
+            TextButton(onClick={showSection(if(isFiles)1 else 2)}) { Text(if(isFiles)tasks else files) }
+        }
+        if(working) LinearProgressIndicator(modifier=Modifier.fillMaxWidth())
+        LazyColumn(state=history.listState,modifier=Modifier.weight(1f).fillMaxWidth(),
+            contentPadding=PaddingValues(bottom=20.dp)) {
+            if(explanation.isNotBlank()) item {
+                Text(explanation,color=brand.muted,style=MaterialTheme.typography.bodyMedium,
+                    modifier=Modifier.padding(vertical=10.dp).semantics { liveRegion=LiveRegionMode.Polite })
+            }
+            if(notice=="resultChanged") item {
+                Text(t("Result not verified. Nothing shared.","Результат не подтверждён. Передачи не было."),
+                    color=brand.muted,modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+            }
+            if(guest) item { Button(onClick={open(home)}) { Text(t("Sign in","Войти")) } }
+            if(signed) {
+                if(rows.isEmpty() && !working) item {
+                    Text(when {
+                        query.isNotBlank() -> t("No matches in loaded history.","В загруженной истории совпадений нет.")
+                        isFiles -> t("No recent files.","Нет недавних файлов.")
+                        filter==HistoryFilter.NEEDS_REPLY -> t("No replies needed.","Сейчас отвечать не нужно.")
+                        filter==HistoryFilter.ACTIVE -> t("Nothing in progress.","Нет дел в работе.")
+                        filter==HistoryFilter.READY -> t("No finished results yet.","Готовых результатов пока нет.")
+                        filter==HistoryFilter.CONVERSATIONS -> t("No recent conversations.","Нет недавних диалогов.")
+                        else -> t("Your tasks and answers will appear here.","Здесь появятся ваши дела и ответы.")
+                    },color=brand.muted,modifier=Modifier.padding(vertical=16.dp))
+                }
+                items(rows,key={it.id}) { row ->
+                    HorizontalDivider(color=brand.line)
+                    GoalPreview(row,ru,onClick={show(row)})
+                }
+                if(!isFiles && feed.cursor.isNotEmpty()) item {
+                    TextButton(onClick=older,enabled=!working,modifier=Modifier.testTag("older")) {
+                        Text(t("Show earlier tasks","Показать предыдущие задачи"))
+                    }
+                }
+                item {
+                    TextButton(onClick={open(if(isFiles)home+"#files" else home)}) {
+                        Text(if(isFiles)t("All files · Web","Все файлы · Веб")
+                            else t("Full history · Web","Вся история · Веб"))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun GoalDetail(row:GoalRow,ru:Boolean,working:Boolean,canOpen:Boolean,open:()->Unit,refresh:()->Unit,export:(AnswerExportAction)->Unit) {
+    fun t(en:String,ruText:String)=if(ru) ruText else en
+    var fullTitle by remember(row.id,row.title) { mutableStateOf(false) }
+    var clipped by remember(row.id,row.title) { mutableStateOf(false) }
     Text(row.label(ru),color=brand.accent,style=MaterialTheme.typography.labelLarge,
-        modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+        modifier=Modifier.testTag("detailStatus").semantics { liveRegion=LiveRegionMode.Polite })
     Spacer(Modifier.height(10.dp))
     SelectionContainer {
         Column {
-            Text(row.title.ifBlank { t("File","Файл") },style=MaterialTheme.typography.headlineSmall,
-                color=brand.ink,modifier=Modifier.semantics { heading() })
+            Text(row.title.ifBlank { t("File","Файл") },style=MaterialTheme.typography.titleLarge,
+                color=brand.ink,maxLines=if(fullTitle)Int.MAX_VALUE else 3,
+                overflow=TextOverflow.Ellipsis,onTextLayout={ if(!fullTitle)clipped=it.hasVisualOverflow },
+                modifier=Modifier.semantics { heading() })
+            if(fullTitle || clipped) TextButton(onClick={fullTitle=!fullTitle},
+                modifier=Modifier.heightIn(min=48.dp).testTag("expandTitle")) {
+                Text(if(fullTitle)t("Collapse","Свернуть") else t("Show full request","Показать весь запрос"))
+            }
             Spacer(Modifier.height(18.dp))
             if(row.result.isNotBlank()) {
-                Text(row.result,style=MaterialTheme.typography.bodyLarge,
-                    modifier=Modifier.fillMaxWidth().background(brand.white,RoundedCornerShape(20.dp)).padding(18.dp))
+                Text(row.result,style=MaterialTheme.typography.bodyLarge,color=brand.ink,
+                    modifier=Modifier.fillMaxWidth().background(brand.white,RoundedCornerShape(20.dp))
+                        .padding(18.dp).testTag("detailResult"))
                 Spacer(Modifier.height(18.dp))
             }
         }
@@ -134,21 +295,24 @@ internal fun GoalRow.location():String=when(source) {
     if(row.result.isNotBlank()) {
         val large=LocalDensity.current.fontScale>1.3f
         val actions:@Composable ()->Unit={
-            TextButton(onClick={export(AnswerExportAction.COPY)},enabled=!working,modifier=Modifier.testTag("copyResult")) {
+            TextButton(onClick={export(AnswerExportAction.COPY)},enabled=!working && canOpen,
+                modifier=Modifier.heightIn(min=48.dp).testTag("copyResult")) {
                 Text(t("Copy","Скопировать"))
             }
-            TextButton(onClick={export(AnswerExportAction.SHARE)},enabled=!working,modifier=Modifier.testTag("shareResult")) {
+            TextButton(onClick={export(AnswerExportAction.SHARE)},enabled=!working && canOpen,
+                modifier=Modifier.heightIn(min=48.dp).testTag("shareResult")) {
                 Text(t("Share","Поделиться"))
             }
         }
-        if(large) Column { actions() }
+        if(large) Column(Modifier.fillMaxWidth()) { actions() }
         else Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) { actions() }
         Spacer(Modifier.height(8.dp))
     }
-    Button(onClick=open,enabled=!working,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("openOriginal")) {
+    Button(onClick=open,enabled=!working && canOpen,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("openOriginal")) {
         Text(when(row.source) {
             "file"->t("Verify and share","Проверить и поделиться")
             "chat"->t("Continue conversation","Продолжить разговор")
+            "agent"->t("Add question to draft","Добавить вопрос в черновик")
             else->t("Open original task","Открыть исходное дело")
         })
     }
@@ -160,13 +324,62 @@ internal fun GoalRow.location():String=when(source) {
 }
 
 
+@Composable private fun ReplyCard(ru:Boolean,question:HomeQuestion,answer:String?,busy:Boolean,
+                                  check:()->Unit,dismiss:()->Unit) {
+    fun t(en:String,ruText:String)=if(ru) ruText else en
+    val shown=question.partial ?: answer
+    var expanded by remember(question.id,shown) { mutableStateOf(false) }
+    var overflow by remember(question.id,shown) { mutableStateOf(false) }
+    var titleOverflow by remember(question.id,shown) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().background(brand.white,RoundedCornerShape(20.dp)).padding(16.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Text(when {
+                question.partial!=null -> t("Partial answer","Частичный ответ")
+                question.completed && shown==null -> t("Question saved","Вопрос сохранён")
+                else -> "LUCH"
+            },style=MaterialTheme.typography.labelLarge,color=brand.accent,
+                modifier=Modifier.weight(1f).semantics { heading() })
+            if(question.closed) IconButton(onClick=dismiss,modifier=Modifier.testTag("collapseReply")) {
+                Icon(Icons.Default.Close,t("Collapse answer","Свернуть ответ"))
+            }
+        }
+        SelectionContainer {
+            Column {
+                Text(if(expanded)question.text else question.text.previewLine(),
+                    style=MaterialTheme.typography.bodyMedium,color=brand.muted,
+                    onTextLayout={ if(!expanded)titleOverflow=it.hasVisualOverflow },
+                    maxLines=if(expanded)Int.MAX_VALUE else 2,overflow=TextOverflow.Ellipsis)
+                if(!shown.isNullOrBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(shown,style=MaterialTheme.typography.bodyLarge,color=brand.ink,
+                        maxLines=if(expanded)Int.MAX_VALUE else 8,overflow=TextOverflow.Ellipsis,
+                        onTextLayout={ if(!expanded)overflow=it.hasVisualOverflow },
+                        modifier=Modifier.testTag("agentAnswer").semantics { liveRegion=LiveRegionMode.Polite })
+                }
+            }
+        }
+        if(expanded || overflow || titleOverflow) TextButton(onClick={expanded=!expanded},
+            modifier=Modifier.heightIn(min=48.dp)) {
+            Text(if(expanded)t("Collapse","Свернуть") else t("Read more","Читать полностью"))
+        }
+        if(question.unavailable) {
+            Spacer(Modifier.height(8.dp))
+            Text(t("LUCH couldn’t answer. Your question is saved.","ЛУЧ не смог ответить. Вопрос сохранён."),
+                color=brand.muted,modifier=Modifier.testTag("agentUnavailable").semantics { liveRegion=LiveRegionMode.Polite })
+        } else if(shown.isNullOrBlank()) TextButton(onClick=check,enabled=!busy,
+            modifier=Modifier.heightIn(min=48.dp).testTag("checkAgent")) {
+            Text(if(question.completed)t("Show answer","Показать ответ") else t("Check answer","Проверить ответ"))
+        }
+    }
+}
+
 @Composable
 internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->Unit,
     working:Boolean, unresolved:Boolean, section:Int, select:(Int)->Unit, browser:WebView?,
     open:(String)->Unit, close:()->Unit, refresh:()->Unit, send:()->Unit, incoming:String?,
     accept:(Boolean)->Unit, notice:String, older:()->Unit, localAvailable:Boolean, importLocal:()->Unit,
     position:GoalPosition?=null, exportResult:(GoalRow,AnswerExportAction)->Unit={_,_->}, dictate:()->Unit={},
-    question:HomeQuestion?=null, answer:String?=null, agent:(Boolean)->Unit={}, focus:(GoalPosition?)->Unit={}) {
+    question:HomeQuestion?=null, answer:String?=null, agent:(Boolean)->Unit={}, language:(Boolean)->Unit={}, focus:(GoalPosition?)->Unit={}) {
     fun t(en:String,ruText:String)=if(ru) ruText else en
     val home="/home/?lang="+t("en","ru")
     val live=LIVE+"?entry=home&lang="+t("en","ru")
@@ -175,8 +388,10 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
     val retry=feed.status=="retry" && unresolved
     val free=t("/","/ru/")
     var askReview by remember(feed.scope,feed.user,draft) { mutableStateOf(false) }
-    var review by remember(feed.scope) { mutableStateOf(false) }
-    var query by remember(feed.scope) { mutableStateOf("") }
+    var review by remember(feed.scope,feed.user,draft) { mutableStateOf(false) }
+    val history=remember(feed.scope,feed.user,section) { HistoryState() }
+    var hideReply by remember(feed.scope,feed.user,question?.id) { mutableStateOf(false) }
+    var profile by remember(feed.scope,feed.user) { mutableStateOf(false) }
 
     var attachments by remember(feed.scope) { mutableStateOf(false) }
     val enlarged=LocalDensity.current.fontScale>1.3f
@@ -190,7 +405,12 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
         val target=if(row.source=="file")2 else 1
         if(section!=target)select(target)
     }
-    BackHandler(enabled=detail!=null && browser==null) { focus(null);refresh() }
+    val backToList:()->Unit={
+        focus(null)
+        // The initial receipt contains only the focused task. Load the other channels once.
+        if(section==1 && feed.agentAvailable==null)refresh()
+    }
+    BackHandler(enabled=detail!=null && browser==null,onBack=backToList)
     val failure=when {
         unresolved -> t("Delivery unconfirmed. Check the original task.","Доставка не подтверждена. Проверьте исходную задачу.")
         section==0 && browser==null -> t("No connection. You can still write your task.","Нет связи. Можно написать задачу в черновике.")
@@ -200,9 +420,10 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
         "ready" -> if(unresolved) t("Check delivery before continuing.","Проверьте доставку перед продолжением.")
             else if(section==2 && !feed.filesAvailable) t("Some files could not be checked.","Часть файлов не удалось проверить.")
             else if(section==2) t("Recent file tasks","Недавние задачи с файлами")
+            else if(section==1 && feed.agentAvailable==false) t("LUCH answers are unavailable right now.","Ответы ЛУЧа сейчас недоступны.")
             else if(section==1 && !feed.chatsAvailable) t("Some messages could not be checked.","Часть сообщений не удалось проверить.")
             else if(section==1 && !feed.telegram) t("Telegram history is unavailable.","История Telegram недоступна.")
-            else if(section==1) feed.user
+            else if(section==1) ""
             else if(!feed.canSend) when(feed.gate) {
                 "unlinked" -> t("This account is not connected to tasks. Your text stays here.","Аккаунт не подключён к поручениям. Текст останется здесь.")
                 "disabled" -> t("Sending is turned off for this account. Your draft stays here.","Отправка для этого аккаунта отключена. Черновик останется здесь.")
@@ -261,7 +482,11 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                         }
                         TextButton(onClick={showSection(1)}) { Text(tasks) }
                         TextButton(onClick={showSection(2)}) { Text(files) }
-                        TextButton(onClick={open(live)}) { Text("LUCH Live") }
+                        if(signed && composer) TextButton(onClick=dictate,enabled=!unresolved && !working) {
+                            Icon(painterResource(R.drawable.ic_voice_mic),null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(t("Dictate text","Надиктовать текст"))
+                        }
                         if(signed) feed.rows.filterNot { it.earlier }.take(5).forEach { row ->
                             HorizontalDivider(color=brand.line)
                             GoalPreview(row,ru,onClick={show(row)})
@@ -277,17 +502,38 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                 Icon(Icons.Default.Menu,tasks)
                             }
                         } else IconButton(onClick={
-                            if(detail!=null) {focus(null);refresh()} else showSection(0)
+                            if(detail!=null) backToList() else showSection(0)
                         }) {Icon(Icons.AutoMirrored.Filled.ArrowBack,t("Back","Назад"))}
                         if(composer && wide) Spacer(Modifier.width(48.dp))
                         Spacer(Modifier.weight(1f))
                         Image(painterResource(R.drawable.luch_agent_wordmark),"LUCH",Modifier.width(84.dp).height(18.dp))
                         Spacer(Modifier.weight(1f))
-                        IconButton(onClick={open(home+"#permissions")},modifier=Modifier.testTag("account")) {
-                            Icon(Icons.Default.AccountCircle,account,Modifier.size(29.dp),tint=brand.primary)
+                        Box {
+                            IconButton(onClick={profile=true},modifier=Modifier.testTag("account")) {
+                                Icon(Icons.Default.AccountCircle,t("Account and language","Аккаунт и язык"),
+                                    Modifier.size(29.dp),tint=brand.primary)
+                            }
+                            DropdownMenu(expanded=profile,onDismissRequest={profile=false}) {
+                                if(signed) DropdownMenuItem(text={
+                                    Text(feed.user,style=MaterialTheme.typography.titleSmall,
+                                        maxLines=1,overflow=TextOverflow.Ellipsis)
+                                },enabled=false,onClick={})
+                                DropdownMenuItem(text={Text(account)},onClick={
+                                    profile=false
+                                    open(if(signed)home+"#permissions" else home)
+                                })
+                                DropdownMenuItem(text={Text(t("Русский","English"))},
+                                    modifier=Modifier.testTag("switchLanguage"),onClick={profile=false;language(!ru)})
+                                if(signed) DropdownMenuItem(text={Text(t("LUCH Live · Web","LUCH Live · Веб"))},
+                                    onClick={profile=false;open(live)})
+                            }
                         }
                     }
-                    key(section,detail?.id) {
+                    if(section!=0 && detail==null) {
+                        HistoryPane(Modifier.weight(1f).widthIn(max=600.dp).fillMaxWidth()
+                            .padding(horizontal=if(small)16.dp else 20.dp),
+                            history,feed,section,ru,compact,working,explanation,notice,home,refresh,older,showSection,open,show)
+                    } else key(section,detail?.id) {
                         Column(Modifier.weight(1f).widthIn(max=600.dp).fillMaxWidth()
                             .verticalScroll(rememberScrollState()).padding(horizontal=if(small)16.dp else 20.dp,vertical=8.dp),
                             horizontalAlignment=Alignment.CenterHorizontally) {
@@ -317,17 +563,26 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                             }
                             if(detail!=null) {
                                 Column(Modifier.fillMaxWidth().padding(top=18.dp)) {
-                                    GoalDetail(detail,ru,working,{open(home+detail.location())},refresh) { exportResult(detail,it) }
+                                    GoalDetail(detail,ru,working,!unresolved,{
+                                        if(detail.source=="agent") {
+                                            showSection(0)
+                                            edit(mergeSharedDraft(draft,detail.title))
+                                        } else open(home+detail.location())
+                                    },refresh) { exportResult(detail,it) }
                                 }
                             } else if(composer) {
-                                if(!compact) {
+                                val showReply=signed && question!=null && (!hideReply || !question.closed)
+                                val canAsk=signed && !unresolved && draft.isNotBlank() && question?.closed!=false
+                                if(showReply && question!=null) {
+                                    ReplyCard(ru,question,answer,working || unresolved,{agent(false)},{hideReply=true})
+                                } else if(!compact) {
                                     val orb=(fullHeight*(if(formActive).25f else .31f)).coerceAtMost(260.dp)
                                     val room=fullHeight-160.dp-orb-(if(formActive)360.dp else 296.dp)
                                     Spacer(Modifier.height((room*.48f).coerceIn(0.dp,120.dp)))
                                     Pearl(orb)
                                     Spacer(Modifier.height(20.dp))
                                 }
-                                Text(t("What can I take on?","Что взять на себя?"),
+                                if(!showReply) Text(t("What can I take on?","Что взять на себя?"),
                                     style=MaterialTheme.typography.headlineMedium.copy(letterSpacing=(-1.26).sp,lineHeight=32.sp),
                                     color=brand.ink,textAlign=TextAlign.Center,modifier=Modifier.semantics { heading() })
                                 if(explanation.isNotBlank()) {
@@ -358,7 +613,9 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                                 if(signed && localAvailable && !unresolved) DropdownMenuItem(
                                                     text={ Text(t("Add draft from device","Добавить черновик с устройства")) },
                                                     onClick={attachments=false;importLocal()},enabled=!working)
-                                                DropdownMenuItem(text={Text("LUCH Live")},onClick={attachments=false;open(live)},
+                                                if(signed && !unresolved) DropdownMenuItem(
+                                                    text={Text(t("Dictate text","Надиктовать текст"))},
+                                                    onClick={attachments=false;dictate()},enabled=!working,
                                                     leadingIcon={Icon(painterResource(R.drawable.ic_voice_mic),null)})
                                             }
                                         }
@@ -377,7 +634,9 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                                 dictateReady -> dictate()
                                                 else -> review=true
                                             }
-                                        },enabled=!working,contentPadding=PaddingValues(horizontal=18.dp,vertical=10.dp),
+                                        },enabled=!working && !(question?.closed==false && draft==question.text && !unresolved),
+                                            colors=if(canAsk) ButtonDefaults.textButtonColors() else ButtonDefaults.buttonColors(),
+                                            contentPadding=PaddingValues(horizontal=if(enlarged)8.dp else 18.dp,vertical=10.dp),
                                             modifier=Modifier.heightIn(min=48.dp).testTag("primary")) {
                                             if(dictateReady) {
                                                 VoiceWave()
@@ -389,51 +648,17 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                                 guest -> t("Sign in","Войти")
                                                 !signed -> t("Refresh","Обновить")
                                                 !feed.canSend -> t("Check again","Проверить снова")
-                                                dictateReady -> t("Speak","Говорить")
+                                                dictateReady -> t("Dictate","Диктовать")
                                                 else -> t("Task","Задача")
                                             },textAlign=TextAlign.Center)
                                         }
                                     }
                                 }
                                 Spacer(Modifier.height(10.dp))
-                                if(signed && !unresolved && draft.isNotBlank() && question?.closed!=false) {
+                                if(canAsk) {
                                     Button(onClick={askReview=true},enabled=!working,
                                         modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("askAgent")) {
                                         Text(t("Ask LUCH","Спросить ЛУЧ"))
-                                    }
-                                }
-                                if(signed && question!=null) {
-                                    Spacer(Modifier.height(12.dp))
-                                    Column(Modifier.fillMaxWidth().background(brand.white,shape).padding(16.dp)) {
-                                        SelectionContainer {
-                                            Column {
-                                                val partial=question.partial
-                                                if(partial==null || draft!=question.text) {
-                                                    Text(if(answer==null && draft==question.text) t("Your question","Ваш вопрос") else question.text,
-                                                        style=MaterialTheme.typography.titleMedium,color=brand.ink)
-                                                }
-                                                if(partial!=null) {
-                                                    Text(t("Partial answer","Частичный ответ"),
-                                                        style=MaterialTheme.typography.labelLarge,color=brand.accent)
-                                                }
-                                                val shown=partial ?: answer
-                                                if(!shown.isNullOrBlank()) {
-                                                    Spacer(Modifier.height(12.dp))
-                                                    Text(shown,style=MaterialTheme.typography.bodyLarge,
-                                                        modifier=Modifier.testTag("agentAnswer").semantics { liveRegion=LiveRegionMode.Polite })
-                                                }
-                                            }
-                                        }
-                                        if(question.unavailable) {
-                                            Spacer(Modifier.height(8.dp))
-                                            Text(t("LUCH couldn’t answer. Your question is saved.",
-                                                "ЛУЧ не смог ответить. Вопрос сохранён."),
-                                                color=brand.muted,modifier=Modifier.testTag("agentUnavailable")
-                                                    .semantics { liveRegion=LiveRegionMode.Polite })
-                                        } else if(question.partial==null) TextButton(onClick={agent(false)},enabled=!working && !unresolved,
-                                            modifier=Modifier.heightIn(min=48.dp).testTag("checkAgent")) {
-                                            Text(t("Check answer","Проверить ответ"))
-                                        }
                                     }
                                 }
                                 if(guest) {
@@ -443,45 +668,12 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                 if(signed && localAvailable && !unresolved) TextButton(onClick=importLocal,enabled=!working) {
                                     Text(t("Add draft from this device","Добавить черновик с устройства"))
                                 }
+                                if(signed && hideReply && question!=null) {
+                                    TextButton(onClick={hideReply=false}) { Text(t("Last question","Последний вопрос")) }
+                                }
                                 if(signed && !wide) {
                                     if(preview!=null) GoalPreview(preview,ru,compact=true,onClick={show(preview)})
                                     else TextButton(onClick={showSection(1)}) { Text(tasks) }
-                                }
-                            } else {
-                                Column(Modifier.fillMaxWidth()) {
-                                    Text(if(section==2)files else tasks,
-                                        style=MaterialTheme.typography.headlineMedium.copy(letterSpacing=(-1.26).sp),
-                                        color=brand.ink,modifier=Modifier.semantics { heading() })
-                                    if(explanation.isNotBlank()) Text(explanation,color=brand.muted,
-                                        modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
-                                    Spacer(Modifier.height(16.dp))
-                                    if(signed) OutlinedTextField(query,{query=it},label={Text(t("Search recent","Поиск по недавним"))},
-                                        singleLine=true,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(18.dp))
-                                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,
-                                        verticalAlignment=Alignment.CenterVertically) {
-                                        TextButton(onClick={showSection(if(section==2)1 else 2)}) {
-                                            Text(if(section==2)tasks else files)
-                                        }
-                                        IconButton(onClick=refresh,enabled=!working) {Icon(Icons.Default.Refresh,t("Refresh","Обновить"))}
-                                    }
-                                    if(guest) Button(onClick={open(home)}) { Text(t("Sign in","Войти")) }
-                                    if(signed) {
-                                        val rows=feed.rows.filter {
-                                            (it.source=="file")== (section==2) && (!it.earlier || query.isNotBlank()) &&
-                                                (it.title.contains(query,true)||it.result.contains(query,true))
-                                        }
-                                        if(rows.isEmpty() && !working) Text(if(section==2) t("No recent files.","Нет недавних файлов.")
-                                            else t("No matching recent tasks.","Нет подходящих недавних дел."))
-                                        rows.forEach { row ->
-                                            HorizontalDivider(color=brand.line)
-                                            GoalPreview(row,ru,onClick={show(row)})
-                                        }
-                                        if(section==2) TextButton(onClick={open(home+"#files")}) { Text(t("All files","Все файлы")) }
-                                        if(section==1 && feed.cursor.isNotEmpty()) TextButton(
-                                            onClick=older,enabled=!working,modifier=Modifier.testTag("older")
-                                        ) { Text(t("Show earlier tasks","Показать предыдущие задачи")) }
-                                        if(section==1) TextButton(onClick={open(home)}) { Text(t("All history and messages","Вся история и сообщения")) }
-                                    }
                                 }
                             }
                         }

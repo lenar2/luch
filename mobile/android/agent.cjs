@@ -156,3 +156,115 @@ test('a real incomplete reply is visible as a partial answer with no automatic f
    }
  }
 })
+
+// Run both packaged assets exactly as the Android history worker composes them.
+const homeSource=fs.readFileSync(__dirname+"/app/src/mobile/assets/HomeContinuity.js","utf8")
+const workspaceId="a1bdaffe-3abc-41a3-88f8-8499ebc54468"
+async function library(options={}){
+ const calls=[]
+ const fetch=async (url,config)=>{
+   const path=url.replace("https://luchone.com","")
+   const body=JSON.parse(config.body||'{}')
+   calls.push({path,body})
+   const n=calls.filter(c=>c.path===path).length
+   const response=data=>({ok:true,json:async()=>data})
+   assert.equal(config.credentials,'same-origin')
+   assert.equal(config.cache,'no-store')
+   assert.equal(config.redirect,'error')
+   switch(path){
+    case base+'state':return response({authenticated:!options.guest,username:options.switchAt===n?'other':user,csrf:'test-only'})
+    case base+'core/tasks/history':return response({scope:options.scopeAt===n?'other':owner,
+        available:false,telegram_history_available:true,tasks:[{id:workspaceId,intent:"Альпы",state:"ACTIVE",surface:"telegram"}]})
+    case base+'core/chats':case base+'core/native-jobs':return response({jobs:[]})
+    case agent+'status':return response({ok:true,signed_in:!options.signedOut,subject,remaining:0})
+    case base+'entitlements':return response({ok:true,account_id:options.accountAt===n?'other':subject})
+    case agent+'history':
+       if(options.offline)throw Error('offline')
+       return response({ok:true,tasks:options.rows||[task]})
+    default:throw Error('unexpected path')
+   }
+ }
+ const fn=vm.runInNewContext(`(op=>(${homeSource})(op,(${source})))`,
+   {fetch,location:{href:'https://luchone.com/home/api/state'},TextEncoder,AbortController,setTimeout,clearTimeout})
+ const result=await fn({kind:'refresh',channels:true,...options.op})
+ assert.ok(!calls.some(c=>[agent+'chat',agent+'auth/home',base+'core/tasks/submit'].includes(c.path)))
+ assert.ok(!JSON.stringify(result).includes('test-only'))
+ assert.ok(!JSON.stringify(result).includes(subject))
+ return {calls,result}
+}
+test('native history displays verified browser answers together with CORE without spending or relinking',async()=>{
+ const row={...task,created:123,revision:7}
+ const {calls,result}=await library({rows:[row,row,{...row,channel:'telegram'}]})
+ assert.equal(result.status,'ready')
+ assert.equal(result.canSend,false)
+ assert.equal(result.channels.agent,true)
+ assert.equal(result.items.length,2)
+ const answer=result.items.find(x=>x.source==='agent')
+ assert.equal(answer.id,'agent:'+id)
+ assert.equal(answer.result,task.answer)
+ assert.equal(answer.version,'7')
+ assert.equal(answer.updated,'123')
+ assert.equal(result.items.filter(x=>x.source==='telegram').length,1)
+ assert.deepEqual(calls.filter(c=>c.path===agent+'history').map(c=>c.body),[{channel:'web',expected_subject:subject}])
+ assert.equal(calls.filter(c=>c.path===base+'core/tasks/history').length,2)
+ assert.equal(calls.filter(c=>c.path===base+'entitlements').length,2)
+})
+test('unavailable Agent preserves verified tasks, and never shows mixed or ambiguous answers',async()=>{
+ for(const option of [{offline:true},{signedOut:true},{accountAt:1},{accountAt:2},{rows:[{...task,subject:'other'}]},
+      {rows:[task,{...task,answer:'changed'}]},{rows:[task,{...task,tombstone:true}]},
+      {rows:[{...task,id:'bad'}]},{rows:[{...task,revision_id:'first'},{...task,revision_id:'last'}]}]){
+   const {result}=await library(option)
+   assert.equal(result.status,'ready')
+   assert.equal(result.channels.agent,false)
+   assert.equal(result.items.length,1)
+   assert.equal(result.items[0].id,workspaceId)
+   assert.ok(!JSON.stringify(result).includes(task.answer))
+ }
+})
+test('Home account change during optional history invalidates all rows',async()=>{
+ for(const option of [{scopeAt:2},{switchAt:2}]){
+   const {result}=await library(option)
+   assert.equal(result.status,'changed')
+   assert.ok(!result.items)
+ }
+})
+test('native history hides service placeholders, unfinished output and removed entries',async()=>{
+ const {result}=await library({rows:[
+   {...task,state:'INCOMPLETE',answer:'No completed text result was returned by the model.'},
+   {...task,state:'INCOMPLETE',answer:'Уточните место',id:'B'.repeat(16)},
+   {...task,state:'PROCESSING',id:'c'.repeat(32)},
+   {...task,state:'DELETED',id:'d'.repeat(32)},
+   {...task,tombstone:true,id:'e'.repeat(32)},
+   {...task,state:'UNKNOWN',id:'f'.repeat(32)}
+ ]})
+ assert.equal(result.channels.agent,true)
+ const found=result.items.filter(r=>r.source==='agent')
+ assert.equal(found.length,4)
+ assert.equal(found.find(x=>x.state==='PARTIAL').result,'Уточните место')
+ for(const state of ['UNAVAILABLE','PENDING','UNKNOWN'])assert.equal(found.find(x=>x.state===state).result,'')
+ assert.ok(!JSON.stringify(result).includes(task.answer))
+})
+test('no Agent projection on start, guest or another account',async()=>{
+ for(const option of [{guest:true},{op:{channels:false}},{op:{knownUser:'other'}}]){
+   const {calls}=await library(option)
+   assert.ok(!calls.some(c=>c.path.startsWith(agent)))
+ }
+})
+
+test('native history retains revision_id and a full page of more than 40 answers',async()=>{
+ const rows=Array.from({length:52},(_,n)=>({...task,id:String(n).padStart(32,'0'),revision:1,revision_id:'v'+n}))
+ const {result}=await library({rows})
+ assert.equal(result.channels.agent,true)
+ assert.equal(result.items.filter(x=>x.source==='agent').length,52)
+ assert.equal(result.items.find(x=>x.id==='agent:'+rows.at(-1).id).version,'v51')
+})
+test('a removed single receipt cannot recover old answer text',async()=>{
+ for(const patch of [{deleted:true},{tombstone:true},{state:'CLEARED'},{state:'DELETED'}]){
+    const c=fixture({rows:[{...task,...patch}]})
+    const r=await c.run({kind:'read'})
+    assert.equal(r.state,'verified')
+    assert.equal(r.rows.length,0)
+    assert.equal(c.asked(),0)
+    assert.ok(!JSON.stringify(r).includes(task.answer))
+ }
+})

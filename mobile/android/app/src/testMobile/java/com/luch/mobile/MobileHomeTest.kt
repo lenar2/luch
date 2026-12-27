@@ -369,6 +369,67 @@ class MobileHomeTest {
         assertNull(plain.consume(viewer.copy(user="another"),""))
     }
 
+    @Test fun attachmentUsesOneBoundedMemoryStreamAndValidatesNamesBeforeUse() {
+        for(name in listOf("Оценка 1.pdf","File.CSV","Photo.jpg","данные.xlsx","💡.md"))assertTrue(allowedFilename(name))
+        for(name in listOf(".jpg","A.txt ","/file.pdf","a\\b.csv"," bad.docx","x.exe","\nname.txt",
+                "x\u202e.pdf","a".repeat(157)+".pdf"))assertFalse(allowedFilename(name))
+        val data=ByteArray(FILE_BLOCK*2+1){(it%251).toByte()}
+        val bytes=MemoryFile.read(data.inputStream())
+        assertEquals(3,bytes.blocks)
+        assertEquals(65536,bytes.encoded(0).length)
+        assertEquals(65536,bytes.encoded(1).length)
+        assertEquals(4,bytes.encoded(2).length)
+        assertArrayEquals(data,bytes.stream().use {it.readBytes()})
+        assertArrayEquals(data,android.util.Base64.decode((0 until bytes.blocks).joinToString(""){bytes.encoded(it)},android.util.Base64.NO_WRAP))
+        assertThrows(AttachmentLimit::class.java){MemoryFile.read(data.inputStream(),MAX_QUESTION_FILE+1L)}
+        assertThrows(IllegalArgumentException::class.java){MemoryFile.read(data.inputStream(),123)}
+        assertThrows(IllegalArgumentException::class.java){MemoryFile.read(byteArrayOf().inputStream())}
+        val full=MemoryFile()
+        val block=ByteArray(FILE_BLOCK)
+        repeat(MAX_QUESTION_FILE/FILE_BLOCK) {full.write(block)}
+        full.write(block,0,MAX_QUESTION_FILE%FILE_BLOCK)
+        assertEquals(427,full.blocks)
+        assertThrows(AttachmentLimit::class.java){full.write(0)}
+        full.clear()
+        assertEquals(0,full.blocks)
+        bytes.clear()
+        assertEquals(0,bytes.size)
+    }
+
+    @Test fun onlyOriginalOwnerAndFilenameCanRecoverTheQuestionWithoutFileData() {
+        val feed=HomeFeed("ready","mine","tester",canSend=true)
+        val owner=FileOwner(feed.scope,feed.user)
+        assertTrue(owner.matches(feed))
+        assertFalse(owner.matches(feed.copy(scope="elsewhere")))
+        assertFalse(owner.matches(feed.copy(user="another")))
+        assertFalse(owner.matches(feed.copy(status="guest")))
+        for(text in listOf("","  ","  Опиши таблицу  ")) {
+            val name="Май.xlsx"
+            val question=HomeQuestion("d".repeat(32),text,filename=name)
+            val expected=if(text.isBlank())"[Май.xlsx]" else "Опиши таблицу\n[Май.xlsx]"
+            assertEquals(expected,question.expected)
+            val journal=question.encode(feed.user)
+            assertFalse(journal.has("uri") || journal.has("bytes") || journal.has("base64") || journal.has("attachment"))
+            val stored=org.json.JSONObject().put("draft",text).put("question",journal)
+            assertFalse(HomeQuestion.matchesJournal(stored,"another"))
+            assertTrue(HomeQuestion.matchesJournal(stored,feed.user))
+            assertFalse(HomeQuestion.matchesJournal(stored.put("userKey","wrong"),feed.user))
+            assertNull(HomeQuestion.decode(journal,"another"))
+            val restored=requireNotNull(HomeQuestion.decode(journal,feed.user))
+            assertEquals(question,restored)
+            assertEquals(ComposerAction.ASK,feed.action(text,false,null,attached=true))
+            assertEquals(ComposerAction.CHECK_ANSWER,feed.action(text,false,restored))
+            fun receipt(label:String)=org.json.JSONObject().put("state","verified")
+                .put("rows",org.json.JSONArray().put(org.json.JSONObject().put("id","agent:"+question.id)
+                    .put("source","agent").put("state","ANSWER").put("title",label).put("result","Ответ")))
+            assertNull(restored.answer(receipt(text)))
+            assertNull(restored.answer(receipt(expected.replace("Май","Июнь"))))
+            assertEquals("Ответ",restored.answer(receipt(expected)))
+            val ticket=HomeVoiceReceipt.visible(feed,true,0,null,restored.copy(completed=true),"Ответ","")
+            assertEquals(expected,requireNotNull(ticket).title)
+        }
+    }
+
     @Test fun voiceTicketRequiresTheExactVisibleCompleteAnswer() {
         val q=HomeQuestion("e".repeat(32),"Где файл?",completed=true)
         val result="Готовый ответ"
@@ -466,6 +527,7 @@ class MobileHomeTest {
             var sends=0
             var dictations=0
             var voiceAsks=0
+            var attachment by mutableStateOf<AttachmentPreview?>(null)
             var phase by mutableStateOf(PlaybackPhase.IDLE)
             var latest by mutableStateOf<HomeQuestion?>(null)
             var reply by mutableStateOf<String?>(null)
@@ -481,7 +543,8 @@ class MobileHomeTest {
                             {route=it},{},{reads++},{sends++},null,{},"",{pages++},false,{},selected,dictate={dictations++},
                             question=latest,answer=reply,agent={agentCalls.add(it)},
                             voice=HomeVoiceControls(askAloud={voiceAsks++},phase=phase,
-                                play={phase=PlaybackPhase.SPEAKING},stop={phase=PlaybackPhase.IDLE})) {selected=it}
+                                play={phase=PlaybackPhase.SPEAKING},stop={phase=PlaybackPhase.IDLE}),
+                            fileChoice=FileControls(attachment,remove={attachment=null})) {selected=it}
                     }
                 }
             }
@@ -533,6 +596,15 @@ class MobileHomeTest {
             ready.tap("dictate")
             assertEquals(2,dictations)
             assertEquals("",route)
+            assertEquals(0,sends)
+            attachment=AttachmentPreview("Май.xlsx",2341)
+            val fileReady=activity.frame(390,844)
+            assertTrue(fileReady.hasText("Отправить файл"))
+            assertTrue(fileReady.hasText("Май.xlsx"))
+            assertTrue(fileReady.tag("removeFile").boundsInRoot.height>=48f)
+            fileReady.tap("removeFile")
+            assertNull(attachment)
+            assertTrue(agentCalls.isEmpty())
             assertEquals(0,sends)
             draft="Текст"
             activity.frame(390,844).tap("dictate")

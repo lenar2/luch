@@ -14,6 +14,7 @@ import android.webkit.*
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
 import androidx.lifecycle.lifecycleScope
@@ -149,10 +150,13 @@ internal class HomeDictation(feed:HomeFeed, private val before:String, locale:Ho
 // Only the latest question is kept, inside the existing per-scope draft file.
 // Its request ID never enters the task submission or task retry paths.
 internal data class HomeQuestion(val id:String,val text:String,val completed:Boolean=false,
-                                 val unavailable:Boolean=false,val partial:String?=null) {
+                                 val unavailable:Boolean=false,val partial:String?=null,val filename:String?=null) {
+    val expected:String get()=filename?.let { name ->
+        text.trim().let { if(it.isEmpty()) "[$name]" else "$it\n[$name]" }
+    } ?: text
     val closed get()=completed || unavailable || partial!=null
     fun encode(user:String)=JSONObject().put("id",id).put("text",text).put("completed",completed).put("unavailable",unavailable)
-        .put("partial",partial)
+        .put("partial",partial).put("filename",filename)
         .put("userKey",sha256(user.toByteArray()))
     private fun verifiedRow(data:JSONObject?):JSONObject? {
         if(data==null || data.optString("state")!="verified")return null
@@ -160,7 +164,7 @@ internal data class HomeQuestion(val id:String,val text:String,val completed:Boo
         if(rows.length()!=1)return null
         val row=rows.optJSONObject(0) ?: return null
         if(row.optString("id")!="agent:$id" || row.optString("source")!="agent" ||
-            row.optString("title").trim()!=text.trim())return null
+            row.optString("title").trim()!=expected.trim())return null
         return row
     }
     // A missing row on a partial page never means deletion. Keep pending IDs
@@ -181,13 +185,20 @@ internal data class HomeQuestion(val id:String,val text:String,val completed:Boo
         return (row.opt("result") as? String)?.takeIf { it.isNotBlank() }
     }
     companion object {
+        fun matchesJournal(saved:JSONObject,user:String):Boolean {
+            val identity=sha256(user.toByteArray())
+            if(saved.has("userKey") && (user.isBlank() || saved.optString("userKey")!=identity))return false
+            // Legacy signed-in records kept the owner inside the question.
+            return !saved.has("question") || decode(saved.optJSONObject("question"),user)!=null
+        }
         fun decode(item:JSONObject?,user:String):HomeQuestion? {
             if(item==null || user.isBlank() || item.optString("userKey")!=sha256(user.toByteArray()))return null
             val id=item.optString("id")
             val text=item.optString("text")
-            if(!REQUEST_ID.matches(id)||text.isBlank())return null
+            val name=item.opt("filename") as? String
+            if(!REQUEST_ID.matches(id) || (text.isBlank() && name==null) || (name!=null && !allowedFilename(name)))return null
             val partial=(item.opt("partial") as? String)?.takeIf { it.isNotBlank() }
-            return HomeQuestion(id,text,item.optBoolean("completed"),item.optBoolean("unavailable"),partial)
+            return HomeQuestion(id,text,item.optBoolean("completed"),item.optBoolean("unavailable"),partial,name)
         }
     }
 }
@@ -215,7 +226,7 @@ internal data class HomeVoiceReceipt(
             val row=when(section) {
                 0 -> {
                     if(prompt==null || !prompt.completed || prompt.unavailable || prompt.partial!=null || answer.isNullOrBlank())return null
-                    GoalRow("agent:"+prompt.id,prompt.text,"ANSWER",answer,"agent",revision)
+                    GoalRow("agent:"+prompt.id,prompt.expected,"ANSWER",answer,"agent",revision)
                 }
                 1 -> position?.row(feed) ?: return null
                 else -> return null
@@ -306,6 +317,7 @@ class MobileActivity : ComponentActivity() {
             val stream=file.startWrite()
             try {
                 val saved=JSONObject().put("draft",draft).put("pending",unresolved)
+                if(owner.isNotBlank())saved.put("userKey",sha256(verifiedUser.toByteArray()))
                 question?.let { saved.put("question",it.encode(verifiedUser)) }
                 stream.write(saved.toString().toByteArray())
                 file.finishWrite(stream)
@@ -314,6 +326,7 @@ class MobileActivity : ComponentActivity() {
     }
     private fun restore():Boolean {
         val saved=runCatching { JSONObject(String(record().readFully())) }.getOrNull() ?: return false
+        if(!HomeQuestion.matchesJournal(saved,verifiedUser))return false
         val id=saved.optString("pending").takeIf { it.isNotBlank() }
         val text=saved.getString("draft")
         if(id!=null && owner.isEmpty())return false
@@ -357,6 +370,53 @@ class MobileActivity : ComponentActivity() {
         request?.let { if (allowed && isLive(it)) it.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else it.deny() }
     }
 
+    private var selection by mutableStateOf<FileAttempt?>(null)
+    private var attachment by mutableStateOf<QuestionAttachment?>(null)
+    private var staging:String?=null
+    private fun dropFile() {
+        selection=null
+        attachment?.bytes?.clear()
+        attachment=null
+    }
+    private val openDocument=registerForActivityResult(ActivityResultContracts.OpenDocument()) { selectedFile(it,false) }
+    private val openPhoto=registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { selectedFile(it,true) }
+    private fun chooseFile(photo:Boolean) {
+        if(!foreground || !resumed || browser!=null || incoming!=null || working || unresolved!=null ||
+           question?.closed==false || attachment!=null || selection!=null || speech!=null || section!=0)return
+        val attempt=FileAttempt(FileOwner(owner,verifiedUser),photo)
+        if(!attempt.owner.matches(feed))return
+        stopVoice()
+        selection=attempt
+        notice=""
+        try {
+            if(photo)openPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            else openDocument.launch(arrayOf("*/*"))
+        } catch (_:Exception) {selection=null;notice="fileFailed"}
+    }
+    private fun selectedFile(uri:Uri?,photo:Boolean) {
+        val attempt=selection?.takeIf { it.photo==photo } ?: return
+        if(uri==null) {selection=null;return}
+        if(uri.scheme!="content" || uri.authority=="$packageName.exports") {
+            selection=null;notice="fileFailed";return
+        }
+        // Result delivery can precede onStart. The file stays hidden until
+        // a fresh Home feed confirms both the original account and scope.
+        lifecycleScope.launch {
+            val value=try {
+                withContext(Dispatchers.IO) { readQuestionFile(contentResolver,uri,attempt) }
+            } catch (e:CancellationException) {throw e}
+              catch (_:AttachmentLimit) {if(selection===attempt)notice="fileSize";null}
+              catch (_:OutOfMemoryError) {if(selection===attempt)notice="fileMemory";null}
+              catch (_:Exception) {if(selection===attempt)notice="fileFailed";null}
+            if(selection!==attempt || (feed.status=="ready" && !attempt.owner.matches(feed))) {
+                value?.bytes?.clear()
+                return@launch
+            }
+            selection=null
+            attachment=value
+        }
+    }
+
     private var speech:HomeDictation?=null
     private fun discardSpeech() {
         speech?.let { DictationAdmission.release(it.ticket.id) }
@@ -394,12 +454,7 @@ class MobileActivity : ComponentActivity() {
         catch (_:Exception) {discardSpeech();notice="voiceUnavailable"}
     }
 
-    override fun onCreate(savedInstanceState:Bundle?) {
-        super.onCreate(savedInstanceState)
-        russian=getPreferences(MODE_PRIVATE).getBoolean("russian",resources.configuration.locales[0].language=="ru")
-        pruneLocalExports(this)
-        restoreLocal()
-        if (savedInstanceState == null) receive(intent)
+    private fun createWorker() {
         worker = newPage()
         worker.webViewClient = object:WebViewClient() {
             override fun shouldOverrideUrlLoading(v:WebView,r:WebResourceRequest) = r.url.toString()!=READ
@@ -407,7 +462,34 @@ class MobileActivity : ComponentActivity() {
             override fun onReceivedError(v:WebView,r:WebResourceRequest,e:WebResourceError) {
                 if(r.isForMainFrame && foreground && browser==null) {restoreLocal();feed=HomeFeed("offline")}
             }
+            override fun onRenderProcessGone(view:WebView,detail:RenderProcessGoneDetail):Boolean {
+                if(view!==worker)return true
+                // Losing the renderer cannot establish whether a chat was sent.
+                // Keep its ID for a history lookup, never recreate the request.
+                epoch++;working=false;staging=null
+                stopVoice()
+                if(question?.closed==false) {
+                    dropFile()
+                    notice="agentPending"
+                } else if(attachment!=null)notice="fileInterrupted"
+                view.destroy()
+                if(!isDestroyed) {
+                    createWorker()
+                    feed=HomeFeed("offline")
+                    if(foreground && browser==null)refresh()
+                }
+                return true
+            }
         }
+    }
+
+    override fun onCreate(savedInstanceState:Bundle?) {
+        super.onCreate(savedInstanceState)
+        russian=getPreferences(MODE_PRIVATE).getBoolean("russian",resources.configuration.locales[0].language=="ru")
+        pruneLocalExports(this)
+        restoreLocal()
+        if (savedInstanceState == null) receive(intent)
+        createWorker()
         setContent {
             val ru = russian
             // A navigation tap during a slow answer must still load the requested library.
@@ -427,7 +509,20 @@ class MobileActivity : ComponentActivity() {
                     HomeVoiceReceipt.visible(feed,ru,section,position,question,answer,revision)
                 }
                 val voice=HomeVoiceControls(readAloud,{readAloud=it},{dictate(true)},playback.phase,{readDisplayed(shown)},::stopVoice)
-                HomeScreen(ru,feed,draft,{ discardSpeech(); if(it.isBlank())readAloud=false;draft=it;notice=if(persist()) "" else "storage" },working,unresolved!=null,section,
+                val selected=attachment?.takeIf { it.owner.matches(feed) }
+                val reading=selection
+                val files=FileControls(selected?.preview,reading!=null,::chooseFile) {
+                    if((reading!=null && reading===selection) ||
+                       (selected!=null && !working && selected===attachment)) {dropFile();notice=""}
+                }
+                val reviewedDraft=draft
+                val reviewedFeed=feed
+                val reviewedQuestion=question
+                val confirm:(Boolean)->Unit={ ask ->
+                    if(!ask || (reviewedDraft==draft && selected===attachment && feed===reviewedFeed && question==reviewedQuestion))
+                        agent(ask)
+                }
+                HomeScreen(ru,feed,draft,{ discardSpeech(); if(it.isBlank())readAloud=false;draft=it;notice=if(persist()) "" else "storage" },working || selection!=null,unresolved!=null,section,
                     {
                         stopVoice()
                         readAloud=false
@@ -454,7 +549,7 @@ class MobileActivity : ComponentActivity() {
                             }
                         }
                         if(consumed)incoming=null
-                    },notice,::older,localAvailable,::importLocal,position,::exportResult,{dictate()},question,answer,::agent,::setLanguage,voice) { next ->
+                    },notice,::older,localAvailable,::importLocal,position,::exportResult,{dictate()},question,answer,confirm,::setLanguage,voice,files) { next ->
                         stopVoice()
                         notice=""
                         if(next==null || next.row(feed)!=null)position=next
@@ -466,6 +561,7 @@ class MobileActivity : ComponentActivity() {
     override fun onNewIntent(intent:Intent) { super.onNewIntent(intent); receive(intent) }
     private fun receive(i:Intent) {
         incoming=sharedContent(i) ?: return
+        dropFile()
         stopVoice();readAloud=false
         discardSpeech()
         setIntent(Intent(Intent.ACTION_MAIN))
@@ -491,16 +587,72 @@ class MobileActivity : ComponentActivity() {
         query("refresh",export=ResultExport(current,row,action))
     }
 
+    // Send at most 64 KiB of ASCII base64 in one call. The private document
+    // acknowledges the exact page count before we enqueue another. This stage
+    // has no fetch, no task ID and no access to the browser used for sign-in.
+    private fun stageFile(selected:QuestionAttachment) {
+        val generation=++epoch
+        val slot="p029_attachment_$generation"
+        val text=draft
+        val header=JSONObject().put("name",selected.name).put("size",selected.bytes.size).put("parts",JSONArray())
+        fun current()=generation==epoch && selected===attachment && staging==slot && working &&
+            foreground && resumed && section==0 && browser==null && incoming==null && text==draft &&
+            worker.url==READ && owner==selected.owner.scope && verifiedUser==selected.owner.user &&
+            selected.owner.matches(feed)
+        suspend fun append(command:String):Boolean {
+            if(!current())return false
+            val accepted=CompletableDeferred<Boolean>()
+            worker.evaluateJavascript("location.href==='$READ'&&($command)") { accepted.complete(it=="true") }
+            return accepted.await() && current()
+        }
+        staging=slot
+        working=true
+        notice="fileStaging"
+        lifecycleScope.launch {
+            val ok=try {
+                withTimeoutOrNull(45_000L) {
+                    if(!append("!!(window.$slot=$header)"))return@withTimeoutOrNull false
+                    for(index in 0 until selected.bytes.blocks) {
+                        val page=selected.bytes.encoded(index)
+                        if(!append("window.$slot?.parts?.length===$index&&window.$slot.parts.push('$page')===${index+1}"))
+                            return@withTimeoutOrNull false
+                    }
+                    current()
+                }==true
+            } catch (e:CancellationException) {throw e}
+              catch (_:OutOfMemoryError) {false}
+              catch (_:Exception) {false}
+            if(generation!=epoch)return@launch
+            val complete=ok && current()
+            working=false
+            if(complete)agent(true,slot)
+            else notice="fileInterrupted"
+            // The final script consumes the array synchronously. Discard any
+            // leftover pages if the draft changed or journal write failed.
+            clearStaging()
+        }
+    }
+    private fun clearStaging() {
+        val slot=staging ?: return
+        staging=null
+        runCatching { worker.evaluateJavascript("delete window.$slot",null) }
+        if(notice=="fileStaging")notice="fileInterrupted"
+    }
+
     // Only the explicit confirmation in the composer can call this with ask=true.
-    private fun agent(ask:Boolean) {
-        if(working || !foreground || browser!=null || incoming!=null || section!=0 ||
+    private fun agent(ask:Boolean,fileSlot:String?=null) {
+        if(working || selection!=null || !foreground || browser!=null || incoming!=null || section!=0 ||
             feed.status!="ready" || owner.isBlank() || feed.scope!=owner || verifiedUser!=feed.user ||
             unresolved!=null || worker.url!=READ) return
         val prior=question
         if(ask) {
-            if(prior?.closed==false || draft.isBlank())return
+            val selected=attachment
+            if(prior?.closed==false || (draft.isBlank() && selected==null) || !resumed)return
+            if(selected!=null && !selected.owner.matches(feed))return
             if(draft.encodeToByteArray().size>4096 || draft.contains('\u0000')) {notice="agentLong";return}
-            question=HomeQuestion(requestId(),draft)
+            if(selected!=null && fileSlot==null) {stageFile(selected);return}
+            if((selected!=null)!=(fileSlot!=null))return
+            question=HomeQuestion(requestId(),draft,filename=selected?.name)
             if(!persist()) {question=prior;notice="storage";return}
             stopVoice()
             autoReadId=question?.id?.takeIf { readAloud && resumed }
@@ -511,11 +663,11 @@ class MobileActivity : ComponentActivity() {
         answer=null
         revision=""
         notice="agentWait"
-        query(if(ask)"ask" else "read")
+        query(if(ask)"ask" else "read",fileSlot=fileSlot)
     }
 
     private fun send() {
-        if(working || !feed.canSend || draft.isBlank() || feed.scope!=owner) return
+        if(working || attachment!=null || selection!=null || !feed.canSend || draft.isBlank() || feed.scope!=owner) return
         if(unresolved!=null && feed.status!="retry")return
         discardSpeech()
         stopVoice();readAloud=false
@@ -534,7 +686,7 @@ class MobileActivity : ComponentActivity() {
 
     // Only the JSON document can execute this private request. No JavascriptInterface on any page.
     private fun query(kind:String, fileId:String?=null, reusing:Boolean=false, check:Boolean=false,
-                      export:ResultExport?=null, speaking:HomeVoiceReceipt?=null, playRun:Long?=null) {
+                      export:ResultExport?=null, speaking:HomeVoiceReceipt?=null, playRun:Long?=null,fileSlot:String?=null) {
         if (working || worker.url!=READ || !foreground) return
         if(speaking==null && kind!="ask" && kind!="read")stopVoice()
         val prompt=if(kind=="ask" || kind=="read") { question ?: return } else null
@@ -543,7 +695,7 @@ class MobileActivity : ComponentActivity() {
         val op=if(speaking!=null) JSONObject().put("kind","speak").put("owner",owner).put("user",verifiedUser)
             .put("id",speaking.id).put("text",speaking.title).put("version",speaking.version)
         else if(prompt!=null) JSONObject().put("kind",kind).put("owner",owner).put("user",verifiedUser)
-            .put("id",prompt.id).put("text",prompt.text)
+            .put("id",prompt.id).put("text",prompt.text).put("filename",prompt.filename).put("expected",prompt.expected)
             .put("lang",if(russian)"ru" else "en")
         else JSONObject().put("kind",kind).put("channels",section!=0).put("reusing",reusing).apply {
             if(owner.isNotBlank()) put("knownUser",verifiedUser)
@@ -560,7 +712,11 @@ class MobileActivity : ComponentActivity() {
             section==1 && kind=="refresh" -> "(op=>($source)(op,($agentSource)))"
             else -> source
         }
-        val script="if(location.href==='$READ'){window.$slot=null;($program)($op).then(x=>{if(window.$slot===null)window.$slot=x});true}else{false}"
+        // Consume the staged pages once. A missing slot must fail closed,
+        // never silently downgrade a file question to a plain text request.
+        val argument=if(fileSlot==null)op.toString() else
+            "(()=>{const a=window.$fileSlot;delete window.$fileSlot;return Object.assign($op,{attachment:a})})()"
+        val script="if(location.href==='$READ'){window.$slot=null;($program)($argument).then(x=>{if(window.$slot===null)window.$slot=x});true}else{false}"
         worker.evaluateJavascript(script) { result ->
             // Unsupported syntax on a factory WebView must not look like a network outage.
             if (result!="true" && epoch==generation && working) {
@@ -575,6 +731,7 @@ class MobileActivity : ComponentActivity() {
                 val ready=CompletableDeferred<JSONObject>()
                 while(!ready.isCompleted && epoch==generation) {
                     delay(if(kind=="ask")350L else 140L)
+                    if(epoch!=generation)return@withTimeoutOrNull null
                     worker.evaluateJavascript("window.$slot || null") { value ->
                         if (value != "null" && !value.isNullOrBlank()) runCatching { ready.complete(JSONObject(value)) }
                     }
@@ -589,7 +746,7 @@ class MobileActivity : ComponentActivity() {
                 pendingPlayback=null
                 if(!player.active(playRun))return@launch
                 if(data?.optString("state")=="changed") {
-                    forgetQuestion()
+                    dropFile();forgetQuestion()
                     owner="";verifiedUser="";draft="";position=null;feed=HomeFeed("changed")
                     return@launch
                 }
@@ -611,6 +768,7 @@ class MobileActivity : ComponentActivity() {
             if(prompt!=null) {
                 if(!foreground || worker.url!=READ || question!=prompt || owner!=op.optString("owner") ||
                     verifiedUser!=op.optString("user"))return@launch
+                if(fileSlot!=null && data?.optBoolean("notSent")!=true)dropFile()
                 val result=prompt.answer(data)
                 val partial=prompt.partialAnswer(data)
                 when {
@@ -619,7 +777,7 @@ class MobileActivity : ComponentActivity() {
                             question=null
                             persist()
                         }
-                        forgetQuestion()
+                        dropFile();forgetQuestion()
                         owner="";verifiedUser="";draft="";position=null
                         feed=HomeFeed("changed")
                     }
@@ -676,7 +834,10 @@ class MobileActivity : ComponentActivity() {
                 HomeFeed(if (unresolved!=null) "unknown" else "offline")
             }
             val result=if(kind=="older")feed.append(received) else received
+            if(result.status in setOf("changed","guest","link") || (result.status=="ready" &&
+                (selection?.owner?.matches(result)==false || attachment?.owner?.matches(result)==false)))dropFile()
             if (result.status in setOf("changed","guest","link") ||
+                (result.status=="ready" && verifiedUser.isNotBlank() && verifiedUser!=result.user) ||
                 (result.scope.isNotBlank() && owner.isNotBlank() && owner!=result.scope)) {
                 if (owner.isNotBlank()) { draft=""; unresolved=null }
                 forgetQuestion()
@@ -754,6 +915,8 @@ class MobileActivity : ComponentActivity() {
             if(feed.rows.any { it.id=="file:$id" && it.source=="file" } && owner.isNotBlank()) query("artifact",id)
             return
         }
+        clearStaging()
+        dropFile()
         epoch++;working=false
         val localDraft=if(owner.isBlank())draft else ""
         if(owner.isNotEmpty() || feed.status=="guest") { persist();forgetQuestion();owner="";verifiedUser="";draft="";unresolved=null }
@@ -837,6 +1000,8 @@ class MobileActivity : ComponentActivity() {
     }
     override fun onStop() {
         foreground=false
+        clearStaging()
+        if(question?.closed==false && question?.filename!=null)dropFile()
         stopLive(background=true)
         if(browser==null) {
             epoch++;working=false
@@ -849,6 +1014,7 @@ class MobileActivity : ComponentActivity() {
         stopVoice()
         epoch++
         discardSpeech()
+        dropFile()
         revoke();browser?.destroy();worker.destroy()
         super.onDestroy()
     }

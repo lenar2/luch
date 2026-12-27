@@ -488,7 +488,7 @@ internal class HomeVoiceControls(
         }
         SelectionContainer {
             Column {
-                Text(if(expanded)question.text else question.text.previewLine(),
+                Text(if(expanded)question.expected else question.expected.previewLine(),
                     style=MaterialTheme.typography.bodyMedium,color=brand.muted,
                     onTextLayout={ if(!expanded)titleOverflow=it.hasVisualOverflow },
                     maxLines=if(expanded)Int.MAX_VALUE else 2,overflow=TextOverflow.Ellipsis)
@@ -507,6 +507,11 @@ internal class HomeVoiceControls(
         }
         if(question.completed && !question.unavailable && question.partial==null && !answer.isNullOrBlank())
             ReadReply(ru,voice,busy)
+        if(question.filename!=null && (question.unavailable || question.partial!=null)) {
+            Spacer(Modifier.height(8.dp))
+            Text(t("To send this file again, attach it first.","Чтобы отправить файл ещё раз, прикрепите его заново."),
+                color=brand.muted,modifier=Modifier.semantics { liveRegion=LiveRegionMode.Polite })
+        }
         if(question.unavailable) {
             Spacer(Modifier.height(8.dp))
             Text(t("LUCH couldn’t answer. Your question is saved.","ЛУЧ не смог ответить. Вопрос сохранён."),
@@ -518,14 +523,20 @@ internal class HomeVoiceControls(
     }
 }
 
+private fun Int.fileSizeLabel(ru:Boolean):String=when {
+    this<1024 -> "$this "+(if(ru)"Б" else "B")
+    this<1024*1024 -> "${(this+1023)/1024} "+(if(ru)"КБ" else "KB")
+    else -> String.format(if(ru)Locale.forLanguageTag("ru") else Locale.US,"%.1f ",this/1048576.0)+(if(ru)"МБ" else "MB")
+}
+
 internal enum class ComposerAction { RETRY_TASK, CHECK_DELIVERY, SIGN_IN, REFRESH, CHECK_ANSWER, DICTATE, ASK }
-internal fun HomeFeed.action(draft:String,unresolved:Boolean,question:HomeQuestion?):ComposerAction=when {
+internal fun HomeFeed.action(draft:String,unresolved:Boolean,question:HomeQuestion?,attached:Boolean=false):ComposerAction=when {
     unresolved && status=="retry" && canSend -> ComposerAction.RETRY_TASK
     unresolved -> ComposerAction.CHECK_DELIVERY
     status=="guest" -> ComposerAction.SIGN_IN
     status!="ready" -> ComposerAction.REFRESH
     question?.closed==false -> ComposerAction.CHECK_ANSWER
-    draft.isBlank() -> ComposerAction.DICTATE
+    draft.isBlank() && !attached -> ComposerAction.DICTATE
     else -> ComposerAction.ASK
 }
 
@@ -546,18 +557,19 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
     accept:(Boolean)->Unit, notice:String, older:()->Unit, localAvailable:Boolean, importLocal:()->Unit,
     position:GoalPosition?=null, exportResult:(GoalRow,AnswerExportAction)->Unit={_,_->}, dictate:()->Unit={},
     question:HomeQuestion?=null, answer:String?=null, agent:(Boolean)->Unit={}, language:(Boolean)->Unit={},
-    voice:HomeVoiceControls=HomeVoiceControls(),focus:(GoalPosition?)->Unit={}) {
+    voice:HomeVoiceControls=HomeVoiceControls(),fileChoice:FileControls=FileControls(),focus:(GoalPosition?)->Unit={}) {
     fun t(en:String,ruText:String)=if(ru) ruText else en
     val home="/home/?lang="+t("en","ru")
     val live=LIVE+"?entry=home&lang="+t("en","ru")
     val signed=feed.status=="ready"
     val guest=feed.status=="guest"
-    val action=feed.action(draft,unresolved,question)
+    val selected=fileChoice.selected?.takeIf { signed && !unresolved && question?.closed!=false }
+    val action=feed.action(draft,unresolved,question,selected!=null)
     val retry=action==ComposerAction.RETRY_TASK
     val canAsk=action==ComposerAction.ASK
-    val canTask=feed.canReviewTask(draft,unresolved,question)
+    val canTask=selected==null && !fileChoice.loading && feed.canReviewTask(draft,unresolved,question)
     val free=t("/","/ru/")
-    var askReview by remember(feed.scope,feed.user,draft,action) { mutableStateOf(false) }
+    var askReview by remember(feed.scope,feed.user,draft,action,selected,section,incoming) { mutableStateOf(false) }
     var review by remember(feed.scope,feed.user,draft,canTask,retry) { mutableStateOf(false) }
     val history=remember(feed.scope,feed.user,section) { HistoryState() }
     var hideReply by remember(feed.scope,feed.user,question?.id) { mutableStateOf(false) }
@@ -638,7 +650,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                 }
             } else Row(Modifier.fillMaxSize()) {
                 val composer=section==0
-                val formActive=working || unresolved || !signed || !feed.canSend
+                val formActive=working || unresolved || !signed || !feed.canSend || selected!=null
                 val dictateReady=action==ComposerAction.DICTATE
                 val preview=remember(feed) { feed.previewRow() }
                 val compact=fullHeight<480.dp || enlarged
@@ -707,6 +719,11 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                             horizontalAlignment=Alignment.CenterHorizontally) {
                             val message=when(notice) {
                                 "storage" -> t("Draft could not be saved.","Не удалось сохранить черновик.")
+                                "fileStaging" -> t("Preparing your file…","Готовлю файл…")
+                                "fileFailed" -> t("Can’t open this file. Choose a photo or supported document.","Не удалось открыть файл. Выберите фото или документ поддерживаемого формата.")
+                                "fileSize" -> t("Choose a file up to 20 MB.","Выберите файл до 20 МБ.")
+                                "fileMemory" -> t("Not enough memory. Choose a smaller file.","Недостаточно памяти. Выберите файл поменьше.")
+                                "fileInterrupted" -> t("File wasn’t sent. Check the draft.","Файл не отправлен. Проверьте черновик.")
                                 "agentWait" -> t("Waiting for LUCH…","Жду ответ ЛУЧа…")
                                 "agentBudget" -> t("No credits left. Your question is saved.","Кредиты закончились. Вопрос сохранён в черновике.")
                                 "agentLong" -> t("Shorten the question to 4096 bytes.","Сократите вопрос до 4096 байт.")
@@ -761,7 +778,25 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                 val shape=RoundedCornerShape(20.dp)
                                 Column(Modifier.fillMaxWidth().shadow(14.dp,shape,ambientColor=brand.ink.copy(.07f),
                                     spotColor=brand.ink.copy(.08f)).background(brand.white,shape).padding(14.dp)) {
-                                    val prompt=t("Type or speak…","Напишите или скажите…")
+                                    if(selected!=null || fileChoice.loading) {
+                                        Row(Modifier.fillMaxWidth().background(brand.paper,RoundedCornerShape(12.dp))
+                                            .padding(start=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f).padding(vertical=8.dp)) {
+                                                Text(selected?.name ?: t("Opening file…","Открываю файл…"),
+                                                    style=MaterialTheme.typography.bodyMedium,color=brand.ink,maxLines=2,
+                                                    overflow=TextOverflow.Ellipsis,modifier=Modifier.testTag("attachmentName"))
+                                                if(selected!=null)Text(selected.size.fileSizeLabel(ru),
+                                                    style=MaterialTheme.typography.labelMedium,color=brand.muted)
+                                            }
+                                            IconButton(onClick=fileChoice.remove,enabled=!working || fileChoice.loading,
+                                                modifier=Modifier.testTag("removeFile")) {
+                                                Icon(Icons.Default.Close,t("Remove attachment","Убрать вложение"),tint=brand.accent)
+                                            }
+                                        }
+                                        Spacer(Modifier.height(10.dp))
+                                    }
+                                    val prompt=if(selected==null)t("Type or speak…","Напишите или скажите…")
+                                        else t("What should I do with this file?","Что сделать с файлом?")
                                     BasicTextField(draft,edit,readOnly=unresolved,modifier=Modifier.fillMaxWidth()
                                         .heightIn(min=if(compact)48.dp else 62.dp).padding(horizontal=3.dp)
                                         .testTag("goal").semantics { contentDescription=prompt },
@@ -802,6 +837,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                                 ComposerAction.CHECK_ANSWER -> t("Check answer","Проверить ответ")
                                                 ComposerAction.DICTATE -> t("Ask aloud","Вопрос вслух")
                                                 ComposerAction.ASK -> when {
+                                                    selected!=null -> t("Send file","Отправить файл")
                                                     !voice.readAloud -> t("Ask LUCH","Спросить ЛУЧ")
                                                     enlarged -> t("Ask and listen","Спросить и прослушать")
                                                     else -> t("Ask","Спросить")
@@ -816,13 +852,21 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                             }
                                             DropdownMenu(expanded=attachments,onDismissRequest={attachments=false}) {
                                                 if(signed && !unresolved) {
-                                                    if(feed.canSend) DropdownMenuItem(
+                                                    if(selected==null && question?.closed!=false) {
+                                                        DropdownMenuItem(text={Text(t("Choose a photo","Выбрать фото"))},
+                                                            modifier=Modifier.testTag("choosePhoto"),enabled=!working,
+                                                            onClick={attachments=false;fileChoice.choose(true)})
+                                                        DropdownMenuItem(text={Text(t("Attach a file","Прикрепить файл"))},
+                                                            modifier=Modifier.testTag("chooseFile"),enabled=!working,
+                                                            onClick={attachments=false;fileChoice.choose(false)})
+                                                    }
+                                                    if(selected==null && feed.canSend) DropdownMenuItem(
                                                         text={Text(t("Send as a task","Отправить как задачу"))},
                                                         modifier=Modifier.testTag("reviewTask"),
                                                         enabled=canTask && !working,
                                                         onClick={attachments=false;review=true},
                                                         leadingIcon={Icon(Icons.Default.Check,null)})
-                                                    else DropdownMenuItem(
+                                                    else if(selected==null) DropdownMenuItem(
                                                         text={Text(t("Check task access","Проверить доступ к задачам"))},
                                                         modifier=Modifier.testTag("checkTaskGate"),enabled=!working,
                                                         onClick={attachments=false;refresh()},
@@ -878,12 +922,19 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                 }
             }
         }
-        if(askReview && canAsk && browser==null)
-            AlertDialog(onDismissRequest={askReview=false},title={Text(t("Ask LUCH?","Спросить ЛУЧ?"))},
+        if(askReview && canAsk && browser==null && incoming==null && section==0)
+            AlertDialog(onDismissRequest={askReview=false},title={Text(if(selected==null)t("Ask LUCH?","Спросить ЛУЧ?")
+                    else t("Send file to LUCH?","Отправить файл ЛУЧу?"))},
                 text={Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(t("The answer may use credits.","На ответ могут расходоваться кредиты."))
                     Spacer(Modifier.height(12.dp))
-                    SelectionContainer { Text(draft) }
+                    if(selected!=null) {
+                        Text(feed.user,style=MaterialTheme.typography.labelLarge)
+                        Text(selected.name,style=MaterialTheme.typography.bodyLarge)
+                        Text(selected.size.fileSizeLabel(ru),style=MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(12.dp))
+                    }
+                    if(draft.isNotBlank())SelectionContainer { Text(draft) }
                     Row(Modifier.fillMaxWidth().heightIn(min=48.dp)
                         .toggleable(value=voice.readAloud,role=Role.Checkbox,onValueChange=voice.select)
                         .testTag("chooseReadAloud"),verticalAlignment=Alignment.CenterVertically) {
@@ -892,8 +943,10 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                         Text(t("Read this answer aloud","Озвучить этот ответ"))
                     }
                 }},
-                confirmButton={TextButton(enabled=!working,onClick={askReview=false;agent(true)},
-                    modifier=Modifier.testTag("confirmAgent")) { Text(t("Ask","Спросить")) }},
+                confirmButton={TextButton(enabled=!working,onClick={if(askReview){askReview=false;agent(true)}},
+                    modifier=Modifier.testTag("confirmAgent")) {
+                    Text(if(selected==null)t("Ask","Спросить") else t("Send file","Отправить файл"))
+                }},
                 dismissButton={TextButton(onClick={askReview=false}) { Text(t("Edit","Изменить")) }})
         if(review && (canTask || retry) && browser==null) AlertDialog(onDismissRequest={review=false},title={Text(if(retry)t("Retry the same request?","Повторить запрос с тем же номером?") else t("Send task?","Отправить задачу?"))},
             text={SelectionContainer { Text(feed.user+"\n\n"+draft,Modifier.verticalScroll(rememberScrollState())) }},

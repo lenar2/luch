@@ -19,7 +19,7 @@ function fixture(options={}) {
     case base+'entitlements':
        return response({ok:n!==options.denyAt,account_id:n===options.accountAt?options.account:subject})
     case agent+'auth/home':return response({ok:true,signed_in:true})
-    case agent+'status':return response({ok:true,signed_in:true,remaining:options.empty?0:1,subject})
+    case agent+'status':return response({ok:true,signed_in:!options.missingSession||n>1,remaining:options.empty?0:1,subject})
     case agent+'chat':
        if(options.lost)throw Error('offline')
        return response({ok:true,id:options.badReceipt?'other':id})
@@ -336,5 +336,104 @@ test('original, recovered and manually replayed answer keep the same version and
    assert.deepEqual((await c.run({kind:'read'})).rows[0],first)
    assert.deepEqual((await c.run({...speak,version:first.version})).rows[0],first)
    assert.equal(c.asked(),1)
+ }
+})
+
+// The worker receives short base64 pages. The wire format remains a single
+// Agent chat body and the response must include the exact filename in its title.
+function fileQuestion({name="Документ 1.pdf",input="  Что в файле?  ",bytes=Buffer.from("one file")}={}){
+ const expected=(input.trim()?input.trim()+'\n':'')+'['+name+']'
+ const parts=[]
+ for(let i=0;i<bytes.length;i+=49152)parts.push(bytes.subarray(i,i+49152).toString('base64'))
+ return {text:input,expected,filename:name,attachment:{name,size:bytes.length,parts}}
+}
+test("a single confirmed file, no caption or a trimmed caption, becomes one chat request",async()=>{
+ for(const input of ["", "  ", "  Какой итог?  "]) {
+   const q=fileQuestion({name:'Данные "Май".CSV',input})
+   const c=fixture({rows:[{...task,question:q.expected}]})
+   const r=await c.run(q)
+   assert.equal(r.state,"verified");assert.equal(r.rows[0].title,q.expected)
+   assert.equal(c.asked(),1)
+   const {body}=c.calls.find(x=>x.path===agent+"chat")
+   assert.deepEqual(body,{channel:"web",expected_subject:subject,id,text:input,lang:"ru",
+       attachment:{name:q.filename,base64:Buffer.from("one file").toString("base64")}})
+   assert.equal(q.attachment.parts.length,0)
+   assert.equal(c.calls.filter(x=>x.body.attachment).length,1)
+   assert.ok(!JSON.stringify(r).includes("base64"))
+   assert.ok(!c.calls.some(x=>x.path.endsWith('tasks/submit')))
+ }
+})
+test("attachment read after a lost response has no bytes, only the original ID and exact title",async()=>{
+ const q=fileQuestion({input:""}),c=fixture({lost:true,rows:[{...task,question:q.expected}]})
+ assert.equal((await c.run(q)).state,"unknown")
+ const {attachment,...saved}=q
+ for(let i=0;i<2;i++)assert.equal((await c.run({...saved,kind:"read"})).rows[0].result,task.answer)
+ assert.equal(c.asked(),1)
+ assert.deepEqual(c.calls.filter(x=>x.path===agent+"history").map(x=>x.body),
+   Array(2).fill({channel:"web",expected_subject:subject,result_id:id}))
+ for(const question of [text,"[Other.pdf]","detail\n"+q.expected]){
+   const wrong=fixture({rows:[{...task,question}]})
+   assert.equal((await wrong.run({...saved,kind:"read"})).rows,undefined)
+   assert.equal(wrong.asked(),0)
+ }
+})
+test("file-only voice playback checks the same title, never sends file data",async()=>{
+ const q=fileQuestion({name:"Photo.jpg",input:""}),c=fixture({rows:[{...task,question:q.expected}]})
+ const r=await c.run({kind:"speak",text:q.expected,version:""})
+ assert.equal(r.rows[0].title,"[Photo.jpg]");assert.equal(c.asked(),0)
+ assert.ok(!c.calls.some(x=>x.body.attachment||x.path===agent+"auth/home"))
+})
+test("a failed account check or exhausted balance before upload leaves every page unsent",async()=>{
+ for(const options of [{accountAt:1,account:"different"},{scopeAt:1},{switchAt:2},{empty:true}]){
+   const q=fileQuestion(),c=fixture(options),r=await c.run(q)
+   assert.equal(r.notSent,true);assert.equal(c.asked(),0)
+   assert.ok(!c.calls.some(x=>x.body.attachment))
+ }
+})
+test("missing, malformed, oversized or wrong-file staging cannot send a text-only replacement",async()=>{
+ const good=fileQuestion()
+ for(const q of [
+     {...good,attachment:undefined},{...good,filename:undefined},{...good,expected:text},
+     {...good,attachment:{...good.attachment,name:'Other.pdf'}},
+     {...good,attachment:{...good.attachment,size:123}},
+     {...good,attachment:{...good.attachment,parts:["a+?="]}},
+     {...good,attachment:{...good.attachment,parts:["YQ==","aGVsbG8="]}},
+     {...good,attachment:{...good.attachment,parts:Array(428).fill('AAAA')}},
+     {...good,kind:'read'},{...good,kind:'speak',version:''},
+     fileQuestion({bytes:Buffer.alloc(0)}),
+     ...[".jpg","bad.pdf ","bad\nname.txt","path/file.pdf","back\\slash.png","x.exe","a".repeat(157)+".pdf"]
+       .map(name=>fileQuestion({name}))]){
+   const c=fixture(),r=await c.run(q)
+   assert.equal(r.state,'file');assert.equal(c.calls.length,0)
+ }
+})
+test("20 MiB in 427 ordered pages fits the single existing 29 MiB JSON body, one more byte is rejected",async()=>{
+ const bytes=Buffer.alloc(20*1024*1024+1)
+ for(let i=0;i<bytes.length;i+=49152)bytes[i]=(i/49152)%256
+ const q=fileQuestion({bytes:bytes.subarray(0,-1)})
+ assert.equal(q.attachment.parts.length,427)
+ assert.ok(q.attachment.parts.every(v=>v.length<=65536))
+ const c=fixture({rows:[{...task,question:q.expected}]})
+ const r=await c.run(q)
+ assert.equal(r.state,'verified');assert.equal(c.asked(),1)
+ const chat=c.calls.find(x=>x.path===agent+"chat")
+ assert.ok(Buffer.byteLength(chat.config.body)<29*1024*1024)
+ assert.ok(Buffer.from(chat.body.attachment.base64,"base64").equals(bytes.subarray(0,-1)))
+ const tooLarge=fixture()
+ assert.equal((await tooLarge.run(fileQuestion({bytes}))).state,"file")
+ assert.equal(tooLarge.calls.length,0)
+})
+test("file recovery cannot restore or replace an Agent session, authenticated asks skip relinking",async()=>{
+ const q=fileQuestion(),{attachment,...journal}=q
+ for(const missingSession of [false,true]){
+   const c=fixture({missingSession,rows:[{...task,question:q.expected}]})
+   const result=await c.run({...journal,kind:"read"})
+   assert.equal(result.state,missingSession?"session":"verified")
+   assert.equal(c.calls.filter(x=>x.path===agent+"auth/home").length,0)
+   assert.equal(c.asked(),0)
+   const send=fixture({missingSession,rows:[{...task,question:q.expected}]})
+   assert.equal((await send.run(fileQuestion())).state,"verified")
+   assert.equal(send.calls.filter(x=>x.path===agent+"auth/home").length,missingSession?1:0)
+   assert.equal(send.asked(),1)
  }
 })

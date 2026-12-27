@@ -23,3 +23,9 @@ All 48 tests passed locally, including 8 added cases. Independent review repeate
 ## Native checks still required
 
 The local workspace lacks Android SDK, Gradle and Kotlin. Compose tests were extended for filters, search, result accessibility at 320 dp and 200% font scale, and return to draft. Run `gradle :app:testMobileUnitTest --tests com.luch.mobile.MobileHomeTest :app:assembleMobile` with the existing Android SDK 35 and Gradle 8.9 environment. No APK, device render, real sign-in, voice or end-to-end account sync was verified in this iteration.
+
+## Android composer and history follow-up
+
+The primary action now asks LUCH after typing or opens dictation with an empty draft. A disabled task gate cannot block either action. The plus menu opens task review. The pending-answer check, delivery check and same-ID retry are separate actions. The task review guard rejects a pending question with only surrounding whitespace changed. History groups use the device timezone and prioritize requests for input. The compact card excludes explicit removals.
+
+The final source review checked the two confirmation paths, the single pending-answer action and the full-width action layout above 130% font scale. Updated Robolectric assertions cover the 320 dp / 200% layout, button separation and the distinction between restoring a completed answer and checking a pending one. The 48 JS tests still pass. They do not execute Compose. The native verification boundary above remains in effect.

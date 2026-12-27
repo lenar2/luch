@@ -294,6 +294,53 @@ class MobileHomeTest {
         assertFalse(question.deletedInReceipt(receipt.put("state","changed")))
     }
 
+    @Test fun mainActionSeparatesAgentFromTaskAvailabilityAndNeverRetriesByItself() {
+        val question=HomeQuestion("a".repeat(32),"Текст")
+        for(allowed in listOf(false,true)) {
+            val feed=HomeFeed("ready","mine","demo",canSend=allowed)
+            assertEquals(ComposerAction.DICTATE,feed.action("  ",false,null))
+            assertEquals(ComposerAction.ASK,feed.action("Текст",false,null))
+            assertEquals(ComposerAction.CHECK_ANSWER,feed.action("Новый вопрос",false,question))
+            assertEquals(ComposerAction.ASK,feed.action("Уточнение",false,question.copy(partial="Когда?")))
+            assertEquals(ComposerAction.CHECK_DELIVERY,feed.action("Текст",true,question))
+            assertEquals(if(allowed)ComposerAction.RETRY_TASK else ComposerAction.CHECK_DELIVERY,
+                feed.copy(status="retry").action("Текст",true,null))
+        }
+        assertEquals(ComposerAction.SIGN_IN,HomeFeed("guest").action("Текст",false,null))
+        assertEquals(ComposerAction.REFRESH,HomeFeed("offline").action("Текст",false,null))
+    }
+
+    @Test fun taskReviewNeverRepurposesAnUnconfirmedQuestion() {
+        val feed=HomeFeed("ready","mine","demo",canSend=true)
+        val pending=HomeQuestion("a".repeat(32),"Текст")
+        assertFalse(feed.canReviewTask(" Текст\n",false,pending))
+        assertFalse(feed.canReviewTask("  ",false,null))
+        assertFalse(feed.canReviewTask("Другая задача",true,null))
+        assertFalse(feed.copy(canSend=false).canReviewTask("Другая задача",false,null))
+        assertTrue(feed.canReviewTask("Другая задача",false,pending))
+    }
+
+    @Test fun withdrawnItemsNeverBecomeTheHomePreview() {
+        val active=GoalRow("one","Билеты","ACTIVE","","home")
+        val removed=active.copy(id="two",state="WAITING_INPUT")
+        val waiting=removed.copy(id="three")
+        val feed=HomeFeed("ready","mine","demo",listOf(active,removed,waiting),removed=setOf("two"))
+        assertEquals(waiting,feed.previewRow())
+        assertEquals(active,feed.copy(removed=setOf("two","three")).previewRow())
+        assertNull(feed.copy(removed=setOf("one","two","three")).previewRow())
+        assertNull(feed.copy(status="guest").previewRow())
+    }
+
+    @Test fun groupsUseLocalDaysAndPrioritizeRequestsForInput() {
+        val today=java.time.LocalDate.parse("2026-12-27")
+        val zone=java.time.ZoneOffset.ofHours(7)
+        val row=GoalRow("one","Летим?","ACTIVE","","home",updated="2026-12-26T17:00:00Z")
+        assertEquals(HistoryGroup.TODAY,row.group(today,zone))
+        assertEquals(HistoryGroup.YESTERDAY,row.copy(updated="2026-12-26T16:59:59Z").group(today,zone))
+        assertEquals(HistoryGroup.EARLIER,row.copy(updated="2026-12-22T23:59:59Z").group(today,zone))
+        assertEquals(HistoryGroup.NEEDS_REPLY,row.copy(state="WAITING_INPUT").group(today,zone))
+    }
+
     @Test fun mobileUsesPrivateSystemRecognitionWithoutPassingAnyDraft() {
         val context=org.robolectric.RuntimeEnvironment.getApplication()
         val take=HomeDictation(HomeFeed("ready","mine","demo"),"Первое",HomeLocale.RU,7L)
@@ -338,14 +385,19 @@ class MobileHomeTest {
             val primary=phone.tag("primary")
             assertFalse(primary.config.contains(SemanticsProperties.Disabled))
             assertTrue(primary.config[SemanticsActions.OnClick].action!!.invoke())
-            assertEquals(1,reads)
+            assertEquals(0,reads)
+            assertEquals(1,dictations)
+            dictations=0
             assertTrue(phone.tag("goal").config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("Собрать список")))
             assertEquals("Собрать список",draft)
             val wide=activity.frame(900,920,"core-900")
-            assertTrue(wide.tag("primary").boundsInRoot.height>=48f)
+            assertTrue(wide.tag("askAgent").boundsInRoot.height>=48f)
             scale=2f
             val small=activity.frame(320,740,"core-320-200")
-            assertTrue(small.tag("primary").boundsInRoot.width>0)
+            assertTrue(small.tag("askAgent").boundsInRoot.width>=240f)
+            assertTrue(small.tag("askAgent").boundsInRoot.height>=48f)
+            assertTrue(small.tag("askAgent").boundsInRoot.top>=small.tag("dictate").boundsInRoot.bottom)
+            assertTrue(small.tag("more").boundsInRoot.width>=48f)
             assertEquals(0,sends)
             assertEquals("",route)
 
@@ -364,7 +416,10 @@ class MobileHomeTest {
             fun List<SemanticsNode>.hasText(text:String)=any {node ->
                 node.config.getOrNull(SemanticsProperties.Text)?.any { it.text.contains(text) }==true
             }
-            assertTrue(phone.hasText("Отправка для этого аккаунта отключена"))
+            assertTrue(phone.hasText("Отправка задач для этого аккаунта отключена"))
+            assertTrue(phone.hasText("Диктовать"))
+            assertTrue(small.hasText("Спросить ЛУЧ"))
+            assertFalse(small.hasText("Проверить снова"))
             assertTrue(ready.hasText("Что взять на себя?"))
             assertTrue(ready.hasText("Диктовать"))
             ready.tap("primary")
@@ -376,16 +431,23 @@ class MobileHomeTest {
             assertEquals(3,dictations)
             val withText=activity.frame(390,844)
             assertTrue(withText.hasText("Спросить ЛУЧ"))
-            assertTrue(withText.hasText("Задача"))
+            assertFalse(withText.hasText("Задача"))
+            assertFalse(withText.hasText("Отправить как задачу"))
+            assertTrue(withText.tag("askAgent").boundsInRoot.height>=48f)
             latest=HomeQuestion("a".repeat(32),draft)
             val reserved=activity.frame(390,844)
             assertFalse(reserved.hasText("Спросить ЛУЧ"))
+            assertEquals(1,reserved.count { it.config.getOrNull(SemanticsProperties.TestTag)=="checkAgent" })
             reserved.tap("checkAgent")
             assertEquals(listOf(false),agentCalls)
             reply="Проверенный ответ"
             assertTrue(activity.frame(390,844).hasText("Проверенный ответ"))
             reply=null
-            latest=latest?.copy(unavailable=true)
+            latest=latest?.copy(completed=true)
+            val restored=activity.frame(390,844)
+            assertTrue(restored.hasText("Показать ответ"))
+            assertTrue(restored.none { it.config.getOrNull(SemanticsProperties.TestTag)=="checkAgent" })
+            latest=latest?.copy(completed=false,unavailable=true)
             val finished=activity.frame(390,844)
             assertTrue(finished.hasText("Вопрос сохранён"))
             assertTrue(finished.hasText("Спросить ЛУЧ"))
@@ -437,7 +499,7 @@ class MobileHomeTest {
             val detail=activity.frame(390,844,"agent-result-390")
             assertTrue(detail.hasText(task.result))
             detail.tap("checkStatus")
-            assertEquals(2,reads)
+            assertEquals(1,reads)
             assertEquals("",route)
             detail.tap("openOriginal")
             assertEquals("/home/?lang=ru#task="+task.id,route)

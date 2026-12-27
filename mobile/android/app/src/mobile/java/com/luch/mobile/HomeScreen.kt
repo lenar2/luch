@@ -6,7 +6,13 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.text.font.FontWeight
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -102,7 +108,7 @@ private fun GoalRow.label(ru:Boolean):String {
         "extension"->t("Extension","Расширение")
         else->"LUCH"
     }
-    return "$status · $channel"
+    return "$channel · $status"
 }
 
 internal fun GoalRow.location():String=when(source) {
@@ -117,7 +123,7 @@ internal fun String.previewLine():String=trim().replace(spaces," ")
 private fun String.searchKey():String=lowercase().replace('ё','е')
 private val activeStates=setOf("ACTIVE","ACCEPTED","RUNNING","PAUSING","STOPPING","PENDING")
 private val completedStates=setOf("ANSWER","VERIFIED","DONE","FINISHED","COMPLETED","RESULT_SAVED")
-internal enum class HistoryFilter { ALL, CONVERSATIONS, NEEDS_REPLY, ACTIVE, READY }
+internal enum class HistoryFilter { ALL, NEEDS_REPLY, ACTIVE, READY, CONVERSATIONS }
 private fun String.epochSeconds():Double {
     if(isBlank())return 0.0
     val n=toDoubleOrNull()?.takeIf { it.isFinite() }
@@ -146,17 +152,91 @@ internal fun HomeFeed.visibleHistory(files:Boolean,filter:HistoryFilter,query:St
         .sortedByDescending { it.second }.map { it.first }.toList()
 }
 
-@Composable private fun GoalPreview(row:GoalRow,ru:Boolean,compact:Boolean=false,onClick:()->Unit) {
-    Column(Modifier.fillMaxWidth().clickable(role=Role.Button,onClick=onClick)
-        .padding(vertical=14.dp).testTag(if(compact)"resume" else "goalPreview"),
-        horizontalAlignment=if(compact)Alignment.CenterHorizontally else Alignment.Start) {
-        val alignment=if(compact)TextAlign.Center else TextAlign.Start
-        Text(row.title.previewLine().ifBlank { if(ru)"Файл" else "File" },style=MaterialTheme.typography.titleMedium,
-            maxLines=if(compact)1 else 2,color=brand.ink,textAlign=alignment,overflow=TextOverflow.Ellipsis)
-        if(!compact && row.result.isNotBlank()) Text(row.result.previewLine(),color=brand.muted,
-            style=MaterialTheme.typography.bodyMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
-        Spacer(Modifier.height(3.dp))
-        Text(row.label(ru),style=MaterialTheme.typography.labelMedium,color=brand.accent,textAlign=alignment)
+internal enum class HistoryGroup { NEEDS_REPLY, TODAY, YESTERDAY, EARLIER }
+private fun GoalRow.localTime(zone:ZoneId)=updated.epochSeconds().takeIf { it>0 }?.let {
+    Instant.ofEpochMilli((it*1000).toLong()).atZone(zone)
+}
+internal fun GoalRow.group(today:LocalDate,zone:ZoneId):HistoryGroup {
+    if(state=="WAITING_INPUT")return HistoryGroup.NEEDS_REPLY
+    return when(localTime(zone)?.toLocalDate()) {
+        today -> HistoryGroup.TODAY
+        today.minusDays(1) -> HistoryGroup.YESTERDAY
+        else -> HistoryGroup.EARLIER
+    }
+}
+
+// These marks are decorative. The accessible status is supplied by the row.
+@Composable private fun ResultMark(row:GoalRow) {
+    val reply=row.state=="WAITING_INPUT"
+    val tone=if(reply)brand.white else brand.accent
+    Box(Modifier.size(34.dp).background(if(reply)brand.primary else brand.glow,RoundedCornerShape(50)),
+        contentAlignment=Alignment.Center) {
+        when {
+            row.source=="file" -> Icon(painterResource(R.drawable.ic_mobile_files),null,Modifier.size(18.dp),tint=tone)
+            reply -> Canvas(Modifier.size(18.dp)) {
+                val u=size.width/18
+                drawRoundRect(tone,Offset(u,2*u),Size(16*u,12*u),CornerRadius(6*u))
+                drawPath(Path().apply { moveTo(4*u,12*u);lineTo(4*u,16*u);lineTo(9*u,12*u);close() },tone)
+            }
+            row.state in completedStates && row.result.isNotBlank() -> Box(contentAlignment=Alignment.Center,
+                modifier=Modifier.size(17.dp).border(1.3.dp,tone,RoundedCornerShape(50))) {
+                Icon(Icons.Default.Check,null,Modifier.size(13.dp),tint=tone)
+            }
+            row.state in activeStates || row.state=="WAIT" -> Canvas(Modifier.size(18.dp)) {
+                val w=1.4.dp.toPx()
+                drawCircle(tone,radius=size.width*.43f,style=Stroke(w))
+                drawLine(tone,center,center-Offset(0f,size.height*.23f),w,StrokeCap.Round)
+                drawLine(tone,center,center+Offset(size.width*.18f,size.height*.12f),w,StrokeCap.Round)
+            }
+            else -> Icon(Icons.Default.Info,null,Modifier.size(18.dp),tint=tone)
+        }
+    }
+}
+
+@Composable private fun GoalPreview(row:GoalRow,ru:Boolean,compact:Boolean=false,
+    first:Boolean=true,last:Boolean=true,onClick:()->Unit) {
+    val large=LocalDensity.current.fontScale>1.3f
+    val zone=ZoneId.systemDefault()
+    val today=LocalDate.now(zone)
+    val time=remember(row.updated,ru,zone,today) {
+        row.localTime(zone)?.let {
+            val pattern=if(it.toLocalDate()==today)"HH:mm" else if(ru)"d MMM" else "MMM d"
+            it.format(DateTimeFormatter.ofPattern(pattern,if(ru)Locale.forLanguageTag("ru") else Locale.ENGLISH))
+        }
+    }
+    val top=if(first)20.dp else 0.dp
+    val bottom=if(last)20.dp else 0.dp
+    val shape=RoundedCornerShape(top,top,bottom,bottom)
+    val preview=row.state in completedStates && row.result.isNotBlank()
+    Column(Modifier.fillMaxWidth().clip(shape).background(brand.white)
+        .clickable(role=Role.Button,onClick=onClick)
+        .semantics { if(preview)stateDescription=row.label(ru) }
+        .testTag(if(compact)"resume" else "goalPreview")) {
+        Row(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=13.dp),
+            verticalAlignment=Alignment.CenterVertically) {
+            if(!large) {
+                ResultMark(row)
+                Spacer(Modifier.width(12.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text(row.title.previewLine().ifBlank { if(ru)"Файл" else "File" },
+                        modifier=Modifier.weight(1f),
+                        style=MaterialTheme.typography.titleMedium.copy(fontWeight=FontWeight.SemiBold,letterSpacing=(-.25).sp),
+                        maxLines=if(large)2 else 1,color=brand.ink,overflow=TextOverflow.Ellipsis)
+                    if(time!=null && !large) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(time,style=MaterialTheme.typography.labelSmall,color=brand.muted)
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(if(preview)row.result.previewLine() else row.label(ru),
+                    style=MaterialTheme.typography.bodyMedium.copy(letterSpacing=0.sp),
+                    maxLines=if(large)2 else 1,color=if(row.state=="WAITING_INPUT")brand.accent else brand.muted,
+                    overflow=TextOverflow.Ellipsis)
+            }
+        }
+        if(!last) HorizontalDivider(modifier=Modifier.padding(start=if(large)14.dp else 60.dp,end=14.dp),color=brand.line)
     }
 }
 
@@ -189,6 +269,9 @@ private class HistoryState {
     val query=history.query
     val filter=history.filter
     val rows=remember(feed,filter,query,isFiles) { feed.visibleHistory(isFiles,filter,query) }
+    val zone=ZoneId.systemDefault()
+    val today=LocalDate.now(zone)
+    val groups=remember(rows,today,zone) { rows.groupBy { it.group(today,zone) } }
     Column(modifier) {
         if(!compact || !signed) Row(verticalAlignment=Alignment.CenterVertically) {
             Text(if(isFiles)files else tasks,
@@ -198,20 +281,30 @@ private class HistoryState {
                 Icon(Icons.Default.Refresh,t("Refresh","Обновить"))
             }
         }
-        if(signed) OutlinedTextField(query,{history.search(it)},placeholder={
+        if(!compact && signed) Spacer(Modifier.height(12.dp))
+        if(signed) OutlinedTextField(query,{history.search(it)},colors=OutlinedTextFieldDefaults.colors(
+            focusedContainerColor=brand.white,unfocusedContainerColor=brand.white,
+            focusedBorderColor=brand.accent,unfocusedBorderColor=Color.Transparent,
+            focusedPlaceholderColor=brand.muted,unfocusedPlaceholderColor=brand.muted,
+            focusedLeadingIconColor=brand.accent,unfocusedLeadingIconColor=brand.muted
+        ),placeholder={
             Text(if(isFiles)t("File name","Название файла") else t("Search tasks and answers","Поиск по делам и ответам"),
                 maxLines=1,overflow=TextOverflow.Ellipsis)
         },leadingIcon={Icon(Icons.Default.Search,t("Search","Поиск"))},
             trailingIcon={if(query.isNotEmpty()) IconButton(onClick={history.search("")},modifier=Modifier.testTag("clearSearch")) {
                 Icon(Icons.Default.Close,t("Clear search","Очистить поиск"))
             }},singleLine=true,modifier=Modifier.fillMaxWidth().testTag("historySearch"),shape=RoundedCornerShape(18.dp))
+        if(!compact && signed) Spacer(Modifier.height(6.dp))
         if(signed) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             if(compact) IconButton(onClick=refresh,enabled=!working) {
                 Icon(Icons.Default.Refresh,t("Refresh","Обновить"))
             }
             if(!isFiles) HistoryFilter.values().forEach { option ->
-                FilterChip(selected=filter==option,onClick={history.select(option)},
+                FilterChip(selected=filter==option,onClick={history.select(option)},border=null,
+                    shape=RoundedCornerShape(50),colors=FilterChipDefaults.filterChipColors(
+                        containerColor=brand.white,labelColor=brand.muted,
+                        selectedContainerColor=brand.primary,selectedLabelColor=brand.white),
                     modifier=Modifier.testTag("filter-"+option.name),label={Text(when(option) {
                         HistoryFilter.ALL -> t("All","Все")
                         HistoryFilter.CONVERSATIONS -> t("Chats","Диалоги")
@@ -246,9 +339,22 @@ private class HistoryState {
                         else -> t("Your tasks and answers will appear here.","Здесь появятся ваши дела и ответы.")
                     },color=brand.muted,modifier=Modifier.padding(vertical=16.dp))
                 }
-                items(rows,key={it.id}) { row ->
-                    HorizontalDivider(color=brand.line)
-                    GoalPreview(row,ru,onClick={show(row)})
+                HistoryGroup.values().forEach { group ->
+                    val members=groups[group].orEmpty()
+                    if(members.isNotEmpty()) {
+                        item(key="section-"+group.name) {
+                            Text(when(group) {
+                                HistoryGroup.NEEDS_REPLY -> t("Needs you","Нужен ответ")
+                                HistoryGroup.TODAY -> t("Today","Сегодня")
+                                HistoryGroup.YESTERDAY -> t("Yesterday","Вчера")
+                                HistoryGroup.EARLIER -> t("Earlier","Ранее")
+                            },style=MaterialTheme.typography.labelLarge,color=brand.muted,
+                                modifier=Modifier.padding(start=4.dp,top=18.dp,bottom=8.dp).semantics { heading() })
+                        }
+                        itemsIndexed(members,key={_,row -> row.id}) { index,row ->
+                            GoalPreview(row,ru,first=index==0,last=index==members.lastIndex,onClick={show(row)})
+                        }
+                    }
                 }
                 if(!isFiles && feed.cursor.isNotEmpty()) item {
                     TextButton(onClick=older,enabled=!working,modifier=Modifier.testTag("older")) {
@@ -366,11 +472,32 @@ private class HistoryState {
             Spacer(Modifier.height(8.dp))
             Text(t("LUCH couldn’t answer. Your question is saved.","ЛУЧ не смог ответить. Вопрос сохранён."),
                 color=brand.muted,modifier=Modifier.testTag("agentUnavailable").semantics { liveRegion=LiveRegionMode.Polite })
-        } else if(shown.isNullOrBlank()) TextButton(onClick=check,enabled=!busy,
-            modifier=Modifier.heightIn(min=48.dp).testTag("checkAgent")) {
-            Text(if(question.completed)t("Show answer","Показать ответ") else t("Check answer","Проверить ответ"))
+        } else if(question.completed && shown.isNullOrBlank()) TextButton(onClick=check,enabled=!busy,
+            modifier=Modifier.heightIn(min=48.dp).testTag("restoreAnswer")) {
+            Text(t("Show answer","Показать ответ"))
         }
     }
+}
+
+internal enum class ComposerAction { RETRY_TASK, CHECK_DELIVERY, SIGN_IN, REFRESH, CHECK_ANSWER, DICTATE, ASK }
+internal fun HomeFeed.action(draft:String,unresolved:Boolean,question:HomeQuestion?):ComposerAction=when {
+    unresolved && status=="retry" && canSend -> ComposerAction.RETRY_TASK
+    unresolved -> ComposerAction.CHECK_DELIVERY
+    status=="guest" -> ComposerAction.SIGN_IN
+    status!="ready" -> ComposerAction.REFRESH
+    question?.closed==false -> ComposerAction.CHECK_ANSWER
+    draft.isBlank() -> ComposerAction.DICTATE
+    else -> ComposerAction.ASK
+}
+
+internal fun HomeFeed.canReviewTask(draft:String,unresolved:Boolean,question:HomeQuestion?):Boolean =
+    status=="ready" && canSend && !unresolved && draft.isNotBlank() &&
+        !(question?.closed==false && draft.trim()==question.text.trim())
+
+internal fun HomeFeed.previewRow():GoalRow? {
+    if(status!="ready")return null
+    val current=rows.asSequence().filterNot { it.earlier || it.id in removed }
+    return current.firstOrNull { it.state=="WAITING_INPUT" } ?: current.firstOrNull()
 }
 
 @Composable
@@ -385,10 +512,13 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
     val live=LIVE+"?entry=home&lang="+t("en","ru")
     val signed=feed.status=="ready"
     val guest=feed.status=="guest"
-    val retry=feed.status=="retry" && unresolved
+    val action=feed.action(draft,unresolved,question)
+    val retry=action==ComposerAction.RETRY_TASK
+    val canAsk=action==ComposerAction.ASK
+    val canTask=feed.canReviewTask(draft,unresolved,question)
     val free=t("/","/ru/")
-    var askReview by remember(feed.scope,feed.user,draft) { mutableStateOf(false) }
-    var review by remember(feed.scope,feed.user,draft) { mutableStateOf(false) }
+    var askReview by remember(feed.scope,feed.user,draft,action) { mutableStateOf(false) }
+    var review by remember(feed.scope,feed.user,draft,canTask,retry) { mutableStateOf(false) }
     val history=remember(feed.scope,feed.user,section) { HistoryState() }
     var hideReply by remember(feed.scope,feed.user,question?.id) { mutableStateOf(false) }
     var profile by remember(feed.scope,feed.user) { mutableStateOf(false) }
@@ -425,9 +555,9 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
             else if(section==1 && !feed.telegram) t("Telegram history is unavailable.","История Telegram недоступна.")
             else if(section==1) ""
             else if(!feed.canSend) when(feed.gate) {
-                "unlinked" -> t("This account is not connected to tasks. Your text stays here.","Аккаунт не подключён к поручениям. Текст останется здесь.")
-                "disabled" -> t("Sending is turned off for this account. Your draft stays here.","Отправка для этого аккаунта отключена. Черновик останется здесь.")
-                else -> t("Sending is unavailable. You can edit your draft and view history.","Отправка недоступна. Можно править черновик и смотреть историю.")
+                "unlinked" -> t("Tasks aren’t linked to this account.","Поручения не подключены к этому аккаунту.")
+                "disabled" -> t("Task submission is off for this account.","Отправка задач для этого аккаунта отключена.")
+                else -> t("Task submission is unavailable right now.","Отправка задач сейчас недоступна.")
             }
             else ""
         "history" -> if(unresolved) t("Checking delivery failed. Check again before continuing.","Не удалось проверить отправку. Обновите статус.")
@@ -469,9 +599,8 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
             } else Row(Modifier.fillMaxSize()) {
                 val composer=section==0
                 val formActive=working || unresolved || !signed || !feed.canSend
-                val dictateReady=signed && feed.canSend && !unresolved && draft.isBlank()
-                val preview=feed.rows.firstOrNull { it.state=="WAITING_INPUT" && !it.earlier }
-                    ?: feed.rows.firstOrNull { !it.earlier }
+                val dictateReady=action==ComposerAction.DICTATE
+                val preview=remember(feed) { feed.previewRow() }
                 val compact=fullHeight<480.dp || enlarged
                 if(wide) {
                     Column(Modifier.width(250.dp).fillMaxHeight().background(brand.glow.copy(alpha=.45f))
@@ -487,8 +616,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                             Spacer(Modifier.width(6.dp))
                             Text(t("Dictate text","Надиктовать текст"))
                         }
-                        if(signed) feed.rows.filterNot { it.earlier }.take(5).forEach { row ->
-                            HorizontalDivider(color=brand.line)
+                        if(signed) feed.rows.filterNot { it.earlier || it.id in feed.removed }.take(5).forEach { row ->
                             GoalPreview(row,ru,onClick={show(row)})
                         }
                     }
@@ -572,7 +700,6 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                 }
                             } else if(composer) {
                                 val showReply=signed && question!=null && (!hideReply || !question.closed)
-                                val canAsk=signed && !unresolved && draft.isNotBlank() && question?.closed!=false
                                 if(showReply && question!=null) {
                                     ReplyCard(ru,question,answer,working || unresolved,{agent(false)},{hideReply=true})
                                 } else if(!compact) {
@@ -602,12 +729,60 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                         textStyle=MaterialTheme.typography.bodyLarge.copy(color=brand.ink),
                                         decorationBox={ field -> Box { if(draft.isEmpty()) Text(prompt,color=brand.muted);field() } })
                                     Spacer(Modifier.height(4.dp))
+                                    val actionButton:@Composable ()->Unit={
+                                        val actionTag=when(action) {
+                                            ComposerAction.ASK -> "askAgent"
+                                            ComposerAction.CHECK_ANSWER -> "checkAgent"
+                                            else -> "primary"
+                                        }
+                                        Button(onClick={
+                                            when(action) {
+                                                ComposerAction.RETRY_TASK -> review=true
+                                                ComposerAction.CHECK_DELIVERY,ComposerAction.REFRESH -> refresh()
+                                                ComposerAction.SIGN_IN -> open(home)
+                                                ComposerAction.CHECK_ANSWER -> agent(false)
+                                                ComposerAction.DICTATE -> dictate()
+                                                ComposerAction.ASK -> askReview=true
+                                            }
+                                        },enabled=!working,
+                                            colors=ButtonDefaults.buttonColors(containerColor=brand.primary,contentColor=brand.white),
+                                            contentPadding=PaddingValues(horizontal=if(enlarged || small)10.dp else 18.dp,vertical=10.dp),
+                                            modifier=Modifier.then(if(enlarged)Modifier.fillMaxWidth() else Modifier)
+                                                .heightIn(min=48.dp).testTag(actionTag)) {
+                                            if(dictateReady && !enlarged) {
+                                                VoiceWave()
+                                                Spacer(Modifier.width(8.dp))
+                                            }
+                                            Text(when(action) {
+                                                ComposerAction.RETRY_TASK -> t("Review retry","Проверить повтор")
+                                                ComposerAction.CHECK_DELIVERY -> t("Check delivery","Проверить отправку")
+                                                ComposerAction.SIGN_IN -> t("Sign in","Войти")
+                                                ComposerAction.REFRESH -> t("Refresh","Обновить")
+                                                ComposerAction.CHECK_ANSWER -> t("Check answer","Проверить ответ")
+                                                ComposerAction.DICTATE -> t("Dictate","Диктовать")
+                                                ComposerAction.ASK -> t("Ask LUCH","Спросить ЛУЧ")
+                                            },textAlign=TextAlign.Center)
+                                        }
+                                    }
                                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                                         Box {
                                             IconButton(onClick={attachments=true},modifier=Modifier.testTag("more")) {
-                                                Icon(Icons.Default.Add,t("Files and input methods","Файлы и способы ввода"))
+                                                Icon(Icons.Default.Add,t("Tasks, files and dictation","Задачи, файлы и диктовка"))
                                             }
                                             DropdownMenu(expanded=attachments,onDismissRequest={attachments=false}) {
+                                                if(signed && !unresolved) {
+                                                    if(feed.canSend) DropdownMenuItem(
+                                                        text={Text(t("Send as a task","Отправить как задачу"))},
+                                                        modifier=Modifier.testTag("reviewTask"),
+                                                        enabled=canTask && !working,
+                                                        onClick={attachments=false;review=true},
+                                                        leadingIcon={Icon(Icons.Default.Check,null)})
+                                                    else DropdownMenuItem(
+                                                        text={Text(t("Check task access","Проверить доступ к задачам"))},
+                                                        modifier=Modifier.testTag("checkTaskGate"),enabled=!working,
+                                                        onClick={attachments=false;refresh()},
+                                                        leadingIcon={Icon(Icons.Default.Refresh,null)})
+                                                }
                                                 DropdownMenuItem(text={Text(files)},onClick={attachments=false;showSection(2)},
                                                     leadingIcon={Icon(painterResource(R.drawable.ic_mobile_files),null)})
                                                 if(signed && localAvailable && !unresolved) DropdownMenuItem(
@@ -620,47 +795,18 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                             }
                                         }
                                         Spacer(Modifier.weight(1f))
-                                        if(signed && !unresolved && !dictateReady) {
-                                            IconButton(onClick=dictate,enabled=!working,modifier=Modifier.testTag("dictate")) {
+                                        if(canAsk) {
+                                            IconButton(onClick=dictate,enabled=!working,modifier=Modifier.testTag("dictate")
+                                                .background(brand.paper,RoundedCornerShape(50))) {
                                                 Icon(painterResource(R.drawable.ic_voice_mic),t("Dictate text","Надиктовать текст"))
                                             }
                                         }
-                                        Button(onClick={
-                                            when {
-                                                retry && feed.canSend -> review=true
-                                                unresolved -> refresh()
-                                                guest -> open(home)
-                                                !signed || !feed.canSend -> refresh()
-                                                dictateReady -> dictate()
-                                                else -> review=true
-                                            }
-                                        },enabled=!working && !(question?.closed==false && draft==question.text && !unresolved),
-                                            colors=if(canAsk) ButtonDefaults.textButtonColors() else ButtonDefaults.buttonColors(),
-                                            contentPadding=PaddingValues(horizontal=if(enlarged)8.dp else 18.dp,vertical=10.dp),
-                                            modifier=Modifier.heightIn(min=48.dp).testTag("primary")) {
-                                            if(dictateReady) {
-                                                VoiceWave()
-                                                Spacer(Modifier.width(8.dp))
-                                            }
-                                            Text(when {
-                                                retry -> if(feed.canSend) t("Review retry","Проверить повтор") else t("Check again","Проверить снова")
-                                                unresolved -> t("Check delivery","Проверить отправку")
-                                                guest -> t("Sign in","Войти")
-                                                !signed -> t("Refresh","Обновить")
-                                                !feed.canSend -> t("Check again","Проверить снова")
-                                                dictateReady -> t("Dictate","Диктовать")
-                                                else -> t("Task","Задача")
-                                            },textAlign=TextAlign.Center)
-                                        }
+                                        if(canAsk && !enlarged) Spacer(Modifier.width(8.dp))
+                                        if(!enlarged)actionButton()
                                     }
+                                    if(enlarged)actionButton()
                                 }
                                 Spacer(Modifier.height(10.dp))
-                                if(canAsk) {
-                                    Button(onClick={askReview=true},enabled=!working,
-                                        modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("askAgent")) {
-                                        Text(t("Ask LUCH","Спросить ЛУЧ"))
-                                    }
-                                }
                                 if(guest) {
                                     TextButton(onClick={open(free)},modifier=Modifier.testTag("guestEntry")) { Text(t("Continue as a guest","Открыть в гостевом режиме")) }
                                     TextButton(onClick={open("/home/guest-browser/?lang="+t("en","ru"))}) { Text(t("Open browser","Открыть браузер")) }
@@ -672,8 +818,14 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                     TextButton(onClick={hideReply=false}) { Text(t("Last question","Последний вопрос")) }
                                 }
                                 if(signed && !wide) {
-                                    if(preview!=null) GoalPreview(preview,ru,compact=true,onClick={show(preview)})
-                                    else TextButton(onClick={showSection(1)}) { Text(tasks) }
+                                    if(preview!=null && !showReply) {
+                                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                                            Text(tasks,style=MaterialTheme.typography.titleMedium,color=brand.ink,
+                                                modifier=Modifier.weight(1f).semantics { heading() })
+                                            TextButton(onClick={showSection(1)}) { Text(t("View all","Все дела")) }
+                                        }
+                                        GoalPreview(preview,ru,compact=true,onClick={show(preview)})
+                                    } else TextButton(onClick={showSection(1)}) { Text(tasks) }
                                 }
                             }
                         }
@@ -681,7 +833,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                 }
             }
         }
-        if(askReview && signed && !unresolved && question?.closed!=false && browser==null)
+        if(askReview && canAsk && browser==null)
             AlertDialog(onDismissRequest={askReview=false},title={Text(t("Ask LUCH?","Спросить ЛУЧ?"))},
                 text={Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(t("The answer may use credits.","На ответ могут расходоваться кредиты."))
@@ -691,9 +843,9 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                 confirmButton={TextButton(enabled=!working,onClick={askReview=false;agent(true)},
                     modifier=Modifier.testTag("confirmAgent")) { Text(t("Ask","Спросить")) }},
                 dismissButton={TextButton(onClick={askReview=false}) { Text(t("Edit","Изменить")) }})
-        if(review) AlertDialog(onDismissRequest={review=false},title={Text(if(retry)t("Retry the same request?","Повторить запрос с тем же номером?") else t("Send task?","Отправить задачу?"))},
+        if(review && (canTask || retry) && browser==null) AlertDialog(onDismissRequest={review=false},title={Text(if(retry)t("Retry the same request?","Повторить запрос с тем же номером?") else t("Send task?","Отправить задачу?"))},
             text={SelectionContainer { Text(feed.user+"\n\n"+draft,Modifier.verticalScroll(rememberScrollState())) }},
-            confirmButton={TextButton(onClick={review=false;send()}) { Text(t("Send","Отправить")) }},
+            confirmButton={TextButton(enabled=!working,onClick={review=false;send()},modifier=Modifier.testTag("confirmTask")) { Text(t("Send","Отправить")) }},
             dismissButton={TextButton(onClick={review=false}) { Text(t("Edit","Изменить")) }})
         if(incoming!=null) AlertDialog(onDismissRequest={accept(false)},
             title={Text(t("Add to your draft?","Добавить в черновик?"))},

@@ -5,6 +5,9 @@ const root='/home/telegram/oauth/agent/',home='/home/api/';
 // The passive history projection uses the enclosing workspace's Home checks.
 // Never relink, send, or check a single receipt while browsing the list.
 const listing=op.kind==='list';
+// Manual playback is read-only. The Android worker holds the exact displayed
+// answer hash. Only the original result ID leaves the client on this lookup.
+const playback=op.kind==='speak';
 let sent=false,stage='home';
 const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),op.kind==='ask'?95000:listing?7500:17000);
 try{
@@ -18,6 +21,9 @@ try{
   const requireMatch=ok=>{if(!ok)throw Error('mismatch')};
   if(listing){
     requireMatch(workspace?.scope && workspace.scope===op.owner && workspace.user && workspace.user===op.user);
+  }else if(playback){
+    requireMatch(typeof op.id==='string' && /^[A-Za-z0-9_-]{16,80}$/.test(op.id) &&
+      typeof op.text==='string' && op.text.trim() && typeof op.version==='string');
   }else requireMatch(['ask','read'].includes(op.kind) && /^[a-f0-9]{32}$/.test(op.id) &&
     typeof op.text==='string' && op.text.trim() && !op.text.includes('\0') &&
     new TextEncoder().encode(op.text).length<=4096 && ['ru','en'].includes(op.lang));
@@ -31,9 +37,11 @@ try{
   if(!listing){
     const scope=await http(home+'core/tasks/history',{}, {'X-LUCH-CSRF':s.csrf});
     requireMatch(scope.scope===op.owner);
-    stage='link';
-    const grant=await agent('auth/home');
-    if(grant.ok!==true||grant.signed_in!==true)throw Error('link');
+    if(!playback){
+      stage='link';
+      const grant=await agent('auth/home');
+      if(grant.ok!==true||grant.signed_in!==true)throw Error('link');
+    }
   }
   stage='session';
   const access=await agent('status',{include_subject:true}),subject=access.subject;
@@ -80,11 +88,10 @@ try{
     const terminal=x.state==='INCOMPLETE'||x.state==='COMPLETED';
     const state=!terminal?'PENDING':empty?'UNAVAILABLE':x.state==='INCOMPLETE'?'PARTIAL':'ANSWER';
     const row={id:'agent:'+x.id,title:x.question,result:terminal&&!empty?value:'',state,source:'agent'};
-    if(listing){
-      if(!terminal&&x.state!=='PROCESSING')row.state='UNKNOWN';
-      row.version=String(x.revision_id??x.revision??x.version??'');
-      row.updated=String(x.updated??x.created??'');
-    }
+    if(listing&&!terminal&&x.state!=='PROCESSING')row.state='UNKNOWN';
+    row.version=String(x.revision_id??x.revision??x.version??'');
+    row.updated=String(x.updated??x.created??'');
+    if(playback && (row.state!=='ANSWER'||op.version!==row.version))throw Error('stale_answer');
     rows.push(row);
   }
   if(!listing){

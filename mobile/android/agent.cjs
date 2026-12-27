@@ -279,3 +279,62 @@ test('only explicit verified browser tombstones reach the Home removed set',asyn
     assert.deepEqual([...result.removed],[])
  }
 })
+
+const speak={kind:'speak',version:'rev7'}
+const audible={...task,revision_id:'rev7'}
+test('manual speech checks the original receipt without relinking, charging, or transmitting the answer',async()=>{
+ const c=fixture({empty:true,rows:[audible]})
+ const r=await c.run(speak)
+ assert.equal(r.state,'verified')
+ assert.equal(r.rows[0].version,'rev7')
+ assert.equal(r.rows[0].result,audible.answer)
+ assert.deepEqual(c.calls.filter(x=>x.path===agent+'history').map(x=>x.body),
+   [{channel:'web',expected_subject:subject,result_id:id}])
+ assert.equal(c.asked(),0)
+ assert.ok(!c.calls.some(x=>x.path===agent+'auth/home'||x.path.endsWith('/submit')))
+ assert.ok(!JSON.stringify(c.calls).includes(audible.answer))
+ assert.ok(!JSON.stringify(c.calls).includes(text))
+})
+test('voice history accepts an existing browser ID without casting it to a new mobile request',async()=>{
+ const old='browser-turn_32050'
+ const c=fixture({rows:[{...audible,id:old}]})
+ const r=await c.run({...speak,id:old})
+ assert.equal(r.rows[0].id,'agent:'+old)
+ assert.equal(c.asked(),0)
+ for(const patch of [{id:'wrong'},{text:''},{version:undefined},{version:7}]){
+   const f=fixture({rows:[audible]})
+   assert.ok(!(await f.run({...speak,...patch}))?.rows)
+   assert.equal(f.calls.length,0)
+ }
+})
+test('revoked, replaced, pending, partial or placeholder replies cannot be read aloud',async()=>{
+ for(const patch of [{deleted:true},{tombstone:true},{state:'CLEARED'},{state:'DELETED'},
+        {revision_id:'rev8'},{state:'PROCESSING'},{answer:''},{state:'INCOMPLETE'},
+        {answer:'Модель не вернула завершённого текстового ответа.'},{question:'different'},
+        {channel:'telegram'},{subject:'other'},{id:'different'}]) {
+   const c=fixture({rows:[{...audible,...patch}]})
+   const r=await c.run(speak)
+   assert.ok(!r.rows?.length)
+   assert.equal(c.asked(),0)
+   assert.ok(!c.calls.some(x=>x.path===agent+'auth/home'))
+ }
+})
+test('a passive speaker request checks identity on both sides of the read',async()=>{
+ for(const opts of [{accountAt:1,account:'other'},{accountAt:2,account:'other'},
+      {scopeAt:1},{scopeAt:2},{switchAt:1},{switchAt:2},{rows:[audible,audible]}]) {
+    const c=fixture({rows:[audible],...opts})
+    const r=await c.run(speak)
+    assert.ok(!r.rows?.length)
+    assert.equal(c.asked(),0)
+ }
+})
+test('original, recovered and manually replayed answer keep the same version and body',async()=>{
+ for(const patch of [{revision_id:'v5',revision:4,version:3},{revision:4},{version:3},{created:999}]) {
+   const c=fixture({rows:[{...task,...patch}]})
+   const first=(await c.run()).rows[0]
+   assert.equal(first.version,String(patch.revision_id??patch.revision??patch.version??''))
+   assert.deepEqual((await c.run({kind:'read'})).rows[0],first)
+   assert.deepEqual((await c.run({...speak,version:first.version})).rows[0],first)
+   assert.equal(c.asked(),1)
+ }
+})

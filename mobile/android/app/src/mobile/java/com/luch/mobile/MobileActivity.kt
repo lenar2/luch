@@ -125,7 +125,7 @@ internal data class HomeFeed(val status:String = "loading", val scope:String = "
 
 // Android may stop the host while the system recognizer is in front. Keep the
 // recognition in memory only, then bind it to a fresh Home read and unchanged draft.
-internal class HomeDictation(feed:HomeFeed, private val before:String, locale:HomeLocale, epoch:Long) {
+internal class HomeDictation(feed:HomeFeed, private val before:String, locale:HomeLocale, epoch:Long, val readAloud:Boolean=false) {
     private val user=feed.user
     private val gate=DictationGate()
     val ticket=requireNotNull(gate.begin(DictationAnchor(epoch,feed.scope,null,0L,null,locale)))
@@ -192,10 +192,48 @@ internal data class HomeQuestion(val id:String,val text:String,val completed:Boo
     }
 }
 
+// Exact Agent receipt for a visible card. No synthetic CORE carrier, task or receipt.
+// Neither playback eligibility nor auto-read is persisted across Activity starts.
+internal data class HomeVoiceReceipt(
+    val scope:String, val user:String, val id:String, val title:String, val version:String,
+    val detail:Boolean, override val locale:HomeLocale, override val replyHash:String
+):SpeechReceipt {
+    fun verified(data:JSONObject?):String? {
+        if(data?.optString("state")!="verified")return null
+        val rows=data.optJSONArray("rows") ?: return null
+        if(rows.length()!=1)return null
+        val row=rows.optJSONObject(0) ?: return null
+        if(row.optString("source")!="agent" || row.optString("id")!="agent:$id" ||
+           row.optString("title").trim()!=title.trim() || row.optString("version")!=version ||
+           row.optString("state")!="ANSWER")return null
+        return (row.opt("result") as? String)?.takeIf { it.isNotBlank() && sha256(it.encodeToByteArray())==replyHash }
+    }
+    companion object {
+        fun visible(feed:HomeFeed, ru:Boolean, section:Int, position:GoalPosition?,
+                    prompt:HomeQuestion?, answer:String?, revision:String):HomeVoiceReceipt? {
+            if(feed.status!="ready" || feed.user.isBlank() || feed.scope.isBlank())return null
+            val row=when(section) {
+                0 -> {
+                    if(prompt==null || !prompt.completed || prompt.unavailable || prompt.partial!=null || answer.isNullOrBlank())return null
+                    GoalRow("agent:"+prompt.id,prompt.text,"ANSWER",answer,"agent",revision)
+                }
+                1 -> position?.row(feed) ?: return null
+                else -> return null
+            }
+            if(row.source!="agent" || row.id in feed.removed || !row.id.startsWith("agent:") ||
+                row.state!="ANSWER" || row.result.isBlank() || row.title.isBlank())return null
+            return HomeVoiceReceipt(feed.scope,feed.user,row.id.removePrefix("agent:"),row.title,
+                row.version,section==1,if(ru)HomeLocale.RU else HomeLocale.EN,sha256(row.result.encodeToByteArray()))
+        }
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 class MobileActivity : ComponentActivity() {
     private var russian by mutableStateOf(false)
     private fun setLanguage(ru:Boolean) {
+        stopVoice()
+        readAloud=false
         russian=ru
         getPreferences(MODE_PRIVATE).edit().putBoolean("russian",ru).apply()
     }
@@ -207,7 +245,43 @@ class MobileActivity : ComponentActivity() {
     private var unresolved by mutableStateOf<String?>(null)
     private var question by mutableStateOf<HomeQuestion?>(null)
     private var answer by mutableStateOf<String?>(null)
+    private var revision by mutableStateOf("")
+    private var readAloud by mutableStateOf(false)
+    private var autoReadId:String?=null
+    private var pendingPlayback:Long?=null
+    private var resumed=false
+    private val player=ReceiptPlayback<HomeVoiceReceipt>({it==currentReceipt()}) { AndroidSpeechOutput(this) }
+    private fun currentReceipt():HomeVoiceReceipt? {
+        if(!foreground || !resumed || worker.url!=READ || browser!=null || incoming!=null || unresolved!=null ||
+           owner!=feed.scope || verifiedUser!=feed.user || speech!=null)return null
+        return HomeVoiceReceipt.visible(feed,russian,section,position,question,answer,revision)
+    }
+    private fun stopVoice() {
+        autoReadId=null
+        player.stop(hide=true)
+        // Abort only a passive read started for the speaker. Never touch an in-flight ask.
+        if(pendingPlayback!=null) {
+            pendingPlayback=null
+            epoch++
+            working=false
+        }
+    }
+    private fun playVerified(run:Long,text:String) {
+        player.verified(run,text)
+        lifecycleScope.launch { delay(10_000);player.timeout(run) }
+    }
+    private fun readDisplayed(expected:HomeVoiceReceipt?) {
+        if(player.state.value.active) {stopVoice();return}
+        if(working || worker.url!=READ)return
+        val ticket=currentReceipt()?.takeIf { it==expected } ?: return
+        val run=player.request(ticket) ?: return
+        pendingPlayback=run
+        query("speak",speaking=ticket,playRun=run)
+    }
     private fun forgetQuestion() {
+        stopVoice()
+        readAloud=false
+        revision=""
         question=null
         answer=null
         if(notice.startsWith("agent"))notice=""
@@ -260,6 +334,7 @@ class MobileActivity : ComponentActivity() {
         val text=runCatching { JSONObject(String(local.readFully())).getString("draft") }.getOrNull() ?: return
         val before=draft
         discardSpeech()
+        stopVoice();readAloud=false
         draft=mergeSharedDraft(before,text)
         if(!persist()) { draft=before;notice="storage";return }
         local.delete();localAvailable=false;notice=""
@@ -305,12 +380,13 @@ class MobileActivity : ComponentActivity() {
         // ActivityResult may be delivered during super.onStart or after it.
         if(foreground && browser==null && (speech!=null || feed.status=="loading")) refresh()
     }
-    private fun dictate() {
+    private fun dictate(spoken:Boolean=false) {
         if(speech!=null || !foreground || working || browser!=null || section!=0 ||
             incoming!=null || unresolved!=null || owner.isBlank() || owner!=feed.scope || feed.status!="ready")return
         if(!persist()) {notice="storage";return}
         val locale=if(russian) HomeLocale.RU else HomeLocale.EN
-        val attempt=HomeDictation(feed,draft,locale,epoch)
+        stopVoice()
+        val attempt=HomeDictation(feed,draft,locale,epoch,spoken)
         if(!DictationAdmission.admit(attempt.ticket.id)) {notice="voiceUnavailable";return}
         speech=attempt
         notice=""
@@ -342,11 +418,19 @@ class MobileActivity : ComponentActivity() {
                 }
             }
             BackHandler(browser!=null || section!=0) {
+                stopVoice()
                 if(browser!=null) closePage() else section=0
             }
             LuchTheme {
-                HomeScreen(ru,feed,draft,{ discardSpeech(); draft=it; notice=if(persist()) "" else "storage" },working,unresolved!=null,section,
+                val playback by player.state.collectAsState()
+                val shown=remember(feed,ru,section,position,question,answer,revision) {
+                    HomeVoiceReceipt.visible(feed,ru,section,position,question,answer,revision)
+                }
+                val voice=HomeVoiceControls(readAloud,{readAloud=it},{dictate(true)},playback.phase,{readDisplayed(shown)},::stopVoice)
+                HomeScreen(ru,feed,draft,{ discardSpeech(); if(it.isBlank())readAloud=false;draft=it;notice=if(persist()) "" else "storage" },working,unresolved!=null,section,
                     {
+                        stopVoice()
+                        readAloud=false
                         discardSpeech()
                         section=it
                         waitingSection=it!=0 && working
@@ -370,7 +454,8 @@ class MobileActivity : ComponentActivity() {
                             }
                         }
                         if(consumed)incoming=null
-                    },notice,::older,localAvailable,::importLocal,position,::exportResult,::dictate,question,answer,::agent,::setLanguage) { next ->
+                    },notice,::older,localAvailable,::importLocal,position,::exportResult,{dictate()},question,answer,::agent,::setLanguage,voice) { next ->
+                        stopVoice()
                         notice=""
                         if(next==null || next.row(feed)!=null)position=next
                     }
@@ -381,6 +466,7 @@ class MobileActivity : ComponentActivity() {
     override fun onNewIntent(intent:Intent) { super.onNewIntent(intent); receive(intent) }
     private fun receive(i:Intent) {
         incoming=sharedContent(i) ?: return
+        stopVoice();readAloud=false
         discardSpeech()
         setIntent(Intent(Intent.ACTION_MAIN))
     }
@@ -416,9 +502,14 @@ class MobileActivity : ComponentActivity() {
             if(draft.encodeToByteArray().size>4096 || draft.contains('\u0000')) {notice="agentLong";return}
             question=HomeQuestion(requestId(),draft)
             if(!persist()) {question=prior;notice="storage";return}
+            stopVoice()
+            autoReadId=question?.id?.takeIf { readAloud && resumed }
+            readAloud=false
         } else if(prior==null || prior.unavailable || prior.partial!=null) return
         discardSpeech()
+        player.stop(hide=true)
         answer=null
+        revision=""
         notice="agentWait"
         query(if(ask)"ask" else "read")
     }
@@ -427,6 +518,7 @@ class MobileActivity : ComponentActivity() {
         if(working || !feed.canSend || draft.isBlank() || feed.scope!=owner) return
         if(unresolved!=null && feed.status!="retry")return
         discardSpeech()
+        stopVoice();readAloud=false
         val original=unresolved
         if(original==null)unresolved=UUID.randomUUID().toString()
         if(!persist()) { unresolved=original;feed=HomeFeed("storage");return }
@@ -441,12 +533,16 @@ class MobileActivity : ComponentActivity() {
     }
 
     // Only the JSON document can execute this private request. No JavascriptInterface on any page.
-    private fun query(kind:String, fileId:String?=null, reusing:Boolean=false, check:Boolean=false, export:ResultExport?=null) {
+    private fun query(kind:String, fileId:String?=null, reusing:Boolean=false, check:Boolean=false,
+                      export:ResultExport?=null, speaking:HomeVoiceReceipt?=null, playRun:Long?=null) {
         if (working || worker.url!=READ || !foreground) return
+        if(speaking==null && kind!="ask" && kind!="read")stopVoice()
         val prompt=if(kind=="ask" || kind=="read") { question ?: return } else null
         working=true
         val generation=++epoch
-        val op=if(prompt!=null) JSONObject().put("kind",kind).put("owner",owner).put("user",verifiedUser)
+        val op=if(speaking!=null) JSONObject().put("kind","speak").put("owner",owner).put("user",verifiedUser)
+            .put("id",speaking.id).put("text",speaking.title).put("version",speaking.version)
+        else if(prompt!=null) JSONObject().put("kind",kind).put("owner",owner).put("user",verifiedUser)
             .put("id",prompt.id).put("text",prompt.text)
             .put("lang",if(russian)"ru" else "en")
         else JSONObject().put("kind",kind).put("channels",section!=0).put("reusing",reusing).apply {
@@ -460,15 +556,17 @@ class MobileActivity : ComponentActivity() {
         }
         val slot="p029_$generation"
         val program=when {
-            prompt!=null -> agentSource
+            prompt!=null || speaking!=null -> agentSource
             section==1 && kind=="refresh" -> "(op=>($source)(op,($agentSource)))"
             else -> source
         }
-        val script="if(location.href==='$READ'){window.$slot=null;($program)($op).then(x=>window.$slot=x);true}else{false}"
+        val script="if(location.href==='$READ'){window.$slot=null;($program)($op).then(x=>{if(window.$slot===null)window.$slot=x});true}else{false}"
         worker.evaluateJavascript(script) { result ->
             // Unsupported syntax on a factory WebView must not look like a network outage.
             if (result!="true" && epoch==generation && working) {
                 epoch++;working=false
+                pendingPlayback=null
+                stopVoice()
                 feed=HomeFeed(if (result=="false") "changed" else "runtime")
             }
         }
@@ -487,6 +585,29 @@ class MobileActivity : ComponentActivity() {
             worker.evaluateJavascript("delete window.$slot",null)
             if (epoch!=generation) return@launch
             working=false
+            if(speaking!=null && playRun!=null) {
+                pendingPlayback=null
+                if(!player.active(playRun))return@launch
+                if(data?.optString("state")=="changed") {
+                    forgetQuestion()
+                    owner="";verifiedUser="";draft="";position=null;feed=HomeFeed("changed")
+                    return@launch
+                }
+                val verified=speaking.verified(data)
+                if(verified==null) {
+                    player.readFailed(playRun)
+                    if(question?.deletedInReceipt(data)==true) {
+                        forgetQuestion()
+                        if(!persist())notice="storage"
+                    }
+                    if(data?.optString("state")=="verified" && data.optJSONArray("removed")?.optString(0)=="agent:"+speaking.id) {
+                        val removed="agent:"+speaking.id
+                        feed=feed.copy(rows=feed.rows.filterNot { it.id==removed },removed=feed.removed+removed)
+                        if(position?.id==removed)position=null
+                    }
+                } else playVerified(playRun,verified)
+                return@launch
+            }
             if(prompt!=null) {
                 if(!foreground || worker.url!=READ || question!=prompt || owner!=op.optString("owner") ||
                     verifiedUser!=op.optString("user"))return@launch
@@ -507,6 +628,7 @@ class MobileActivity : ComponentActivity() {
                         if(!persist())notice="storage"
                     }
                     partial!=null || prompt.noAnswer(data) -> {
+                        autoReadId=null
                         // The attempt has ended. Keep the question, current edit and any clarification.
                         // A partial answer is display-only, never an instruction to submit a follow-up.
                         question=prompt.copy(completed=false,unavailable=partial==null,partial=partial)
@@ -516,10 +638,20 @@ class MobileActivity : ComponentActivity() {
                     result!=null -> {
                         question=prompt.copy(completed=true)
                         answer=result
+                        revision=data?.optJSONArray("rows")?.optJSONObject(0)?.optString("version").orEmpty()
                         if(draft==prompt.text && !prompt.completed)draft=""
                         notice=if(persist())"" else "storage"
+                        val requested=autoReadId==prompt.id
+                        autoReadId=null
+                        if(requested && section==0 && !prompt.completed) {
+                            // This is the verified Agent result of the confirmed turn, never the draft.
+                            currentReceipt()?.let { ticket ->
+                                player.request(ticket)?.let { playVerified(it,result) }
+                            }
+                        }
                     }
                     kind=="ask" && data?.optBoolean("notSent")==true -> {
+                        autoReadId=null
                         question=null
                         notice=if(!persist()) "storage" else if(data?.optString("state")=="budget") "agentBudget" else "agentUnsent"
                     }
@@ -583,11 +715,13 @@ class MobileActivity : ComponentActivity() {
             if(!reusing && result.status in setOf("invalid","unsent")) { unresolved=null; persist() }
             if(kind=="refresh" && speech?.returned==true) {
                 if(result.status=="ready" && owner==result.scope && unresolved==null && section==0) {
+                    val wantsSpeech=speech?.readAloud==true
                     val merged=speech?.consume(result,draft)
                     discardSpeech()
                     if(merged==null) notice="voiceFailed"
                     else {
                         draft=merged
+                        readAloud=wantsSpeech
                         notice=if(persist()) "" else "storage"
                     }
                 } else if(result.status in setOf("changed","guest","link","ready")) {
@@ -614,6 +748,7 @@ class MobileActivity : ComponentActivity() {
         if(browser!=null || !path.startsWith("/") || path.startsWith("//")) return
         notice=""
         discardSpeech()
+        stopVoice();readAloud=false
         if(path.contains("#files=")) {
             val id=path.substringAfter("#files=")
             if(feed.rows.any { it.id=="file:$id" && it.source=="file" } && owner.isNotBlank()) query("artifact",id)
@@ -694,6 +829,12 @@ class MobileActivity : ComponentActivity() {
         super.onStart();foreground=true
         if(browser==null && !working && speech?.returned!=false) { restoreLocal();refresh() }
     }
+    override fun onResume() {super.onResume();resumed=true}
+    override fun onPause() {
+        resumed=false
+        stopVoice()
+        super.onPause()
+    }
     override fun onStop() {
         foreground=false
         stopLive(background=true)
@@ -705,6 +846,7 @@ class MobileActivity : ComponentActivity() {
         super.onStop()
     }
     override fun onDestroy() {
+        stopVoice()
         epoch++
         discardSpeech()
         revoke();browser?.destroy();worker.destroy()

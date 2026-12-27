@@ -154,12 +154,19 @@ internal class VoiceDraft(private val store: VoiceDraftStore) {
 }
 
 internal enum class AnswerSurface { HISTORY, DETAIL }
+// Shared playback consumes only a verified digest and a language. The two
+// source sets retain their own, non-interchangeable result identities.
+internal interface SpeechReceipt {
+    val replyHash:String
+    val locale:HomeLocale
+}
 internal data class VoiceAnswerTicket(
     val epoch: Long, val scope: String, val binding: NoticeBinding?, val conversation: Conversation?,
-    val surface: AnswerSurface, val target: TaskObservation, val replyHash: String, val locale: HomeLocale,
-)
+    val surface: AnswerSurface, val target: TaskObservation, override val replyHash: String, override val locale: HomeLocale,
+):SpeechReceipt
 internal enum class PlaybackPhase { IDLE, PREPARING, SPEAKING, FINISHED, STOPPED, UNAVAILABLE, READ_UNAVAILABLE, FAILED }
-internal data class PlaybackState(val ticket: VoiceAnswerTicket? = null, val phase: PlaybackPhase = PlaybackPhase.IDLE) {
+internal typealias PlaybackState = PlaybackSnapshot<VoiceAnswerTicket>
+internal data class PlaybackSnapshot<T:SpeechReceipt>(val ticket:T? = null, val phase: PlaybackPhase = PlaybackPhase.IDLE) {
     val active get() = phase == PlaybackPhase.PREPARING || phase == PlaybackPhase.SPEAKING
 }
 
@@ -199,19 +206,22 @@ internal fun speechChunks(text: String, max: Int): List<String> {
 
 /** All transitions on the UI dispatcher. Every callback is fenced by run and utterance IDs and
  * the current account/visible answer. The engine is closed on stop, finish, error or navigation. */
-internal class AnswerPlayback(private val current: (VoiceAnswerTicket) -> Boolean,
-                              private val output: () -> SpeechOutput) {
-    val state = MutableStateFlow(PlaybackState())
+internal class AnswerPlayback(current: (VoiceAnswerTicket) -> Boolean, output: () -> SpeechOutput):
+    ReceiptPlayback<VoiceAnswerTicket>(current,output)
+
+internal open class ReceiptPlayback<T:SpeechReceipt>(private val current:(T)->Boolean,
+                                                      private val output:()->SpeechOutput) {
+    val state = MutableStateFlow(PlaybackSnapshot<T>())
     private var generation = 0L
     private var engine: SpeechOutput? = null
     private var chunks: List<String> = emptyList()
     private var index = 0
     private var utterance: String? = null
     private var ready = false
-    fun request(ticket: VoiceAnswerTicket): Long? {
+    fun request(ticket: T): Long? {
         stop(hide = true)
         if (!current(ticket)) return null
-        state.value = PlaybackState(ticket, PlaybackPhase.PREPARING)
+        state.value = PlaybackSnapshot(ticket, PlaybackPhase.PREPARING)
         return generation
     }
     fun active(run: Long): Boolean {
@@ -234,7 +244,7 @@ internal class AnswerPlayback(private val current: (VoiceAnswerTicket) -> Boolea
                     catch (_: Exception) { end(PlaybackPhase.UNAVAILABLE) }
                 }
                 override fun start(id: String) {
-                    if (active(run) && utterance == id) state.value = PlaybackState(ticket, PlaybackPhase.SPEAKING)
+                    if (active(run) && utterance == id) state.value = PlaybackSnapshot(ticket, PlaybackPhase.SPEAKING)
                 }
                 override fun done(id: String) {
                     if (!active(run) || utterance != id) return
@@ -266,7 +276,7 @@ internal class AnswerPlayback(private val current: (VoiceAnswerTicket) -> Boolea
         generation++
         val old = engine
         engine = null; utterance = null; chunks = emptyList(); index = 0; ready = false
-        state.value = if (phase == PlaybackPhase.IDLE) PlaybackState() else state.value.copy(phase = phase)
+        state.value = if (phase == PlaybackPhase.IDLE) PlaybackSnapshot<T>() else state.value.copy(phase = phase)
         runCatching { old?.close() }
     }
 }

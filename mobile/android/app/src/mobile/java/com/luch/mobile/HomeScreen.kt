@@ -4,6 +4,7 @@ import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -372,7 +373,42 @@ private class HistoryState {
     }
 }
 
-@Composable private fun GoalDetail(row:GoalRow,ru:Boolean,working:Boolean,canOpen:Boolean,open:()->Unit,refresh:()->Unit,export:(AnswerExportAction)->Unit) {
+internal class HomeVoiceControls(
+    val readAloud:Boolean=false, val select:(Boolean)->Unit={}, val askAloud:()->Unit={},
+    val phase:PlaybackPhase=PlaybackPhase.IDLE, val play:()->Unit={}, val stop:()->Unit={}
+)
+
+@Composable private fun ReadReply(ru:Boolean,voice:HomeVoiceControls,busy:Boolean) {
+    fun t(en:String,ruText:String)=if(ru) ruText else en
+    val playing=voice.phase==PlaybackPhase.PREPARING || voice.phase==PlaybackPhase.SPEAKING
+    TextButton(onClick=if(playing)voice.stop else voice.play,enabled=playing || !busy,
+        modifier=Modifier.heightIn(min=48.dp).testTag(if(playing)"stopReply" else "readReply")) {
+        if(playing) {
+            Box(Modifier.size(13.dp).background(brand.primary,RoundedCornerShape(3.dp)))
+        } else Canvas(Modifier.size(20.dp)) {
+            val u=size.width/20
+            val stroke=Stroke(width=1.6f*u,cap=StrokeCap.Round,join=StrokeJoin.Round)
+            drawPath(Path().apply {
+                moveTo(2*u,7*u);lineTo(6*u,7*u);lineTo(10*u,3*u);lineTo(10*u,17*u)
+                lineTo(6*u,13*u);lineTo(2*u,13*u);close()
+            },brand.accent,style=stroke)
+            for(r in listOf(4f,7f))drawArc(brand.accent,-50f,100f,false,Offset(11*u-r*u,10*u-r*u),
+                Size(2*r*u,2*r*u),style=stroke)
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(if(playing)t("Stop","Остановить") else t("Read aloud","Озвучить"))
+    }
+    val feedback=when(voice.phase) {
+        PlaybackPhase.READ_UNAVAILABLE -> t("Couldn’t verify this answer. Refresh it first.","Не удалось подтвердить ответ. Обновите его.")
+        PlaybackPhase.UNAVAILABLE -> t("No local voice or audio is available for this language.","Нет доступного голоса для этого языка или звук занят.")
+        PlaybackPhase.FAILED -> t("Playback interrupted.","Озвучивание прервано.")
+        else -> ""
+    }
+    if(feedback.isNotEmpty()) Text(feedback,style=MaterialTheme.typography.bodyMedium,color=brand.muted,
+        modifier=Modifier.testTag("speakerFeedback").semantics { liveRegion=LiveRegionMode.Polite })
+}
+
+@Composable private fun GoalDetail(row:GoalRow,ru:Boolean,working:Boolean,canOpen:Boolean,voice:HomeVoiceControls,open:()->Unit,refresh:()->Unit,export:(AnswerExportAction)->Unit) {
     fun t(en:String,ruText:String)=if(ru) ruText else en
     var fullTitle by remember(row.id,row.title) { mutableStateOf(false) }
     var clipped by remember(row.id,row.title) { mutableStateOf(false) }
@@ -399,6 +435,7 @@ private class HistoryState {
         }
     }
     if(row.result.isNotBlank()) {
+        if(row.source=="agent" && row.state=="ANSWER")ReadReply(ru,voice,working || !canOpen)
         val large=LocalDensity.current.fontScale>1.3f
         val actions:@Composable ()->Unit={
             TextButton(onClick={export(AnswerExportAction.COPY)},enabled=!working && canOpen,
@@ -430,7 +467,7 @@ private class HistoryState {
 }
 
 
-@Composable private fun ReplyCard(ru:Boolean,question:HomeQuestion,answer:String?,busy:Boolean,
+@Composable private fun ReplyCard(ru:Boolean,question:HomeQuestion,answer:String?,busy:Boolean,voice:HomeVoiceControls,
                                   check:()->Unit,dismiss:()->Unit) {
     fun t(en:String,ruText:String)=if(ru) ruText else en
     val shown=question.partial ?: answer
@@ -468,6 +505,8 @@ private class HistoryState {
             modifier=Modifier.heightIn(min=48.dp)) {
             Text(if(expanded)t("Collapse","Свернуть") else t("Read more","Читать полностью"))
         }
+        if(question.completed && !question.unavailable && question.partial==null && !answer.isNullOrBlank())
+            ReadReply(ru,voice,busy)
         if(question.unavailable) {
             Spacer(Modifier.height(8.dp))
             Text(t("LUCH couldn’t answer. Your question is saved.","ЛУЧ не смог ответить. Вопрос сохранён."),
@@ -506,7 +545,8 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
     open:(String)->Unit, close:()->Unit, refresh:()->Unit, send:()->Unit, incoming:String?,
     accept:(Boolean)->Unit, notice:String, older:()->Unit, localAvailable:Boolean, importLocal:()->Unit,
     position:GoalPosition?=null, exportResult:(GoalRow,AnswerExportAction)->Unit={_,_->}, dictate:()->Unit={},
-    question:HomeQuestion?=null, answer:String?=null, agent:(Boolean)->Unit={}, language:(Boolean)->Unit={}, focus:(GoalPosition?)->Unit={}) {
+    question:HomeQuestion?=null, answer:String?=null, agent:(Boolean)->Unit={}, language:(Boolean)->Unit={},
+    voice:HomeVoiceControls=HomeVoiceControls(),focus:(GoalPosition?)->Unit={}) {
     fun t(en:String,ruText:String)=if(ru) ruText else en
     val home="/home/?lang="+t("en","ru")
     val live=LIVE+"?entry=home&lang="+t("en","ru")
@@ -637,7 +677,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                         Image(painterResource(R.drawable.luch_agent_wordmark),"LUCH",Modifier.width(84.dp).height(18.dp))
                         Spacer(Modifier.weight(1f))
                         Box {
-                            IconButton(onClick={profile=true},modifier=Modifier.testTag("account")) {
+                            IconButton(onClick={voice.stop();profile=true},modifier=Modifier.testTag("account")) {
                                 Icon(Icons.Default.AccountCircle,t("Account and language","Аккаунт и язык"),
                                     Modifier.size(29.dp),tint=brand.primary)
                             }
@@ -691,7 +731,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                             }
                             if(detail!=null) {
                                 Column(Modifier.fillMaxWidth().padding(top=18.dp)) {
-                                    GoalDetail(detail,ru,working,!unresolved,{
+                                    GoalDetail(detail,ru,working,!unresolved,voice,{
                                         if(detail.source=="agent") {
                                             showSection(0)
                                             edit(mergeSharedDraft(draft,detail.title))
@@ -701,7 +741,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                             } else if(composer) {
                                 val showReply=signed && question!=null && (!hideReply || !question.closed)
                                 if(showReply && question!=null) {
-                                    ReplyCard(ru,question,answer,working || unresolved,{agent(false)},{hideReply=true})
+                                    ReplyCard(ru,question,answer,working || unresolved,voice,{agent(false)},{voice.stop();hideReply=true})
                                 } else if(!compact) {
                                     val orb=(fullHeight*(if(formActive).25f else .31f)).coerceAtMost(260.dp)
                                     val room=fullHeight-160.dp-orb-(if(formActive)360.dp else 296.dp)
@@ -741,15 +781,16 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                                 ComposerAction.CHECK_DELIVERY,ComposerAction.REFRESH -> refresh()
                                                 ComposerAction.SIGN_IN -> open(home)
                                                 ComposerAction.CHECK_ANSWER -> agent(false)
-                                                ComposerAction.DICTATE -> dictate()
-                                                ComposerAction.ASK -> askReview=true
+                                                ComposerAction.DICTATE -> voice.askAloud()
+                                                ComposerAction.ASK -> {voice.stop();askReview=true}
                                             }
                                         },enabled=!working,
                                             colors=ButtonDefaults.buttonColors(containerColor=brand.primary,contentColor=brand.white),
                                             contentPadding=PaddingValues(horizontal=if(enlarged || small)10.dp else 18.dp,vertical=10.dp),
                                             modifier=Modifier.then(if(enlarged)Modifier.fillMaxWidth() else Modifier)
+                                                .semantics { if(canAsk && voice.readAloud) contentDescription=t("Ask and listen","Спросить и прослушать") }
                                                 .heightIn(min=48.dp).testTag(actionTag)) {
-                                            if(dictateReady && !enlarged) {
+                                            if((dictateReady || canAsk && voice.readAloud) && !enlarged && !small) {
                                                 VoiceWave()
                                                 Spacer(Modifier.width(8.dp))
                                             }
@@ -759,14 +800,18 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                                 ComposerAction.SIGN_IN -> t("Sign in","Войти")
                                                 ComposerAction.REFRESH -> t("Refresh","Обновить")
                                                 ComposerAction.CHECK_ANSWER -> t("Check answer","Проверить ответ")
-                                                ComposerAction.DICTATE -> t("Dictate","Диктовать")
-                                                ComposerAction.ASK -> t("Ask LUCH","Спросить ЛУЧ")
+                                                ComposerAction.DICTATE -> t("Ask aloud","Вопрос вслух")
+                                                ComposerAction.ASK -> when {
+                                                    !voice.readAloud -> t("Ask LUCH","Спросить ЛУЧ")
+                                                    enlarged -> t("Ask and listen","Спросить и прослушать")
+                                                    else -> t("Ask","Спросить")
+                                                }
                                             },textAlign=TextAlign.Center)
                                         }
                                     }
                                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                                         Box {
-                                            IconButton(onClick={attachments=true},modifier=Modifier.testTag("more")) {
+                                            IconButton(onClick={voice.stop();attachments=true},modifier=Modifier.testTag("more")) {
                                                 Icon(Icons.Default.Add,t("Tasks, files and dictation","Задачи, файлы и диктовка"))
                                             }
                                             DropdownMenu(expanded=attachments,onDismissRequest={attachments=false}) {
@@ -795,13 +840,13 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                             }
                                         }
                                         Spacer(Modifier.weight(1f))
-                                        if(canAsk) {
+                                        if(canAsk || dictateReady) {
                                             IconButton(onClick=dictate,enabled=!working,modifier=Modifier.testTag("dictate")
                                                 .background(brand.paper,RoundedCornerShape(50))) {
                                                 Icon(painterResource(R.drawable.ic_voice_mic),t("Dictate text","Надиктовать текст"))
                                             }
                                         }
-                                        if(canAsk && !enlarged) Spacer(Modifier.width(8.dp))
+                                        if((canAsk || dictateReady) && !enlarged) Spacer(Modifier.width(8.dp))
                                         if(!enlarged)actionButton()
                                     }
                                     if(enlarged)actionButton()
@@ -839,6 +884,13 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                     Text(t("The answer may use credits.","На ответ могут расходоваться кредиты."))
                     Spacer(Modifier.height(12.dp))
                     SelectionContainer { Text(draft) }
+                    Row(Modifier.fillMaxWidth().heightIn(min=48.dp)
+                        .toggleable(value=voice.readAloud,role=Role.Checkbox,onValueChange=voice.select)
+                        .testTag("chooseReadAloud"),verticalAlignment=Alignment.CenterVertically) {
+                        Checkbox(checked=voice.readAloud,onCheckedChange=null)
+                        Spacer(Modifier.width(10.dp))
+                        Text(t("Read this answer aloud","Озвучить этот ответ"))
+                    }
                 }},
                 confirmButton={TextButton(enabled=!working,onClick={askReview=false;agent(true)},
                     modifier=Modifier.testTag("confirmAgent")) { Text(t("Ask","Спросить")) }},

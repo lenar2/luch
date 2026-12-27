@@ -353,6 +353,107 @@ class MobileHomeTest {
         assertEquals("ru-RU",recognition.getStringExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE))
     }
 
+    @Test fun voiceQuestionIsEditableAndCannotRunAsAHiddenTask() {
+        val viewer=HomeFeed("ready","mine","demo",canSend=false)
+        val take=HomeDictation(viewer,"Черновик",HomeLocale.RU,7L,readAloud=true)
+        assertTrue(take.readAloud)
+        assertTrue(take.receive(DictationResult(take.ticket.id,DictationPhase.EDITABLE,"Уточнить")))
+        val draft=requireNotNull(take.consume(viewer,"Черновик"))
+        assertEquals("Черновик\nУточнить",draft)
+        assertNull(take.consume(viewer,"Черновик"))
+        assertEquals(ComposerAction.ASK,viewer.action(draft,false,null))
+        assertFalse(viewer.canReviewTask(draft,false,null))
+        val plain=HomeDictation(viewer,"",HomeLocale.EN,8L)
+        assertFalse(plain.readAloud)
+        assertTrue(plain.receive(DictationResult(plain.ticket.id,DictationPhase.EDITABLE,"Draft")))
+        assertNull(plain.consume(viewer.copy(user="another"),""))
+    }
+
+    @Test fun voiceTicketRequiresTheExactVisibleCompleteAnswer() {
+        val q=HomeQuestion("e".repeat(32),"Где файл?",completed=true)
+        val result="Готовый ответ"
+        val row=GoalRow("agent:"+q.id,q.text,"ANSWER",result,"agent","v2")
+        val viewer=HomeFeed("ready","mine","demo",rows=listOf(row),agentAvailable=true)
+        val pos=GoalPosition(viewer.scope,row.id)
+        fun ticket(feed:HomeFeed=viewer,prompt:HomeQuestion=q,locale:Boolean=true)=
+            HomeVoiceReceipt.visible(feed,locale,0,null,prompt,result,"v2")
+        val current=requireNotNull(ticket())
+        assertNull(ticket(viewer.copy(status="guest")))
+        assertNull(ticket(viewer.copy(removed=setOf(row.id))))
+        assertNull(ticket(prompt=q.copy(completed=false,partial="Половина")))
+        assertNull(ticket(prompt=q.copy(completed=false,unavailable=true)))
+        assertNull(ticket(prompt=q.copy(completed=false)))
+        assertNotEquals(current,ticket(viewer.copy(scope="them")))
+        assertNotEquals(current,ticket(viewer.copy(user="other")))
+        assertNotEquals(current,ticket(locale=false))
+        val detail=HomeVoiceReceipt.visible(viewer,true,1,pos,null,null,"")
+        assertEquals(current.copy(detail=true),detail)
+        assertNull(HomeVoiceReceipt.visible(viewer,true,1,pos.copy(scope="them"),null,null,""))
+        assertNull(HomeVoiceReceipt.visible(viewer.copy(rows=listOf(row.copy(state="PARTIAL"))),true,1,pos,null,null,""))
+        fun receipt(body:String=result,version:String="v2")=org.json.JSONObject().put("state","verified")
+            .put("rows",org.json.JSONArray().put(org.json.JSONObject().put("id",row.id).put("source","agent")
+                .put("title",q.text).put("version",version).put("state","ANSWER").put("result",body)))
+        assertEquals(result,current.verified(receipt()))
+        assertNull(current.verified(receipt(version="v3")))
+        assertNull(current.verified(receipt(body="Другое содержимое")))
+        assertNull(current.verified(receipt().put("state","changed")))
+    }
+
+    @Test fun oldSpeakerCallbacksCannotResumeAfterStopOrSwitch() {
+        val q=HomeQuestion("e".repeat(32),"Где файл?",completed=true)
+        val text="Ответ с длинной строкой и эмодзи 🎉"
+        val ticket=requireNotNull(HomeVoiceReceipt.visible(HomeFeed("ready","mine","demo"),true,0,null,q,text,"r1"))
+        var visible:HomeVoiceReceipt?=ticket
+        val spoken=mutableListOf<Pair<String,String>>()
+        var closed=0
+        val signals=mutableListOf<SpeechEvents>()
+        val player=ReceiptPlayback<HomeVoiceReceipt>({it==visible}) {
+            object:SpeechOutput {
+                override fun initialize(locale:HomeLocale,listener:SpeechEvents) {signals+=listener}
+                override fun speak(text:String,id:String):Boolean {spoken+=text to id;return true}
+                override fun close(){closed++}
+            }
+        }
+        player.verified(requireNotNull(player.request(ticket)),q.text)
+        assertEquals(PlaybackPhase.READ_UNAVAILABLE,player.state.value.phase)
+        assertTrue(signals.isEmpty())
+        fun begin():SpeechEvents {
+            player.verified(requireNotNull(player.request(ticket)),text)
+            return signals.last()
+        }
+        val first=begin()
+        first.ready(10)
+        val initial=spoken.single().second
+        first.start(initial)
+        assertEquals(PlaybackPhase.SPEAKING,player.state.value.phase)
+        player.stop(hide=true)
+        first.done(initial)
+        assertEquals(1,spoken.size)
+        assertEquals(1,closed)
+        val second=begin()
+        second.ready(10)
+        first.done(initial)
+        assertEquals(2,spoken.size)
+        visible=ticket.copy(scope="other")
+        second.done(spoken.last().second)
+        assertEquals(2,spoken.size)
+        assertEquals(2,closed)
+        assertEquals(PlaybackPhase.IDLE,player.state.value.phase)
+        visible=ticket
+        begin().unavailable()
+        assertEquals(PlaybackPhase.UNAVAILABLE,player.state.value.phase)
+        val fourth=begin()
+        fourth.ready(40)
+        fourth.error(null)
+        assertEquals(PlaybackPhase.FAILED,player.state.value.phase)
+        val final=begin()
+        spoken.clear()
+        final.ready(10)
+        repeat(20) { if(player.state.value.active) final.done(spoken.last().second) }
+        assertEquals(text,spoken.joinToString(""){it.first})
+        assertEquals(PlaybackPhase.FINISHED,player.state.value.phase)
+    }
+
     @Test fun phoneTabletAndLargeText() {
         val controller=Robolectric.buildActivity(ComponentActivity::class.java).setup()
         try {
@@ -364,6 +465,8 @@ class MobileHomeTest {
             var route=""
             var sends=0
             var dictations=0
+            var voiceAsks=0
+            var phase by mutableStateOf(PlaybackPhase.IDLE)
             var latest by mutableStateOf<HomeQuestion?>(null)
             var reply by mutableStateOf<String?>(null)
             val agentCalls=mutableListOf<Boolean>()
@@ -376,7 +479,9 @@ class MobileHomeTest {
                     LuchTheme {
                         HomeScreen(ru,feed,draft,{draft=it},false,false,section,{section=it},null,
                             {route=it},{},{reads++},{sends++},null,{},"",{pages++},false,{},selected,dictate={dictations++},
-                            question=latest,answer=reply,agent={agentCalls.add(it)}) {selected=it}
+                            question=latest,answer=reply,agent={agentCalls.add(it)},
+                            voice=HomeVoiceControls(askAloud={voiceAsks++},phase=phase,
+                                play={phase=PlaybackPhase.SPEAKING},stop={phase=PlaybackPhase.IDLE})) {selected=it}
                     }
                 }
             }
@@ -386,8 +491,8 @@ class MobileHomeTest {
             assertFalse(primary.config.contains(SemanticsProperties.Disabled))
             assertTrue(primary.config[SemanticsActions.OnClick].action!!.invoke())
             assertEquals(0,reads)
-            assertEquals(1,dictations)
-            dictations=0
+            assertEquals(1,voiceAsks)
+            assertEquals(0,dictations)
             assertTrue(phone.tag("goal").config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("Собрать список")))
             assertEquals("Собрать список",draft)
             val wide=activity.frame(900,920,"core-900")
@@ -417,12 +522,15 @@ class MobileHomeTest {
                 node.config.getOrNull(SemanticsProperties.Text)?.any { it.text.contains(text) }==true
             }
             assertTrue(phone.hasText("Отправка задач для этого аккаунта отключена"))
-            assertTrue(phone.hasText("Диктовать"))
+            assertTrue(phone.hasText("Вопрос вслух"))
             assertTrue(small.hasText("Спросить ЛУЧ"))
             assertFalse(small.hasText("Проверить снова"))
             assertTrue(ready.hasText("Что взять на себя?"))
-            assertTrue(ready.hasText("Диктовать"))
+            assertTrue(ready.hasText("Вопрос вслух"))
             ready.tap("primary")
+            assertEquals(2,voiceAsks)
+            assertTrue(agentCalls.isEmpty())
+            ready.tap("dictate")
             assertEquals(2,dictations)
             assertEquals("",route)
             assertEquals(0,sends)
@@ -442,8 +550,17 @@ class MobileHomeTest {
             assertEquals(listOf(false),agentCalls)
             reply="Проверенный ответ"
             assertTrue(activity.frame(390,844).hasText("Проверенный ответ"))
-            reply=null
             latest=latest?.copy(completed=true)
+            activity.frame(390,844).tap("readReply")
+            val spoken=activity.frame(390,844)
+            assertTrue(spoken.hasText("Остановить"))
+            spoken.tap("stopReply")
+            assertEquals(PlaybackPhase.IDLE,phase)
+            assertEquals(listOf(false),agentCalls)
+            phase=PlaybackPhase.UNAVAILABLE
+            assertTrue(activity.frame(390,844).hasText("Нет доступного голоса"))
+            phase=PlaybackPhase.IDLE
+            reply=null
             val restored=activity.frame(390,844)
             assertTrue(restored.hasText("Показать ответ"))
             assertTrue(restored.none { it.config.getOrNull(SemanticsProperties.TestTag)=="checkAgent" })
@@ -458,6 +575,7 @@ class MobileHomeTest {
             val partial=activity.frame(390,844)
             assertTrue(partial.hasText("Частичный ответ"))
             assertTrue(partial.hasText("Какой файл изменить?"))
+            assertTrue(partial.none { it.config.getOrNull(SemanticsProperties.TestTag)=="readReply" })
             assertFalse(partial.hasText("Проверить ответ"))
             assertFalse(partial.hasText("не смог ответить"))
             assertEquals("Текст",draft)
@@ -483,7 +601,7 @@ class MobileHomeTest {
             route=""
             ru=false
             val landscape=activity.frame(844,390,"agent-844-en")
-            assertTrue(landscape.hasText("Dictate"))
+            assertTrue(landscape.hasText("Ask aloud"))
             assertTrue(landscape.tag("primary").boundsInRoot.bottom<=390)
             ru=true
             val tablet=activity.frame(900,920,"agent-900")
@@ -557,6 +675,7 @@ class MobileHomeTest {
             assertTrue(answerDetail.tag("detailResult").boundsInRoot.width>0)
             scale=2f
             val readable=activity.frame(320,740,"agent-answer-detail-320-200")
+            assertTrue(readable.tag("readReply").boundsInRoot.height>=48f)
             assertTrue(readable.hasText("Проверьте багаж"))
             assertTrue(readable.tag("detailResult").boundsInRoot.width>0)
             assertTrue(readable.tag("copyResult").boundsInRoot.height>=48f)

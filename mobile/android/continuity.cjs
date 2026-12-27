@@ -3,7 +3,7 @@ const fs=require("node:fs"),vm=require("node:vm"),test=require("node:test"),asse
 const source=fs.readFileSync(process.argv[2]||require("node:path").join(__dirname,"app/src/mobile/assets/HomeContinuity.js"),"utf8")
 const id="42763bc7-38dc-4c62-974f-bb46708335e7",scope="own",text="check this\none item"
 const task={id,intent:text,state:"SAVED",surface:"home",revision:2}
-function client({historyAt, stateAt, summaryAt, artifactHeader, rows=[],scopeAtPage=scope,auth=true,failBefore=false,chats=[],files=[],fileName="report.pdf",changeAfter=10,ack=id,lost=false,exact=task,http=202,
+function client({historyAt, stateAt, summaryAt, artifactHeader, artifactBytes=new Uint8Array([0,41,255]), rows=[],scopeAtPage=scope,auth=true,failBefore=false,chats=[],files=[],fileName="report.pdf",changeAfter=10,ack=id,lost=false,exact=task,http=202,
   href="https://luchone.com/home/api/state",page,telegram=true,cursor,afterPage=scope}={}){
  let states=0,sends=0,reads=0,lists=0,downloads=0,bodies=0
  const fetch=async (url,options)=>{
@@ -18,7 +18,7 @@ function client({historyAt, stateAt, summaryAt, artifactHeader, rows=[],scopeAtP
        ["Content-Disposition",'attachment; filename="'+fileName+'"'],["Content-Type","application/octet-stream"]
      ])
      if(artifactHeader!==undefined)headers.set("X-LUCH-Artifact-Scope",artifactHeader)
-     return {ok:true,headers,arrayBuffer:async()=>{bodies++;return new Uint8Array([0,41,255]).buffer}}
+     return {ok:true,headers,arrayBuffer:async()=>{bodies++;return artifactBytes.buffer}}
    }
    if(url.endsWith("/chats"))return json({jobs:chats})
    if(url.endsWith("/native-jobs"))return json(summaryAt?.(++lists) ?? {jobs:files})
@@ -274,5 +274,87 @@ test("replaced device, version, source or eligibility during a file transfer dis
    const result=await c.run(openFile)
    assert.equal(result.status,"conflict");assert.equal(result.data,undefined)
    assert.equal(c.downloads(),1);assert.equal(c.bodies(),1);assert.equal(c.sends(),0)
+ }
+})
+
+// Supported operations share the existing artifact route. They are read-only
+// results of completed jobs, never a request to create or edit an Office file.
+const operations=[
+  ["office_presentation_create","pptx"],["office_presentation_edit","pptx"],
+  ["office_document_create","docx"],["office_document_edit","docx"],
+  ["meeting_minutes_docx","docx"],["business_opportunity_proposal_draft","docx"],
+  ["office_workbook_create","xlsx"],["office_workbook_edit","xlsx"],
+  ["pdf_document_export","pdf"],["business_document_bundle_export","zip"]
+]
+const officeJob={...job,tool:"office_document_create",deviceId:"core:office",name:undefined}
+const openOffice=(tool=officeJob.tool)=>({...openFile,version:JSON.stringify([tool,officeJob.revision])})
+function officeClient(patch={},overrides={}){
+ return fileClient({fileName:"report.docx",summaryAt:()=>({...summary,jobs:[{...officeJob,...patch}]}),...overrides})
+}
+test("every supported Office result lists and downloads once through the original companion ID",async()=>{
+ for(const [tool,extension] of operations){
+   const fileName="report."+extension
+   const c=officeClient({tool},{fileName})
+   const list=await c.run({channels:true})
+   assert.equal(list.status,"ready");assert.equal(list.channels.files,true)
+   assert.equal(list.items.length,1);const row=list.items[0]
+   assert.equal(row.id,"file:"+id);assert.equal(row.version,JSON.stringify([tool,officeJob.revision]))
+   assert.equal(row.source,"file");assert.equal(row.state,"FILE")
+   assert.equal(row.title,extension.toUpperCase());assert.equal(c.downloads(),0)
+   const result=await c.run({...openFile,version:row.version})
+   assert.equal(result.status,"artifact");assert.equal(result.data,"ACn/")
+   assert.equal(result.name,fileName);assert.equal(result.id,id)
+   assert.equal(c.downloads(),1);assert.equal(c.bodies(),1);assert.equal(c.sends(),0)
+ }
+ const titled=await officeClient({name:"Встреча.docx"}).run({channels:true})
+ assert.equal(titled.items[0].title,"Встреча.docx")
+})
+test("Office requires a completed companion operation on core:office with an explicit revision",async()=>{
+ for(const patch of [{tool:"office_unknown"},{deviceId:"core:other"},{deviceId:undefined},
+     {listingSource:"direct_agent_relay"},{listingSource:undefined},{revision:undefined},{revision:7},
+     {state:"RUNNING"},{state:"FAILED"},{outcomeUnknown:true},{error:true},{deleted:true},{tombstone:true}]){
+   const c=officeClient(patch)
+   assert.equal((await c.run({channels:true})).items.length,0)
+   assert.equal((await c.run(openOffice())).status,"missing")
+   assert.equal(c.downloads(),0);assert.equal(c.sends(),0)
+ }
+ const legacy=client({files:[{...officeJob,listingSource:undefined}],fileName:"report.docx"})
+ assert.equal((await legacy.run({channels:true})).items.length,0)
+ assert.equal((await legacy.run(openOffice())).status,"missing");assert.equal(legacy.downloads(),0)
+ const incomplete=officeClient({}, {summaryAt:()=>({...summary,jobs:[officeJob],
+     sources:{...summary.sources,companion:{...stable,partial:true}}})})
+ assert.equal((await incomplete.run({channels:true})).items.length,0)
+ assert.equal((await incomplete.run(openOffice())).status,"missing");assert.equal(incomplete.downloads(),0)
+})
+test("Office download validates the operation's expected extension before reading any bytes",async()=>{
+ for(const [tool,ext] of operations){
+   for(const fileName of ["wrong.bin","report."+ext+".bin","report."+ext.toUpperCase()]){
+     const c=officeClient({tool},{fileName})
+     assert.equal((await c.run(openOffice(tool))).status,"missing")
+     assert.equal(c.downloads(),1);assert.equal(c.bodies(),0)
+   }
+ }
+ for(const size of [0,2097153]){
+   const c=officeClient({}, {artifactBytes:new Uint8Array(size)})
+   assert.equal((await c.run(openOffice())).status,"missing");assert.equal(c.bodies(),1)
+ }
+})
+test("Office rejects a substituted operation or changed revision after the GET, even with the same extension",async()=>{
+ for(const change of [{tool:"office_document_edit"},{tool:"meeting_minutes_docx"},{tool:"files_read"},
+      {deviceId:"replacement"},{revision:"r8"},{listingSource:"transport_router"}]){
+   const c=officeClient({}, {summaryAt:n=>({...summary,jobs:[n===1?officeJob:{...officeJob,...change}]})})
+   const result=await c.run(openOffice())
+   assert.equal(result.status,"conflict");assert.equal(result.data,undefined)
+   assert.equal(c.downloads(),1);assert.equal(c.bodies(),1);assert.equal(c.sends(),0)
+ }
+})
+test("an Office operation replaced between the list and the tap never starts the download",async()=>{
+ for(const tool of ["office_document_edit","meeting_minutes_docx","files_read","pdf_document_export"]){
+   const c=officeClient({}, {summaryAt:n=>({...summary,jobs:[n===1?officeJob:{...officeJob,tool}]})})
+   const list=await c.run({channels:true})
+   assert.equal(list.items.length,1)
+   const result=await c.run({...openFile,version:list.items[0].version})
+   assert.equal(result.status,"conflict");assert.equal(result.data,undefined)
+   assert.equal(c.downloads(),0);assert.equal(c.bodies(),0);assert.equal(c.sends(),0)
  }
 })

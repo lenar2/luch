@@ -35,7 +35,21 @@
   };
   const version = x => String(x.revision ?? x.version ?? '');
   const active = x => !x.deleted && !x.tombstone && x.state !== 'DELETED' && x.state !== 'CLEARED';
-  const fileReady = j => active(j) && j.tool === 'files_read' && j.state === 'DONE' &&
+  // Only the operations supported by Home native_file_result.py.
+  const formats=new Map([
+    ['office_presentation_create','pptx'],['office_presentation_edit','pptx'],
+    ['office_document_create','docx'],['office_document_edit','docx'],
+    ['meeting_minutes_docx','docx'],['business_opportunity_proposal_draft','docx'],
+    ['office_workbook_create','xlsx'],['office_workbook_edit','xlsx'],
+    ['pdf_document_export','pdf'],['business_document_bundle_export','zip']
+  ]);
+  const officeFormat=j=>j?.deviceId==='core:office' && j.listingSource==='companion' &&
+      typeof j.revision==='string' && j.revision ? formats.get(j.tool):undefined;
+  // Local selection only. Both native clients round-trip this opaque value.
+  // The unmodified server revision stays inside it. Nothing is sent to Home.
+  const fileVersion=j=>officeFormat(j) ? JSON.stringify([j.tool,version(j)]) : version(j);
+  const isFile=j=>j?.tool==='files_read' || !!officeFormat(j);
+  const fileReady = j => active(j) && isFile(j) && j.state === 'DONE' &&
     !j.error && !j.outcomeUnknown && uuid.test(j.id);
   // Home summary-v1 also covers two non-file services. Their status must
   // not hide a complete companion list. Unknown partials stay incomplete.
@@ -64,8 +78,8 @@
     if (matches.length !== 1 || !fileRow(list,matches[0]) || !fileReady(matches[0])) return null;
     if (list.sources!==undefined && !op.version) return null;
     const job=matches[0];
-    if (op.version !== undefined && op.version !== version(job)) conflict();
-    return JSON.stringify([version(job),job.deviceId,job.listingSource,job.name,job.created,job.updated,job.size,job.digest]);
+    if (op.version !== undefined && op.version !== fileVersion(job)) conflict();
+    return JSON.stringify([version(job),job.tool,job.deviceId,job.listingSource,job.name,job.created,job.updated,job.size,job.digest]);
   }
   function clean(x) {
     if (!uuid.test(x?.id) || typeof x.intent !== 'string' || typeof x.state !== 'string') throw Error();
@@ -112,6 +126,7 @@
       const list = await api('core/native-jobs');
       const before = selected(list,s);
       if (!before) return {status:'missing'};
+      const format=officeFormat(list.jobs.find(j=>j?.id===op.id));
       const scoped = list.sources!==undefined || s.artifact_scope!==undefined;
       const file = await fetch(base+'core/artifacts/'+op.id,{credentials:'same-origin',cache:'no-store',
         redirect:'error',signal:timer.signal});
@@ -122,9 +137,10 @@
       if ((scoped || fileScope!=null) && fileScope!==s.artifact_scope) return {status:'changed'};
       const name = ok[2] ? decodeURIComponent(ok[2]) : ok[1];
       if (!/^[\p{L}\p{M}\p{N}._ -]+$/u.test(name) || /^[ .]|[ .]$/.test(name)) return {status:'missing'};
+      if (format && !name.endsWith('.'+format)) return {status:'missing'};
       if (Number(file.headers.get('Content-Length')) > 2097152) return {status:'missing'};
       const buf = new Uint8Array(await file.arrayBuffer());
-      if (buf.length > 2097152) return {status:'missing'};
+      if (buf.length > 2097152 || (format && !buf.length)) return {status:'missing'};
       let bytes = '';
       for(let i=0;i<buf.length;i+=8192) bytes+=String.fromCharCode(...buf.subarray(i,i+8192));
       if (selected(await api('core/native-jobs'),s) !== before) conflict();
@@ -250,10 +266,10 @@
           version:version(j),updated:String(j.updated ?? j.created ?? '')});
       }
       for (const j of channels.files ? files.jobs : []) {
-        if (!fileRow(files,j) || !uuid.test(j?.id) || j.tool!=='files_read') continue;
+        if (!fileRow(files,j) || !uuid.test(j?.id) || !isFile(j)) continue;
         if (!fileReady(j)) { put('file:'+j.id,null); continue }
-        put('file:'+j.id, {id:'file:'+j.id,title:typeof j.name==='string'?j.name:'',state:'FILE',
-          result:'',source:'file',version:version(j),updated:String(j.updated ?? j.created ?? '')});
+        put('file:'+j.id, {id:'file:'+j.id,title:typeof j.name==='string' && j.name ? j.name : (officeFormat(j)||'').toUpperCase(),state:'FILE',
+          result:'',source:'file',version:fileVersion(j),updated:String(j.updated ?? j.created ?? '')});
       }
       const check = await history({});
       if (check.scope !== scope) return {status:'changed'};

@@ -200,7 +200,10 @@
       channels = {chats:!!chats,files:!!files && !files.partial};
       if(list){
         channels.agent=answers?.state==='verified' && Array.isArray(answers.rows);
-        if(channels.agent)for(const row of answers.rows)put(row.id,row);
+        if(channels.agent){
+          for(const id of answers.removed)put(id,null);
+          for(const row of answers.rows)put(row.id,row);
+        }
       }
       const routes = new Set(), messageIds = new Map();
       // Retain every original message for search. Only the newest per

@@ -54,7 +54,7 @@ try{
   stage='history';
   const h=await agent('history',listing?{expected_subject:subject}:{expected_subject:subject,result_id:op.id});
   if(h.ok!==true||!Array.isArray(h.tasks)||(!listing&&h.tasks.length>1))throw Error('ambiguous');
-  const rows=[],seen=new Map();
+  const rows=[],deleted=[],seen=new Map();
   for(const x of h.tasks){
     requireMatch(x.subject==null||x.subject===subject);
     const removed=x.deleted||x.tombstone||['DELETED','CLEARED'].includes(x.state);
@@ -67,11 +67,13 @@ try{
         continue;
       }
       seen.set(x.id,fingerprint);
-      if(removed)continue;
-      if(typeof x.question!=='string'||!x.question.trim())throw Error('wrong_question');
-    }else if(x.channel!=='browser'||x.id!==op.id||typeof x.question!=='string'||x.question.trim()!==op.text.trim())
-      throw Error('wrong_answer');
-    if(removed)continue;
+    }else if(x.channel!=='browser'||x.id!==op.id)throw Error('wrong_answer');
+    if(removed){
+      deleted.push('agent:'+x.id);
+      continue;
+    }
+    if(typeof x.question!=='string'||!x.question.trim()||(!listing&&x.question.trim()!==op.text.trim()))
+      throw Error('wrong_question');
     const value=typeof x.answer==='string'?x.answer.trim():'';
     const empty=!value||value==='Модель не вернула завершённого текстового ответа.'||
       value==='No completed text result was returned by the model.';
@@ -91,7 +93,7 @@ try{
   }
   await bind();
   if(!listing)await check();
-  return {state:'verified',rows};
+  return {state:'verified',rows,removed:deleted};
 }catch(e){
   const code=e.message;
   const changed=['account_mismatch','mismatch','account_changed'].includes(code);

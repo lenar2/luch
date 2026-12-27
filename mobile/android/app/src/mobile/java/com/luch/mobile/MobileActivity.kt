@@ -163,6 +163,15 @@ internal data class HomeQuestion(val id:String,val text:String,val completed:Boo
             row.optString("title").trim()!=text.trim())return null
         return row
     }
+    // A missing row on a partial page never means deletion. Keep pending IDs
+    // reserved even if an old view claims they were removed.
+    fun deletedIn(feed:HomeFeed):Boolean = closed && feed.status=="ready" && feed.agentAvailable==true &&
+        "agent:$id" in feed.removed
+    fun deletedInReceipt(data:JSONObject?):Boolean {
+        if(!closed || data?.optString("state")!="verified" || data.optJSONArray("rows")?.length()!=0)return false
+        val removed=data.optJSONArray("removed") ?: return false
+        return removed.length()==1 && removed.optString(0)=="agent:$id"
+    }
     fun noAnswer(data:JSONObject?):Boolean = verifiedRow(data)?.optString("state")=="UNAVAILABLE"
     fun answer(data:JSONObject?)=content(data,"ANSWER")
     fun partialAnswer(data:JSONObject?)=content(data,"PARTIAL")
@@ -493,6 +502,10 @@ class MobileActivity : ComponentActivity() {
                         owner="";verifiedUser="";draft="";position=null
                         feed=HomeFeed("changed")
                     }
+                    kind=="read" && prompt.deletedInReceipt(data) -> {
+                        forgetQuestion()
+                        if(!persist())notice="storage"
+                    }
                     partial!=null || prompt.noAnswer(data) -> {
                         // The attempt has ended. Keep the question, current edit and any clarification.
                         // A partial answer is display-only, never an instruction to submit a follow-up.
@@ -549,7 +562,12 @@ class MobileActivity : ComponentActivity() {
                 }
                 owner=result.scope
                 verifiedUser=result.user
-                if(restoring && restore()) { discardSpeech(); feed=HomeFeed();query("resolve");return@launch }
+                val needsResolution=restoring && restore()
+                if(question?.deletedIn(result)==true) {
+                    forgetQuestion()
+                    if(!persist())notice="storage"
+                }
+                if(needsResolution) { discardSpeech(); feed=HomeFeed();query("resolve");return@launch }
                 if(unresolved!=null && data?.optString("focus")==unresolved) {
                     position=GoalPosition(owner,requireNotNull(unresolved)).takeIf { it.row(result)!=null }
                     draft=""; unresolved=null; persist();section=1

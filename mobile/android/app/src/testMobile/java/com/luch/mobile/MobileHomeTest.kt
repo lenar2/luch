@@ -278,6 +278,22 @@ class MobileHomeTest {
         assertEquals(listOf("PENDING","PAUSING","STOPPING"),feed.visibleHistory(false,HistoryFilter.ACTIVE,"").map { it.id })
     }
 
+    @Test fun onlyExplicitVerifiedDeletionRetiresTheMatchingClosedAnswer() {
+        val question=HomeQuestion("a".repeat(32),"Где файл?",partial="О каком файле речь?")
+        val id="agent:"+question.id
+        val feed=HomeFeed("ready","mine","demo",agentAvailable=true,removed=setOf(id))
+        assertTrue(question.deletedIn(feed))
+        assertFalse(question.deletedIn(feed.copy(removed=emptySet())))
+        assertFalse(question.deletedIn(feed.copy(removed=setOf("agent:another"))))
+        assertFalse(question.deletedIn(feed.copy(agentAvailable=false)))
+        assertFalse(question.copy(partial=null).deletedIn(feed))
+        val receipt=org.json.JSONObject().put("state","verified").put("rows",org.json.JSONArray())
+            .put("removed",org.json.JSONArray().put(id))
+        assertTrue(question.deletedInReceipt(receipt))
+        assertFalse(question.copy(partial=null).deletedInReceipt(receipt))
+        assertFalse(question.deletedInReceipt(receipt.put("state","changed")))
+    }
+
     @Test fun mobileUsesPrivateSystemRecognitionWithoutPassingAnyDraft() {
         val context=org.robolectric.RuntimeEnvironment.getApplication()
         val take=HomeDictation(HomeFeed("ready","mine","demo"),"Первое",HomeLocale.RU,7L)

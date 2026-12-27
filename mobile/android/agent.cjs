@@ -264,7 +264,18 @@ test('a removed single receipt cannot recover old answer text',async()=>{
     const r=await c.run({kind:'read'})
     assert.equal(r.state,'verified')
     assert.equal(r.rows.length,0)
+    assert.deepEqual([...r.removed],['agent:'+id])
     assert.equal(c.asked(),0)
     assert.ok(!JSON.stringify(r).includes(task.answer))
+ }
+})
+
+test('only explicit verified browser tombstones reach the Home removed set',async()=>{
+ const marker={id,channel:'browser',subject,tombstone:true}
+ const {result}=await library({rows:[marker,marker,{...marker,id:'e'.repeat(32),channel:'telegram'}]})
+ assert.deepEqual([...result.removed],['agent:'+id])
+ for(const options of [{rows:[]},{rows:[marker],accountAt:2},{rows:[{...marker,subject:'other'}]}]){
+    const {result}=await library(options)
+    assert.deepEqual([...result.removed],[])
  }
 })

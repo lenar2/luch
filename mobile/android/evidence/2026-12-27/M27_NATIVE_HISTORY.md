@@ -13,12 +13,12 @@ node --test agent.cjs continuity.cjs return.cjs
 git diff --check
 ```
 
-All 47 tests passed locally, including 7 added cases. Independent review repeated the 47 tests. The harness executes the packaged JS against simulated responses. It checks passive Agent reads without chat, task submission or relinking. It covers mixed subjects, a Home account change, duplicate IDs, revision_id conflicts, tombstones, placeholders, partial answers and a 52-answer page. No production session or paid service was used.
+All 48 tests passed locally, including 8 added cases. Independent review repeated all 48 tests. The final regression case checks that only explicit, verified browser tombstones retire closed cards. Missing items on a partial page do not imply deletion. The harness executes the packaged JS against simulated responses. It checks passive Agent reads without chat, task submission or relinking. It covers mixed subjects, a Home account change, duplicate IDs, revision_id conflicts, tombstones, placeholders, partial answers and a 52-answer page. No production session or paid service was used.
 
 | Executed asset | Git blob |
 | --- | --- |
-| HomeAgent.js | `391ea24755159b5de779ca0f3e87ff5ef004a3a0` |
-| HomeContinuity.js | `cdba6b1867de0389c46f7fd7b7e5531f0e9c7d3d` |
+| HomeAgent.js | `60f4b2f8fedfb4270bae9880a031a66210f29eb3` |
+| HomeContinuity.js | `935c2006162f8447de834d85fa945fe9bc40dc7a` |
 
 ## Native checks still required
 

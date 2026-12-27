@@ -37,15 +37,35 @@
   const active = x => !x.deleted && !x.tombstone && x.state !== 'DELETED' && x.state !== 'CLEARED';
   const fileReady = j => active(j) && j.tool === 'files_read' && j.state === 'DONE' &&
     !j.error && !j.outcomeUnknown && uuid.test(j.id);
+  // Home summary-v1 also covers two non-file services. Their status must
+  // not hide a complete companion list. Unknown partials stay incomplete.
+  function fileSource(list,state) {
+    if (!Array.isArray(list?.jobs) || list.ok===false) return false;
+    if (list.sources===undefined) return state.artifact_scope===undefined && !list.partial &&
+        !list.jobs.some(j=>j?.listingSource!==undefined);
+    if (typeof state.artifact_scope!=='string' || !state.artifact_scope) return false;
+    const c=list.sources?.companion;
+    if (c?.available!==true || c.partial!==false) return false;
+    if (list.partial===false) return true;
+    return list.partial===true && ['transport_router','direct_agent_relay'].some(key=>{
+      const other=list.sources[key];
+      return other?.available===false || other?.partial===true;
+    });
+  }
+  function fileRow(list,job) {
+    return list?.sources===undefined || (list.sources?.companion?.available===true &&
+        job?.listingSource==='companion' && typeof job.revision==='string' && job.revision.length>0);
+  }
   // A file selection is for one result version. A revoked or replaced job must
   // never turn into a share of the replacement, even with an unchanged job ID.
-  function selected(list) {
-    if (!Array.isArray(list?.jobs) || list.partial) return null;
-    const matches = list.jobs.filter(x => x.id === op.id);
-    if (matches.length !== 1 || !fileReady(matches[0])) return null;
+  function selected(list,state) {
+    if (!fileSource(list,state)) return null;
+    const matches = list.jobs.filter(x => x?.id === op.id);
+    if (matches.length !== 1 || !fileRow(list,matches[0]) || !fileReady(matches[0])) return null;
+    if (list.sources!==undefined && !op.version) return null;
     const job=matches[0];
     if (op.version !== undefined && op.version !== version(job)) conflict();
-    return JSON.stringify([version(job),job.name,job.created,job.updated,job.size,job.digest]);
+    return JSON.stringify([version(job),job.deviceId,job.listingSource,job.name,job.created,job.updated,job.size,job.digest]);
   }
   function clean(x) {
     if (!uuid.test(x?.id) || typeof x.intent !== 'string' || typeof x.state !== 'string') throw Error();
@@ -76,7 +96,8 @@
     if (op.scope && op.scope !== scope) return {status:'changed'};
     const same = async () => {
       const now = await api('state');
-      return current() && now.authenticated === true && now.username === s.username && now.csrf === s.csrf;
+      return current() && now.authenticated === true && now.username === s.username && now.csrf === s.csrf &&
+        (op.kind!=='artifact' || now.artifact_scope===s.artifact_scope);
     };
     if (op.recheck === true && op.scope === scope && ['refresh','resolve'].includes(op.kind) &&
         first.available !== true && first.task_gate?.connected === true) {
@@ -89,13 +110,16 @@
     if (op.kind === 'artifact') {
       if (!uuid.test(op.id) || op.scope !== scope || !await same()) return {status:'changed'};
       const list = await api('core/native-jobs');
-      const before = selected(list);
+      const before = selected(list,s);
       if (!before) return {status:'missing'};
+      const scoped = list.sources!==undefined || s.artifact_scope!==undefined;
       const file = await fetch(base+'core/artifacts/'+op.id,{credentials:'same-origin',cache:'no-store',
         redirect:'error',signal:timer.signal});
       const header = file.headers.get('Content-Disposition') || '';
       const ok = /^attachment; filename="([A-Za-z0-9._ -]{1,180})"(?:; filename\*=UTF-8''((?:[A-Za-z0-9._-]|%[0-9A-F]{2}){1,180}))?$/.exec(header);
       if (!file.ok || file.headers.get('Content-Type')!=='application/octet-stream' || !ok) return {status:'missing'};
+      const fileScope=file.headers.get('X-LUCH-Artifact-Scope');
+      if ((scoped || fileScope!=null) && fileScope!==s.artifact_scope) return {status:'changed'};
       const name = ok[2] ? decodeURIComponent(ok[2]) : ok[1];
       if (!/^[\p{L}\p{M}\p{N}._ -]+$/u.test(name) || /^[ .]|[ .]$/.test(name)) return {status:'missing'};
       if (Number(file.headers.get('Content-Length')) > 2097152) return {status:'missing'};
@@ -103,7 +127,7 @@
       if (buf.length > 2097152) return {status:'missing'};
       let bytes = '';
       for(let i=0;i<buf.length;i+=8192) bytes+=String.fromCharCode(...buf.subarray(i,i+8192));
-      if (selected(await api('core/native-jobs')) !== before) conflict();
+      if (selected(await api('core/native-jobs'),s) !== before) conflict();
       const after = await history({});
       if (after.scope!==scope || !await same()) return {status:'changed'};
       return {status:'artifact',id:op.id,scope,name,data:btoa(bytes)};
@@ -197,7 +221,7 @@
           return Array.isArray(value.jobs) ? value : null;
         } catch { return null }
       }),agent]);
-      channels = {chats:!!chats,files:!!files && !files.partial};
+      channels = {chats:!!chats,files:fileSource(files,s)};
       if(list){
         channels.agent=answers?.state==='verified' && Array.isArray(answers.rows);
         if(channels.agent){
@@ -225,8 +249,8 @@
           result:j.state==='done' && typeof j.reply==='string' ? j.reply : '',source:'chat',earlier,
           version:version(j),updated:String(j.updated ?? j.created ?? '')});
       }
-      for (const j of files?.jobs || []) {
-        if (!uuid.test(j.id) || j.tool!=='files_read') continue;
+      for (const j of channels.files ? files.jobs : []) {
+        if (!fileRow(files,j) || !uuid.test(j?.id) || j.tool!=='files_read') continue;
         if (!fileReady(j)) { put('file:'+j.id,null); continue }
         put('file:'+j.id, {id:'file:'+j.id,title:typeof j.name==='string'?j.name:'',state:'FILE',
           result:'',source:'file',version:version(j),updated:String(j.updated ?? j.created ?? '')});

@@ -3,20 +3,25 @@ const fs=require("node:fs"),vm=require("node:vm"),test=require("node:test"),asse
 const source=fs.readFileSync(process.argv[2]||require("node:path").join(__dirname,"app/src/mobile/assets/HomeContinuity.js"),"utf8")
 const id="42763bc7-38dc-4c62-974f-bb46708335e7",scope="own",text="check this\none item"
 const task={id,intent:text,state:"SAVED",surface:"home",revision:2}
-function client({historyAt, stateAt, rows=[],scopeAtPage=scope,auth=true,failBefore=false,chats=[],files=[],fileName="report.pdf",changeAfter=10,ack=id,lost=false,exact=task,http=202,
+function client({historyAt, stateAt, summaryAt, artifactHeader, rows=[],scopeAtPage=scope,auth=true,failBefore=false,chats=[],files=[],fileName="report.pdf",changeAfter=10,ack=id,lost=false,exact=task,http=202,
   href="https://luchone.com/home/api/state",page,telegram=true,cursor,afterPage=scope}={}){
- let states=0,sends=0,reads=0
+ let states=0,sends=0,reads=0,lists=0,downloads=0,bodies=0
  const fetch=async (url,options)=>{
    assert.equal(options.credentials,"same-origin")
    assert.equal(options.cache,"no-store")
    assert.equal(options.redirect,"error")
    const json=(data,status=200)=>({ok:status<300,status,json:async()=>data})
    if (failBefore) throw Error()
-   if(url.endsWith("/artifacts/"+id))return {ok:true,headers:new Map([
-     ["Content-Disposition",'attachment; filename="'+fileName+'"'],["Content-Type","application/octet-stream"]
-   ]),arrayBuffer:async()=>new Uint8Array([0,41,255]).buffer}
+   if(url.endsWith("/artifacts/"+id)){
+     downloads++
+     const headers=new Map([
+       ["Content-Disposition",'attachment; filename="'+fileName+'"'],["Content-Type","application/octet-stream"]
+     ])
+     if(artifactHeader!==undefined)headers.set("X-LUCH-Artifact-Scope",artifactHeader)
+     return {ok:true,headers,arrayBuffer:async()=>{bodies++;return new Uint8Array([0,41,255]).buffer}}
+   }
    if(url.endsWith("/chats"))return json({jobs:chats})
-   if(url.endsWith("/native-jobs"))return json({jobs:files})
+   if(url.endsWith("/native-jobs"))return json(summaryAt?.(++lists) ?? {jobs:files})
    if(url.endsWith("/state")){
      const state={authenticated:auth,username:"A",csrf:++states>changeAfter?"B":"private"}
      return json(stateAt?.(states,state) ?? state)
@@ -37,7 +42,7 @@ function client({historyAt, stateAt, rows=[],scopeAtPage=scope,auth=true,failBef
    return json({scope:reads>2?afterPage:scope,tasks:rows,available:true,telegram_history_available:telegram,workspace_history:!!page})
  }
  const fn=vm.runInNewContext(source,{fetch,btoa,location:{href},AbortController,TextEncoder,setTimeout,clearTimeout})
- return {run:op=>fn({kind:"refresh",...op}),sends:()=>sends,reads:()=>reads}
+ return {run:op=>fn({kind:"refresh",...op}),sends:()=>sends,reads:()=>reads,downloads:()=>downloads,bodies:()=>bodies}
 }
 const send={kind:"send",id,scope,text}
 test("guest and wrong origins cannot dispatch", async()=>{
@@ -187,4 +192,87 @@ test("a stale owner is rejected even when history is unavailable",async()=>{
  const c=client({historyAt:()=>({status:403})})
  assert.equal((await c.run({knownUser:"B"})).status,"changed")
  assert.equal(c.reads(),0);assert.equal(c.sends(),0)
+})
+
+// Home summary-v1 combines three sources. Only companion owns these files.
+const fileScope="artifact-fixture"
+const job={id,listingSource:"companion",deviceId:"device-1",tool:"files_read",state:"DONE",name:"report.pdf",revision:"r7"}
+const stable={available:true,partial:false}
+const summary={ok:true,partial:true,jobs:[job],sources:{
+  companion:stable,transport_router:{available:false},direct_agent_relay:stable
+}}
+const openFile={kind:"artifact",id,scope,version:job.revision,knownUser:"A"}
+function fileClient(patch={}) {
+ return client({summaryAt:()=>summary,stateAt:(_,s)=>({...s,artifact_scope:fileScope}),artifactHeader:fileScope,...patch})
+}
+test("a complete companion file stays available when only a different source reports partial",async()=>{
+ for(const value of [summary,{...summary,sources:{...summary.sources,transport_router:stable,
+       direct_agent_relay:{available:true,partial:true}}},{...summary,partial:false}]){
+   const c=fileClient({summaryAt:()=>value})
+   const list=await c.run({channels:true,knownUser:"A"})
+   assert.equal(list.status,"ready");assert.equal(list.channels.files,true)
+   assert.equal(list.items.length,1);assert.equal(list.items[0].id,"file:"+id)
+   assert.equal(list.items[0].version,job.revision)
+   assert.equal(c.downloads(),0)
+   const result=await c.run(openFile)
+   assert.equal(result.status,"artifact");assert.equal(result.data,"ACn/")
+   assert.equal(c.downloads(),1);assert.equal(c.bodies(),1);assert.equal(c.sends(),0)
+   assert.ok(!JSON.stringify([list,result]).includes(fileScope))
+ }
+})
+test("incomplete or unknown file sources cannot authorize an artifact",async()=>{
+ for(const value of [
+     {...summary,sources:{...summary.sources,companion:{...stable,partial:true}}},
+     {...summary,sources:{...summary.sources,companion:{available:false,partial:false}}},
+     {...summary,sources:{...summary.sources,companion:{available:true}}},
+     {...summary,sources:{...summary.sources,transport_router:stable}},
+     {...summary,sources:null},{...summary,ok:false},{jobs:[job],partial:true},
+     {jobs:[job]},{jobs:[{id,tool:"files_read",state:"DONE",version:"r7"}]}]){
+   const c=fileClient({summaryAt:()=>value})
+   const list=await c.run({channels:true})
+   assert.equal(list.status,"ready");assert.equal(list.channels.files,false)
+   assert.equal(list.items.length,0)
+   assert.equal((await c.run(openFile)).status,"missing")
+   assert.equal(c.downloads(),0);assert.equal(c.sends(),0)
+ }
+})
+test("wrong source, missing revision or duplicate file ID cannot select an artifact",async()=>{
+ for(const jobs of [[{...job,listingSource:"transport_router"}],[{...job,revision:7}],
+        [{...job,revision:""}],[{...job,listingSource:undefined}],[{...job,tombstone:true}],[job,job]]){
+   const c=fileClient({summaryAt:()=>({...summary,jobs})})
+   if(jobs.length===1)assert.equal((await c.run({channels:true})).items.length,0)
+   assert.equal((await c.run(openFile)).status,"missing");assert.equal(c.downloads(),0)
+ }
+ for(const version of [undefined,"","r6"]){
+   const c=fileClient()
+   assert.equal((await c.run({...openFile,version})).data,undefined);assert.equal(c.downloads(),0)
+ }
+})
+test("artifact ownership must match the Home session, GET response and final state",async()=>{
+ for(const artifactHeader of [undefined,"","other"]){
+   const c=fileClient({artifactHeader})
+   assert.equal((await c.run(openFile)).status,"changed")
+   assert.equal(c.downloads(),1);assert.equal(c.bodies(),0)
+ }
+ for(const failAt of [1,2,3]){
+   const c=fileClient({stateAt:(n,s)=>({...s,artifact_scope:n===failAt?"other":fileScope})})
+   const result=await c.run(openFile)
+   assert.equal(result.status,"changed");assert.equal(result.data,undefined)
+   assert.equal(c.downloads(),failAt===3?1:0)
+ }
+ for(const value of [summary,{jobs:[job]}]){
+   const missing=fileClient({stateAt:(_,s)=>s,summaryAt:()=>value})
+   const list=await missing.run({channels:true})
+   assert.equal(list.channels.files,false);assert.equal(list.items.length,0)
+   assert.equal((await missing.run(openFile)).status,"missing");assert.equal(missing.downloads(),0)
+ }
+})
+test("replaced device, version, source or eligibility during a file transfer discards downloaded bytes",async()=>{
+ for(const replacement of [{deviceId:"device-2"},{revision:"r8"},{listingSource:"direct_agent_relay"},
+                            {name:"replacement.pdf"},{deleted:true},{outcomeUnknown:true}]){
+   const c=fileClient({summaryAt:n=>n===1?summary:{...summary,jobs:[{...job,...replacement}]}})
+   const result=await c.run(openFile)
+   assert.equal(result.status,"conflict");assert.equal(result.data,undefined)
+   assert.equal(c.downloads(),1);assert.equal(c.bodies(),1);assert.equal(c.sends(),0)
+ }
 })

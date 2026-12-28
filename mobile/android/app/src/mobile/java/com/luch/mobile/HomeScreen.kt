@@ -725,6 +725,7 @@ internal fun HomeScreen(ru:Boolean, feed:HomeFeed, draft:String, edit:(String)->
                                 "fileMemory" -> t("Not enough memory. Choose a smaller file.","Недостаточно памяти. Выберите файл поменьше.")
                                 "fileInterrupted" -> t("File wasn’t sent. Check the draft.","Файл не отправлен. Проверьте черновик.")
                                 "agentWait" -> t("Waiting for LUCH…","Жду ответ ЛУЧа…")
+                                "agentRecover" -> t("Checking the original answer…","Проверяю ответ на ваш вопрос…")
                                 "agentBudget" -> t("No credits left. Your question is saved.","Кредиты закончились. Вопрос сохранён в черновике.")
                                 "agentLong" -> t("Shorten the question to 4096 bytes.","Сократите вопрос до 4096 байт.")
                                 "agentUnsent" -> t("Question not sent. Your draft is saved.","Вопрос не отправлен. Черновик сохранён.")

@@ -22,13 +22,18 @@ function fixture(options={}) {
     case agent+'status':return response({ok:true,signed_in:!options.missingSession||n>1,remaining:options.empty?0:1,subject})
     case agent+'chat':
        if(options.lost)throw Error('offline')
+       if(options.denied)return response(options.denied)
        return response({ok:true,id:options.badReceipt?'other':id})
-    case agent+'history':return response({ok:true,tasks:options.rows||[task]})
+    case agent+'history':if(options.historyError)return response(options.historyError)
+       return response({ok:true,tasks:options.historyAt?.(n)??options.rows??[task]})
+    case agent+'result-ready':
+       if(options.waitAt)return options.waitAt(config)
+       return response({ok:true,ready:[id]})
     default:throw Error('unexpected path')
    }
  }
  const fn=vm.runInNewContext(source,{fetch,location:{href:options.href||'https://luchone.com/home/api/state'},
-     TextEncoder,AbortController,setTimeout,clearTimeout})
+     TextEncoder,AbortController,setTimeout:options.timer||setTimeout,clearTimeout})
  return {run:patch=>fn({...op,...patch}),calls,asked:()=>calls.filter(c=>c.path===agent+'chat').length}
 }
 test("a confirmed question uses Agent once, never task submission",async()=>{
@@ -436,4 +441,138 @@ test("file recovery cannot restore or replace an Agent session, authenticated as
    assert.equal(send.calls.filter(x=>x.path===agent+"auth/home").length,missingSession?1:0)
    assert.equal(send.asked(),1)
  }
+})
+
+// A bounded ready hint only wakes up the next exact authenticated read.
+const processing={...task,state:"PROCESSING",answer:"unverified"}
+const afterFirst=first=>n=>n===1?first:[task]
+const count=(c,name)=>c.calls.filter(x=>x.path===agent+name).length
+test("late text and file answers complete without a second tap or a second chat",async()=>{
+ for(const kind of ["ask","read"])for(const useFile of [false,true])for(const seen of [true,false]){
+   const q=useFile?fileQuestion({input:"",name:"Фото.jpg"}):op
+   const question=q.expected??q.text
+   const request={...q,kind}
+   if(kind==="read")delete request.attachment
+   const c=fixture({empty:kind==="read",historyAt:n=>n===1?
+    (seen?[{...processing,question}]:[]):[{...task,question,revision_id:'r7'}]})
+   const r=await c.run(request)
+   assert.equal(r.state,"verified")
+   assert.equal(r.rows[0].state,"ANSWER")
+   assert.equal(r.rows[0].result,task.answer)
+   assert.equal(r.rows[0].version,"r7")
+   assert.equal(c.asked(),kind==="ask"?1:0)
+   assert.equal(count(c,'auth/home'),0)
+   assert.equal(c.calls.filter(x=>x.body.attachment).length,useFile && kind==="ask"?1:0)
+   assert.deepEqual(c.calls.filter(x=>x.path===agent+'result-ready').map(x=>x.body),
+     [{channel:"web",ids:[id],expected_subject:subject}])
+   assert.deepEqual(c.calls.filter(x=>x.path===agent+'history').map(x=>x.body),
+     Array(2).fill({channel:"web",result_id:id,expected_subject:subject}))
+ }
+})
+test("fast answers, partial results, withdrawals, playback and wrong receipts never wait",async()=>{
+ for(const rows of [[task],[{...task,state:"INCOMPLETE"}],[{...task,state:"CLEARED"}],
+     [{...processing,deleted:true}],[{...processing,tombstone:true}],[{...processing,id:"other"}],
+     [{...processing,subject:"other"}],[{...processing,channel:"telegram"}],[{...processing,question:"other"}],
+     [processing,processing],[{...processing,state:"UNKNOWN"}]]){
+   const c=fixture({rows})
+   await c.run()
+   assert.equal(c.asked(),1)
+   assert.equal(count(c,"result-ready"),0)
+   assert.equal(count(c,"history"),1)
+ }
+ for(const rows of [[],[processing]]){
+   const c=fixture({rows})
+   await c.run(speak)
+   assert.equal(count(c,"result-ready"),0)
+   assert.equal(c.asked(),0)
+ }
+})
+test("readiness hints, errors or expiry cannot supply the spoken answer",async()=>{
+ for(const waitAt of [
+   async()=>({ok:true,json:async()=>({ok:true,tasks:[{...task,answer:'not the answer'}]})}),
+   async()=>({ok:false,status:404,json:async()=>({ok:false,error:"missing"})}),
+   async()=>({ok:false,status:404,json:async()=>JSON.parse("<html>")}),
+   async()=>{throw Error("network")},
+   async config=>new Promise((_,reject)=>config.signal.addEventListener("abort",()=>reject(Error("timeout"))))]){
+    const c=fixture({waitAt,historyAt:afterFirst([processing]),timer:(fn,ms)=>setTimeout(fn,ms===24000?1:ms)})
+    const r=await c.run()
+    assert.equal(r.rows[0].result,task.answer)
+    assert.equal(count(c,'history'),2)
+    assert.equal(c.asked(),1)
+ }
+ for(const rows of [[],[processing]]){
+   const c=fixture({rows})
+   const r=await c.run()
+   assert.equal(count(c,"result-ready"),1)
+   assert.equal(count(c,"history"),2)
+   assert.ok(!r.rows[0]?.result)
+   assert.equal(c.asked(),1)
+ }
+})
+test("a denied notification with JSON, HTML or no body stops history checks and automatic recovery",async()=>{
+ for(const status of [401,403])for(const kind of ["ask","read"])for(const body of ["", "<html>", '{"ok":false}']){
+   const waitAt=async()=>({ok:false,status,json:async()=>JSON.parse(body)})
+   const c=fixture({waitAt,historyAt:afterFirst([processing])}),r=await c.run({kind})
+   assert.equal(r.state,"session")
+   assert.equal(r.notSent,false)
+   assert.equal(r.rows,undefined)
+   assert.equal(count(c,"history"),1)
+   assert.equal(count(c,"result-ready"),1)
+   assert.equal(c.asked(),kind==="ask"?1:0)
+   assert.equal(count(c,"auth/home"),0)
+ }
+})
+test("failed identity checks during or after waiting cannot unlock an answer",async()=>{
+ for(const extra of [{scopeAt:2},{switchAt:3},{switchAt:4},{accountAt:2,account:'other'},
+       {waitAt:async()=>({ok:false,status:409,json:async()=>({ok:false,error:"account_mismatch"})})}]){
+   const c=fixture({historyAt:afterFirst([processing]),...extra})
+   const r=await c.run()
+   assert.equal(r.rows,undefined)
+   assert.equal(count(c,'result-ready'),1)
+   assert.equal(c.asked(),1)
+   assert.equal(count(c,'auth/home'),0)
+ }
+})
+test("recovery checks the original user, title, channel and ID again after the hint",async()=>{
+ for(const rows of [[{...task,question:'other'}],[{...task,subject:'other'}],[{...task,id:'other'}],
+                     [{...task,channel:'telegram'}],[task,task]]){
+   const c=fixture({historyAt:n=>n===1?[processing]:rows})
+   const r=await c.run({kind:"read"})
+   assert.equal(r.rows,undefined)
+   assert.equal(c.asked(),0)
+   assert.equal(count(c,'history'),2)
+   assert.equal(count(c,'result-ready'),1)
+   assert.equal(count(c,'auth/home'),0)
+ }
+})
+test("late partial and empty replies stay silent and never submit an extra request",async()=>{
+ for(const [row,expected] of [[{...task,state:'INCOMPLETE'},'PARTIAL'],[{...task,answer:''},'UNAVAILABLE']]){
+   const c=fixture({historyAt:n=>n===1?[processing]:[row]})
+   const r=await c.run()
+   assert.equal(r.rows[0].state,expected)
+   assert.equal(c.asked(),1)
+   assert.equal(count(c,'history'),2)
+ }
+})
+test("when credits change after preflight only an explicit refusal by this chat releases its ID",async()=>{
+ const refusal={ok:false,error:"beta_budget",admitted:false,id,subject}
+ for(const denied of [refusal,{ok:false,error:"beta_budget",admitted:false}]){
+   const c=fixture({denied}),r=await c.run()
+   assert.equal(r.state,"budget")
+   assert.equal(r.notSent,true)
+   assert.equal(c.asked(),1)
+   assert.equal(count(c,'history'),0)
+   assert.equal(count(c,'result-ready'),0)
+ }
+ for(const change of [{admitted:true},{admitted:undefined},{admitted:"false"},{id:"other"},
+                       {subject:"other"},{error:"temporary_failure"}]){
+   const c=fixture({denied:{...refusal,...change}}),r=await c.run()
+   assert.equal(r.state,"unknown")
+   assert.equal(r.notSent,false)
+   assert.equal(c.asked(),1)
+ }
+ const c=fixture({historyError:refusal}),r=await c.run()
+ assert.equal(r.state,"unknown")
+ assert.equal(r.notSent,false)
+ assert.equal(c.asked(),1)
 })

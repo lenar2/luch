@@ -176,6 +176,10 @@ internal data class HomeQuestion(val id:String,val text:String,val completed:Boo
         val removed=data.optJSONArray("removed") ?: return false
         return removed.length()==1 && removed.optString(0)=="agent:$id"
     }
+    // Only a confirmed ask that may have reached the server can fall back
+    // to a single read. Neither a read nor a preflight error can recurse.
+    fun recoverOnce(kind:String,data:JSONObject?):Boolean = !closed && kind=="ask" &&
+        (data==null || (data.optString("state")=="unknown" && !data.optBoolean("notSent")))
     fun noAnswer(data:JSONObject?):Boolean = verifiedRow(data)?.optString("state")=="UNAVAILABLE"
     fun answer(data:JSONObject?)=content(data,"ANSWER")
     fun partialAnswer(data:JSONObject?)=content(data,"PARTIAL")
@@ -727,7 +731,13 @@ class MobileActivity : ComponentActivity() {
             }
         }
         lifecycleScope.launch {
-            val data=withTimeoutOrNull(if(kind=="ask")100000L else 26000L) {
+            // The first verified history read can add one bounded 42 s
+            // notification/read window for pending questions only.
+            val data=withTimeoutOrNull(when(kind) {
+                "ask" -> 142000L
+                "read" -> 64000L
+                else -> 26000L
+            }) {
                 val ready=CompletableDeferred<JSONObject>()
                 while(!ready.isCompleted && epoch==generation) {
                     delay(if(kind=="ask")350L else 140L)
@@ -813,7 +823,15 @@ class MobileActivity : ComponentActivity() {
                         question=null
                         notice=if(!persist()) "storage" else if(data?.optString("state")=="budget") "agentBudget" else "agentUnsent"
                     }
-                    else -> notice="agentPending"
+                    prompt.recoverOnce(kind,data) && section==0 && resumed && browser==null &&
+                        incoming==null && unresolved==null && feed.status=="ready" -> {
+                        notice="agentRecover"
+                        query("read")
+                    }
+                    else -> {
+                        autoReadId=null
+                        notice="agentPending"
+                    }
                 }
                 return@launch
             }
@@ -874,6 +892,12 @@ class MobileActivity : ComponentActivity() {
                 }
             }
             if(!reusing && result.status in setOf("invalid","unsent")) { unresolved=null; persist() }
+            // The activity restores the per-owner journal only after a fresh
+            // Home check. Read that unfinished turn quietly on return. A
+            // refreshed feed has already cancelled any previous auto-read.
+            val recover=kind=="refresh" && result.status=="ready" && section==0 && foreground &&
+                question?.closed==false && unresolved==null && speech==null && incoming==null &&
+                selection==null && attachment==null && browser==null && export==null
             if(kind=="refresh" && speech?.returned==true) {
                 if(result.status=="ready" && owner==result.scope && unresolved==null && section==0) {
                     val wantsSpeech=speech?.readAloud==true
@@ -891,6 +915,12 @@ class MobileActivity : ComponentActivity() {
                 }
             }
             feed=result
+            if(recover) {
+                autoReadId=null
+                notice="agentRecover"
+                query("read")
+                return@launch
+            }
             if(export!=null && foreground && position==export.selected) {
                 val text=export.verified(position,result)
                 notice=if(text==null) "resultChanged" else runCatching {

@@ -9,10 +9,11 @@ const listing=op.kind==='list';
 // answer hash. Only the original result ID leaves the client on this lookup.
 const playback=op.kind==='speak';
 let sent=false,stage='home';
-const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),op.kind==='ask'?95000:listing?7500:17000);
+const ctrl=new AbortController();
+let timeout=setTimeout(()=>ctrl.abort(),op.kind==='ask'?95000:listing?7500:17000);
 try{
-  const http=async(path,data,extra={})=>{
-    const opts={cache:'no-store',credentials:'same-origin',redirect:'error',signal:ctrl.signal,headers:{Accept:'application/json',...extra}};
+  const http=async(path,data,extra={},signal=ctrl.signal)=>{
+    const opts={cache:'no-store',credentials:'same-origin',redirect:'error',signal,headers:{Accept:'application/json',...extra}};
     if(data){
       opts.method='POST';opts.headers['Content-Type']='application/json';
       // Validated base64 contains no JSON escape characters. Join once for
@@ -24,8 +25,18 @@ try{
         parts.length=0;
       }else opts.body=JSON.stringify(data);
     }
-    const r=await fetch(path,opts),v=await r.json();
-    if(!r.ok||v?.ok===false)throw Error(v?.error==='beta_budget'&&v.admitted!==false?'unavailable':v?.error||'unavailable');
+    const r=await fetch(path,opts);
+    let v;
+    try{v=await r.json()}
+    catch{throw Object.assign(Error('unavailable'),{status:r.status})}
+    if(!r.ok||v?.ok===false){
+      // A balance can change between status and chat. Only the original chat
+      // response can explicitly prove this turn was denied before admission.
+      const declined=path===root+'chat' && v?.error==='beta_budget' && v.admitted===false &&
+        (v.id==null||v.id===op.id) && (v.subject==null||v.subject===data.expected_subject);
+      throw Object.assign(Error(v?.error==='beta_budget'&&v.admitted!==false?'unavailable':v?.error||'unavailable'),
+                          {status:r.status,declined});
+    }
     return v;
   };
   const requireMatch=ok=>{if(!ok)throw Error('mismatch')};
@@ -103,8 +114,35 @@ try{
     if(receipt.ok!==true||(receipt.id!=null&&receipt.id!==op.id))throw Error('receipt');
   }
   stage='history';
-  const h=await agent('history',listing?{expected_subject:subject}:{expected_subject:subject,result_id:op.id});
-  if(h.ok!==true||!Array.isArray(h.tasks)||(!listing&&h.tasks.length>1))throw Error('ambiguous');
+  const history=async()=>{
+    const h=await agent('history',listing?{expected_subject:subject}:{expected_subject:subject,result_id:op.id});
+    if(h.ok!==true||!Array.isArray(h.tasks)||(!listing&&h.tasks.length>1))throw Error('ambiguous');
+    return h;
+  };
+  let h=await history();
+  const first=h.tasks[0];
+  const pending=!h.tasks.length || (first?.state==='PROCESSING' && first.channel==='browser' &&
+    first.id===op.id && !first.deleted && !first.tombstone &&
+    (first.subject==null || first.subject===subject) && typeof first.question==='string' &&
+    first.question.trim()===expected?.trim());
+  if((op.kind==='ask'||op.kind==='read') && pending && !ctrl.signal.aborted){
+    // Wait only for this ID. A notification is never a receipt or spoken content.
+    // Keep time for an exact history read if the optional wait endpoint times out.
+    clearTimeout(timeout);
+    timeout=setTimeout(()=>ctrl.abort(),42000);
+    const wait=new AbortController();
+    const deadline=setTimeout(()=>wait.abort(),24000);
+    try{
+      await http(root+'result-ready',{channel:'web',expected_subject:subject,ids:[op.id]}, {},wait.signal);
+    }catch(e){
+      if(['account_changed','account_mismatch','mismatch'].includes(e.message))throw e;
+      // An explicit denial (even with an empty/HTML body) must not fall
+      // through to a second history request or automatic recovery.
+      if(e.status===401||e.status===403)return {state:'session',notSent:false};
+    }finally{clearTimeout(deadline)}
+    await check();
+    h=await history();
+  }
   const rows=[],deleted=[],seen=new Map();
   for(const x of h.tasks){
     requireMatch(x.subject==null||x.subject===subject);
@@ -145,6 +183,7 @@ try{
   if(!listing)await check();
   return {state:'verified',rows,removed:deleted};
 }catch(e){
+  if(sent && stage==='send' && e.declined===true)return {state:'budget',notSent:true};
   const code=e.message;
   const changed=['account_mismatch','mismatch','account_changed'].includes(code);
   const state=changed?'changed':sent?'unknown':code==='beta_budget'?'budget':code==='file'?'file':stage;

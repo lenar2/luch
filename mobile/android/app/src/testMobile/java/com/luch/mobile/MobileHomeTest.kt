@@ -202,6 +202,25 @@ class MobileHomeTest {
         }
     }
 
+    @Test fun anUncertainAskCanOnlyFallBackToASingleRead() {
+        val q=HomeQuestion("b".repeat(32),"Который час?")
+        val unknown=org.json.JSONObject().put("state","unknown").put("notSent",false)
+        val read=q.copy(filename="Фото.jpg")
+        for(prompt in listOf(q,read)) {
+            assertTrue(prompt.recoverOnce("ask",unknown))
+            assertTrue(prompt.recoverOnce("ask",null))
+            assertFalse(prompt.recoverOnce("read",null))
+            assertFalse(prompt.recoverOnce("read",unknown))
+            assertFalse(prompt.recoverOnce("ask",org.json.JSONObject().put("state","unknown").put("notSent",true)))
+            for(state in listOf("changed","verified","budget","binding","file")) {
+                assertFalse(prompt.recoverOnce("ask",org.json.JSONObject().put("state",state)))
+            }
+            assertFalse(prompt.copy(completed=true).recoverOnce("ask",unknown))
+            assertFalse(prompt.copy(unavailable=true).recoverOnce("ask",unknown))
+            assertFalse(prompt.copy(partial="Часть ответа").recoverOnce("ask",unknown))
+        }
+    }
+
     @Test fun unavailableAnswerClosesOnlyTheVerifiedQuestionAndKeepsItsText() {
         val prompt=HomeQuestion("a".repeat(32),"Текст голосового вопроса")
         val row=org.json.JSONObject().put("id","agent:"+prompt.id).put("title",prompt.text)
